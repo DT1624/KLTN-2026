@@ -6,8 +6,8 @@
 #   integration  Postgres (docker compose) + hai backend thật — `test.sh --integration`.
 #                Push/PR: bỏ bộ "Chế độ nghiêm ngặt" (gọi fullnode testnet thật, dễ dính hạn mức).
 #                Lịch hằng tuần / chạy tay: chạy đủ, kể cả chuỗi thật.
-#   deploy       Chỉ push lên main / chạy tay, và chỉ khi hai job trên XANH: gọi RENDER_DEPLOY_HOOK (đúng commit)
-#                rồi VERCEL_DEPLOY_HOOK, theo phần mã có thay đổi. Đỏ thì không gọi gì, bản đang chạy giữ nguyên.
+#   deploy       Mọi push lên main / chạy tay, chỉ khi hai job trên XANH: gọi RENDER_DEPLOY_HOOK (đúng commit)
+#                rồi VERCEL_DEPLOY_HOOK, luôn cả hai. Đỏ thì không gọi gì, bản đang chạy giữ nguyên.
 #
 # Không có ở đây (chạy tay): đột biến hợp đồng/dịch vụ, chain-probe/view-probe, bộ đo eval, publish hợp đồng.
 # Không bao giờ đưa khoá gốc/khoá publish vào GitHub secrets.
@@ -216,7 +216,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Push: chỉ deploy phần có thay đổi so với lần push trước. Chạy tay: deploy cả hai.
+      # Mọi push lên main qua CI xanh => deploy CẢ HAI (Render đúng commit này, Vercel đầu nhánh), không
+      # xét tệp nào đổi, để hai bên luôn chạy cùng một commit đã kiểm. Chạy tay (Run workflow) cũng vậy.
+      # Commit chỉ sửa khoá luận hoặc *.md không chạy CI (paths-ignore) nên cũng không deploy — mã không đổi.
       - name: Xác định phần cần triển khai
         id: plan
         working-directory: .
@@ -225,21 +227,18 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "${BEFORE:-0000}^{commit}" 2>/dev/null; then
-            go=true; web=true; echo "Deploy cả hai ($EVENT)"
-          else
+          go=true; web=true
+          if [ "$EVENT" = push ] && git cat-file -e "${BEFORE:-0000}^{commit}" 2>/dev/null; then
             changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
-            echo "$changed"
-            # Lược đồ CSDL Neon không tự áp: dừng để áp tay trước, rồi chạy lại workflow bằng tay.
+            echo "Tệp đổi so với lần push trước:"; echo "$changed"
+            # Lược đồ CSDL Neon không tự áp: dừng để áp tay trước, rồi chạy lại workflow bằng tay
+            # (chạy tay bỏ qua rào này — bấm Run workflow nghĩa là đã áp lược đồ).
             if grep -qx 'vnu-trust/db/schema.sql' <<<"$changed"; then
               echo "::error::db/schema.sql đã đổi. Áp lược đồ lên Neon trước, rồi chạy lại workflow (Run workflow) để deploy."
               exit 1
             fi
-            go=false; web=false
-            grep -qE '^vnu-trust/backend-go/' <<<"$changed" && go=true
-            grep -qE '^vnu-trust/(frontend/|deploy/vercel/)' <<<"$changed" && web=true
             # Địa chỉ hợp đồng thật nằm trên dashboard (Render: CONTRACT_ADDRESS, Vercel: VITE_CONTRACT_ADDRESS),
-            # không lấy từ chain.env khi build => phải sửa tay trên hai dashboard rồi chạy lại workflow.
+            # không lấy từ chain.env khi build => phải sửa tay trên hai dashboard.
             if grep -qx 'vnu-trust/chain.env' <<<"$changed"; then
               echo "::warning::chain.env đã đổi: cập nhật CONTRACT_ADDRESS trên Render và VITE_CONTRACT_ADDRESS trên Vercel, rồi Run workflow."
             fi
@@ -271,7 +270,7 @@ jobs:
           echo "HTTP $code: $(cat "$RUNNER_TEMP/render.json")"
           case "$code" in 200|202) ;; *) echo "::error::Render từ chối hook (HTTP $code)"; exit 1;; esac
 
-      # Chỉ gọi khi bước Render (nếu có) đã thành công. Build hỏng thì Vercel giữ bản production cũ.
+      # Chỉ gọi khi bước Render đã thành công (bước trước đỏ thì job dừng). Build hỏng thì Vercel giữ bản production cũ.
       - name: Vercel — giao diện
         if: steps.plan.outputs.web == 'true'
         env:
