@@ -100,6 +100,18 @@ export async function pinJSON(json: unknown, name: string): Promise<PinResult> {
   }
   if (cfg.IPFS_PROVIDER === "pinata") {
     const result = await pinToPinata(json, name);
+    // Ghi kèm bản sao vào ipfs_objects và đệm: gateway công cộng giới hạn theo IP
+    // (Render bị 429), nên tài liệu do chính hệ thống ghim phải đọc được từ CSDL.
+    // Lỗi ghi chỉ cảnh báo, không làm hỏng phản hồi vì Pinata đã ghim thành công.
+    remember(result.cid, json);
+    try {
+      await query(
+        "INSERT INTO ipfs_objects (cid, content) VALUES ($1, $2) ON CONFLICT (cid) DO NOTHING",
+        [result.cid, JSON.stringify(json)],
+      );
+    } catch (err) {
+      logger.warn({ err, cid: result.cid }, "Không lưu được bản sao nội dung đã ghim vào CSDL");
+    }
     logger.info({ cid: result.cid, name, provider: "pinata" }, "Đã ghim lên IPFS");
     return result;
   }

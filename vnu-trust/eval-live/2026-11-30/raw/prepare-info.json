@@ -1,0 +1,42 @@
+{
+ "meta": {
+  "startedAt": "2026-11-30T09:00:45.278Z",
+  "api": "https://vnu-trust-go.onrender.com/api",
+  "pkg": "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e",
+  "root": "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3",
+  "node": "v24.15.0",
+  "script": "00-prepare",
+  "mode": "info",
+  "finishedAt": "2026-11-30T09:00:51.194Z",
+  "n429": 0,
+  "failed": 0
+ },
+ "steps": [
+  {
+   "name": "preflight: /health go + verifyOnChain=true + get_root_admin == ROOT",
+   "ok": true,
+   "ms": null,
+   "status": 200,
+   "msg": ""
+  }
+ ],
+ "tx": [],
+ "calls": [
+  {
+   "name": "preflight GET /health",
+   "method": "GET",
+   "status": 200,
+   "ms": 745.7,
+   "bytes": 134,
+   "reqBytes": 0,
+   "n429": 0,
+   "cold": true
+  }
+ ],
+ "verify": [],
+ "refs": {
+  "bank": "0x0b0589c18540b43ee1fce96ea074824f80bbd97822f80bad9e9f17d4f69c6a9c",
+  "admin": "0x18b510a3e859ccf2377d6803da763f3dc05bd8be5bfb20288539f1b54338f950"
+ },
+ "errors": []
+}

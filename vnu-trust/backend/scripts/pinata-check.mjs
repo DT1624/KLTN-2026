@@ -58,7 +58,7 @@ const srv = http.createServer((req, res) => {
         case "json-broken": return send(200, "{not json", true);
         default: {
           st.pinCid = fakeCid();
-          if (j?.pinataContent) st.gwStore[st.pinCid] = j.pinataContent;
+          if (j?.pinataContent && !st.noGwStore) st.gwStore[st.pinCid] = j.pinataContent;
           return send(200, { IpfsHash: st.pinCid, PinSize: Buffer.byteLength(b), Timestamp: new Date().toISOString() });
         }
       }
@@ -66,6 +66,7 @@ const srv = http.createServer((req, res) => {
     const m = req.method === "GET" && req.url.match(/^\/ipfs\/([^/?]+)$/);
     if (m) {
       st.gwHits[m[1]] = (st.gwHits[m[1]] ?? 0) + 1;
+      if (st.gwMode === "429") return send(429, { error: "rate limited" });
       if (st.gwMode === "500") return send(500, { error: "gateway down" });
       if (st.gwMode === "html") { res.writeHead(200, { "content-type": "text/html" }); return res.end("<html>not json</html>"); }
       return m[1] in st.gwStore ? send(200, st.gwStore[m[1]]) : send(404, { error: "not found" });
@@ -128,7 +129,10 @@ try {
     st.pinProblems.join("; ") || `hits=${st.pinHits}`);
   check("url = gateway/cid", ok.data?.data?.url === `http://127.0.0.1:${PORT}/ipfs/${st.pinCid}`, String(ok.data?.data?.url));
   check("size = PinSize cua Pinata", typeof ok.data?.data?.size === "number" && ok.data.data.size > 0, String(ok.data?.data?.size));
-  check("chi do Pinata ghim: KHONG co hang ipfs_objects cho CID do", sql(`SELECT count(*) FROM ipfs_objects WHERE cid = '${st.pinCid}'`) === "0");
+  // Dac ta doi (66.1): truoc day khang dinh KHONG co ban sao -- chinh la loi (gateway cong cong 429 cho IP may chu).
+  // Nay ghim o che do pinata ghi kem noi dung vao ipfs_objects (write-through).
+  check("ghim pinata ghi kem ban sao vao ipfs_objects (write-through)", sql(`SELECT count(*) FROM ipfs_objects WHERE cid = '${st.pinCid}'`) === "1"
+    && canon(JSON.parse(sql(`SELECT content FROM ipfs_objects WHERE cid = '${st.pinCid}'`))) === canon(payload));
   const before = st.pinHits;
   const noAuth = await call("POST", "/ipfs/pin", { json: payload, name: "x" });
   check("Khong dang nhap -> 401 va KHONG goi Pinata", noAuth.status === 401 && st.pinHits === before, errOf(noAuth));
@@ -179,6 +183,32 @@ try {
   check("CID khong ton tai o ca hai -> 502 tu gateway 404", gE.status === 502 && msg(gE).startsWith("Gateway IPFS trả 404 cho CID "), errOf(gE));
   const gBad = await call("GET", `/ipfs/abc`);
   check("CID sai dang -> 400 va KHONG goi gateway", gBad.status === 400 && !("abc" in st.gwHits), errOf(gBad));
+
+
+  // --- 66.1: ghi kem (write-through). Loi that o he thong trien khai: Pinata chi ghim, backend khong giu ban sao,
+  // moi lan doc goi gateway cong cong, gateway tra 429 cho IP may chu => document=null, integrityOk=null.
+  // Gateway gia o day tra 429 cho MOI GET va KHONG luu ban ghim (noGwStore): chi ban sao trong ipfs_objects moi doc duoc.
+  console.log("\n-- Ghim roi doc khi gateway 429 (write-through)");
+  st.gwMode = "429"; st.noGwStore = true; st.pinMode = "ok";
+  const wtDoc = didDocOf(await actor());
+  const wp = await call("POST", "/ipfs/pin", { json: wtDoc, name: "wt" }, me.token);
+  const wtCid = wp.data?.data?.cid;
+  check("WT ghim tai lieu -> 201", wp.status === 201 && /^b[a-z2-7]{58}$/.test(wtCid ?? ""), errOf(wp));
+  const wg = await call("GET", `/ipfs/${wtCid}`);
+  check("WT gateway 429, doc da ghim -> GET /ipfs/<cid> 200 dung noi dung", wg.status === 200 && canon(wg.data?.data) === canon(wtDoc), errOf(wg));
+  check("WT ... va gateway dem = 0", (st.gwHits[wtCid] ?? 0) === 0, `dem=${st.gwHits[wtCid] ?? 0}`);
+  const wh = await actor(); const whDoc = didDocOf(wh);
+  const wp2 = await call("POST", "/ipfs/pin", { json: whDoc, name: "wt-did" }, wh.token);
+  const wCid2 = wp2.data?.data?.cid;
+  const ws = await call("POST", "/did/save", { did: wh.did, documentCid: wCid2, documentHash: sha3(whDoc), docJson: whDoc, txHash: "0x" + randomBytes(32).toString("hex") }, wh.token);
+  check("WT pin -> /did/save -> 201", wp2.status === 201 && ws.status === 201, `${errOf(wp2)} | ${errOf(ws)}`);
+  const wr = await call("GET", `/did/resolve?did=${encodeURIComponent(wh.did)}`);
+  check("WT /did/resolve: document + integrityOk=true khi gateway 429", wr.status === 200 && canon(wr.data?.data?.document) === canon(whDoc) && wr.data.data.integrityOk === true, `${errOf(wr)} integrityOk=${wr.data?.data?.integrityOk}`);
+  check("WT ... gateway khong bi goi cho CID cua DID", (st.gwHits[wCid2] ?? 0) === 0, `dem=${st.gwHits[wCid2] ?? 0}`);
+  const cidF = fakeCid();
+  const gF = await call("GET", `/ipfs/${cidF}`);
+  check("WT giu ca cu: CID khong co trong bang -> van goi gateway (429 -> 502)", gF.status === 502 && msg(gF).startsWith("Gateway IPFS trả 429 cho CID ") && st.gwHits[cidF] === 1, errOf(gF));
+  st.gwMode = "ok"; st.noGwStore = false;
 
   // --- DID ghi luc con mock van doc duoc sau khi chuyen pinata ---
   console.log("\n-- DID ghi o che do mock van doc duoc");

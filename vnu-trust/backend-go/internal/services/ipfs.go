@@ -148,6 +148,19 @@ func (s *IPFS) PinJSON(ctx context.Context, content any, name string) (*PinResul
 	if _, err := httpx.CID(pr.IpfsHash, "IpfsHash"); err != nil {
 		return nil, httpx.Upstream("Pinata trả CID không hợp lệ")
 	}
+	// Ghi kèm bản sao vào ipfs_objects và đệm: gateway công cộng giới hạn theo IP
+	// (Render bị 429), nên tài liệu do chính hệ thống ghim phải đọc được từ CSDL.
+	// Lỗi ghi chỉ cảnh báo, không làm hỏng phản hồi vì Pinata đã ghim thành công.
+	s.mu.Lock()
+	s.cache[pr.IpfsHash] = cacheEntry{at: time.Now(), body: content}
+	s.mu.Unlock()
+	if s.pool != nil {
+		if _, err := s.pool.Exec(ctx,
+			`INSERT INTO ipfs_objects (cid, content) VALUES ($1, $2) ON CONFLICT (cid) DO NOTHING`,
+			pr.IpfsHash, raw); err != nil {
+			slog.Warn("không lưu được bản sao nội dung đã ghim vào CSDL", "err", err, "cid", pr.IpfsHash)
+		}
+	}
 	return &PinResult{CID: pr.IpfsHash, URL: s.cfg.IPFSGateway + "/" + pr.IpfsHash, Size: pr.PinSize}, nil
 }
 

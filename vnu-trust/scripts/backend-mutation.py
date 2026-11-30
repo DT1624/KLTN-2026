@@ -246,6 +246,11 @@ MUTATIONS = [
      "if n := utf8.RuneCountInString(label); n < 2 || n > 120 {", "if n := len(label) + 0*utf8.RuneCountInString(label); n < 2 || n > 120 {"),
     ("G-email-unchecked", "parity", "backend-go/internal/handlers/auth.go",
      "if body.Email != nil && !httpx.ValidEmail(*body.Email) {", "if false {"),
+    # 66.3: pin kieu pinata phai ghi them ipfs_objects + dem (write-through); go khoi INSERT+dem thi pinata-check do.
+    ("TS-pin-writethrough", "pin-TS", "backend/src/services/ipfs.service.ts",
+     '    remember(result.cid, json);\n    try {\n      await query(\n        "INSERT INTO ipfs_objects (cid, content) VALUES ($1, $2) ON CONFLICT (cid) DO NOTHING",\n        [result.cid, JSON.stringify(json)],\n      );\n    } catch (err) {\n      logger.warn({ err, cid: result.cid }, "Không lưu được bản sao nội dung đã ghim vào CSDL");\n    }\n', "    void result;\n"),
+    ("G-pin-writethrough", "pin-Go", "backend-go/internal/services/ipfs.go",
+     '\ts.mu.Lock()\n\ts.cache[pr.IpfsHash] = cacheEntry{at: time.Now(), body: content}\n\ts.mu.Unlock()\n\tif s.pool != nil {\n\t\tif _, err := s.pool.Exec(ctx,\n\t\t\t`INSERT INTO ipfs_objects (cid, content) VALUES ($1, $2) ON CONFLICT (cid) DO NOTHING`,\n\t\t\tpr.IpfsHash, raw); err != nil {\n\t\t\tslog.Warn("không lưu được bản sao nội dung đã ghim vào CSDL", "err", err, "cid", pr.IpfsHash)\n\t\t}\n\t}\n\treturn &PinResult{CID: pr.IpfsHash, URL', '\treturn &PinResult{CID: pr.IpfsHash, URL'),
 ]
 
 
