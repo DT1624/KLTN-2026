@@ -1,0 +1,19 @@
+\begin{table}[!htbp]
+\centering
+\caption{Các đánh đổi trong quyết định thiết kế}
+\label{tab:v3-tradeoff}
+\renewcommand{\arraystretch}{1.18}
+\small
+\begin{tabular}{|p{2.9cm}|p{3.4cm}|p{3.5cm}|p{3.7cm}|}
+\hline
+\rowcolor{dauBang}\textbf{Quyết định} & \textbf{Thu được} & \textbf{Phải trả} & \textbf{Phương án bị loại và lý do} \\ \hline
+Sổ thẩm quyền trên chuỗi công khai & Ai cũng đọc được, lịch sử không sửa được, quy tắc không bỏ qua được & Phí giao dịch; trạng thái quản trị công khai & Cơ sở dữ liệu của một tổ chức: chỉ di chuyển sự phụ thuộc \\ \hline
+Neo theo lô Merkle & Chuỗi không biết người nhận; không có máy xác nhận; gas mỗi văn bằng giảm 10--60 lần & Người học phải giữ bằng chứng; lô là ``tất cả hoặc không''; lô một phần tử vẫn lộ băm & Neo từng văn bằng: lộ người nhận, lộ băm, chi phí tuyến tính \\ \hline
+Dải bit, chỉ số ngẫu nhiên & Không lộ thứ tự cấp; quyền riêng tư theo đám đông & Gas cao hơn khoảng \GRATIO{} lần; nén kém hơn & Chỉ số tăng dần: rẻ nhưng lộ thứ tự và đợt cấp \\ \hline
+Xác minh trong trình duyệt & Dịch vụ bị chiếm không làm giả được kết luận & Thời gian do số lời gọi tới nút đầy đủ quyết định & Xác minh ở máy chủ: bên xác minh phải tin máy chủ \\ \hline
+Hộp thư mù, xoá sau khi nhận & Dịch vụ không biết người nhận, không giữ bản sao lâu dài & Người học tự giữ két và tệp sao lưu & Lưu phong bì vĩnh viễn hoặc ghim IPFS: không xoá được \\ \hline
+Ví không lưu ký, không khoá lưu giữ & Chữ ký người học có giá trị thật; không ai đọc được mọi văn bằng & Mất cả khoá và sao lưu thì phải cấp lại & Khoá lưu giữ của trường: một điểm đọc được toàn bộ \\ \hline
+Uỷ quyền tối đa hai cấp & Trách nhiệm luôn truy được & Không biểu diễn tổ chức sâu hơn & Uỷ quyền tuỳ ý: chuỗi sâu khó truy trách nhiệm \\ \hline
+Mạng thử nghiệm công khai & Kiểm chứng được ``xác minh không cần xin phép'' & Không phải môi trường sản xuất & Chuỗi liên minh: phù hợp triển khai thật, nhưng bên ngoài không đọc trực tiếp \\ \hline
+\end{tabular}
+\end{table}

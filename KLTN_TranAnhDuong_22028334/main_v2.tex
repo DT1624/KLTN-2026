@@ -1,4 +1,5 @@
 % Bản rút gọn của khoá luận (khoảng 70-75 trang nội dung). Bản đầy đủ: main.tex.
+\PassOptionsToPackage{table}{xcolor}    % \rowcolor cho dòng tiêu đề bảng
 \documentclass[a4paper]{extreport}      % có chapter
 % \usepackage{extsizes}                   % hỗ trợ font size mở rộng
 
@@ -36,7 +37,47 @@
 \usepackage{graphicx}
 \usepackage{float}
 \usepackage{tikzpagenodes}              % vẽ viền cho bìa
-\usetikzlibrary{calc} 
+\usetikzlibrary{calc,arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+
+% ----- Đặt hình và bảng ------------------------------------------------------
+% Trước đây mọi hình/bảng dùng [H]: không vừa chỗ còn lại thì cả khối nhảy sang
+% trang sau và để trống phần cuối trang trước. Nay dùng [!htbp] để TeX được đặt
+% hình ở đầu trang kế tiếp trong khi văn bản tiếp tục lấp chỗ trống; placeins
+% giữ mỗi hình trong đúng mục của nó.
+\usepackage[section]{placeins}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\setlength{\textfloatsep}{12pt plus 4pt minus 4pt}
+\setlength{\floatsep}{10pt plus 3pt minus 3pt}
+\setlength{\intextsep}{10pt plus 3pt minus 3pt}
+
+% ----- Kiểu chung cho sơ đồ TikZ ----------------------------------------------
+\tikzset{
+  khoi/.style={draw=black!65, fill=#1, rounded corners=2pt, align=center, font=\small, inner sep=4pt},
+  khoi/.default={blue!5},
+  ben/.style={draw=black!70, fill=blue!8, rounded corners=2pt, align=center, font=\small\bfseries,
+              minimum height=8mm, inner sep=3pt},
+  goi/.style={-{Stealth[length=2.2mm]}, semithick},
+  tra/.style={-{Stealth[length=2.2mm]}, semithick, densely dashed},
+  nhan/.style={font=\footnotesize, align=center, inner sep=1.5pt},
+  ghichu/.style={draw=black!35, fill=yellow!10, font=\footnotesize, align=left, inner sep=3pt},
+  buoc/.style={draw=black!45, fill=white, font=\footnotesize, align=left, inner sep=2.5pt},
+  doanh/.style={draw=black!30, dashed, rounded corners=3pt, inner sep=5pt},
+  ngoai/.style={-{Stealth[length=2.2mm]}, semithick, densely dotted},
+}
+% Sơ đồ tuần tự: đầu đường đời, đường đời, thông điệp, bước nội bộ.
+% \seqhead{tên}{x}{nhãn}      \seqline{x}{y cuối}
+% \seqmsg[kiểu]{x đi}{x đến}{y}{nhãn}     \seqact[neo]{x}{y}{nội dung}
+\newcommand{\seqhead}[3]{\node[ben, text width=2.5cm, anchor=south] (#1) at (#2,0) {#3};}
+\newcommand{\seqline}[2]{\draw[black!35, line width=0.7pt] (#1,0) -- (#1,#2);}
+\newcommand{\seqmsg}[5][goi]{\draw[#1] (#2,#4) -- node[nhan, above] {#5} (#3,#4);}
+\newcommand{\seqact}[4][west]{\node[buoc, anchor=#1] at (#2,#3) {#4};}
+\newcommand{\seqphase}[3]{\node[font=\footnotesize\bfseries\itshape, anchor=west, fill=white, inner sep=1pt] at (#1,#2) {#3};}
 
 % thư viện vẽ sơ đồ cây
 % \usepackage{tikz}
@@ -62,6 +103,10 @@
 \usepackage{listings}
 \usepackage[most]{tcolorbox}
 \usepackage{xcolor}
+\usepackage{caption}
+\captionsetup{labelfont=bf, labelsep=colon, skip=5pt}
+\captionsetup[table]{position=top}
+\definecolor{dauBang}{gray}{0.90}       % nền dòng tiêu đề bảng
 % \usepackage{minted}
 \lstset{
     basicstyle=\ttfamily\small,
@@ -72,8 +117,11 @@
     frame=single,
     numbers=none,
     numberstyle=\tiny,
-    tabsize=4
+    tabsize=4,
+    aboveskip=6pt,
+    belowskip=4pt
 }
+\renewcommand{\lstlistingname}{Đoạn mã}
 
 \definecolor{json_key}{RGB}{163, 21, 21}   % Màu xanh cho Key
 \definecolor{json_value}{RGB}{0, 16, 255}   % Màu đỏ cho Value
@@ -188,13 +236,16 @@
 
 
 \titlespacing{\chapter}
-{0pt}{0pt}{0pt}
+{0pt}{0pt}{12pt}
 
 \titlespacing{\section}
-{0pt}{0pt}{0pt}
+{0pt}{10pt}{4pt}
 
 \titlespacing{\subsection}
-{0pt}{0pt}{0pt}
+{0pt}{6pt}{2pt}
+
+\titlespacing{\subsubsection}
+{0pt}{4pt}{0pt}
 
 % \titlespacing{\subsubsection}
 % {0pt}{0pt}{0pt}
@@ -250,8 +301,12 @@
 % Thứ tự cần xin lời khuyên để sắp xếp lại
 \tableofcontents
 \include{front/abbreviations}           % Danh sách viết tắt
+% Hai danh mục dùng giãn dòng 1,15 thay vì 1,3: với giãn dòng chung, mỗi danh mục
+% tràn đúng một hai dòng sang trang mới và để lại gần trọn một trang trắng.
+\begingroup\setstretch{1.0}
 \listoffigures
 \listoftables
+\endgroup
 % \renewcommand{\listfigurename}{DANH MỤC HÌNH VẼ}
 % % \renewcommand{\listtablename}{Danh mục bảng}
 % % \renewcommand{\bibname}{Tài liệu tham khảo}

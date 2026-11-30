@@ -1,0 +1,26 @@
+% Hình 3.5 — Phân giải did:vnu. Thay cho images/did-resolution.png (ảnh cũ ghi "Aptos
+% Blockchain" và trả lỗi E_HASH_MISMATCH; hệ thống thật trả integrityOk đúng/sai/null).
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm]
+  \seqhead{u}{0}{Bên yêu cầu}
+  \seqhead{r}{4.3}{Tầng dịch vụ\\[-1pt]{\footnotesize\mdseries bộ phân giải}}
+  \seqhead{c}{8.8}{Nút đầy đủ\\[-1pt]{\footnotesize\mdseries\texttt{did\_registry}}}
+  \seqhead{p}{12.9}{IPFS}
+  \foreach \x in {0,4.3,8.8,12.9} {\seqline{\x}{-6.9}}
+
+  \seqmsg{0}{4.3}{-0.7}{\texttt{did:vnu:<loại>:<địa chỉ>}}
+  \seqact{4.4}{-1.3}{(1) tách địa chỉ tài khoản}
+  \seqmsg{4.3}{8.8}{-2.0}{(2) \texttt{resolve\_did(did)}}
+  \seqmsg[tra]{8.8}{4.3}{-2.6}{CID, giá trị băm, phiên bản, trạng thái}
+  \seqmsg{4.3}{12.9}{-3.3}{(3) tải tài liệu theo CID}
+  \seqmsg[tra]{12.9}{4.3}{-3.9}{DID Document}
+  \seqact{4.4}{-4.7}{(4) SHA3-256 trên bản tuần tự hoá tất định,\\\phantom{(4) }so với giá trị băm đã neo}
+  \seqmsg[tra]{4.3}{0}{-5.6}{tài liệu, trạng thái,}
+  \node[nhan, below] at (2.15,-5.6) {\texttt{integrityOk} đúng hoặc sai};
+  \node[ghichu, anchor=north west, text width=6.2cm] at (6.4,-5.35)
+       {Không tải được tài liệu thì \texttt{integrityOk} để trống: bộ phân giải không kết luận thay vì báo hợp lệ.};
+\end{tikzpicture}
+\caption{Quy trình phân giải định danh \texttt{did:vnu}}
+\label{fig:v2-did-resolution}
+\end{figure}

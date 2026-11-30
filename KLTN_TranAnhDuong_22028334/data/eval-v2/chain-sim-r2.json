@@ -1,0 +1,657 @@
+{
+ "at": "2026-11-26T17:34:42.689Z",
+ "fullnode": "https://testnet.movementnetwork.xyz/v1",
+ "contract": "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c",
+ "issuer": "0xa0d78a9b4d5d885d21e1a2f069fdf463de5e7069b0df4686031a9d4b100374e7",
+ "gasUnitPriceOcta": 100,
+ "views": {
+  "get_root": {
+   "n": 30,
+   "min": 230.37071200000355,
+   "p50": 238.74760099999912,
+   "p95": 1065.6359269999998,
+   "max": 1958.9191950000004,
+   "mean": 323.5667929000002,
+   "bad": 0,
+   "responseBytes": 106
+  },
+  "get_status": {
+   "n": 30,
+   "min": 230.27506300000096,
+   "p50": 239.15026099999886,
+   "p95": 247.0599519999996,
+   "max": 272.910147999999,
+   "mean": 239.95031546666615,
+   "bad": 0,
+   "responseBytes": 19
+  },
+  "get_status_list": {
+   "n": 30,
+   "min": 240.71780600000056,
+   "p50": 244.25205799999821,
+   "p95": 255.82195000000502,
+   "max": 1963.2731419999982,
+   "mean": 302.0594062333332,
+   "bad": 0,
+   "responseBytes": 32774
+  },
+  "has_active_did": {
+   "n": 30,
+   "min": 234.25057400000514,
+   "p50": 236.32615200000146,
+   "p95": 1955.4644530000005,
+   "max": 1955.9193779999987,
+   "mean": 351.5484990999995,
+   "bad": 0,
+   "responseBytes": 6
+  },
+  "is_active_issuer": {
+   "n": 30,
+   "min": 236.39537199999904,
+   "p50": 238.20300600001065,
+   "p95": 244.93095500000345,
+   "max": 251.49282300000777,
+   "mean": 238.86688936666664,
+   "bad": 0,
+   "responseBytes": 6
+  }
+ },
+ "anchorGas": [
+  {
+   "layout": "sequential",
+   "n": 1,
+   "rep": 0,
+   "ok": true,
+   "gas": 1279,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 1,
+   "rep": 1,
+   "ok": true,
+   "gas": 1209,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 1,
+   "rep": 2,
+   "ok": true,
+   "gas": 1334,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 2,
+   "rep": 0,
+   "ok": true,
+   "gas": 1351,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 2,
+   "rep": 1,
+   "ok": true,
+   "gas": 1322,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 2,
+   "rep": 2,
+   "ok": true,
+   "gas": 1351,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 4,
+   "rep": 0,
+   "ok": true,
+   "gas": 1298,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 4,
+   "rep": 1,
+   "ok": true,
+   "gas": 1383,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 4,
+   "rep": 2,
+   "ok": true,
+   "gas": 1383,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 8,
+   "rep": 0,
+   "ok": true,
+   "gas": 532,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 8,
+   "rep": 1,
+   "ok": true,
+   "gas": 1358,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 8,
+   "rep": 2,
+   "ok": true,
+   "gas": 589,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 16,
+   "rep": 0,
+   "ok": true,
+   "gas": 1415,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 16,
+   "rep": 1,
+   "ok": true,
+   "gas": 1520,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 16,
+   "rep": 2,
+   "ok": true,
+   "gas": 1536,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 32,
+   "rep": 0,
+   "ok": true,
+   "gas": 1701,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 32,
+   "rep": 1,
+   "ok": true,
+   "gas": 1773,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 32,
+   "rep": 2,
+   "ok": true,
+   "gas": 1704,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 64,
+   "rep": 0,
+   "ok": true,
+   "gas": 1412,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 64,
+   "rep": 1,
+   "ok": true,
+   "gas": 1369,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 64,
+   "rep": 2,
+   "ok": true,
+   "gas": 2354,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 128,
+   "rep": 0,
+   "ok": true,
+   "gas": 3341,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 128,
+   "rep": 1,
+   "ok": true,
+   "gas": 3397,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 128,
+   "rep": 2,
+   "ok": true,
+   "gas": 2759,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 256,
+   "rep": 0,
+   "ok": true,
+   "gas": 5473,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 256,
+   "rep": 1,
+   "ok": true,
+   "gas": 5471,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 256,
+   "rep": 2,
+   "ok": true,
+   "gas": 5420,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 1,
+   "rep": 0,
+   "ok": true,
+   "gas": 431,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 1,
+   "rep": 1,
+   "ok": true,
+   "gas": 1154,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 1,
+   "rep": 2,
+   "ok": true,
+   "gas": 1279,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 2,
+   "rep": 0,
+   "ok": true,
+   "gas": 1326,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 2,
+   "rep": 1,
+   "ok": true,
+   "gas": 1515,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 2,
+   "rep": 2,
+   "ok": true,
+   "gas": 1344,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 4,
+   "rep": 0,
+   "ok": true,
+   "gas": 2198,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 4,
+   "rep": 1,
+   "ok": true,
+   "gas": 2085,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 4,
+   "rep": 2,
+   "ok": true,
+   "gas": 2265,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 8,
+   "rep": 0,
+   "ok": true,
+   "gas": 3428,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 8,
+   "rep": 1,
+   "ok": true,
+   "gas": 3375,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 8,
+   "rep": 2,
+   "ok": true,
+   "gas": 3849,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 16,
+   "rep": 0,
+   "ok": true,
+   "gas": 6546,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 16,
+   "rep": 1,
+   "ok": true,
+   "gas": 5651,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 16,
+   "rep": 2,
+   "ok": true,
+   "gas": 5460,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 32,
+   "rep": 0,
+   "ok": true,
+   "gas": 8305,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 32,
+   "rep": 1,
+   "ok": true,
+   "gas": 9952,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 32,
+   "rep": 2,
+   "ok": true,
+   "gas": 10140,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 64,
+   "rep": 0,
+   "ok": true,
+   "gas": 13893,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 64,
+   "rep": 1,
+   "ok": true,
+   "gas": 15320,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 64,
+   "rep": 2,
+   "ok": true,
+   "gas": 16127,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 128,
+   "rep": 0,
+   "ok": true,
+   "gas": 21901,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 128,
+   "rep": 1,
+   "ok": true,
+   "gas": 20361,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 128,
+   "rep": 2,
+   "ok": true,
+   "gas": 21328,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 256,
+   "rep": 0,
+   "ok": true,
+   "gas": 24344,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 256,
+   "rep": 1,
+   "ok": true,
+   "gas": 24958,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 256,
+   "rep": 2,
+   "ok": true,
+   "gas": 25872,
+   "vm": "Executed successfully"
+  }
+ ],
+ "verifyPaths": [
+  {
+   "k": 1,
+   "rep": 0,
+   "currentMs": 1179.7588649999961,
+   "proposedMs": 955.7861010000051,
+   "currentCalls": 5,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 1,
+   "rep": 1,
+   "currentMs": 1180.8423279999988,
+   "proposedMs": 472.3340009999956,
+   "currentCalls": 5,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 1,
+   "rep": 2,
+   "currentMs": 1185.8364449999935,
+   "proposedMs": 472.483138999989,
+   "currentCalls": 5,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 2,
+   "rep": 0,
+   "currentMs": 1426.088705999995,
+   "proposedMs": 479.29416299999866,
+   "currentCalls": 6,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 2,
+   "rep": 1,
+   "currentMs": 1423.006429999994,
+   "proposedMs": 1958.9304589999956,
+   "currentCalls": 6,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 2,
+   "rep": 2,
+   "currentMs": 1458.7834560000047,
+   "proposedMs": 2659.216545000003,
+   "currentCalls": 6,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 4,
+   "rep": 0,
+   "currentMs": 1898.4515820000088,
+   "proposedMs": 913.9367239999992,
+   "currentCalls": 8,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 4,
+   "rep": 1,
+   "currentMs": 1896.750762999989,
+   "proposedMs": 485.4568330000038,
+   "currentCalls": 8,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 4,
+   "rep": 2,
+   "currentMs": 1892.4056070000224,
+   "proposedMs": 5196.141257999989,
+   "currentCalls": 8,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 8,
+   "rep": 0,
+   "currentMs": 2848.810326000006,
+   "proposedMs": 923.4128629999759,
+   "currentCalls": 12,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 8,
+   "rep": 1,
+   "currentMs": 2848.064268999995,
+   "proposedMs": 883.0713870000036,
+   "currentCalls": 12,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 8,
+   "rep": 2,
+   "currentMs": 6303.146107999986,
+   "proposedMs": 913.3362930000003,
+   "currentCalls": 12,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 16,
+   "rep": 0,
+   "currentMs": 4737.102692999993,
+   "proposedMs": 896.9956609999936,
+   "currentCalls": 20,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 16,
+   "rep": 1,
+   "currentMs": 6439.321796000004,
+   "proposedMs": 902.0707720000064,
+   "currentCalls": 20,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 16,
+   "rep": 2,
+   "currentMs": 6514.647767000017,
+   "proposedMs": 2601.3004919999803,
+   "currentCalls": 20,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 20,
+   "rep": 0,
+   "currentMs": 5706.542179000011,
+   "proposedMs": 2412.014954000013,
+   "currentCalls": 24,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 20,
+   "rep": 1,
+   "currentMs": 7457.972348999989,
+   "proposedMs": 921.694851999986,
+   "currentCalls": 24,
+   "proposedCalls": 5,
+   "bad": 0
+  },
+  {
+   "k": 20,
+   "rep": 2,
+   "currentMs": 7427.882095000008,
+   "proposedMs": 906.7565929999982,
+   "currentCalls": 24,
+   "proposedCalls": 5,
+   "bad": 0
+  }
+ ]
+}

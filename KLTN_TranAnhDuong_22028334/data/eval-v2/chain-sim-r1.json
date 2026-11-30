@@ -1,0 +1,493 @@
+{
+ "at": "2026-11-26T16:56:39.276Z",
+ "fullnode": "https://testnet.movementnetwork.xyz/v1",
+ "contract": "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c",
+ "issuer": "0xa0d78a9b4d5d885d21e1a2f069fdf463de5e7069b0df4686031a9d4b100374e7",
+ "gasUnitPriceOcta": 100,
+ "views": {
+  "get_root": {
+   "n": 30,
+   "min": 230.15134799999942,
+   "p50": 248.73603399999956,
+   "p95": 258.2755530000004,
+   "max": 1064.29902,
+   "mean": 273.6503519999998,
+   "bad": 0,
+   "responseBytes": 106
+  },
+  "get_status": {
+   "n": 30,
+   "min": 228.21564500000022,
+   "p50": 248.2962860000007,
+   "p95": 255.04454799999803,
+   "max": 264.65721499999927,
+   "mean": 246.61845319999964,
+   "bad": 0,
+   "responseBytes": 19
+  },
+  "get_status_list": {
+   "n": 30,
+   "min": 237.79901000000245,
+   "p50": 253.09547899999598,
+   "p95": 261.70834400000604,
+   "max": 264.0133849999984,
+   "mean": 251.2147115333331,
+   "bad": 0,
+   "responseBytes": 32774
+  },
+  "has_active_did": {
+   "n": 30,
+   "min": 227.5233339999977,
+   "p50": 241.63840499999787,
+   "p95": 251.96632099999988,
+   "max": 256.14812100000563,
+   "mean": 241.8560887000002,
+   "bad": 0,
+   "responseBytes": 6
+  },
+  "is_active_issuer": {
+   "n": 30,
+   "min": 244.6213360000038,
+   "p50": 249.05951900000218,
+   "p95": 257.0630569999921,
+   "max": 258.16984100000263,
+   "mean": 249.43200389999936,
+   "bad": 0,
+   "responseBytes": 6
+  }
+ },
+ "anchorGas": [
+  {
+   "layout": "sequential",
+   "n": 1,
+   "rep": 0,
+   "ok": true,
+   "gas": 1334,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 1,
+   "rep": 1,
+   "ok": true,
+   "gas": 1334,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 1,
+   "rep": 2,
+   "ok": true,
+   "gas": 1327,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 2,
+   "rep": 0,
+   "ok": true,
+   "gas": 1295,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 2,
+   "rep": 1,
+   "ok": true,
+   "gas": 455,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 2,
+   "rep": 2,
+   "ok": true,
+   "gas": 1343,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 4,
+   "rep": 0,
+   "ok": true,
+   "gas": 1362,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 4,
+   "rep": 1,
+   "ok": true,
+   "gas": 1355,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 4,
+   "rep": 2,
+   "ok": true,
+   "gas": 1376,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 8,
+   "rep": 0,
+   "ok": true,
+   "gas": 1393,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 8,
+   "rep": 1,
+   "ok": true,
+   "gas": 1445,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 8,
+   "rep": 2,
+   "ok": true,
+   "gas": 1437,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 16,
+   "rep": 0,
+   "ok": true,
+   "gas": 1475,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 16,
+   "rep": 1,
+   "ok": true,
+   "gas": 740,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 16,
+   "rep": 2,
+   "ok": true,
+   "gas": 1528,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 32,
+   "rep": 0,
+   "ok": true,
+   "gas": 1696,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 32,
+   "rep": 1,
+   "ok": true,
+   "gas": 1756,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 32,
+   "rep": 2,
+   "ok": true,
+   "gas": 1775,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 64,
+   "rep": 0,
+   "ok": true,
+   "gas": 2332,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 64,
+   "rep": 1,
+   "ok": true,
+   "gas": 2301,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 64,
+   "rep": 2,
+   "ok": true,
+   "gas": 2354,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 128,
+   "rep": 0,
+   "ok": true,
+   "gas": 3394,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 128,
+   "rep": 1,
+   "ok": true,
+   "gas": 3171,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 128,
+   "rep": 2,
+   "ok": true,
+   "gas": 3355,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 256,
+   "rep": 0,
+   "ok": true,
+   "gas": 5420,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 256,
+   "rep": 1,
+   "ok": true,
+   "gas": 5032,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "sequential",
+   "n": 256,
+   "rep": 2,
+   "ok": true,
+   "gas": 5807,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 1,
+   "rep": 0,
+   "ok": true,
+   "gas": 1201,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 1,
+   "rep": 1,
+   "ok": true,
+   "gas": 1201,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 1,
+   "rep": 2,
+   "ok": true,
+   "gas": 496,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 2,
+   "rep": 0,
+   "ok": true,
+   "gas": 1386,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 2,
+   "rep": 1,
+   "ok": true,
+   "gas": 1397,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 2,
+   "rep": 2,
+   "ok": true,
+   "gas": 1344,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 4,
+   "rep": 0,
+   "ok": true,
+   "gas": 1975,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 4,
+   "rep": 1,
+   "ok": true,
+   "gas": 2035,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 4,
+   "rep": 2,
+   "ok": true,
+   "gas": 2260,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 8,
+   "rep": 0,
+   "ok": true,
+   "gas": 3652,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 8,
+   "rep": 1,
+   "ok": true,
+   "gas": 3972,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 8,
+   "rep": 2,
+   "ok": true,
+   "gas": 2279,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 16,
+   "rep": 0,
+   "ok": true,
+   "gas": 5716,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 16,
+   "rep": 1,
+   "ok": true,
+   "gas": 5481,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 16,
+   "rep": 2,
+   "ok": true,
+   "gas": 6538,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 32,
+   "rep": 0,
+   "ok": true,
+   "gas": 8940,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 32,
+   "rep": 1,
+   "ok": true,
+   "gas": 9213,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 32,
+   "rep": 2,
+   "ok": true,
+   "gas": 10119,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 64,
+   "rep": 0,
+   "ok": true,
+   "gas": 15478,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 64,
+   "rep": 1,
+   "ok": true,
+   "gas": 15349,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 64,
+   "rep": 2,
+   "ok": true,
+   "gas": 15220,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 128,
+   "rep": 0,
+   "ok": true,
+   "gas": 20428,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 128,
+   "rep": 1,
+   "ok": true,
+   "gas": 22676,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 128,
+   "rep": 2,
+   "ok": true,
+   "gas": 20451,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 256,
+   "rep": 0,
+   "ok": true,
+   "gas": 25647,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 256,
+   "rep": 1,
+   "ok": true,
+   "gas": 25697,
+   "vm": "Executed successfully"
+  },
+  {
+   "layout": "random",
+   "n": 256,
+   "rep": 2,
+   "ok": true,
+   "gas": 25643,
+   "vm": "Executed successfully"
+  }
+ ]
+}

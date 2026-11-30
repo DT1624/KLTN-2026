@@ -1,0 +1,839 @@
+{
+ "at": "2026-11-26T17:12:21.035Z",
+ "node": "v24.15.0",
+ "A": {
+  "pbkdf2_600k": {
+   "n": 10,
+   "p50": 85.13375399999995,
+   "p95": 90.70437099999998,
+   "min": 79.87663900000007,
+   "max": 90.70437099999998
+  },
+  "ed25519_sign": {
+   "n": 300,
+   "p50": 0.3804649999999583,
+   "p95": 0.6451449999999568,
+   "min": 0.32938899999999194,
+   "max": 2.0311360000000604
+  },
+  "ed25519_verify": {
+   "n": 300,
+   "p50": 1.4395099999999275,
+   "p95": 1.7619079999999485,
+   "min": 1.3223199999999906,
+   "max": 2.4882279999999355
+  },
+  "sha3_canonical": {
+   "n": 300,
+   "p50": 0.07912500000020373,
+   "p95": 0.14351800000008552,
+   "min": 0.07452199999988807,
+   "max": 0.1770769999998265
+  },
+  "envelope_seal": {
+   "n": 200,
+   "p50": 4.538414999999986,
+   "p95": 5.379914999999983,
+   "min": 4.140077999999903,
+   "max": 6.549549999999954
+  },
+  "envelope_open": {
+   "n": 200,
+   "p50": 2.128291999999874,
+   "p95": 2.602067000000261,
+   "min": 1.8658940000000257,
+   "max": 4.2662600000003295
+  },
+  "envelope_bytes": 2388,
+  "vc_bytes": 1321,
+  "vault_put": {
+   "n": 100,
+   "p50": 2.4745960000000196,
+   "p95": 2.910511999999926,
+   "min": 2.2130160000001524,
+   "max": 3.4209470000000692
+  },
+  "vault_get": {
+   "n": 200,
+   "p50": 0.12649499999997715,
+   "p95": 0.18338200000016514,
+   "min": 0.10255400000005466,
+   "max": 0.5799630000001343
+  },
+  "share_encrypt": {
+   "n": 200,
+   "p50": 0.15604399999983798,
+   "p95": 0.22660299999961353,
+   "min": 0.1317549999998846,
+   "max": 0.5096410000001015
+  },
+  "share_decrypt": {
+   "n": 200,
+   "p50": 0.09554000000025553,
+   "p95": 0.17051800000035655,
+   "min": 0.08581199999980527,
+   "max": 0.28807199999982913
+  }
+ },
+ "M": [
+  {
+   "n": 1,
+   "buildMs": {
+    "n": 50,
+    "p50": 0.0012279999996280822,
+    "p95": 0.004781000000093627,
+    "min": 0.001081999999769323,
+    "max": 0.02729700000008961
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.0019749999996747647,
+    "p95": 0.0030550000001312583,
+    "min": 0.001694000000043161,
+    "max": 0.041415000000142754
+   },
+   "proofLen": 0,
+   "proofBytes": 0
+  },
+  {
+   "n": 2,
+   "buildMs": {
+    "n": 50,
+    "p50": 0.01192300000002433,
+    "p95": 0.01601699999991979,
+    "min": 0.011555999999927735,
+    "max": 0.029015000000072177
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.011767999999847234,
+    "p95": 0.0270900000000438,
+    "min": 0.010968999999931839,
+    "max": 0.06046599999990576
+   },
+   "proofLen": 1,
+   "proofBytes": 32
+  },
+  {
+   "n": 4,
+   "buildMs": {
+    "n": 50,
+    "p50": 0.03366500000038286,
+    "p95": 0.13606800000025032,
+    "min": 0.03198099999963233,
+    "max": 0.6648279999999431
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.021146000000044296,
+    "p95": 0.034931000000142376,
+    "min": 0.01999000000023443,
+    "max": 0.10910699999976714
+   },
+   "proofLen": 2,
+   "proofBytes": 64
+  },
+  {
+   "n": 8,
+   "buildMs": {
+    "n": 50,
+    "p50": 0.07360799999969458,
+    "p95": 0.1064539999997578,
+    "min": 0.07179099999984828,
+    "max": 0.12947100000019418
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.029270999999880587,
+    "p95": 0.04862599999978556,
+    "min": 0.028405000000020664,
+    "max": 0.09419499999967229
+   },
+   "proofLen": 3,
+   "proofBytes": 96
+  },
+  {
+   "n": 16,
+   "buildMs": {
+    "n": 50,
+    "p50": 0.1680810000002566,
+    "p95": 0.25630699999965145,
+    "min": 0.14922399999977642,
+    "max": 1.0541450000000623
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.03858100000024933,
+    "p95": 0.054271999999855325,
+    "min": 0.03669100000024628,
+    "max": 0.07966899999973975
+   },
+   "proofLen": 4,
+   "proofBytes": 128
+  },
+  {
+   "n": 32,
+   "buildMs": {
+    "n": 50,
+    "p50": 0.3255819999999403,
+    "p95": 0.44570199999998295,
+    "min": 0.3146489999999176,
+    "max": 0.9503199999999197
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.050169999999980064,
+    "p95": 0.0803409999998621,
+    "min": 0.04757100000006176,
+    "max": 0.3169880000000376
+   },
+   "proofLen": 5,
+   "proofBytes": 160
+  },
+  {
+   "n": 64,
+   "buildMs": {
+    "n": 50,
+    "p50": 0.6814739999999802,
+    "p95": 0.9083490000002712,
+    "min": 0.6444910000000164,
+    "max": 1.5819219999998495
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.054971000000023196,
+    "p95": 0.06882399999994959,
+    "min": 0.053175000000010186,
+    "max": 0.5307819999998173
+   },
+   "proofLen": 6,
+   "proofBytes": 192
+  },
+  {
+   "n": 128,
+   "buildMs": {
+    "n": 50,
+    "p50": 1.3619340000000193,
+    "p95": 1.843927999999778,
+    "min": 1.30824500000017,
+    "max": 2.1732959999999366
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.06421099999988655,
+    "p95": 0.08150999999998021,
+    "min": 0.059114000000136,
+    "max": 0.39310900000009497
+   },
+   "proofLen": 7,
+   "proofBytes": 224
+  },
+  {
+   "n": 256,
+   "buildMs": {
+    "n": 50,
+    "p50": 3.1364149999999427,
+    "p95": 4.792790999999852,
+    "min": 2.6815800000003946,
+    "max": 6.363800000000083
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.07268700000031458,
+    "p95": 0.09840400000030058,
+    "min": 0.06895299999996496,
+    "max": 0.15247499999986758
+   },
+   "proofLen": 8,
+   "proofBytes": 256
+  },
+  {
+   "n": 1024,
+   "buildMs": {
+    "n": 10,
+    "p50": 11.37087100000008,
+    "p95": 13.841546999999991,
+    "min": 11.060203000000001,
+    "max": 13.841546999999991
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.09205399999973451,
+    "p95": 0.11574599999994462,
+    "min": 0.08805600000005143,
+    "max": 0.23314699999991717
+   },
+   "proofLen": 10,
+   "proofBytes": 320
+  },
+  {
+   "n": 4096,
+   "buildMs": {
+    "n": 10,
+    "p50": 49.770707000000584,
+    "p95": 59.146395000000666,
+    "min": 45.98876999999993,
+    "max": 59.146395000000666
+   },
+   "verifyMs": {
+    "n": 200,
+    "p50": 0.1078189999998358,
+    "p95": 0.1446960000002946,
+    "min": 0.10465899999962858,
+    "max": 0.38830400000006193
+   },
+   "proofLen": 12,
+   "proofBytes": 384
+  }
+ ],
+ "V": [
+  {
+   "k": 1,
+   "cpuMs": {
+    "n": 30,
+    "p50": 3.2944300000008298,
+    "p95": 4.349659999999858,
+    "min": 3.0433860000002824,
+    "max": 6.749713000000156
+   },
+   "viewCalls": 5,
+   "wallMsAtViewLatency": 1256.1985010000008,
+   "viewLatencyMs": 250,
+   "checks": 21,
+   "ok": true
+  },
+  {
+   "k": 2,
+   "cpuMs": {
+    "n": 30,
+    "p50": 4.753067999999985,
+    "p95": 5.423275000000103,
+    "min": 4.56066600000031,
+    "max": 5.4244199999993725
+   },
+   "viewCalls": 6,
+   "wallMsAtViewLatency": 1508.3245369999995,
+   "viewLatencyMs": 250,
+   "checks": 37,
+   "ok": true
+  },
+  {
+   "k": 4,
+   "cpuMs": {
+    "n": 30,
+    "p50": 8.454628000000412,
+    "p95": 9.198835999999574,
+    "min": 8.107942999999977,
+    "max": 9.346982000000025
+   },
+   "viewCalls": 8,
+   "wallMsAtViewLatency": 2013.24971,
+   "viewLatencyMs": 250,
+   "checks": 69,
+   "ok": true
+  },
+  {
+   "k": 8,
+   "cpuMs": {
+    "n": 30,
+    "p50": 14.911878999999317,
+    "p95": 16.462569999999687,
+    "min": 13.898368000000119,
+    "max": 17.308908999999403
+   },
+   "viewCalls": 12,
+   "wallMsAtViewLatency": 3021.714906000001,
+   "viewLatencyMs": 250,
+   "checks": 133,
+   "ok": true
+  },
+  {
+   "k": 16,
+   "cpuMs": {
+    "n": 30,
+    "p50": 29.97794900000008,
+    "p95": 31.954741999999897,
+    "min": 27.757298000000446,
+    "max": 33.02136000000064
+   },
+   "viewCalls": 20,
+   "wallMsAtViewLatency": 5042.051749,
+   "viewLatencyMs": 250,
+   "checks": 261,
+   "ok": true
+  },
+  {
+   "k": 20,
+   "cpuMs": {
+    "n": 30,
+    "p50": 36.45209799999793,
+    "p95": 43.37104099999851,
+    "min": 33.60241499999756,
+    "max": 49.53930399999808
+   },
+   "viewCalls": 24,
+   "wallMsAtViewLatency": 6050.286709,
+   "viewLatencyMs": 250,
+   "checks": 325,
+   "ok": true
+  }
+ ],
+ "H": [
+  {
+   "id": "T0",
+   "label": "Không sửa (đối chứng)",
+   "expect": "valid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {},
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T1",
+   "label": "Sửa một trường, không ký lại",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "integrity": 30,
+    "issuer": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T2",
+   "label": "Người giữ sửa một trường rồi ký lại bản trình bày",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "integrity": 30,
+    "issuer": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T3",
+   "label": "Ghép văn bằng của người khác vào bản trình bày",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "integrity": 30,
+    "issuer": 30,
+    "validity": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T4",
+   "label": "Chữ ký người giữ bằng khoá khác",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "integrity": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T5",
+   "label": "Mạo danh đơn vị cấp (tự ký, tự dựng gốc)",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "issuer": 30,
+    "validity": 30
+   },
+   "advisoryFlag": 30
+  },
+  {
+   "id": "T6",
+   "label": "Bằng chứng Merkle giả",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "integrity": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T7",
+   "label": "Gốc Merkle chưa từng neo",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "issuer": 30,
+    "validity": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T8",
+   "label": "Văn bằng đã bị thu hồi",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "validity": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T9",
+   "label": "Văn bằng đang bị tạm ngưng",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "validity": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T10",
+   "label": "Cả lô bị thu hồi (lộ khoá đơn vị cấp)",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "validity": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T11",
+   "label": "Văn bằng đã hết hạn",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "validity": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T12",
+   "label": "DID người giữ đã bị khoá",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "validity": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T13",
+   "label": "Chỉ số trạng thái trong bằng chứng lệch văn bằng",
+   "expect": "invalid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {
+    "validity": 30
+   },
+   "advisoryFlag": 0
+  },
+  {
+   "id": "T14",
+   "label": "Đơn vị cấp bị tạm ngưng sau khi cấp",
+   "expect": "valid",
+   "reps": 30,
+   "correct": 30,
+   "groups": {},
+   "advisoryFlag": 30
+  }
+ ],
+ "B": {
+  "space": 17644,
+  "cases": [
+   {
+    "model": "v1: băm từng văn bằng trên chuỗi",
+    "found": {
+     "c": "Gioi",
+     "y": 2026,
+     "g": "3.27"
+    },
+    "tries": 7145,
+    "ms": 639.2636349999993
+   },
+   {
+    "model": "v2: gốc Merkle lô 1",
+    "n": 1,
+    "found": {
+     "c": "Gioi",
+     "y": 2026,
+     "g": "3.27"
+    },
+    "tries": 7145,
+    "ms": 698.0829809999996
+   },
+   {
+    "model": "v2: gốc Merkle lô 2",
+    "n": 2,
+    "found": null,
+    "tries": 17644,
+    "ms": 1746.8872640000009
+   },
+   {
+    "model": "v2: gốc Merkle lô 16",
+    "n": 16,
+    "found": null,
+    "tries": 17644,
+    "ms": 1702.2071959999957
+   },
+   {
+    "model": "v2: gốc Merkle lô 256",
+    "n": 256,
+    "found": null,
+    "tries": 17644,
+    "ms": 1754.3137869999991
+   }
+  ]
+ },
+ "S": [
+  {
+   "used": 1000,
+   "rate": 0,
+   "layout": "sequential",
+   "revoked": 0,
+   "gzipBytes": 51,
+   "encodedChars": 69
+  },
+  {
+   "used": 1000,
+   "rate": 0,
+   "layout": "random",
+   "revoked": 0,
+   "gzipBytes": 51,
+   "encodedChars": 69
+  },
+  {
+   "used": 1000,
+   "rate": 0.001,
+   "layout": "sequential",
+   "revoked": 1,
+   "gzipBytes": 55,
+   "encodedChars": 75
+  },
+  {
+   "used": 1000,
+   "rate": 0.001,
+   "layout": "random",
+   "revoked": 1,
+   "gzipBytes": 56,
+   "encodedChars": 76
+  },
+  {
+   "used": 1000,
+   "rate": 0.01,
+   "layout": "sequential",
+   "revoked": 10,
+   "gzipBytes": 77,
+   "encodedChars": 104
+  },
+  {
+   "used": 1000,
+   "rate": 0.01,
+   "layout": "random",
+   "revoked": 10,
+   "gzipBytes": 89,
+   "encodedChars": 120
+  },
+  {
+   "used": 1000,
+   "rate": 0.05,
+   "layout": "sequential",
+   "revoked": 50,
+   "gzipBytes": 115,
+   "encodedChars": 155
+  },
+  {
+   "used": 1000,
+   "rate": 0.05,
+   "layout": "random",
+   "revoked": 50,
+   "gzipBytes": 190,
+   "encodedChars": 255
+  },
+  {
+   "used": 1000,
+   "rate": 0.1,
+   "layout": "sequential",
+   "revoked": 100,
+   "gzipBytes": 149,
+   "encodedChars": 200
+  },
+  {
+   "used": 1000,
+   "rate": 0.1,
+   "layout": "random",
+   "revoked": 100,
+   "gzipBytes": 272,
+   "encodedChars": 364
+  },
+  {
+   "used": 10000,
+   "rate": 0,
+   "layout": "sequential",
+   "revoked": 0,
+   "gzipBytes": 51,
+   "encodedChars": 69
+  },
+  {
+   "used": 10000,
+   "rate": 0,
+   "layout": "random",
+   "revoked": 0,
+   "gzipBytes": 51,
+   "encodedChars": 69
+  },
+  {
+   "used": 10000,
+   "rate": 0.001,
+   "layout": "sequential",
+   "revoked": 10,
+   "gzipBytes": 85,
+   "encodedChars": 115
+  },
+  {
+   "used": 10000,
+   "rate": 0.001,
+   "layout": "random",
+   "revoked": 10,
+   "gzipBytes": 92,
+   "encodedChars": 124
+  },
+  {
+   "used": 10000,
+   "rate": 0.01,
+   "layout": "sequential",
+   "revoked": 100,
+   "gzipBytes": 235,
+   "encodedChars": 315
+  },
+  {
+   "used": 10000,
+   "rate": 0.01,
+   "layout": "random",
+   "revoked": 100,
+   "gzipBytes": 281,
+   "encodedChars": 376
+  },
+  {
+   "used": 10000,
+   "rate": 0.05,
+   "layout": "sequential",
+   "revoked": 500,
+   "gzipBytes": 567,
+   "encodedChars": 757
+  },
+  {
+   "used": 10000,
+   "rate": 0.05,
+   "layout": "random",
+   "revoked": 500,
+   "gzipBytes": 862,
+   "encodedChars": 1151
+  },
+  {
+   "used": 10000,
+   "rate": 0.1,
+   "layout": "sequential",
+   "revoked": 1000,
+   "gzipBytes": 788,
+   "encodedChars": 1052
+  },
+  {
+   "used": 10000,
+   "rate": 0.1,
+   "layout": "random",
+   "revoked": 1000,
+   "gzipBytes": 1473,
+   "encodedChars": 1965
+  },
+  {
+   "used": 50000,
+   "rate": 0,
+   "layout": "sequential",
+   "revoked": 0,
+   "gzipBytes": 51,
+   "encodedChars": 69
+  },
+  {
+   "used": 50000,
+   "rate": 0,
+   "layout": "random",
+   "revoked": 0,
+   "gzipBytes": 51,
+   "encodedChars": 69
+  },
+  {
+   "used": 50000,
+   "rate": 0.001,
+   "layout": "sequential",
+   "revoked": 50,
+   "gzipBytes": 184,
+   "encodedChars": 247
+  },
+  {
+   "used": 50000,
+   "rate": 0.001,
+   "layout": "random",
+   "revoked": 50,
+   "gzipBytes": 185,
+   "encodedChars": 248
+  },
+  {
+   "used": 50000,
+   "rate": 0.01,
+   "layout": "sequential",
+   "revoked": 500,
+   "gzipBytes": 795,
+   "encodedChars": 1061
+  },
+  {
+   "used": 50000,
+   "rate": 0.01,
+   "layout": "random",
+   "revoked": 500,
+   "gzipBytes": 882,
+   "encodedChars": 1177
+  },
+  {
+   "used": 50000,
+   "rate": 0.05,
+   "layout": "sequential",
+   "revoked": 2500,
+   "gzipBytes": 2377,
+   "encodedChars": 3171
+  },
+  {
+   "used": 50000,
+   "rate": 0.05,
+   "layout": "random",
+   "revoked": 2500,
+   "gzipBytes": 2999,
+   "encodedChars": 4000
+  },
+  {
+   "used": 50000,
+   "rate": 0.1,
+   "layout": "sequential",
+   "revoked": 5000,
+   "gzipBytes": 3476,
+   "encodedChars": 4636
+  },
+  {
+   "used": 50000,
+   "rate": 0.1,
+   "layout": "random",
+   "revoked": 5000,
+   "gzipBytes": 4860,
+   "encodedChars": 6481
+  }
+ ]
+}

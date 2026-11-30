@@ -1,6 +1,6 @@
 % SINH TỰ ĐỘNG bởi vnu-trust/scripts/eval/plot.mjs — đừng sửa tay.
 % Nguồn: .bench/eval/isolation.json
-\begin{table}[H]
+\begin{table}[!htbp]
 \centering
 \caption{Kết quả đo lặp lại 10 lượt, mỗi lượt 1000 yêu cầu ở 8 yêu cầu đồng thời}
 \label{tab:v2-isolation}
@@ -9,7 +9,7 @@
 \begin{tabular}{|l|r|r|r|r|r|r|}
 \hline
 & \multicolumn{3}{c|}{\textbf{Dùng chung CPU}} & \multicolumn{3}{c|}{\textbf{Ghim CPU}} \\ \cline{2-7}
-\textbf{Cấu hình} & \textbf{p95 (ms)} & \textbf{CV (\%)} & \textbf{yc/s} & \textbf{p95 (ms)} & \textbf{CV (\%)} & \textbf{yc/s} \\ \hline
+\rowcolor{dauBang}\textbf{Cấu hình} & \textbf{p95 (ms)} & \textbf{CV (\%)} & \textbf{yc/s} & \textbf{p95 (ms)} & \textbf{CV (\%)} & \textbf{yc/s} \\ \hline
 TS /did/resolve & 4{,}42 & 45{,}0 & 3275 & 6{,}74 & 41{,}9 & 2597 \\ \hline
 TS /auth/me & 7{,}27 & 19{,}0 & 1602 & 8{,}91 & 29{,}3 & 1429 \\ \hline
 TS xác minh $k{=}1$ & 16{,}52 & 25{,}3 & 792 & 17{,}36 & 12{,}7 & 671 \\ \hline

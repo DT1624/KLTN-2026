@@ -1,0 +1,20 @@
+% Hình 3.2 — Kiến trúc bốn lớp, phụ thuộc một chiều. Thay cho images/layered_architecture.png.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm,
+    lop/.style={draw=black!65, rounded corners=2pt, minimum width=4.4cm, minimum height=11mm, align=center, font=\small\bfseries},
+    mota/.style={font=\footnotesize, align=left, anchor=west, text width=8.2cm}]
+  \node[lop, fill=blue!10]   (l4) at (0,4.2) {Lớp 4: Quản trị};
+  \node[lop, fill=red!7]     (l3) at (0,2.8) {Lớp 3: Tương tác};
+  \node[lop, fill=green!8]   (l2) at (0,1.4) {Lớp 2: Chứng thực};
+  \node[lop, fill=yellow!14] (l1) at (0,0)   {Lớp 1: Định danh};
+  \foreach \a/\b in {l1/l2, l2/l3, l3/l4} \draw[-{Stealth[length=2mm]}, black!55] (\a.north) -- (\b.south);
+  \node[mota] at (2.6,4.2) {Sổ thẩm quyền: phạm vi, thời hạn, uỷ quyền, thu hồi bên phát hành; trả lời câu hỏi ``bên này có thẩm quyền không''};
+  \node[mota] at (2.6,2.8) {Bản trình bày, liên kết chia sẻ, quy trình xác minh bảy bước};
+  \node[mota] at (2.6,1.4) {Cấp, lưu, đình chỉ, thu hồi, cấp lại chứng thực; phong bì mã hoá trên IPFS; ví của chủ thể};
+  \node[mota] at (2.6,0)   {DID \texttt{did:vnu}, DID Document trên IPFS, giá trị băm neo trên chuỗi, xoay khoá có phiên bản};
+  \node[font=\footnotesize\itshape, rotate=90, anchor=south] at (-2.55,2.1) {lớp trên phụ thuộc lớp dưới};
+\end{tikzpicture}
+\caption{Kiến trúc phân lớp của hệ thống; mũi tên chỉ chiều phụ thuộc}
+\label{fig:v2-layered}
+\end{figure}

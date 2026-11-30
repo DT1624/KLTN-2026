@@ -1,0 +1,33 @@
+% Hình 4.1 — Khởi tạo ví. Thay cho images/khoi-tao-vi.png (ảnh cũ ghi "Aptos Account").
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=0.97cm, y=1cm, o/.style={khoi=white, text width=2.25cm, font=\footnotesize, minimum height=12mm}]
+  % hàng 1: dẫn xuất khoá
+  \node[o] (r)  at (0,0)     {Nguồn ngẫu nhiên của trình duyệt, 128 bit};
+  \node[o, fill=yellow!14] (m)  at (3.05,0)  {Cụm 12 từ BIP-39, hiện một lần để chép};
+  \node[o] (sd) at (6.1,0)   {Hạt giống 64 byte};
+  \node[o] (sl) at (9.15,0)  {SLIP-0010, đường dẫn\\\texttt{m/44'/637'/}\\\texttt{0'/0'/0'}};
+  \node[o, fill=red!8] (k)  at (12.2,0)  {Khoá riêng Ed25519, 32 byte};
+  \foreach \a/\b in {r/m, m/sd, sd/sl, sl/k} \draw[goi] (\a) -- (\b);
+
+  % hàng 2: định danh công khai
+  \node[o] (pk) at (12.2,-2.0) {Khoá công khai};
+  \node[o] (ad) at (9.15,-2.0) {Địa chỉ $=$ SHA3-256(khoá công khai $\Vert$ \texttt{0x00})};
+  \node[o] (dd) at (6.1,-2.0)  {\texttt{did:vnu:<loại>: <địa chỉ>}};
+  \node[o, text width=4.0cm, fill=orange!8] (pub) at (1.7,-2.0) {Bản ghi công khai gửi tầng dịch vụ: địa chỉ, khoá công khai, DID, vai trò};
+  \draw[goi] (k) -- (pk);
+  \foreach \a/\b in {pk/ad, ad/dd, dd/pub} \draw[goi] (\a) -- (\b);
+
+  % hàng 3: mã hoá khoá riêng
+  \node[o, fill=yellow!14] (pw) at (0,-4.1)   {Mật khẩu ($\ge 10$ ký tự) và muối 16 byte};
+  \node[o] (kd) at (3.05,-4.1)  {PBKDF2-SHA256, 600.000 vòng};
+  \node[o] (ka) at (6.1,-4.1)   {Khoá AES-256};
+  \node[o] (ae) at (9.15,-4.1)  {AES-256-GCM, iv 12 byte};
+  \node[o, fill=gray!12] (db) at (12.2,-4.1) {IndexedDB: bản mã, muối, iv, khoá công khai, DID};
+  \foreach \a/\b in {pw/kd, kd/ka, ka/ae, ae/db} \draw[goi] (\a) -- (\b);
+  \draw[goi] (k.east) -- ++(0.35,0) |- ($(ae.north)+(0,0.55)$) -- (ae.north);
+  \node[nhan, anchor=south] at (10.7,-3.0) {khoá riêng (bản rõ)};
+\end{tikzpicture}
+\caption{Các bước sinh khoá và lưu trữ khi khởi tạo ví; khoá riêng ở dạng rõ chỉ tồn tại trong bộ nhớ của thẻ trình duyệt}
+\label{fig:v2-wallet}
+\end{figure}

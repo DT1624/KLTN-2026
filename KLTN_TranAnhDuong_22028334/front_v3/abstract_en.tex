@@ -1,0 +1,13 @@
+% Abstract in English (v3)
+\mychapter{ABSTRACT}
+
+{\fsize{12}
+\textbf{Abstract:} Verifying a university degree still means asking the institution that issued it: requests take weeks, fees are charged per credential, and only about 20\% of employers actually check qualifications with the issuer. Approaches based on digital signatures and blockchains let a verifier check that a credential has not been altered, but they cannot tell whether the signing organisation was authorised to issue that type of credential, and they often write who received which credential onto a public ledger.
+
+The thesis proposes VNU-Trust, a system for multi-institution higher education with Vietnam National University, Hanoi as a case study, built on W3C Decentralized Identifiers and Verifiable Credentials on the Movement testnet. It makes three contributions. First, a trust governance framework in which issuance scope, validity periods, constrained multi-level delegation and revocation rules are enforced by smart contracts, so that the authority of each issuer becomes public, queryable data. Second, batch anchoring with Merkle trees and a W3C-style status bitstring, so that the ledger stores neither recipients nor per-credential hashes. Third, an architecture that keeps the intermediary service off the trust path: content is end-to-end encrypted, delivered through a blind mailbox, kept in an encrypted wallet vault, and verified by the verifier's own browser.
+
+The evaluation shows that all 303 contract tests pass, 197 of which construct a violation, and 42/42 mutants of the safeguards are killed; 9,000 tampering variants across 15 classes all receive the designed verdict for the right reason; with a public per-credential hash an attacker who knows the template recovers class, year and grade in under one second, whereas against a Merkle root of two or more credentials the attack fails in every run; anchoring a batch of 256 costs about 100 gas per credential instead of over 1,000; unlocking the wallet takes about 83\,ms; the Go service keeps p95 below 130\,ms up to 64 concurrent requests with no errors in 490,000 requests. The experiments also expose two weaknesses: single-credential batches still leak their hash, and reading status bits one by one forfeits herd privacy. Usability with real users has not been evaluated.
+
+\vspace{0.5cm}
+\textit{\textbf{Keywords:}} \textit{Digital Credentials, Decentralized Identity, Trust Governance, Merkle Tree, Smart Contract.}
+}

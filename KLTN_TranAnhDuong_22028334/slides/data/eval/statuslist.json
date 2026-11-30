@@ -1,0 +1,189 @@
+{
+  "meta": {
+    "at": "2026-11-11T05:09:29.781Z",
+    "seeds": 10,
+    "gzipLevel": 9
+  },
+  "data": [
+    {
+      "size": 131072,
+      "rate": 0,
+      "revoked": 0,
+      "gzipMedian": 51,
+      "gzipMin": 51,
+      "gzipMax": 51,
+      "entropyBytes": 0,
+      "rawBytes": 16384
+    },
+    {
+      "size": 131072,
+      "rate": 0.0001,
+      "revoked": 13,
+      "gzipMedian": 100,
+      "gzipMin": 94,
+      "gzipMax": 104,
+      "entropyBytes": 24,
+      "rawBytes": 16384
+    },
+    {
+      "size": 131072,
+      "rate": 0.0005,
+      "revoked": 66,
+      "gzipMedian": 221,
+      "gzipMin": 210,
+      "gzipMax": 228,
+      "entropyBytes": 102,
+      "rawBytes": 16384
+    },
+    {
+      "size": 131072,
+      "rate": 0.001,
+      "revoked": 131,
+      "gzipMedian": 341,
+      "gzipMin": 331,
+      "gzipMax": 352,
+      "entropyBytes": 187,
+      "rawBytes": 16384
+    },
+    {
+      "size": 131072,
+      "rate": 0.005,
+      "revoked": 655,
+      "gzipMedian": 1093,
+      "gzipMin": 1086,
+      "gzipMax": 1116,
+      "entropyBytes": 743,
+      "rawBytes": 16384
+    },
+    {
+      "size": 131072,
+      "rate": 0.01,
+      "revoked": 1311,
+      "gzipMedian": 1882,
+      "gzipMin": 1874,
+      "gzipMax": 1896,
+      "entropyBytes": 1324,
+      "rawBytes": 16384
+    },
+    {
+      "size": 131072,
+      "rate": 0.02,
+      "revoked": 2621,
+      "gzipMedian": 3181,
+      "gzipMin": 3155,
+      "gzipMax": 3201,
+      "entropyBytes": 2317,
+      "rawBytes": 16384
+    },
+    {
+      "size": 131072,
+      "rate": 0.05,
+      "revoked": 6554,
+      "gzipMedian": 6011,
+      "gzipMin": 5980,
+      "gzipMax": 6029,
+      "entropyBytes": 4692,
+      "rawBytes": 16384
+    },
+    {
+      "size": 131072,
+      "rate": 0.1,
+      "revoked": 13107,
+      "gzipMedian": 9040,
+      "gzipMin": 9024,
+      "gzipMax": 9067,
+      "entropyBytes": 7683,
+      "rawBytes": 16384
+    },
+    {
+      "size": 1048576,
+      "rate": 0,
+      "revoked": 0,
+      "gzipMedian": 161,
+      "gzipMin": 161,
+      "gzipMax": 161,
+      "entropyBytes": 0,
+      "rawBytes": 131072
+    },
+    {
+      "size": 1048576,
+      "rate": 0.0001,
+      "revoked": 105,
+      "gzipMedian": 465,
+      "gzipMin": 458,
+      "gzipMax": 474,
+      "entropyBytes": 193,
+      "rawBytes": 131072
+    },
+    {
+      "size": 1048576,
+      "rate": 0.0005,
+      "revoked": 524,
+      "gzipMedian": 1360,
+      "gzipMin": 1333,
+      "gzipMax": 1379,
+      "entropyBytes": 813,
+      "rawBytes": 131072
+    },
+    {
+      "size": 1048576,
+      "rate": 0.001,
+      "revoked": 1049,
+      "gzipMedian": 2338,
+      "gzipMin": 2323,
+      "gzipMax": 2368,
+      "entropyBytes": 1495,
+      "rawBytes": 131072
+    },
+    {
+      "size": 1048576,
+      "rate": 0.005,
+      "revoked": 5243,
+      "gzipMedian": 8387,
+      "gzipMin": 8345,
+      "gzipMax": 8402,
+      "entropyBytes": 5952,
+      "rawBytes": 131072
+    },
+    {
+      "size": 1048576,
+      "rate": 0.01,
+      "revoked": 10486,
+      "gzipMedian": 14567,
+      "gzipMin": 14541,
+      "gzipMax": 14623,
+      "entropyBytes": 10589,
+      "rawBytes": 131072
+    },
+    {
+      "size": 1048576,
+      "rate": 0.02,
+      "revoked": 20972,
+      "gzipMedian": 24511,
+      "gzipMin": 24458,
+      "gzipMax": 24554,
+      "entropyBytes": 18539,
+      "rawBytes": 131072
+    },
+    {
+      "size": 1048576,
+      "rate": 0.05,
+      "revoked": 52429,
+      "gzipMedian": 46582,
+      "gzipMin": 46536,
+      "gzipMax": 46647,
+      "entropyBytes": 37538,
+      "rawBytes": 131072
+    },
+    {
+      "size": 1048576,
+      "rate": 0.1,
+      "revoked": 104858,
+      "gzipMedian": 71344,
+      "gzipMin": 71301,
+      "gzipMax": 71416,
+      "entropyBytes": 61472,
+      "rawBytes": 131072
+    }
+  ]
+}

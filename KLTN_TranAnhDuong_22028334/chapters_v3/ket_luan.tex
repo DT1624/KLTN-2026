@@ -1,0 +1,61 @@
+% Chương 5: Kết luận và hướng phát triển (bản v3)
+\chapter{KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN}
+\label{chap:ket-luan}
+
+Khoá luận xuất phát từ nhận định rằng vấn đề của văn bằng hiện nay nằm ở chi phí của một lần kiểm chứng quá cao, đến mức xác minh trở thành ngoại lệ, hơn là ở việc thiếu công cụ phát hiện văn bằng giả; và rằng các hệ thống dựa trên chữ ký số đã giải quyết câu hỏi ``văn bằng có bị sửa không'' nhưng bỏ ngỏ câu hỏi ``đơn vị ký có thẩm quyền không''. Từ đó, khoá luận đề xuất và hiện thực hoá hệ thống VNU-Trust, đánh giá trên mạng thử nghiệm Movement.
+
+\section{Kết quả đạt được}
+\label{sec:kl-ket-qua}
+
+\textbf{Một kiến trúc trong đó không thành phần trung gian nào nằm trên đường tin cậy.} Hệ thống tách thành ba lớp theo câu hỏi ``nếu thành phần này bị chiếm thì kẻ tấn công làm được gì''. Chuỗi chỉ giữ gốc Merkle của từng lô và các bit trạng thái; dịch vụ chỉ giữ bản mã tạm thời theo thẻ mù; khoá và bản rõ chỉ nằm trên thiết bị. Bên xác minh tự kết luận trong trình duyệt với nút đầy đủ, nên dịch vụ bị chiếm không làm được văn bằng giả thành hợp lệ, không đọc được nội dung và không biết ai nhận văn bằng nào. Ma trận \HTOTAL{} biến thể giả mạo thuộc 15 lớp cho kết luận đúng ở mọi biến thể, và mỗi lớp bị từ chối đúng nhóm nguyên nhân; hai lớp khó nhất, người học tự sửa rồi ký lại và mạo danh đơn vị cấp bằng khoá tự sinh, lần lượt chỉ bị bắt ở phép đối chiếu với gốc Merkle và ở phép hỏi chuỗi gốc do ai neo. Mục tiêu thứ nhất được đáp ứng.
+
+\textbf{Một khung quản trị niềm tin được viết thành mã thi hành.} Phạm vi cấp phát biểu diễn bằng mặt nạ bit, thời hạn uỷ quyền, uỷ quyền nhiều cấp với ba ràng buộc (phạm vi là tập con, hạn không vượt cấp trên, quyền uỷ quyền không truyền tiếp), thu hồi lan xuống cấp dưới nhưng không vô hiệu hoá văn bằng đã cấp đúng thẩm quyền, và chuyển quyền gốc hai bước. Đây là loại truy vấn mà đặc tả giao thức sổ đăng ký tin cậy hiện còn hoãn \cite{ToIP_TRQP2026}. Hai nguyên tắc thiết kế rút ra từ việc dựng kịch bản thất bại có giá trị độc lập với hệ thống: thao tác thu hồi phải có điều kiện lỏng hơn thao tác cấp, nhưng không lỏng tới mức người giữ khoá bị lộ dùng được nó; và một thao tác không thể hoàn tác phải được bên bị ảnh hưởng chứng minh điều kiện bằng hành động của chính họ. Bộ kiểm hợp đồng có 303 phép, 197 phép dựng hành vi vi phạm, và \MUTMOVE{} đột biến trên các rào chắn bị phát hiện. Mục tiêu thứ hai được đáp ứng.
+
+\textbf{Một cách neo văn bằng không để lại dấu vết người nhận trên chuỗi.} Neo theo lô Merkle cùng dải bit trạng thái kiểu W3C thay cho bản ghi riêng của từng văn bằng. Thí nghiệm dò thuộc tính cho thấy khác biệt định tính: với giá trị băm công khai của từng văn bằng, kẻ biết mẫu văn bằng khôi phục được xếp loại, năm và điểm trong chưa tới một giây ở mọi lượt; với gốc của lô từ hai văn bằng, tấn công thất bại ở mọi lượt. Neo lô đồng thời giảm chi phí: lô 256 văn bằng tốn khoảng \GRNDper{} gas mỗi văn bằng với chỉ số ngẫu nhiên và \GSEQper{} gas với chỉ số liền nhau, so với hơn một nghìn gas khi neo lẻ.
+
+\textbf{Một hệ thống chạy được trọn vòng đời trên chuỗi thật.} Ví phi lưu ký tự ký và tự gửi giao dịch mà không cần bộ công cụ của nền tảng; két văn bằng mã hoá giúp người học xem văn bằng khi dịch vụ ngừng; hộp thư mù xoá phong bì sau khi nhận; chia sẻ có hạn xoá bản mã thật khi hết hạn. Mở ví mất khoảng \APBKDF{}\,ms, niêm phong một phong bì khoảng \ASEAL{}\,ms; trên testnet, mọi giao dịch của \LRUNS{} lượt chạy trọn vòng đời đều thành công với đường ghi phía ví khoảng một giây; dịch vụ Go phục vụ \SWTOTAL{} yêu cầu đo không lỗi nào, giữ p95 dưới \SWMAXceil{}\,ms tới 64 yêu cầu đồng thời và gần như không đổi khi chỉ mục tăng tới $10^5$ văn bằng. Mục tiêu thứ ba được đáp ứng.
+
+Bảng \ref{tab:v3-goals} đối chiếu kết quả với tiêu chí hoàn thành đã đặt ở Mục \ref{sec:cau-hoi} trước khi thiết kế.
+
+\begin{table}[!htbp]
+\centering
+\caption{Mức độ đáp ứng các mục tiêu so với tiêu chí đặt trước}
+\label{tab:v3-goals}
+\renewcommand{\arraystretch}{1.18}
+\small
+\begin{tabular}{|p{2.2cm}|p{4.6cm}|p{5.0cm}|p{1.5cm}|}
+\hline
+\rowcolor{dauBang}\textbf{Mục tiêu} & \textbf{Tiêu chí} & \textbf{Bằng chứng} & \textbf{Mức độ} \\ \hline
+1. Kiến trúc trọn vòng đời, dữ liệu tối thiểu & Chạy từ đăng ký tới thu hồi trên chuỗi thật; xác minh chỉ rõ phép hỏng; chuỗi không chứa người nhận, băm từng văn bằng & 6 lượt vòng đời trên testnet, mọi giao dịch thành công; ma trận \HTOTAL{} biến thể đúng nhóm; tấn công dò thất bại với lô $\ge 2$ & Đạt, trừ lô một phần tử \\ \hline
+2. Khung quản trị niềm tin & Quy tắc viết thành mã; mỗi quy tắc có phép kiểm chặn vi phạm & 303 phép kiểm, 197 phép vi phạm; \MUTMOVE{} đột biến bị bắt & Đạt \\ \hline
+3. Hiện thực và đánh giá khả thi & Kịch bản chạy đầu cuối; gian lận bị phát hiện đúng nguyên nhân; phép đo lặp lại được & Mọi bộ kiểm đạt; đo 10--20 lượt, hai nửa lệch tối đa \ADRIFT\,\%; p95 dưới \SWMAXceil\,ms & Đạt; chưa có người dùng thật \\ \hline
+\end{tabular}
+\end{table}
+
+\section{Hạn chế}
+\label{sec:kl-han-che}
+
+Các hạn chế dưới đây được sắp theo mức độ ảnh hưởng tới luận điểm chính, không theo độ dễ khắc phục.
+
+\textbf{Thẩm quyền gốc vẫn tập trung, và khoá của nó cũng là khoá nâng cấp mã.} Nguồn niềm tin gốc lấy thẩm quyền từ công nhận pháp lý bên ngoài hệ thống \cite{Ambati2026}. Ở mức kỹ thuật, tài khoản xuất bản vừa là gốc vừa giữ quyền nâng cấp hợp đồng theo chính sách tương thích; ai chiếm được khoá này không cần vượt qua quy tắc nào, vì có thể thay chính quy tắc. Chuyển quyền gốc hai bước không lấy đi quyền nâng cấp.
+
+\textbf{Mỗi đơn vị cấp ký bằng một khoá duy nhất.} Khoá bị lộ cho phép cấp văn bằng hợp lệ trong toàn bộ phạm vi của đơn vị cho tới khi bị phát hiện \cite{Baldi2019, Zonneveld2026}. Thu hồi cả lô bằng một giao dịch giới hạn thiệt hại sau khi phát hiện, không ngăn được việc cấp trước khi phát hiện.
+
+\textbf{Quyền riêng tư theo đám đông chưa được giữ trọn ở phía đọc.} Dải bit được thiết kế để bên xác minh tải cả danh sách mà không lộ mình đang quan tâm tới văn bằng nào, nhưng bộ xác minh hiện đọc từng bit bằng \texttt{get\_status}, nên nhà vận hành nút đầy đủ biết chính xác chỉ số đang được kiểm. Thêm vào đó, lô một phần tử, gồm mọi lần cấp lại, có gốc bằng lá và vì thế vẫn là một máy xác nhận nội dung. Cả hai đều được phát hiện bằng thí nghiệm chứ không phải bằng phân tích thiết kế.
+
+\textbf{Gánh nặng giữ khoá đặt lên người dùng.} Mất cả cụm từ ghi nhớ lẫn tệp sao lưu két thì mất khả năng tự đọc văn bằng; lối thoát là đơn vị cấp cấp lại, và nếu chính đơn vị cấp cũng mất khoá thì nội dung không khôi phục được. Đây là cái giá có chủ đích của việc không có khoá lưu giữ, nhưng hệ quả của nó với người dùng thật chưa được đánh giá.
+
+\textbf{Phạm vi đánh giá.} Các phép đo chạy trên một máy ảo bốn luồng với dữ liệu tối đa $10^5$ bản ghi; gói hợp đồng được đo là gói thử do khoá luận tự xuất bản; giao dịch ghi thật trên chuỗi mới qua sáu lượt chạy trọn vòng đời; kho tài liệu theo nội dung là kho mô phỏng trong cơ sở dữ liệu, chưa phải IPFS thật; phương thức \texttt{did:vnu} chưa đăng ký với W3C; tiết lộ chọn lọc ở mức thuộc tính chưa được triển khai; và chưa có nghiên cứu nào với người dùng thật, cũng như chưa có kiểm thử xâm nhập độc lập.
+
+\section{Hướng phát triển}
+\label{sec:kl-huong}
+
+\textit{Trước mắt, chi phí thấp, không đổi hợp đồng:} chuyển bộ xác minh sang đọc cả dải bit theo đơn vị cấp với tối đa bốn lời gọi song song, vừa giữ quyền riêng tư theo đám đông vừa đưa thời gian đọc chuỗi về gần như không phụ thuộc số văn bằng; trên chuỗi thật, xác minh hai mươi văn bằng giảm từ khoảng \GTcurB{}\,s xuống \GTpropB{}\,s (Mục \ref{sec:tn-chain}); đệm lô một phần tử bằng một lá ngẫu nhiên; chọn chỉ số ngẫu nhiên theo khối để giảm gas khoảng \GRATIO{} lần mà chỉ để lộ thứ tự cấp trong phạm vi một khối.
+
+\textit{Về khoá:} chuyển quyền gốc và quyền nâng cấp sang ví đa chữ ký, rồi khoá bất biến gói khi ổn định; cho mỗi đơn vị cấp ký theo ngưỡng nhiều khoá; sao lưu cụm từ ghi nhớ bằng khoá sinh từ passkey.
+
+\textit{Về quản trị và hạ tầng:} chuyển từ một gốc sang sổ đăng ký do nhiều tổ chức cùng quản trị, áp dụng giao thức truy vấn sổ đăng ký khi phần uỷ quyền nhiều cấp được chuẩn hoá, dựng bộ chỉ mục sự kiện để đối soát chỉ mục với toàn bộ lịch sử chuỗi, và tích hợp với nền tảng blockchain quốc gia \cite{NDAChain2025} cùng định danh điện tử công dân để liên kết định danh phi tập trung với một con người thật.
+
+\textit{Về quyền riêng tư:} bổ sung tiết lộ chọn lọc ở mức thuộc tính qua SD-JWT \cite{RFC9901} hoặc BBS \cite{Looker_BBS2025}; vì cách neo theo lô không còn công bố giá trị băm của từng văn bằng, việc này không còn bị máy xác nhận chặn như ở cách neo từng văn bằng. Cuối cùng, cần đánh giá quy trình tạo ví, sao lưu, nhận và chia sẻ văn bằng với người dùng thật.
+
+Khi văn bằng số đã có giá trị pháp lý \cite{TT10_2026} và hạ tầng số quốc gia đang hình thành, mô hình quản trị thẩm quyền cùng cách neo không để lại dấu vết người nhận có thể góp phần xây dựng hạ tầng văn bằng số cho giáo dục đại học Việt Nam.

@@ -1,0 +1,501 @@
+{
+ "source": "vnu-trust/.run/agent/live-v2-*.json, chỉ làn Go, giao dịch thật trên gói thử",
+ "runs": [
+  {
+   "file": "live-v2-20261125052656.json",
+   "contract": "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c",
+   "startedAt": "2026-11-25T05:26:56.937Z"
+  },
+  {
+   "file": "live-v2-20261125053216.json",
+   "contract": "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c",
+   "startedAt": "2026-11-25T05:32:16.519Z"
+  },
+  {
+   "file": "live-v2-20261125061555.json",
+   "contract": "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c",
+   "startedAt": "2026-11-25T06:15:55.123Z"
+  },
+  {
+   "file": "live-v2-20261125061946.json",
+   "contract": "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c",
+   "startedAt": "2026-11-25T06:19:46.407Z"
+  },
+  {
+   "file": "live-v2-20261125072156.json",
+   "contract": "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c",
+   "startedAt": "2026-11-25T07:21:56.535Z"
+  },
+  {
+   "file": "live-v2-20261125072600.json",
+   "contract": "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c",
+   "startedAt": "2026-11-25T07:26:00.288Z"
+  }
+ ],
+ "tx": {
+  "register_did": [
+   {
+    "gas": 330,
+    "ms": 3723,
+    "hash": "0x8af91aaa9e72ddaed9c5663a884a27c5cc27a1d91f38ba7b089ade716d9860bb"
+   },
+   {
+    "gas": 875,
+    "ms": 1140,
+    "hash": "0xa0acbf1f275b25b7707f5edce91eb1485f7257d835ba9c66d22e2bf731cb20f6"
+   },
+   {
+    "gas": 442,
+    "ms": 1301,
+    "hash": "0x71071d3ebb8dbd60237f37dca816bd7176f3614933a53a2bd6dee1445966a712"
+   },
+   {
+    "gas": 444,
+    "ms": 1702,
+    "hash": "0xa2ff47bb4b0b5f445c9afd17a42ecc60641f679ce84984968e514aeb180b5fb0"
+   },
+   {
+    "gas": 405,
+    "ms": 1118,
+    "hash": "0x37e230848704deda7272c59f86a367e638563bc930ba0e70a067173feb774f66"
+   },
+   {
+    "gas": 1021,
+    "ms": 980,
+    "hash": "0xe6123ae3a63a994a8b0e8d5117bfbc73b38603de84e30e4a24d49b6f47b712e7"
+   },
+   {
+    "gas": 415,
+    "ms": 956,
+    "hash": "0xdd25d52b39a91b9960a1a316af0f3000ba8b86dca1235678536c41ecd97ed6ec"
+   },
+   {
+    "gas": 1634,
+    "ms": 1524,
+    "hash": "0x0908593e4ae28cf321d1747d2eb8cbe560b6ec6889b366e5119ce5b088e8d309"
+   },
+   {
+    "gas": 464,
+    "ms": 958,
+    "hash": "0xa386e3138d3077f3b71e8d967b22d569e4a97a70c1fa4b92a97ab2c3631d4287"
+   },
+   {
+    "gas": 1754,
+    "ms": 999,
+    "hash": "0x3cc5cba2a2a1bf711f0ff126dfd25891fff7c6029894667cdf4f255c917795b7"
+   },
+   {
+    "gas": 416,
+    "ms": 971,
+    "hash": "0x93b53bafc5e13edfff5cef5057e982cd077820911e258d4934c648c738a2d0d6"
+   },
+   {
+    "gas": 1884,
+    "ms": 942,
+    "hash": "0x4bb80357dffd38078937cae1c5ff2cf0578ebc4b1c75f22edd96cb3eb5af2851"
+   },
+   {
+    "gas": 449,
+    "ms": 984,
+    "hash": "0xbb1d2e402285008e9d93742943501129e2c47d1ed79e8c26103600d88f8ab78a"
+   },
+   {
+    "gas": 1024,
+    "ms": 982,
+    "hash": "0xfb6d55678c92bde03107da7a229e5553805edc469c1decb91492c047c52da0b1"
+   },
+   {
+    "gas": 274,
+    "ms": 972,
+    "hash": "0x3af298be06a56dccfed9eb17d79b3d6547906fb80e7b814f338447586cbfcc83"
+   },
+   {
+    "gas": 1136,
+    "ms": 960,
+    "hash": "0x0fed420d4811041d3f5d38fecc85c8156e5508b3789ae00a502f7cf459852a0e"
+   },
+   {
+    "gas": 454,
+    "ms": 975,
+    "hash": "0x9d575703c985068418b8d5980b63e6659d4067af331b7ee5bc7be914683dabcb"
+   },
+   {
+    "gas": 1029,
+    "ms": 990,
+    "hash": "0xc9767ca5886b6fdaffcb33ddb591ca794cd78b17ad8d4c6167f2c002b4ed8bce"
+   },
+   {
+    "gas": 1079,
+    "ms": 963,
+    "hash": "0x18d6f0ceec84d7119fb8565c14540d9a0a8e38e75064703e3c19c38a5f29b5a6"
+   },
+   {
+    "gas": 311,
+    "ms": 1774,
+    "hash": "0xd55a43066071db09d96528f7b03d7ad66fd36d7cd73ec92c2af1c5a17ae8abe9"
+   },
+   {
+    "gas": 787,
+    "ms": 951,
+    "hash": "0x7f710fef6d84d36979d8da8e902f5b9c946a5abb97d817accce0061554607512"
+   },
+   {
+    "gas": 431,
+    "ms": 1010,
+    "hash": "0xa45149da47d5ec2d4996481ad83f8e04ee1b22073d00993edb19d2c1c67af8e4"
+   },
+   {
+    "gas": 1121,
+    "ms": 965,
+    "hash": "0xbddee113bbfecfecfd7f5f8a24bdab7ac9d825fad1775ccb2c9c768c00cc42eb"
+   },
+   {
+    "gas": 439,
+    "ms": 3154,
+    "hash": "0x37b324fdd3018751c4a24cc904f3b4c71ac85e3c4e49eb4244ef3456abdded51"
+   },
+   {
+    "gas": 886,
+    "ms": 4337,
+    "hash": "0x66a0fa97951e3d41fae1c34eb6fed2874f06273287cf5d4560df139fc1e41b0c"
+   },
+   {
+    "gas": 444,
+    "ms": 2336,
+    "hash": "0x8eaa1367baa38cde172a12be4069d0ed7cdf17e4d03d45c6c78cc5d64f7a48e6"
+   },
+   {
+    "gas": 1122,
+    "ms": 1314,
+    "hash": "0x73df9f3023ff1499d9cf08a38e409af0c3d3a14683581d84dcf050ea445ae78c"
+   },
+   {
+    "gas": 1138,
+    "ms": 1330,
+    "hash": "0x753471d4d563784ae979be6ffa1acc82046d547421fc8d2d1bd4a43bdac678ce"
+   }
+  ],
+  "grant_admin": [
+   {
+    "gas": 350,
+    "ms": 1003,
+    "hash": "0x342c61da94b7b4bc0931299891e2ee908494b82941951067eed6a091a38e25ba"
+   },
+   {
+    "gas": 351,
+    "ms": 1005,
+    "hash": "0x1d3e71a06ed0abd4570ff9f4fe08d23589fcbae931861b582219b36a40dded4b"
+   },
+   {
+    "gas": 359,
+    "ms": 1037,
+    "hash": "0xae20bca0c3366ee3982c718a655eba4b7a7362d90f2c1635a60a6357423cd41a"
+   },
+   {
+    "gas": 310,
+    "ms": 970,
+    "hash": "0x857e7cb423032307aff58ffa27d88f885ce7577b6d57bb968b1b5e078b0ee48e"
+   },
+   {
+    "gas": 315,
+    "ms": 961,
+    "hash": "0xe1071117471ef446e8b1c8e67cf755b0b67a1b825e98b9631c1fbdd2403e2005"
+   }
+  ],
+  "approve_issuer": [
+   {
+    "gas": 455,
+    "ms": 1550,
+    "hash": "0x38a02cbd0d16129f4f5a86d4a7478fc9447fd23479ad28cc61e90867da71b850"
+   },
+   {
+    "gas": 1083,
+    "ms": 987,
+    "hash": "0x4195ef878325e748f8347c0c4cb6f02b3a182e59d54a024e66a553f3fa2081eb"
+   },
+   {
+    "gas": 490,
+    "ms": 1028,
+    "hash": "0xba1b79c37bfae699d25e4b633c279e0b857f31526093954ccc0f20d09ce09bc3"
+   },
+   {
+    "gas": 512,
+    "ms": 962,
+    "hash": "0x69670ce0ad2691b9731b1a04dfed122676d250710e45fdb31f6f9bd1e5ce7b99"
+   },
+   {
+    "gas": 484,
+    "ms": 906,
+    "hash": "0x791f611ee2f9d68f2bda7f2c0838bd72d852a5e6cbbfe1aabee89bb83f3dbc87"
+   }
+  ],
+  "anchor_batch(3)": [
+   {
+    "gas": 3679,
+    "ms": 3326,
+    "hash": "0xbe83e062e6202ff3e199ae25752c6638db1f759964606e99cb800ff49cf9203e"
+   },
+   {
+    "gas": 3685,
+    "ms": 920,
+    "hash": "0x2df0a126fa069ce935082a2008e4d04108cf073b9b977f0c2ea6964abfb98cd2"
+   },
+   {
+    "gas": 4649,
+    "ms": 925,
+    "hash": "0x7131e5ee32d84c72e6a10b133b1c4808fc622c9aa20a59f658a3631420b23571"
+   },
+   {
+    "gas": 3694,
+    "ms": 1069,
+    "hash": "0x415dfd6b5bc5ada72e14aec0cd472771af77702bdb45325954af3c4d519bcedd"
+   },
+   {
+    "gas": 3529,
+    "ms": 907,
+    "hash": "0xb9aaa6b63d80675c7df6468dd8444e67bfee856c051d54df83b8a88327e0a5c1"
+   }
+  ],
+  "status_list::suspend": [
+   {
+    "gas": 532,
+    "ms": 3369,
+    "hash": "0x08c1cafd4aafd0c31534a6a276a71e94b5d84ba92a1cc093386d86daa8172bb8"
+   },
+   {
+    "gas": 536,
+    "ms": 2016,
+    "hash": "0x98f1584e0983523edf0cf3469030f4d5d0960eea1e48cfc723abe76e616e2dbc"
+   },
+   {
+    "gas": 539,
+    "ms": 2750,
+    "hash": "0xc9137a1dda1fd8d4260cf65c73012320291d7e09d4fba5f75e52ab34d0d7e5df"
+   },
+   {
+    "gas": 541,
+    "ms": 1821,
+    "hash": "0x2e5461c134502c9215a55285924294d9411ba759902ccb2ba6b4c331afb3f145"
+   },
+   {
+    "gas": 545,
+    "ms": 2483,
+    "hash": "0xc23c4feae1965085b60a9dcad697f744015f3de818328be6ff3412c512b97bc9"
+   }
+  ],
+  "status_list::reinstate": [
+   {
+    "gas": 378,
+    "ms": 4001,
+    "hash": "0xf23509be69d940b3d1c97352a2505743457e85fe73ffdd2e4d8bafd925184b2c"
+   },
+   {
+    "gas": 374,
+    "ms": 1834,
+    "hash": "0x13ebe2d12e8c4aa36421bce65712b32abb05c4fa608608727603a1b0bb126c27"
+   },
+   {
+    "gas": 390,
+    "ms": 955,
+    "hash": "0x04076c01e807853ddae41778c550854f2532f5b733e0b9c4385ba6b2f1ac7c19"
+   },
+   {
+    "gas": 394,
+    "ms": 910,
+    "hash": "0xf5240a6f82efa2502f417cf44dddc6e8acb4d953f42b280d18eb238017f0642f"
+   },
+   {
+    "gas": 395,
+    "ms": 916,
+    "hash": "0x7adada548b6d61328ca020edb2834abd6fec0ef18baefa6c1e37e6ad2fbd1e6a"
+   }
+  ],
+  "status_list::revoke": [
+   {
+    "gas": 510,
+    "ms": 8283,
+    "hash": "0x2d8aa7f42a82e16d2a8cbe1f0eb1b34cba6664d7f5b10f7458dd9d6d237f89d8"
+   },
+   {
+    "gas": 514,
+    "ms": 2545,
+    "hash": "0x7cfe66f4f4b73c75490a6a4ee5589fcec0dd0af1fc98bab39245845d52941155"
+   },
+   {
+    "gas": 517,
+    "ms": 3263,
+    "hash": "0x361ee0e99ecec6e3be09c974a3a85bfe53c5ebd45ae9bbf5ed2a0ef9002b5f37"
+   },
+   {
+    "gas": 519,
+    "ms": 1679,
+    "hash": "0xecd183a76ca4aefc71daf336303e167072bcc82e121c0805412f242ff9266019"
+   },
+   {
+    "gas": 523,
+    "ms": 4016,
+    "hash": "0xb6d2767609929d55c50c81a19136f3f70d1bc6812eb16489fb264edfbc588910"
+   }
+  ],
+  "status_list::revoke(2) admin": [
+   {
+    "gas": 710,
+    "ms": 3776,
+    "hash": "0x336fcb4e5e15f64950142d804a1028772b3dbfed94acf71036ba85f94cef0e16"
+   },
+   {
+    "gas": 707,
+    "ms": 1686,
+    "hash": "0xf5dfeb24575f1b33cbd837cadbe7a78f447161f57277b8089ac6a68b78b96361"
+   },
+   {
+    "gas": 723,
+    "ms": 1674,
+    "hash": "0x3aeab17f14dc2dac591074b30f4484f11de22938f8c8caa1ccf65c73984b7ef4"
+   },
+   {
+    "gas": 721,
+    "ms": 1906,
+    "hash": "0x126a627d7522d7c22a2a51c38d23423b8e925cef102f7a424e90a749e77fd6f2"
+   },
+   {
+    "gas": 762,
+    "ms": 4541,
+    "hash": "0x0dd2a853d469e511292811a1a969de00875bf0188286b484919e493a47673cee"
+   }
+  ],
+  "anchor_batch(2)": [
+   {
+    "gas": 1508,
+    "ms": 3699,
+    "hash": "0xf2dec34be9a746f2e56065371934b4be25a373b6d98696adcbe6bbc7ce01b3e8"
+   },
+   {
+    "gas": 680,
+    "ms": 1023,
+    "hash": "0x9232f8dd801be5f4b1b091cd835182d4cab03ecd5a800e49802be2f69479fe5a"
+   },
+   {
+    "gas": 1273,
+    "ms": 931,
+    "hash": "0xa648d63b82ad3cf607f7c3bbe1d77d05828ae747325e9ca4a9900e8c12c90e6a"
+   },
+   {
+    "gas": 1341,
+    "ms": 935,
+    "hash": "0xcd276ae9bdb4ed31366e21d1b4d533b933590875e087c9ca5e8812048b3eec38"
+   },
+   {
+    "gas": 1419,
+    "ms": 2394,
+    "hash": "0x1300074c91aff732e2e8bed6586c09f38a4480d55396ead0519ebae85bb8a35d"
+   }
+  ],
+  "reissue": [
+   {
+    "gas": 892,
+    "ms": 3069,
+    "hash": "0x3bab67b19a2d1025cca005d5eb61873f17b73a5bb4123141e06f409cf20b05bd"
+   },
+   {
+    "gas": 1128,
+    "ms": 1177,
+    "hash": "0x22aa330e9cef4dd3fb8d8f56e644a5a62f2bbf60f5b0913cc01d93d62985c748"
+   },
+   {
+    "gas": 870,
+    "ms": 931,
+    "hash": "0x9904dacf1f6793baa29d91020e145578045cbb7c32dd1998d77c0f0f66dbb3ff"
+   },
+   {
+    "gas": 934,
+    "ms": 943,
+    "hash": "0xb136c2992c3d476e287c2f107d386a9d8f3ecb0bc85616adfd34393a0d7932f4"
+   },
+   {
+    "gas": 1491,
+    "ms": 4478,
+    "hash": "0x6218226ef970bdd9d83dbf6dbb1a0880c8937a9ca9517d01dfa723be31affbe1"
+   }
+  ],
+  "admin_revoke_root": [
+   {
+    "gas": 309,
+    "ms": 3876,
+    "hash": "0x4e692cd31d6300f9f7b05cd668aa32b06ccb4bb0c3e3701df0faa5809a4056ec"
+   },
+   {
+    "gas": 302,
+    "ms": 2515,
+    "hash": "0x6a37b1b0a12b946561079736c66332e70600b4cae81166acd1e5c0fa52706725"
+   },
+   {
+    "gas": 317,
+    "ms": 1726,
+    "hash": "0x1a72680f382ba31435630814dda1ebfa3a00823426d7310ef47fb2b8c949af5b"
+   },
+   {
+    "gas": 313,
+    "ms": 1603,
+    "hash": "0xfa59fc92411238ddd4c0dc70789ff7fd0a20c029a1bbee6335891f4d903ae735"
+   },
+   {
+    "gas": 314,
+    "ms": 1650,
+    "hash": "0xbf8fc35951c3028b6131d1543e7f390e01e90c3c8e8e387fb682b6df537dab29"
+   }
+  ]
+ },
+ "verify": [
+  {
+   "k": "go.verify.green",
+   "ms": 1704,
+   "file": "live-v2-20261125053216.json"
+  },
+  {
+   "k": "go.verify.afterRootRevoke",
+   "ms": 1273,
+   "file": "live-v2-20261125053216.json"
+  },
+  {
+   "k": "go.verify.green",
+   "ms": 1552,
+   "file": "live-v2-20261125061555.json"
+  },
+  {
+   "k": "go.verify.afterRootRevoke",
+   "ms": 1239,
+   "file": "live-v2-20261125061555.json"
+  },
+  {
+   "k": "go.verify.green",
+   "ms": 1332,
+   "file": "live-v2-20261125061946.json"
+  },
+  {
+   "k": "go.verify.afterRootRevoke",
+   "ms": 1222,
+   "file": "live-v2-20261125061946.json"
+  },
+  {
+   "k": "go.verify.green",
+   "ms": 3203,
+   "file": "live-v2-20261125072156.json"
+  },
+  {
+   "k": "go.verify.afterRootRevoke",
+   "ms": 1226,
+   "file": "live-v2-20261125072156.json"
+  },
+  {
+   "k": "go.verify.green",
+   "ms": 1249,
+   "file": "live-v2-20261125072600.json"
+  },
+  {
+   "k": "go.verify.afterRootRevoke",
+   "ms": 2106,
+   "file": "live-v2-20261125072600.json"
+  }
+ ]
+}

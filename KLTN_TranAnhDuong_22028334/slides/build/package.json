@@ -1,0 +1,7 @@
+{
+  "name": "kltn-slides",
+  "private": true,
+  "description": "Dựng bộ slide bảo vệ khoá luận bằng pptxgenjs",
+  "scripts": { "build": "node deck.js" },
+  "dependencies": { "pptxgenjs": "3.12.0" }
+}

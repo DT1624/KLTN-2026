@@ -1,4 +1,4 @@
-\begin{table}[H]
+\begin{table}[!htbp]
 \centering
 \caption{Mô hình bảo vệ khoá của ví không lưu ký}
 \label{tab:v2-wallet}
@@ -6,7 +6,7 @@
 \small
 \begin{tabular}{|p{3.2cm}|p{10.2cm}|}
 \hline
-\textbf{Lớp bảo vệ} & \textbf{Cách thực hiện} \\ \hline
+\rowcolor{dauBang}\textbf{Lớp bảo vệ} & \textbf{Cách thực hiện} \\ \hline
 Sinh khoá & Ed25519 từ cụm 12 từ BIP-39 sinh bằng nguồn ngẫu nhiên mật mã của trình duyệt \\ \hline
 Lưu trữ & Chỉ bản mã nằm trong IndexedDB của thiết bị; khoá dạng rõ không bao giờ được ghi xuống \\ \hline
 Mã hoá & AES-256-GCM, khoá dẫn xuất bằng PBKDF2-HMAC-SHA256 600.000 vòng, muối 16 byte riêng mỗi ví \\ \hline

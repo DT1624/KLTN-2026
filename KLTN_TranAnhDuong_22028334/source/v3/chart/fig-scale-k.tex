@@ -1,0 +1,20 @@
+% SINH TỰ ĐỘNG bởi tools/plot_ts.py — đừng sửa tay.
+% Nguồn: eval/scale.json và eval-ts/scale.json; chỉ TS, N = 10^5
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.78\textwidth, height=6.2cm, xtick={1,2,4,8}, xlabel={Số văn bằng trong bản trình bày $k$},
+    ylabel={Trung vị thời gian xác minh (ms)}, ymode=log, ymin=1, ymax=700, grid=both, grid style={gray!18}, label style={font=\small}, tick label style={font=\footnotesize}, legend style={font=\scriptsize, fill=white, fill opacity=0.9, text opacity=1, draw=gray!40}, legend cell align=left, legend pos=north west]
+    \addplot[color=red!70!black, mark=*, thick] coordinates {(1,61.69) (2,110.01) (4,178.30) (8,354.33)};
+    \addlegendentry{trước khi sửa, chưa có chỉ mục}
+    \addplot[color=red!70!black, mark=*, thick, densely dashed, mark options={solid, fill=white}] coordinates {(1,37.46) (2,36.09) (4,41.82) (8,41.97)};
+    \addlegendentry{đọc theo lô, chưa có chỉ mục}
+    \addplot[color=blue!70!black, mark=square*, thick] coordinates {(1,7.24) (2,6.99) (4,9.38) (8,14.48)};
+    \addlegendentry{trước khi sửa, có chỉ mục}
+    \addplot[color=blue!70!black, mark=square*, thick, densely dashed, mark options={solid, fill=white}] coordinates {(1,13.73) (2,12.25) (4,13.71) (8,17.16)};
+    \addlegendentry{đọc theo lô, có chỉ mục}
+\end{axis}
+\end{tikzpicture}
+\caption{Thời gian xác minh theo số văn bằng $k$ ở $N = 10^5$ bản ghi, trước và sau khi chuyển sang đọc theo lô, có và không có chỉ mục (trục tung theo thang logarit)}
+\label{fig:v2-scale-k}
+\end{figure}

@@ -1,15 +1,16 @@
-\begin{table}[H]
+\begin{table}[!htbp]
 \centering
 \caption{Môi trường đo}
 \label{tab:v2-eval-env}
 \renewcommand{\arraystretch}{1.2}
 \small
-\begin{tabular}{|p{4.0cm}|p{9.4cm}|}
+\begin{tabular}{|p{3.6cm}|p{9.8cm}|}
 \hline
-Bộ xử lý & Intel Core i7-11800H; máy ảo WSL2 được cấp 4 vCPU, tương ứng 2 lõi vật lý $\times$ 2 luồng (\{0,1\} và \{2,3\} là hai cặp luồng anh em) \\ \hline
-Bộ nhớ & Khoảng 3,9\,GB cho toàn bộ máy ảo \\ \hline
-Phần mềm & Node.js 24.15, Go 1.23, PostgreSQL 16 trong Docker \\ \hline
-Cách ly & CSDL riêng \texttt{vnu\_trust\_eval} tạo mới và xoá sau mỗi lượt; cổng riêng 4020/4021; \texttt{VERIFY\_ONCHAIN=false} với D và E \\ \hline
-Mạng (TN F) & Fullnode công khai \texttt{testnet.movementnetwork.xyz}, mã chuỗi 250 \\ \hline
+Bộ xử lý & Intel Core i7-11800H; máy ảo WSL2 được cấp 4 vCPU, tương ứng 2 lõi vật lý $\times$ 2 luồng (\{0,1\} và \{2,3\} là hai cặp luồng của cùng một lõi) \\ \hline
+Bộ nhớ & Khoảng 3,8\,GB cho toàn bộ máy ảo \\ \hline
+Phần mềm & Node.js 24.15, PostgreSQL 16 trong Docker; tầng dịch vụ chạy bằng \texttt{tsx} \\ \hline
+Cách ly & CSDL riêng \texttt{vnu\_trust\_eval} tạo mới và xoá sau mỗi lượt; cổng riêng 4020; \texttt{VERIFY\_ONCHAIN=false} với D, E, F \\ \hline
+Ghim CPU (D, F, một nhánh của E) & Tầng dịch vụ và PostgreSQL ở cặp luồng \{0,1\}, bộ sinh tải ở cặp luồng \{2,3\} \\ \hline
+Mạng (TN G) & Nút đầy đủ công khai \texttt{testnet.movementnetwork.xyz}, mã chuỗi 250 \\ \hline
 \end{tabular}
 \end{table}

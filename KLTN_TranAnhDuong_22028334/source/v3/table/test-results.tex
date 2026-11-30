@@ -1,0 +1,22 @@
+\begin{table}[!htbp]
+\centering
+\caption{Kết quả kiểm thử chức năng ở lần chạy gần nhất (môi trường cách ly, 26--28/11/2026)}
+\label{tab:v3-tests}
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabular}{|p{4.4cm}|p{2.6cm}|p{6.3cm}|}
+\hline
+\rowcolor{dauBang}\textbf{Bộ kiểm} & \textbf{Kết quả} & \textbf{Nội dung chính} \\ \hline
+Hợp đồng Move & \textbf{303/303} & 197 phép dựng hành vi vi phạm; đạt với cả trình biên dịch Aptos và Movement \\ \hline
+Đột biến hợp đồng & \textbf{\MUTMOVE} bị bắt & Gỡ một rào chắn của neo lô, dải bit, thẩm quyền thì có phép chuyển sang thất bại \\ \hline
+Luồng nghiệp vụ; đầu cuối & \textbf{44/44}; \textbf{19/19} & Cấp, nhận, chia sẻ, xác minh, thu hồi, cấp lại và các nhánh lỗi \\ \hline
+Hộp thư mù; chia sẻ có hạn & \textbf{41/41}; \textbf{31/31} & Dịch vụ không biết người nhận; hết hạn thì bản mã bị xoá khỏi CSDL \\ \hline
+Phát hiện sửa nội dung; bảo mật & \textbf{17/17}; \textbf{30/30} & Sửa rồi tự ký lại; phong bì sai cấu trúc, trường lạ, vai trò tự khai \\ \hline
+Đối chiếu giao dịch (nút đầy đủ giả) & \textbf{\GOTXB} & Đúng hàm, người gửi, tham số; hỏi lại trạng thái; chịu lỗi 429 \\ \hline
+Chế độ nghiêm ngặt (nút đầy đủ thật) & \textbf{9/9} & Chặn mã giao dịch bịa, chặn bên tự khai là đơn vị cấp; chạy trên gói hợp đồng trước, hai rào chắn này không phụ thuộc phiên bản gói \\ \hline
+Đột biến dịch vụ Go & \textbf{\MUTGO} bị bắt & Đối chiếu giao dịch, phong bì, hộp thư, xoá bản chia sẻ, thử lại \\ \hline
+Ví, két, bộ xác minh (mã giao diện) & \textbf{55/55}; \textbf{38/38} & Két sai khoá không mở được; chuỗi không trả lời thì không tính là đạt \\ \hline
+Ví trong trình duyệt; máy khác & \textbf{\GOWALLET}; \textbf{\GOCROSS} & Không gói tin nào chứa khoá riêng; có địa chỉ mà không có khoá thì bị từ chối \\ \hline
+Trên chuỗi thật (mô phỏng, đọc) & \textbf{\GOPROBE} & Các hàm ghi của gói, các hàm \texttt{view}, dịch mã lỗi thật \\ \hline
+\end{tabular}
+\end{table}

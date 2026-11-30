@@ -1,6 +1,6 @@
 % SINH TỰ ĐỘNG bởi vnu-trust/scripts/eval/plot.mjs — đừng sửa tay.
 % Nguồn: .bench/eval/crypto.json
-\begin{table}[H]
+\begin{table}[!htbp]
 \centering
 \caption{Thời gian một phép mật mã phía máy khách (trung vị 7 lượt)}
 \label{tab:v2-crypto}
@@ -8,7 +8,7 @@
 \small
 \begin{tabular}{|p{5.4cm}|r|r|p{4.6cm}|}
 \hline
-\textbf{Phép tính} & \textbf{µs} & \textbf{CV (\%)} & \textbf{Dùng ở đâu} \\ \hline
+\rowcolor{dauBang}\textbf{Phép tính} & \textbf{µs} & \textbf{CV (\%)} & \textbf{Dùng ở đâu} \\ \hline
 Ed25519 sinh khoá & 237{,}6 & 34{,}6 & Tạo ví \\ \hline
 Ed25519 ký thông điệp đăng nhập & 406{,}9 & 39{,}6 & Đăng nhập, ký VP, ký giao dịch \\ \hline
 Ed25519 kiểm chữ ký (JS thuần) & 1537{,}9 & 3{,}3 & Kiểm chữ ký phía máy khách \\ \hline

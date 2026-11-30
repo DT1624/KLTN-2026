@@ -1,0 +1,29 @@
+% Hình 4.4 — Cấp phát chứng thực. Thay cho images/seq_cap_phat_vc_authorized.png (ảnh cũ
+% vẽ "Issuer Service" tự kiểm thẩm quyền rồi gọi register_vc thay bên phát hành).
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm]
+  \seqhead{i}{0}{Bên phát hành\\[-1pt]{\footnotesize\mdseries trình duyệt}}
+  \seqhead{s}{4.6}{Tầng dịch vụ}
+  \seqhead{p}{8.6}{IPFS}
+  \seqhead{c}{12.9}{Nút đầy đủ\\[-1pt]{\footnotesize\mdseries\texttt{vc\_registry}}}
+  \foreach \x in {0,4.6,8.6,12.9} {\seqline{\x}{-10.7}}
+
+  \seqact{0.1}{-0.85}{(1) dựng VC, \texttt{id} là UUID ngẫu nhiên; $h=$ SHA3-256(VC)\\(2) khoá nội dung ngẫu nhiên, AES-256-GCM; bọc khoá cho\\\phantom{(2) }chủ thể và bên phát hành (ECIES, X25519 + HKDF)}
+  \seqmsg{0}{4.6}{-2.05}{(3) ghim phong bì}
+  \seqmsg{4.6}{8.6}{-2.55}{ghim}
+  \seqmsg[tra]{4.6}{0}{-3.1}{CID}
+  \seqmsg{0}{12.9}{-3.85}{(4) ký và gửi \texttt{issue\_vc(chủ thể, loại, SHA3(id), CID, $h$, hạn)}}
+  \seqact[east]{12.8}{-4.75}{(5) kiểm: thẩm quyền còn hiệu lực, loại thuộc mặt nạ,\\hai DID hoạt động; vi phạm thì huỷ giao dịch với mã lỗi}
+  \seqmsg[tra]{12.9}{0}{-5.6}{(6) sự kiện \texttt{VCIssuedEvent}: số hiệu trên chuỗi}
+  \seqmsg{0}{4.6}{-6.35}{(7) chỉ mục, số hiệu, mã giao dịch}
+  \seqact{4.7}{-7.0}{(8) kiểm cấu trúc phong bì}
+  \seqmsg{4.6}{12.9}{-7.75}{(9) đọc giao dịch và trạng thái hiện tại}
+  \seqact[north west]{4.7}{-7.95}{đúng hàm, đúng người gửi, đúng tham số;\\trạng thái trên chuỗi đúng là trạng thái sắp ghi}
+  \seqmsg[tra]{4.6}{0}{-9.2}{(10) ghi chỉ mục, nhật ký; trả kết quả}
+  \node[ghichu, anchor=north west, text width=6.0cm] at (-1.25,-9.6)
+       {Tầng dịch vụ không thấy nội dung văn bằng và không ký thay bên phát hành; quyết định cấp hay không nằm ở bước (5).};
+\end{tikzpicture}
+\caption{Sơ đồ tuần tự cấp phát chứng thực}
+\label{fig:v2-seq-issue}
+\end{figure}

@@ -1,0 +1,34 @@
+% Hình 3.4 — Chuỗi thẩm quyền bốn mức. Thay cho images/system-interaction.png
+% (ảnh cũ là vòng tròn bốn thực thể, không thể hiện được bốn mức và các ràng buộc).
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm,
+    muc/.style={ben, text width=3.1cm},
+    vd/.style={khoi=white, text width=3.3cm, font=\footnotesize},
+    rb/.style={font=\footnotesize, align=left, anchor=west, text width=5.4cm}]
+  \node[muc] (r) at (0,0)    {Quản trị viên gốc};
+  \node[muc] (a) at (0,-1.9) {Quản trị viên};
+  \node[muc] (i) at (0,-3.8) {Bên phát hành};
+  \node[muc] (s) at (0,-5.7) {Bên phát hành cấp dưới};
+
+  \draw[goi] (r) -- node[nhan, left] {\texttt{grant\_admin}} (a);
+  \draw[goi] (a) -- node[nhan, left] {\texttt{approve\_issuer}} (i);
+  \draw[goi] (i) -- node[nhan, left, text width=2.3cm, align=right] {phê duyệt qua uỷ quyền} (s);
+  \draw[goi] (r.west) to[bend right=55] node[nhan, left, pos=0.5, text width=1.5cm, align=right] {gốc cũng phê duyệt được} (i.west);
+
+  \node[vd] (vr) at (4.0,0)    {ĐHQGHN};
+  \node[vd] (va) at (4.0,-1.9) {Ban Đảm bảo chất lượng};
+  \node[vd] (vi) at (4.0,-3.8) {Trường ĐH Công nghệ\\ $M=43$, hạn 2028};
+  \node[vd] (vs) at (4.0,-5.7) {Khoa Công nghệ thông tin\\ $M'=9$, hạn 2027};
+  \node[font=\footnotesize\itshape] at (4.0,0.8) {ví dụ};
+  \foreach \u/\v in {r/vr, a/va, i/vi, s/vs} \draw[black!35, densely dotted] (\u) -- (\v);
+
+  \node[rb] at (6.0,0)    {Duy nhất, xác lập khi khởi tạo hợp đồng. Chuyển quyền hai bước: gốc đề cử, người được đề cử tự ký nhận.};
+  \node[rb] at (6.0,-1.9) {Chỉ gốc cấp và thu hồi. Bị thu hồi thì được cấp lại với số phiên bản tăng; bản ghi cũ giữ nguyên.};
+  \node[rb] at (6.0,-3.8) {Mặt nạ phạm vi $M$, thời hạn $E$. Bit uỷ quyền (32) chỉ gốc cấp được.};
+  \node[rb] at (6.0,-5.7) {$M' \wedge \neg M = 0$;\quad $E' \le E$ và $E' \neq 0$ khi $E \neq 0$;\quad $M'$ không chứa bit 32. Bên trên mất hiệu lực thì cấp dưới mất quyền cấp phát mới.};
+  \node[font=\footnotesize\itshape] at (8.9,0.8) {ràng buộc do hợp đồng thi hành};
+\end{tikzpicture}
+\caption{Chuỗi thẩm quyền bốn mức, ví dụ minh hoạ và các ràng buộc ở từng mức}
+\label{fig:v2-authority}
+\end{figure}

@@ -1,0 +1,16 @@
+\begin{table}[!htbp]
+\centering
+\caption{Môi trường đo}
+\label{tab:v3-eval-env}
+\renewcommand{\arraystretch}{1.18}
+\small
+\begin{tabular}{|p{3.4cm}|p{10.0cm}|}
+\hline
+Bộ xử lý & Intel Core i7-11800H; máy ảo WSL2 được cấp 4 vCPU, tức 2 lõi vật lý $\times$ 2 luồng (\{0,1\} và \{2,3\} là hai cặp luồng của cùng một lõi) \\ \hline
+Bộ nhớ & Khoảng 3,8\,GB cho toàn bộ máy ảo \\ \hline
+Phần mềm & Dịch vụ Go 1.26 biên dịch sẵn; PostgreSQL 16 trong Docker; Node.js 24.15 chạy bộ sinh tải và mã giao diện cho TN A--D \\ \hline
+Cách ly (F, G) & CSDL riêng tạo mới và xoá sau mỗi lần chạy; cổng riêng; \texttt{VERIFY\_ONCHAIN=false} để đo riêng dịch vụ, không lẫn độ trễ mạng; hạn mức tần suất nâng cao để không đo tốc độ trả 429 \\ \hline
+Ghim CPU (F, G) & Dịch vụ và PostgreSQL ở cặp luồng \{0,1\}, bộ sinh tải ở cặp luồng \{2,3\} \\ \hline
+Mạng (E) & Nút đầy đủ công khai \texttt{testnet.movementnetwork.xyz}, mã chuỗi 250; gói hợp đồng \texttt{0x1fce8a\ldots4779c} \\ \hline
+\end{tabular}
+\end{table}

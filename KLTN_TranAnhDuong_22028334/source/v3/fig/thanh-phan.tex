@@ -1,0 +1,54 @@
+% Hình 3.3 — Quan hệ giữa các thành phần. Thay cho images/system-architecture-components.png
+% (ảnh cũ vẽ các dịch vụ "Issuer Service", "Trust Management Service" tự ghi lên chuỗi,
+% trái với thiết kế: mọi giao dịch do trình duyệt của chính người dùng ký).
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=0.97cm, y=1cm]
+  % --- trình duyệt
+  \node[khoi=white, text width=5.2cm, font=\footnotesize] (cc) at (3.0,0)
+    {\textbf{Tầng chuỗi phía máy khách}\\ dựng, ký, gửi giao dịch; chờ xác nhận; đọc sự kiện};
+  \node[khoi=yellow!12, text width=5.2cm, font=\footnotesize] (vi) at (3.0,-1.45)
+    {\textbf{Ví không lưu ký}\\ sinh và mở khoá (PBKDF2, AES-GCM), ký Ed25519, mã hoá và giải mã văn bằng};
+  \node[khoi=white, text width=5.2cm, font=\footnotesize] (ui) at (3.0,-2.9)
+    {\textbf{Giao diện theo vai trò} (React)\\ chỉ hiện thao tác vai trò được phép};
+  \node[khoi=gray!10, text width=5.2cm, font=\footnotesize] (idb) at (3.0,-4.15) {IndexedDB: chỉ bản mã của khoá riêng};
+  \begin{scope}[on background layer]
+    \node[draw=black!60, fill=blue!3, rounded corners=3pt, inner sep=6pt, fit=(cc)(vi)(ui)(idb),
+          label={[font=\small\bfseries]north:Trình duyệt của người dùng}] (br) {};
+  \end{scope}
+  \draw[-{Stealth[length=2mm]}, black!55] (vi) -- (cc);
+  \draw[-{Stealth[length=2mm]}, black!55] (ui) -- (vi);
+  \draw[-{Stealth[length=2mm]}, black!55] (vi.west) to[bend right=40] (idb.west);
+
+  % --- hợp đồng trên chuỗi
+  \node[khoi=white, minimum width=2.4cm] (did) at (8.85,0)  {\texttt{did\_registry}};
+  \node[khoi=white, minimum width=2.4cm] (au)  at (11.6,0)  {\texttt{authority}};
+  \node[khoi=white, minimum width=2.4cm] (vc)  at (14.35,0) {\texttt{vc\_registry}};
+  \draw[-{Stealth[length=2mm]}, black!55] (au) -- (did);
+  \draw[-{Stealth[length=2mm]}, black!55] (vc) -- (au);
+  \begin{scope}[on background layer]
+    \node[draw=black!60, fill=blue!3, rounded corners=3pt, inner sep=6pt, fit=(did)(au)(vc),
+          label={[font=\small\bfseries]north:Mạng Movement: hợp đồng ba mô-đun (nguồn sự thật)}] (ch) {};
+  \end{scope}
+
+  % --- tầng dịch vụ
+  \node[khoi=orange!8, text width=7.9cm, font=\footnotesize] (sv) at (11.6,-2.35)
+    {\textbf{Tầng dịch vụ TypeScript (Express)}\\
+     đăng nhập thách thức -- đáp ứng; xác minh giao dịch với nút đầy đủ trước khi ghi chỉ mục;
+     kiểm cấu trúc phong bì; quy trình xác minh bảy bước; nhật ký kiểm toán.
+     \emph{Không giữ khoá riêng của vai trò nào.}};
+
+  % --- lưu trữ
+  \node[khoi=gray!10, text width=3.6cm, font=\footnotesize] (pg) at (9.45,-4.25) {PostgreSQL: chỉ mục, nhật ký kiểm toán};
+  \node[khoi=green!6, text width=3.6cm, font=\footnotesize]  (ip) at (13.75,-4.25) {IPFS: DID Document, bản mã văn bằng và bản trình bày};
+
+  % --- quan hệ
+  \draw[goi] (cc.east) -- node[nhan, above] {giao dịch đã ký} (ch.west |- cc.east);
+  \draw[goi] (ui.east) -- node[nhan, above] {REST + JWT} node[nhan, below, text width=2.2cm] {mã giao dịch thật, phong bì} (sv.west |- ui.east);
+  \draw[tra] (sv.north) -- node[nhan, right] {đọc giao dịch, gọi hàm view} (sv.north |- ch.south);
+  \draw[goi] (sv.south -| pg.north) -- (pg.north);
+  \draw[goi] (sv.south -| ip.north) -- node[nhan, right] {ghim, đọc} (ip.north);
+\end{tikzpicture}
+\caption{Quan hệ giữa các thành phần; mũi tên giữa các mô-đun hợp đồng chỉ chiều phụ thuộc}
+\label{fig:v2-components}
+\end{figure}
