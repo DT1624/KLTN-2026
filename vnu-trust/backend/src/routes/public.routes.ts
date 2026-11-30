@@ -10,10 +10,16 @@ import { AppError, notFound } from "../utils/errors.js";
 const MAX_PIN_BYTES = 256 * 1024;
 import { requireAuth } from "../middleware/auth.js";
 import { sendOk, param } from "../utils/http.js";
-import { authorityStats, totalDids, totalVcs, getRootAdmin } from "../chain/registry.js";
+import { authorityStats, totalDids, indexedCredentials, anchoredBatches, getRootAdmin } from "../chain/registry.js";
 import { chainHealth } from "../chain/client.js";
 import { cfg } from "../config/index.js";
+import { OFFLINE } from "../chain/offline.js";
 import { ttlCache } from "../utils/ttl-cache.js";
+import { zAddress } from "../utils/validate.js";
+import { parsePurpose, statusListCredential } from "../services/status.service.js";
+import {
+  scanInbox, getInbox, ackInbox, INBOX_TAG_RE, ACK_SECRET_RE,
+} from "../services/inbox.service.js";
 
 const router = Router();
 
@@ -28,15 +34,20 @@ router.get("/lookup", async (req, res, next) => {
 });
 
 /**
- * Số liệu tổng quan cho trang chủ. Đệm 5 giây: đây là bốn phép tổng hợp riêng
- * biệt, ở chế độ on-chain là bốn vòng gọi fullnode cho mỗi lượt xem trang.
+ * Số liệu tổng quan cho trang chủ. Đệm 5 giây: đây là mấy phép tổng hợp riêng
+ * biệt, ở chế độ on-chain là nhiều vòng gọi fullnode cho mỗi lượt xem trang.
  * Bộ đếm chậm vài giây thì không ai thấy, nhưng gọi fullnode dồn dập thì thấy.
+ *
+ * Gói v2: chuỗi không đếm văn bằng toàn cục. `credentials` là số văn bằng trong CHỈ MỤC
+ * (`credentialsSource` luôn "db-index"); `batches` là số gốc Merkle đã neo, đọc từ
+ * `vc_anchor::root_count` (`batchesSource` "chain", hoặc "db-index" khi offline).
  */
 const cachedStats = ttlCache(5_000, async () => {
-  const [authority, dids, vcs, chain, root] = await Promise.all([
+  const [authority, dids, vcs, batches, chain, root] = await Promise.all([
     authorityStats(),
     totalDids(),
-    totalVcs(),
+    indexedCredentials(),
+    anchoredBatches(),
     chainHealth(),
     getRootAdmin(),
   ]);
@@ -45,6 +56,9 @@ const cachedStats = ttlCache(5_000, async () => {
     issuers: authority.issuers,
     dids,
     credentials: vcs,
+    credentialsSource: "db-index",
+    batches,
+    batchesSource: OFFLINE ? "db-index" : "chain",
     chainId: chain.chainId,
     ledgerVersion: chain.ledgerVersion,
     rootAdmin: root,
@@ -61,15 +75,90 @@ router.get("/stats", async (_req, res, next) => {
 });
 
 /**
+ * Công khai: danh sách trạng thái của một issuer, kiểu W3C Bitstring Status List — URL mà
+ * `credentialStatus.statusListCredential` của VC trỏ tới. purpose = `revocation` |
+ * `suspension` (khác → 400). Trả THẲNG tài liệu `BitstringStatusListCredential` không ký,
+ * KHÔNG bọc trong phong bì `{success,data}`, để bên xác minh bất kỳ đọc được theo chuẩn.
+ */
+router.get("/status/:issuer/:purpose", async (req, res, next) => {
+  try {
+    const issuer = zAddress.parse(param(req.params, "issuer"));
+    const purpose = parsePurpose(param(req.params, "purpose"));
+    res.json(await statusListCredential(`${req.protocol}://${req.get("host") ?? ""}`, issuer, purpose));
+  } catch (e) {
+    next(e);
+  }
+});
+
+/**
  * Công khai: đọc nội dung đã ghim theo CID — như một gateway IPFS. Từ P3, thứ nằm
- * ở đây là DID Document (công khai theo thiết kế), phong bì văn bằng và bản trình
- * bày ĐÃ MÃ HOÁ; trình duyệt tải về rồi tự giải mã.
+ * ở đây là DID Document (công khai theo thiết kế). C4: phong bì văn bằng và bản trình
+ * bày đã mã hoá KHÔNG được phát lại (404); blob chia sẻ lấy qua GET /verify/share/:token.
  */
 router.get("/ipfs/:cid", async (req, res, next) => {
   try {
     const content = await fetchJSON(zCid.parse(param(req.params, "cid")));
     if (!isPublicPinned(content)) throw notFound("Không có nội dung công khai tại CID này");
     sendOk(res, content);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Hộp thư mù (GD4, Phụ lục D): KHÔNG đăng nhập — máy chủ không được biết ai đang nhận.
+// ---------------------------------------------------------------------------
+
+const zInboxTag = z.string().regex(INBOX_TAG_RE, "tag phải là 0x + 32 ký tự hex thường");
+
+/** Query `/inbox/scan`: `after` ≥ 0 (mặc định 0), `limit` 1..500 (mặc định 200); chỉ nhận chữ số thập phân. */
+const zScanQuery = z
+  .object({
+    after: z
+      .string()
+      .regex(/^[0-9]+$/, "after phải là số nguyên không âm")
+      .transform(Number)
+      .pipe(z.number().int().safe())
+      .default("0"),
+    limit: z
+      .string()
+      .regex(/^[0-9]+$/, "limit phải là số nguyên thập phân")
+      .transform(Number)
+      .pipe(z.number().int().min(1).max(500))
+      .default("200"),
+  })
+  .strict();
+
+/** Quét: `{ items: [{seq, epk}], next }` — chỉ lộ epk của mục holder, tăng dần theo seq. */
+router.get("/inbox/scan", async (req, res, next) => {
+  try {
+    const { after, limit } = zScanQuery.parse(req.query);
+    sendOk(res, await scanInbox(after, limit));
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** Tải phong bì + siêu dữ liệu theo tag. Sai định dạng 400; không có 404. */
+router.get("/inbox/:tag", async (req, res, next) => {
+  try {
+    const tag = zInboxTag.parse(param(req.params, "tag"));
+    sendOk(res, await getInbox(tag));
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** Xác nhận đã nhận: định dạng tag → thân → tồn tại (404) → bí mật (403) → cập nhật. */
+router.post("/inbox/:tag/ack", async (req, res, next) => {
+  try {
+    const tag = zInboxTag.parse(param(req.params, "tag"));
+    const { ackSecret, keep } = z
+      .object({ ackSecret: z.string().regex(ACK_SECRET_RE, "ackSecret phải là 0x + 64 ký tự hex thường"), keep: z.boolean() })
+      .strict()
+      .parse(req.body);
+    const r = await ackInbox(tag, ackSecret, keep);
+    sendOk(res, { deliveredAt: r.deliveredAt.toISOString(), purgeAfter: r.purgeAfter ? r.purgeAfter.toISOString() : null });
   } catch (e) {
     next(e);
   }

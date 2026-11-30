@@ -1,69 +1,80 @@
 /**
- * Nối lớp mã hoá (vcCrypto.ts) với API — P3, 13/11/2026.
+ * Nối lớp mã hoá (vcCrypto.ts) với API — P3, 13/11/2026; gói v2, 25/11/2026.
  *
- * Máy chủ chỉ giữ siêu dữ liệu (loại, ngày, trạng thái, CID, hash); nội dung văn bằng
- * nằm trong phong bì mã hoá tại `ipfs_cid`. Trình duyệt tải phong bì qua gateway công
- * khai `/ipfs/:cid`, giải mã bằng khoá riêng đang mở trong ví, rồi TỰ KIỂM với hash neo
- * trên chuỗi — thay cho phép kiểm máy chủ không còn làm được.
+ * Máy chủ chỉ giữ siêu dữ liệu (loại, ngày, trạng thái, chỉ số bit, bằng chứng Merkle) và
+ * PHONG BÌ mã hoá của từng văn bằng (bảng `vc_envelopes`, không còn ghim lên IPFS). Trình
+ * duyệt tải phong bì qua `GET /holder|issuer/credentials/:vcId/envelope`, giải mã bằng khoá
+ * riêng đang mở trong ví, rồi TỰ KIỂM với gốc Merkle đã neo — thay cho phép kiểm máy chủ
+ * không còn làm được.
  */
-import { api, type Credential } from "./api";
+import { api } from "./api";
 import { vcIdHash } from "./vcid";
+import { addressFromPublicKeyHex } from "./wallet";
+import { leafOf, verifyProof } from "./merkle";
 import {
-  encryptCredential, decryptCredential, checkCredential, encryptShare, decryptShare,
-  type VcEnvelope, type ShareBlob,
+  sealForInbox, decryptCredential, checkCredential, encryptShare, decryptShare,
+  type SealedForInbox, type ShareBlob,
 } from "./vcCrypto";
+import type { VaultRecord } from "./vault";
 
 interface WalletLike { address: string; publicKeyHex: string; keyPair: { privateKey: Uint8Array } }
 
-const envelopes = new Map<string, Promise<VcEnvelope>>();
-/** Phong bì là bất biến theo CID nên đệm được suốt phiên. */
-export function loadEnvelope(cid: string): Promise<VcEnvelope> {
-  let p = envelopes.get(cid);
-  if (!p) {
-    p = api.get<VcEnvelope>(`/ipfs/${encodeURIComponent(cid)}`);
-    p.catch(() => envelopes.delete(cid));
-    envelopes.set(cid, p);
-  }
-  return p;
-}
-
 export interface OpenedCredential { plain: Record<string, unknown>; problems: string[] }
 
-/** Giải mã một văn bằng của chính mình (holder hoặc issuer đã cấp) và tự kiểm nó. */
-export async function openCredential(c: Credential, wallet: WalletLike): Promise<OpenedCredential> {
-  const env = await loadEnvelope(c.ipfs_cid);
-  const plain = await decryptCredential(env, { address: wallet.address, privateKey: wallet.keyPair.privateKey });
+/**
+ * Giải mã một bản ghi trong két (của holder hoặc issuer) và tự kiểm nó. GĐ4: máy chủ không còn
+ * phục vụ phong bì theo người nhận, nên đọc luôn đi từ két trên thiết bị.
+ */
+export async function openRecord(rec: VaultRecord, wallet: WalletLike): Promise<OpenedCredential> {
+  const m = rec.meta;
+  const plain = await decryptCredential(rec.envelope, { address: wallet.address, privateKey: wallet.keyPair.privateKey });
   const problems = checkCredential(plain, {
-    vcId: c.vc_id, contentHash: c.content_hash, holderDid: c.holder_did, vcIdHash: vcIdHash(c.vc_id),
-  }, env);
+    vcId: rec.vcId, contentHash: m.contentHash, holderDid: m.holderDid, vcIdHash: vcIdHash(rec.vcId),
+    statusIndex: m.statusIndex,
+  }, rec.envelope);
+  // Bằng chứng Merkle phải dẫn từ lá của nội dung này lên gốc đã neo.
+  if (m.merkleRoot && !verifyProof(leafOf(m.contentHash), m.merkleProof ?? [], m.merkleRoot)) {
+    problems.push("Bằng chứng Merkle không dẫn tới gốc đã neo");
+  }
   return { plain, problems };
 }
 
 /**
- * Issuer niêm phong nội dung cho holder và chính mình rồi ghim phong bì lên IPFS.
- * Khoá công khai của holder lấy từ danh bạ công khai — không cần holder trực tuyến.
+ * Issuer niêm phong nội dung cho holder và chính mình; trả về PHONG BÌ (đối tượng) để
+ * gửi thẳng trong thân `POST /issuer/credentials` — không ghim IPFS. Khoá công khai của
+ * holder lấy từ danh bạ công khai — không cần holder trực tuyến.
  */
 export async function sealCredential(
   vc: Record<string, unknown>, vcIdHash: string, holderAddress: string, wallet: WalletLike,
-): Promise<string> {
+): Promise<SealedForInbox> {
   const holder = await api.get<{ public_key_hex: string }>(`/entities/by-address/${holderAddress}`);
-  const env = await encryptCredential(vc, vcIdHash, [
+  // L-4: không tin khoá công khai do máy chủ trả — nó phải dẫn ra đúng địa chỉ người nhận,
+  // nếu không văn bằng sẽ được mã hoá cho một khoá lạ.
+  let derived: string;
+  try {
+    derived = addressFromPublicKeyHex(holder.public_key_hex);
+  } catch {
+    throw new Error("Khoá công khai của người nhận do máy chủ trả về không hợp lệ — không mã hoá văn bằng");
+  }
+  if (derived.toLowerCase() !== holderAddress.trim().toLowerCase()) {
+    throw new Error("Khoá công khai của người nhận không khớp địa chỉ ví người nhận — không mã hoá văn bằng");
+  }
+  return sealForInbox(vc, vcIdHash, [
     { address: holderAddress, role: "holder", ed25519PubHex: holder.public_key_hex },
     { address: wallet.address, role: "issuer", ed25519PubHex: wallet.publicKeyHex },
   ]);
-  const { cid } = await api.post<{ cid: string }>("/ipfs/pin", { json: env, name: `vc-${vcIdHash.slice(-12)}` });
-  return cid;
 }
 
-/** Mã hoá bản trình bày, ghim bản mã; trả CID và khoá để đặt vào `#k=` của liên kết. */
-export async function sealPresentation(vp: Record<string, unknown>): Promise<{ cid: string; key: string }> {
-  const { blob, key } = await encryptShare(vp);
-  const { cid } = await api.post<{ cid: string }>("/ipfs/pin", { json: blob, name: `vp-${Date.now()}` });
-  return { cid, key };
+/**
+ * Mã hoá gói chia sẻ (SharePayload) — KHÔNG ghim IPFS: bản mã đi thẳng trong thân
+ * `POST /holder/presentations` (trường `blob`); khoá để đặt vào `#k=` của liên kết.
+ */
+export async function sealPresentation(payload: object): Promise<{ blob: ShareBlob; key: string }> {
+  return encryptShare(payload as Record<string, unknown>);
 }
 
-export async function openPresentation(cid: string, key: string): Promise<Record<string, unknown>> {
-  const blob = await api.get<ShareBlob>(`/ipfs/${encodeURIComponent(cid)}`);
+/** Giải mã bản mã do `GET /verify/share/:token` trả (trường `blob`) bằng khoá trong `#k=`. */
+export async function openPresentation(blob: ShareBlob, key: string): Promise<Record<string, unknown>> {
   return decryptShare(blob, key);
 }
 

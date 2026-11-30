@@ -4,20 +4,76 @@ import { logger } from "../utils/logger.js";
 
 const FULLNODE = cfg.CHAIN_FULLNODE.replace(/\/+$/, "");
 
+// Thử lại yêu cầu ĐỌC khi fullnode công khai giới hạn tốc độ (429/503) hoặc đứt kết nối tạm thời.
+const RETRY_MAX_ATTEMPTS = 3; // tổng số lần gọi (1 + 2 lần thử lại)
+const RETRY_BACKOFF_MS = [300, 900];
+const RETRY_AFTER_CAP_MS = 2_000; // chặn trên cho mỗi lần chờ theo Retry-After
+const RETRY_TOTAL_WAIT_CAP_MS = 3_000; // tổng thời gian chờ thêm tối đa
+const RETRY_NET_CODES = new Set(["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "UND_ERR_SOCKET"]);
+
+/** Chỉ GET và POST /view là yêu cầu đọc; mọi yêu cầu ghi (vd. POST /transactions) không bao giờ thử lại. */
+function isReadRequest(path: string, init?: RequestInit): boolean {
+  const method = (init?.method ?? "GET").toUpperCase();
+  return method === "GET" || (method === "POST" && path === "/view");
+}
+
+function isTransientNetError(e: unknown): boolean {
+  if (!(e instanceof Error) || e.name === "AbortError") return false;
+  const code = (e as { cause?: { code?: unknown } }).cause?.code ?? (e as { code?: unknown }).code;
+  return typeof code === "string" && RETRY_NET_CODES.has(code);
+}
+
+function retryDelayMs(attempt: number, retryAfter: string | null): number {
+  const secs = retryAfter === null ? NaN : Number(retryAfter);
+  const base = Number.isFinite(secs) && secs >= 0
+    ? Math.min(secs * 1000, RETRY_AFTER_CAP_MS)
+    : RETRY_BACKOFF_MS[Math.min(attempt - 1, RETRY_BACKOFF_MS.length - 1)]!;
+  return base + Math.floor(Math.random() * 100); // jitter 0–99 ms
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 async function rpc<T>(path: string, init?: RequestInit, timeoutMs = 15_000): Promise<T> {
   const ctrl = new AbortController();
+  // Một bộ đếm cho cả các lần thử lại: tổng thời gian không vượt timeoutMs.
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const retryable = isReadRequest(path, init);
+  let waited = 0;
   try {
-    const res = await fetch(`${FULLNODE}${path}`, { ...init, signal: ctrl.signal });
-    const text = await res.text();
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = text;
+    for (let attempt = 1; ; attempt++) {
+      let res: Response;
+      try {
+        res = await fetch(`${FULLNODE}${path}`, { ...init, signal: ctrl.signal });
+      } catch (e) {
+        if (retryable && attempt < RETRY_MAX_ATTEMPTS && isTransientNetError(e)) {
+          const wait = Math.min(retryDelayMs(attempt, null), RETRY_TOTAL_WAIT_CAP_MS - waited);
+          logger.warn({ fn: "rpc", path, err: (e as Error).message, attempt, max: RETRY_MAX_ATTEMPTS }, "Fullnode lỗi mạng tạm thời, thử lại");
+          await sleep(wait);
+          waited += wait;
+          continue;
+        }
+        throw e;
+      }
+      const text = await res.text();
+      let body: unknown;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = text;
+      }
+      if (
+        !res.ok && retryable && (res.status === 429 || res.status === 503) &&
+        attempt < RETRY_MAX_ATTEMPTS && waited < RETRY_TOTAL_WAIT_CAP_MS
+      ) {
+        const wait = Math.min(retryDelayMs(attempt, res.headers.get("retry-after")), RETRY_TOTAL_WAIT_CAP_MS - waited);
+        logger.warn({ fn: "rpc", path, status: res.status, attempt, max: RETRY_MAX_ATTEMPTS, waitMs: wait }, "Fullnode giới hạn tốc độ, thử lại");
+        await sleep(wait);
+        waited += wait;
+        continue;
+      }
+      if (!res.ok) throw upstream(`Fullnode trả ${res.status}`, body);
+      return body as T;
     }
-    if (!res.ok) throw upstream(`Fullnode trả ${res.status}`, body);
-    return body as T;
   } catch (e) {
     if (e instanceof Error && e.name === "AbortError") {
       throw upstream(`Fullnode không phản hồi sau ${timeoutMs}ms`);
@@ -52,6 +108,25 @@ export async function viewOrNull<T>(fn: string, args: unknown[] = []): Promise<T
   } catch (e) {
     logger.debug({ fn, err: e }, "view trả lỗi, coi như không có dữ liệu");
     return null;
+  }
+}
+
+/**
+ * Gọi view cho phép kiểm QUYỀN/VAI TRÒ: các view này không bao giờ abort khi dữ liệu
+ * hợp lệ (trả bool/address), nên MỌI lỗi (timeout, 5xx, mất mạng, abort) nghĩa là
+ * "không đọc được" — ném 502, không được coi là "không có quyền" (viewOrNull ⇒ false)
+ * và càng không được coi là có quyền.
+ */
+export async function viewStrict<T>(
+  fn: string,
+  args: unknown[] = [],
+  msg = "Không đọc được quyền trên chuỗi, thử lại sau",
+): Promise<T> {
+  try {
+    return await view<T>(fn, args);
+  } catch (e) {
+    logger.warn({ fn, err: e }, msg);
+    throw upstream(msg, e instanceof Error ? e.message : String(e));
   }
 }
 

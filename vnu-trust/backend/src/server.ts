@@ -3,7 +3,8 @@ import { cfg } from "./config/index.js";
 import { logger } from "./utils/logger.js";
 import { waitForDb, pool } from "./db/pool.js";
 import { chainHealth } from "./chain/client.js";
-import { purgeExpiredChallenges } from "./services/auth.service.js";
+import { purgeExpiredChallenges, purgeExpiredShareBlobs } from "./services/auth.service.js";
+import { purgeExpiredEnvelopes } from "./services/inbox.service.js";
 
 async function main() {
   await waitForDb();
@@ -22,8 +23,12 @@ async function main() {
   });
 
   const purgeTimer = setInterval(
-    () => purgeExpiredChallenges().catch((e) => logger.warn({ err: e }, "Dọn challenge lỗi")),
-    60 * 60_000,
+    () => {
+      purgeExpiredChallenges().catch((e) => logger.warn({ err: e }, "Dọn challenge lỗi"));
+      purgeExpiredShareBlobs().catch((e) => logger.warn({ err: e }, "Dọn blob chia sẻ lỗi"));
+      purgeExpiredEnvelopes().catch((e) => logger.warn({ err: e }, "Dọn phong bì hộp thư lỗi"));
+    },
+    cfg.PURGE_INTERVAL_SEC * 1000,
   );
 
   const shutdown = (sig: string) => {

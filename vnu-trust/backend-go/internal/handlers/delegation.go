@@ -36,6 +36,10 @@ func (a *API) IssuerDelegation(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	allowed, err := a.Chain.CanDelegate(ctx, me)
+	if err != nil {
+		return err
+	}
 	mask, expires := 0, int64(0)
 	if info := a.Chain.RoleInfo(ctx, me); info != nil {
 		mask, expires = info.VCTypeMask, info.ExpiresAt
@@ -47,6 +51,7 @@ func (a *API) IssuerDelegation(w http.ResponseWriter, r *http.Request) error {
 	// P5: trước đây hỏi chuỗi TUẦN TỰ 2 lần mỗi sub-issuer; nay song song (trần 8), hai
 	// câu hỏi của cùng địa chỉ chạy cùng lúc, thứ tự kết quả giữ nguyên — giống bản TS.
 	found := make([]*subIssuer, len(targets))
+	foundErr := make([]error, len(targets))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 8)
 	for i, t := range targets {
@@ -56,12 +61,17 @@ func (a *API) IssuerDelegation(w http.ResponseWriter, r *http.Request) error {
 			defer wg.Done()
 			defer func() { <-sem }()
 			var parent string
+			var parentErr error
 			var info *chain.OnChainRole
 			var inner sync.WaitGroup
 			inner.Add(2)
-			go func() { defer inner.Done(); parent = a.Chain.GetDelegator(ctx, t) }()
+			go func() { defer inner.Done(); parent, parentErr = a.Chain.GetDelegator(ctx, t) }()
 			go func() { defer inner.Done(); info = a.Chain.RoleInfo(ctx, t) }()
 			inner.Wait()
+			if parentErr != nil {
+				foundErr[i] = parentErr
+				return
+			}
 			if parent != me {
 				return // đã được root/admin cấp lại
 			}
@@ -77,6 +87,11 @@ func (a *API) IssuerDelegation(w http.ResponseWriter, r *http.Request) error {
 		}(i, t)
 	}
 	wg.Wait()
+	for _, fe := range foundErr {
+		if fe != nil {
+			return fe
+		}
+	}
 	subs := []subIssuer{}
 	for _, s := range found {
 		if s != nil {
@@ -84,7 +99,7 @@ func (a *API) IssuerDelegation(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	httpx.OK(w, http.StatusOK, map[string]any{
-		"canDelegate":   a.Chain.CanDelegate(ctx, me),
+		"canDelegate":   allowed,
 		"delegableMask": mask &^ delegationBit,
 		"expiresAt":     expires,
 		"subIssuers":    subs,
@@ -127,7 +142,11 @@ func (a *API) ApproveSubIssuer(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Thứ tự khớp TypeScript (approveSubIssuer → approveIssuer): quyền uỷ quyền
 	// trước, hạn ở tương lai sau.
-	if !a.Chain.CanDelegate(r.Context(), actor.Address) {
+	allowed, err := a.Chain.CanDelegate(r.Context(), actor.Address)
+	if err != nil {
+		return err
+	}
+	if !allowed {
 		return httpx.Forbidden("Quyền issuer của bạn không có bit uỷ quyền, hoặc đã hết hiệu lực")
 	}
 	if body.ExpiresAt != 0 && body.ExpiresAt <= time.Now().Unix() {
@@ -174,7 +193,11 @@ func (a *API) SubIssuerStatus(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if a.Chain.GetDelegator(r.Context(), address) != me {
+	parent, err := a.Chain.GetDelegator(r.Context(), address)
+	if err != nil {
+		return err
+	}
+	if parent != me {
 		return httpx.Forbidden("Địa chỉ này không phải sub-issuer do bạn cấp")
 	}
 	res, err := a.setIssuerStatus(r, actor, address, body.Status, reason, txHash)

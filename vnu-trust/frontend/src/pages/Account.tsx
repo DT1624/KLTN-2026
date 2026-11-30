@@ -8,6 +8,7 @@ import { useWallet } from "../hooks/useWallet";
 import { useMe, useAuthorityRoot, useChainTx, useChainMode } from "../hooks/useChain";
 import { ENTRY, VIEW, view } from "../lib/chain";
 import { api } from "../lib/api";
+import { openVault } from "../lib/vault";
 import { Alert, Mono, Badge, RoleBadge, Spinner, Section, roleLabel } from "../components/ui";
 import { useTitle } from "../hooks/useTitle";
 import Rosette from "../components/Rosette";
@@ -71,11 +72,20 @@ export default function Account() {
             {root.data?.callerIsRoot && <Badge tone="info">Quản trị gốc</Badge>}
           </div>
 
+          {root.data?.callerIsRoot && on && !on.hasActiveDid && (
+            <div className="mt-3">
+              <Alert tone="info" title="Quản trị gốc chưa có DID trên chuỗi">
+                Bạn vẫn dùng được quyền quản trị gốc. Nên đăng ký DID ở thẻ DID bên dưới để có danh tính
+                trên chuỗi.
+              </Alert>
+            </div>
+          )}
+
           {me.data && !me.data.consistent && (
             <div className="mt-3">
               <Alert tone="warn" title="Vai trò chưa khớp quyền trên chuỗi">
                 Vai trò trong ứng dụng ({roleLabel(serverRole)}) chưa khớp quyền trên chuỗi
-                ({on?.isActiveAdmin ? "Quản trị viên" : on?.isActiveIssuer ? "Đơn vị cấp bằng" : "Người học"}).
+                ({on?.isActiveAdmin ? "Quản trị viên" : on?.isActiveIssuer ? "Đơn vị cấp bằng" : "Tài khoản"}).
                 Nút bấm trong khu vực đó sẽ bị chuỗi từ chối cho tới khi quyền được cấp thật.
               </Alert>
             </div>
@@ -96,8 +106,9 @@ export default function Account() {
         <ul className="space-y-2">
           <li><Link className="link" to="/holder">Văn bằng của tôi</Link></li>
           {(on?.isActiveIssuer || serverRole === "issuer") && (
-            <li><Link className="link" to="/issuer">Cấp văn bằng</Link></li>
+            <li><Link className="link" to="/issuer">Đơn vị cấp bằng</Link></li>
           )}
+          <li><Link className="link" to="/verifier">Lịch sử xác minh của tôi</Link></li>
           {(on?.isActiveAdmin || serverRole === "admin" || serverRole === "root") && (
             <li><Link className="link" to="/admin">Quản trị</Link></li>
           )}
@@ -252,14 +263,33 @@ function BackupCard() {
   const [phrase, setPhrase] = useState("");
   const [result, setResult] = useState<"ok" | "bad" | "invalid" | null>(null);
   const [, bump] = useState(0);
+  const [latestVaultAt, setLatestVaultAt] = useState<string | null>(null);
   useEffect(() => {
     const f = () => bump((n) => n + 1);
     window.addEventListener("vnu-backup", f);
     return () => window.removeEventListener("vnu-backup", f);
   }, []);
+  // Bản mới nhất trong két văn bằng trên thiết bị; két không đọc được thì bỏ nhắc "vault".
+  useEffect(() => {
+    if (!wallet) return;
+    let alive = true;
+    const load = () => {
+      openVault(wallet).latestStoredAt()
+        .catch(() => null)
+        .then((t) => { if (alive) setLatestVaultAt(t); });
+    };
+    load();
+    window.addEventListener("vnu-backup", load);
+    window.addEventListener("vnu-vault", load);
+    return () => {
+      alive = false;
+      window.removeEventListener("vnu-backup", load);
+      window.removeEventListener("vnu-vault", load);
+    };
+  }, [wallet]);
   if (!wallet) return null;
   const st = getBackup(wallet.address);
-  const need = backupNeed(wallet.address);
+  const need = backupNeed(wallet.address, Date.now(), latestVaultAt);
   const fmt = (d?: string) => (d ? new Date(d).toLocaleDateString("vi-VN") : "chưa");
 
   const check = () => {
@@ -282,6 +312,11 @@ function BackupCard() {
         {need === "backup" && (
           <div className="mt-3"><Alert tone="bad" title="Chưa có cách khôi phục nào trên máy này">
             Tải tệp sao lưu ở trang <Link className="link" to="/wallet">Ví</Link>, hoặc kiểm tra 12 từ bên dưới nếu bạn đã chép.
+          </Alert></div>
+        )}
+        {need === "vault" && (
+          <div className="mt-3"><Alert tone="warn" title="Văn bằng mới chưa nằm trong tệp sao lưu">
+            Bạn có văn bằng mới chưa nằm trong tệp sao lưu. Vào <Link className="link" to="/holder">Văn bằng của tôi</Link> để tải tệp sao lưu văn bằng.
           </Alert></div>
         )}
         {need === "check" && (

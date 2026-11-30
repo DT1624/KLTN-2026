@@ -34,7 +34,7 @@ const chainEnv = Object.fromEntries(
 );
 
 const FULLNODE = chainEnv.CHAIN_FULLNODE;
-const CONTRACT = chainEnv.CONTRACT_ADDRESS;
+const CONTRACT = process.env.CONTRACT_ADDRESS || chainEnv.CONTRACT_ADDRESS; // ghi de de thu goi o dia chi khac
 
 const rows = [];
 const check = (name, ok, detail = "") => {
@@ -71,16 +71,19 @@ const registerDid = didModule.body?.abi?.exposed_functions?.find((f) => f.name =
 check("Gói đã deploy có hàm register_did", Boolean(registerDid),
   registerDid ? `${registerDid.params.length} tham số` : "không tìm thấy");
 
-// Số tham số đã deploy so với mã nguồn hiện tại. Lệch là dấu hiệu gói trên
-// chuỗi đã cũ (gói 0x4a6666… đã bỏ từng có issue_vc 6 tham số; gói hiện tại 7).
-const vcModule = await node(`/accounts/${CONTRACT}/module/vc_registry`);
-const issueVc = vcModule.body?.abi?.exposed_functions?.find((f) => f.name === "issue_vc");
-const moveSrc = readFileSync(join(root, "contracts", "sources", "vc_registry.move"), "utf8");
-const srcParams = /public entry fun issue_vc\(([\s\S]*?)\)\s*acquires/.exec(moveSrc)?.[1]
+// Số tham số đã deploy so với mã nguồn hiện tại (goi v2: contracts-v2/, module vc_anchor).
+// LUU Y: kịch bản này chỉ xanh SAU KHI goi v2 đã publish lên chuỗi (nó nằm ngoài
+// test.sh vì cần mạng và cần gói đã publish). Trước đó, các phép vc_anchor / status_list
+// đỏ là ĐÚNG: gói trên chuỗi vẫn là v1 (vc_registry).
+const vcModule = await node(`/accounts/${CONTRACT}/module/vc_anchor`);
+const anchorFn = vcModule.body?.abi?.exposed_functions?.find((f) => f.name === "anchor_batch");
+const moveSrc = readFileSync(join(root, "contracts-v2", "sources", "vc_anchor.move"), "utf8");
+const srcParams = /public entry fun anchor_batch\(([\s\S]*?)\)\s*acquires/.exec(moveSrc)?.[1]
   .split(",").map((x) => x.trim()).filter(Boolean).length;
-const deployedParams = issueVc ? issueVc.params.length : 0;
-check("ABI trên chuỗi khớp mã nguồn issue_vc hiện tại", deployedParams === srcParams,
-  `trên chuỗi ${deployedParams} tham số, mã nguồn ${srcParams} — lệch nghĩa là CHƯA publish lại`);
+// ABI REST đếm cả &signer; mã nguồn cũng đếm cả signer -> so thẳng.
+const deployedParams = anchorFn ? anchorFn.params.length : 0;
+check("ABI trên chuỗi khớp mã nguồn vc_anchor::anchor_batch (v2)", deployedParams === srcParams,
+  `trên chuỗi ${deployedParams} tham số, mã nguồn ${srcParams} — lệch/0 nghĩa là CHƯA publish gói v2`);
 
 if (!ok) {
   console.log("\nKhông đọc được gói hợp đồng, dừng ở đây.");
@@ -89,18 +92,24 @@ if (!ok) {
 
 console.log("\n=== Ký và mô phỏng register_did (KHÔNG gửi lên chuỗi) ===");
 
-// Người gửi trong phép mô phỏng: tài khoản `deployer` đã có sẵn trên chuỗi.
-// Chỉ dùng KHOÁ CÔNG KHAI của nó (dữ liệu công khai, đọc từ
-// lịch sử giao dịch của deployer) — không cần và không dùng khoá riêng.
-const SENDER_PUB = "0x61ce325bb8fe57aa698412bfbe7b4ebc1f9c7673f44eae46d5595f7037679229";
+// Người gửi trong phép mô phỏng: ROOT CỦA GÓI ĐANG THỬ (view get_root_admin), để qua được
+// phép kiểm admin. Trước đây người gửi bị đóng cứng là deployer cũ, nên khi trỏ sang gói
+// thử (CONTRACT_ADDRESS khác) phép admin_revoke_root abort sai chỗ (không phải admin).
+// Chỉ dùng KHOÁ CÔNG KHAI của root — dữ liệu công khai, đọc từ giao dịch đầu tiên của chính
+// tài khoản đó trên chuỗi (signature.public_key); không đọc tệp khoá, không cần khoá riêng.
+const rootView = await post("/view", { function: `${CONTRACT}::authority::get_root_admin`, type_arguments: [], arguments: [] });
+// View trả địa chỉ dạng rút gọn (bỏ số 0 đầu, vd. 0xede7f6b… cho 0x0ede7f6b…) — đệm về 64 hex.
+const ROOT_ADDR = Array.isArray(rootView.body) ? "0x" + String(rootView.body[0]).replace(/^0x/i, "").toLowerCase().padStart(64, "0") : "";
+const firstTx = await node(`/accounts/${ROOT_ADDR}/transactions?limit=1`);
+const SENDER_PUB = Array.isArray(firstTx.body) ? firstTx.body[0]?.signature?.public_key ?? "" : "";
 const pubBytes = new Uint8Array(
   (SENDER_PUB.slice(2).match(/../g) ?? []).map((h) => parseInt(h, 16)),
 );
-// Đồng thời kiểm luôn phép dẫn xuất địa chỉ của ví: sha3_256(pubkey ‖ 0x00).
+// Đồng thời kiểm luôn phép dẫn xuất địa chỉ của ví: sha3_256(pubkey ‖ 0x00) phải ra đúng root.
 const SENDER = hex(sha3_256(new Uint8Array([...pubBytes, 0x00])));
-check("Dẫn xuất địa chỉ từ khoá công khai đúng như ví làm",
-  SENDER === "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3",
-  SENDER);
+check("Dẫn xuất địa chỉ từ khoá công khai đúng như ví làm (khớp root_admin trên chuỗi)",
+  /^0x[0-9a-f]{64}$/i.test(ROOT_ADDR) && SENDER.toLowerCase() === ROOT_ADDR.toLowerCase(),
+  `root_admin=${ROOT_ADDR || JSON.stringify(rootView.body).slice(0, 80)}, khoá công khai=${SENDER_PUB || `HTTP ${firstTx.status}`}, dẫn xuất=${SENDER}`);
 
 const acct = await node(`/accounts/${SENDER}`);
 check("Đọc được sequence_number của người gửi", acct.status === 200,
@@ -182,7 +191,7 @@ const reSrc = /raw\.match\(\/(.+?)\/i\)/.exec(chainSrc)?.[1];
 const abortRe = reSrc ? new RegExp(reSrc, "i") : null;
 const mapBody = /ABORT_MESSAGES[^{]*\{([\s\S]*?)\n\};/.exec(chainSrc)?.[1] ?? "";
 const uiCodes = [...mapBody.matchAll(/^\s*(\d+):/gm)].map((m) => Number(m[1]));
-const errSrc = readFileSync(join(root, "contracts", "sources", "utils", "errors.move"), "utf8");
+const errSrc = readFileSync(join(root, "contracts-v2", "sources", "utils", "errors.move"), "utf8");
 const moveCodes = new Set([...errSrc.matchAll(/const E_\w+:\s*u64\s*=\s*(\d+);/g)].map((m) => Number(m[1])));
 const stray = uiCodes.filter((c) => !moveCodes.has(c));
 check("Mọi mã trong bảng dịch của giao diện đều có trong errors.move",
@@ -209,10 +218,13 @@ if (acct.status === 200) {
   check("Mã đó có câu dịch trong bảng", code !== null && uiCodes.includes(code));
 }
 
-console.log("\n=== Hàm entry của bản nâng cấp 13/11 (mô phỏng, KHÔNG gửi lên chuỗi) ===");
-// Người gửi là deployer (= root, nên qua mọi phép kiểm admin) với số hiệu KHÔNG
-// tồn tại: kỳ vọng abort của HỢP ĐỒNG với đúng mã — chứng minh tham số (kể cả
-// vector<u64>) giải mã được và đã vào tới thân hàm, không dừng ở lỗi tham số.
+console.log("\n=== Hàm entry của gói v2 (mô phỏng, KHÔNG gửi lên chuỗi; cần gói v2 đã publish) ===");
+// Người gửi là deployer (= root, nên qua mọi phép kiểm admin) với đầu vào sai có chủ ý:
+// kỳ vọng abort của HỢP ĐỒNG với đúng mã — chứng minh tham số (kể cả vector<u64>) giải
+// mã được và đã vào tới thân hàm. Mã kỳ vọng rút từ THỨ TỰ KIỂM trong contracts-v2/sources
+// (anchor_batch: độ dài root -> vc_type -> assert_batch; status_list::change: assert_batch ->
+// assert_reason -> list_not_found; admin_revoke_root: admin -> root_not_found); CHƯA chạy
+// được trên chuỗi thật vì gói v2 chưa publish — lần chạy đầu sau publish là bằng chứng.
 if (acct.status === 200 && abortRe) {
   const simulate = async (fn, args) => {
     const sim = await post("/transactions/simulate", {
@@ -227,12 +239,13 @@ if (acct.status === 200 && abortRe) {
   };
   const h32 = "0x" + "ab".repeat(32);
   const cases = [
-    ["vc_registry::admin_revoke_vcs (lô rỗng)", "vc_registry::admin_revoke_vcs", [[], bytesArg("xem xet")], 3011],
-    ["vc_registry::admin_suspend_vcs (id không tồn tại)", "vc_registry::admin_suspend_vcs", [["999999"], bytesArg("xem xet")], 3001],
-    ["vc_registry::delegator_revoke_vcs (id không tồn tại)", "vc_registry::delegator_revoke_vcs", [["999999"], bytesArg("xem xet")], 3001],
-    ["vc_registry::reissue_vc (VC cũ không tồn tại)", "vc_registry::reissue_vc", ["999999", SENDER, "1", h32, bytesArg(cid), h32, "0"], 3001],
-    ["vc_registry::admin_link_replacement (VC không tồn tại)", "vc_registry::admin_link_replacement", ["999998", "999999"], 3001],
-    ["vc_registry::init_replacement_registry (đã khởi tạo)", "vc_registry::init_replacement_registry", [], 4006],
+    ["vc_anchor::anchor_batch (lô rỗng)", "vc_anchor::anchor_batch", [h32, "4", []], 3011],
+    ["vc_anchor::anchor_batch (chỉ số không tăng nghiêm ngặt)", "vc_anchor::anchor_batch", [h32, "4", ["5", "5"]], 3011],
+    ["vc_anchor::reissue (gốc 31 byte)", "vc_anchor::reissue", ["0x" + "ab".repeat(31), "4", "1", SENDER, "0"], 4001],
+    ["vc_anchor::admin_revoke_root (gốc chưa neo)", "vc_anchor::admin_revoke_root", [h32, bytesArg("xem xet")], 3018],
+    ["status_list::revoke (issuer chưa có danh sách)", "status_list::revoke", [SENDER, ["0"], bytesArg("xem xet")], 3022],
+    ["status_list::suspend (issuer chưa có danh sách)", "status_list::suspend", [SENDER, ["0"], bytesArg("xem xet")], 3022],
+    ["status_list::reinstate (issuer chưa có danh sách)", "status_list::reinstate", [SENDER, ["0"], bytesArg("xem xet")], 3022],
   ];
   for (const [name, fn, args, want] of cases) {
     const { vm, code } = await simulate(fn, args);

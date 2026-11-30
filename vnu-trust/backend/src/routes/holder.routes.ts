@@ -1,39 +1,19 @@
 import { Router } from "express";
 import { z } from "zod";
-import { listByHolder, requireByVcId, effectiveStatus, effectiveStatuses } from "../services/vc.service.js";
 import {
   createPresentation, listByHolder as listVps, listShareTokens, revokeShareToken,
 } from "../services/vp.service.js";
 import { requireByAddress } from "../services/entity.service.js";
-import { requireAuth, requireRole } from "../middleware/auth.js";
+import { requireAuth } from "../middleware/auth.js";
 import { sendOk, param } from "../utils/http.js";
-import { forbidden } from "../utils/errors.js";
-import { zCid, zDid, zHash32 } from "../utils/validate.js";
+import { zDid, zHash32 } from "../utils/validate.js";
 
 const router = Router();
-router.use(requireAuth, requireRole("holder"));
+router.use(requireAuth);
 
-/** Ví chứng chỉ của người sở hữu, kèm trạng thái hiệu lực thật. */
-router.get("/credentials", async (req, res, next) => {
-  try {
-    const rows = await listByHolder(req.user!.did);
-    // P5: một lần đọc lô thay cho N lần get_vc_status.
-    const eff = await effectiveStatuses(rows);
-    sendOk(res, rows.map((vc) => ({ ...vc, effective: eff.get(vc.vc_id) })));
-  } catch (e) {
-    next(e);
-  }
-});
-
-router.get("/credentials/:vcId", async (req, res, next) => {
-  try {
-    const vc = await requireByVcId(param(req.params, "vcId"));
-    if (vc.holder_did !== req.user!.did) throw forbidden("VC này không thuộc về bạn");
-    sendOk(res, { ...vc, effective: await effectiveStatus(vc) });
-  } catch (e) {
-    next(e);
-  }
-});
+// GD4 (hộp thư mù): máy chủ không còn biết văn bằng nào của holder nào, nên các tuyến
+// GET /holder/credentials[/:vcId[/envelope]] đã BỎ (rơi về 404 "Không có tuyến"). Holder
+// nhận văn bằng qua /api/inbox (không đăng nhập), xem inbox.routes.ts.
 
 router.get("/presentations", async (req, res, next) => {
   try {
@@ -50,8 +30,7 @@ router.post("/presentations", async (req, res, next) => {
       .object({
         vpId: z.string().trim().min(8).max(200),
         verifierDid: zDid.nullable().default(null),
-        vcIds: z.array(z.string().trim().min(8)).min(1).max(20),
-        ipfsCid: zCid,
+        blob: z.record(z.unknown()),
         vpHash: zHash32,
         proofValue: z.string().trim().min(16),
         challenge: z.string().trim().max(200).nullable().default(null),

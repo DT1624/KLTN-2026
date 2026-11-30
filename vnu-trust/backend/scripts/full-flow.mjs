@@ -3,9 +3,13 @@
 //   node scripts/full-flow.mjs                              # backend TS
 //   API_BASE=http://localhost:4001/api node scripts/full-flow.mjs   # backend Go
 import { ed25519 } from "@noble/curves/ed25519";
+import { seedRole } from "./lib-seed.mjs";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID, createHash } from "node:crypto";
-import { fakeEnvelope, fakeShareBlob } from "./lib-envelope.mjs";
+import { fakeShareBlob } from "./lib-envelope.mjs";
+import { issueBatch, buildBatch, batchBody, freeIndices, plainVp } from "./lib-v2.mjs";
+import { guardBases } from "./lib-guard.mjs";
+guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE ?? "http://localhost:4000/api";
 const results = [];
@@ -29,9 +33,10 @@ async function actor(role, label) {
   const priv = ed25519.utils.randomPrivateKey();
   const pub = ed25519.getPublicKey(priv);
   const address = hex(sha3_256(new Uint8Array([...pub, 0x00])));
-  const did = `did:vnu:${role}:${address}`;
-  const reg = await call("POST", "/entities/register", { address, publicKeyHex: hex(pub), did, role, label });
+  const did = `did:vnu:${address}`;
+  const reg = await call("POST", "/entities/register", { address, publicKeyHex: hex(pub), did, label });
   if (reg.status !== 201) throw new Error(`đăng ký ${role}: ${JSON.stringify(reg.data)}`);
+  if (role !== "holder") seedRole(address, role); // DESIGN_ROLE_UNIFY: dang ky luon la holder; vai tro offline gieo vao CSDL test
   const ch = await call("POST", "/auth/challenge", { address });
   const sig = hex(ed25519.sign(new TextEncoder().encode(ch.data.data.message), priv));
   const vf = await call("POST", "/auth/verify", { address, nonce: ch.data.data.nonce, signature: sig });
@@ -66,62 +71,57 @@ const resolve = await call("GET", `/did/resolve?did=${encodeURIComponent(holder.
 check("Resolve DID công khai", resolve.status === 200 && resolve.data.data.did === holder.did,
   `nguồn: ${resolve.data?.data?.source}, toàn vẹn: ${resolve.data?.data?.integrityOk}`);
 
-console.log("\n=== 3. Issuer cấp văn bằng ===");
-const vcId = `urn:uuid:${randomUUID()}`;
-const onChainVcId = Math.floor(Date.now() / 1000) * 100 + Math.floor(Math.random() * 100);
-const issuedAt = new Date().toISOString();
-const vc = {
-  "@context": ["https://www.w3.org/2018/credentials/v1", { vnu: "https://vnu.edu.vn/credentials/v1#" }],
-  id: vcId, type: ["VerifiableCredential", "VNUDegreeCredential"],
-  issuer: issuer.did, issuanceDate: issuedAt,
-  credentialSubject: { id: holder.did, "vnu:studentId": "21020123",
-    "vnu:degreeName": "Cử nhân Công nghệ thông tin", "vnu:faculty": "Trường ĐH Công nghệ",
-    "vnu:gpa": "3.42", "vnu:graduationYear": "2026" },
-};
-// P3: IPFS chỉ nhận PHONG BÌ mã hoá — nội dung văn bằng không rời trình duyệt dạng rõ.
-const pin2 = await call("POST", "/ipfs/pin", { json: fakeEnvelope(sha3(vcId), holder.address, issuer.address), name: "vc" }, issuer.token);
-const issue = await call("POST", "/issuer/credentials", {
-  vcId, onChainVcId, holderDid: holder.did, holderAddress: holder.address,
-  vcType: 1, ipfsCid: pin2.data.data.cid, vcIdHash: sha3(vcId), contentHash: sha3(vc),
-  proofValue: issuer.sign(canon(vc)), issuedAt, expiresAt: null, txHash: fakeTx(),
-}, issuer.token);
-check("Issuer cấp VC", issue.status === 201, `HTTP ${issue.status} ${issue.status !== 201 ? JSON.stringify(issue.data).slice(0,120) : ""}`);
-const onIpfs = await call("GET", `/ipfs/${pin2.data.data.cid}`);
-check("P3: nội dung trên IPFS là bản mã — không lộ mã SV, tên văn bằng, điểm",
-  onIpfs.status === 200 && !/21020123|Công nghệ|3\.42/.test(JSON.stringify(onIpfs.data)), `HTTP ${onIpfs.status}`);
+console.log("\n=== 3. Issuer cấp văn bằng (gói v2: lô Merkle + phong bì trong CSDL) ===");
+// Gói v2: chuỗi chỉ giữ GỐC Merkle của lô + bit trạng thái; holder/CID/hash từng VC không lên chuỗi.
+// Phong bì mã hoá nằm trong bảng vc_envelopes (không còn IPFS), đọc qua tuyến có xác thực.
+const { b: batch, r: issue } = await issueBatch(call, API, issuer, holder, 1, {
+  fields: { "vnu:studentId": "21020123", "vnu:degreeName": "Cử nhân Công nghệ thông tin", "vnu:faculty": "Trường ĐH Công nghệ", "vnu:classification": "Giỏi" },
+});
+const vcId = batch.vcIds[0];
+const vc = batch.docs[0];
+check("Issuer cấp lô 1 VC (gốc Merkle + chữ ký + phong bì)", issue.status === 201 && issue.data?.data?.count === 1 && issue.data?.data?.vcIds?.[0] === vcId && issue.data?.data?.root === batch.root,
+  `HTTP ${issue.status} ${issue.status !== 201 ? JSON.stringify(issue.data).slice(0,160) : ""}`);
+// Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D3): /holder/credentials/:id/envelope đã bỏ; holder lấy phong bì ở hộp thư công khai theo thẻ.
+const envRes = await call("GET", `/inbox/${batch.seals[0].inboxTag}`);
+check("P3: phong bì ở hộp thư (theo thẻ) là bản mã — không lộ mã SV, tên văn bằng",
+  envRes.status === 200 && envRes.data?.data?.envelope?.aad === `vnu-vc:${sha3(vcId)}` && !/21020123|Công nghệ/.test(JSON.stringify(envRes.data)), `HTTP ${envRes.status}`);
+check("GĐ4: phong bì không chứa địa chỉ/DID người nhận",
+  !JSON.stringify(envRes.data).includes(holder.address) && !JSON.stringify(envRes.data).includes(holder.did));
 check("P3: máy chủ không lưu và không trả nội dung văn bằng dạng rõ",
   issue.data?.data && !("vc_json" in issue.data.data) && !JSON.stringify(issue.data.data).includes("21020123"));
-const plainBody = await call("POST", "/issuer/credentials", {
-  vcId: `urn:uuid:${randomUUID()}`, onChainVcId: onChainVcId + 1, holderDid: holder.did, holderAddress: holder.address,
-  vcType: 1, ipfsCid: pin2.data.data.cid, vcIdHash: sha3("x"), contentHash: sha3(vc),
-  proofValue: issuer.sign(canon(vc)), vcJson: vc, issuedAt, expiresAt: null, txHash: fakeTx(),
-}, issuer.token);
-check("P3: gửi kèm vcJson dạng rõ → 400 (trường lạ)", plainBody.status === 400, `HTTP ${plainBody.status}`);
-const pinPlain = await call("POST", "/ipfs/pin", { json: vc, name: "vc-ro" }, issuer.token);
-const vcId2 = `urn:uuid:${randomUUID()}`;
-const plainCid = await call("POST", "/issuer/credentials", {
-  vcId: vcId2, onChainVcId: onChainVcId + 2, holderDid: holder.did, holderAddress: holder.address,
-  vcType: 1, ipfsCid: pinPlain.data.data.cid, vcIdHash: sha3(vcId2), contentHash: sha3(vc),
-  proofValue: issuer.sign(canon(vc)), issuedAt, expiresAt: null, txHash: fakeTx(),
-}, issuer.token);
-check("P3: CID trỏ tới văn bằng DẠNG RÕ (không phải phong bì) → 400",
-  plainCid.status === 400 && String(plainCid.data?.error).includes("Phong bì"), `HTTP ${plainCid.status} ${plainCid.data?.error}`);
+// Lô kế tiếp (chỉ số mới) để thử các thân sai; mỗi thân hỏng bị từ chối ĐÚNG bước đang kiểm.
+const b2 = buildBatch(API, issuer, holder, await freeIndices(call, issuer, 1));
+const withV1 = await call("POST", "/issuer/credentials", batchBody(b2, fakeTx(), (body) => { body.items[0].vcJson = b2.docs[0]; }), issuer.token);
+check("P3: gửi kèm vcJson dạng rõ → 400 (trường lạ)", withV1.status === 400, `HTTP ${withV1.status} ${withV1.data?.error}`);
+const withOld = await call("POST", "/issuer/credentials", batchBody(b2, fakeTx(), (body) => { body.items[0].ipfsCid = "b" + "a".repeat(58); body.items[0].onChainVcId = 7; }), issuer.token);
+check("Gói v2: trường của gói v1 (ipfsCid, onChainVcId) → 400 (trường lạ)", withOld.status === 400, `HTTP ${withOld.status} ${withOld.data?.error}`);
+const plainEnv = await call("POST", "/issuer/credentials", batchBody(b2, fakeTx(), (body) => { body.items[0].envelope = b2.docs[0]; }), issuer.token);
+check("P3: 'phong bì' là văn bằng DẠNG RÕ (không phải phong bì) → 400",
+  plainEnv.status === 400 && String(plainEnv.data?.error).includes("hong bì"), `HTTP ${plainEnv.status} ${plainEnv.data?.error}`);
+const dup = await call("POST", "/issuer/credentials", batchBody(batch, fakeTx()), issuer.token);
+check("Cấp lại đúng lô đã cấp → 409 (vcId/gốc/chỉ số đã có)", dup.status === 409, `HTTP ${dup.status} ${dup.data?.error}`);
 
 const stats1 = await call("GET", "/issuer/stats", null, issuer.token);
 check("Thống kê issuer đúng", stats1.data?.data?.active === 1, JSON.stringify(stats1.data?.data));
 
+// Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D3): GET /holder/credentials đã bỏ (két nằm trên thiết bị holder);
+// phần "meta" (chỉ số trạng thái + gốc Merkle + bằng chứng) lấy từ GET /inbox/{tag}.
 const wallet = await call("GET", "/holder/credentials", null, holder.token);
-check("Holder thấy VC trong ví", wallet.data?.data?.length === 1);
+check("GĐ4: GET /holder/credentials đã bỏ → 404 'Không có tuyến'", wallet.status === 404 && /Không có tuyến/.test(JSON.stringify(wallet.data)), `HTTP ${wallet.status}`);
+const meta = envRes.data?.data?.meta;
+check("Hộp thư trả meta: chỉ số trạng thái + gốc Merkle + bằng chứng, không còn ipfs_cid/on_chain_vc_id",
+  meta?.vcId === vcId && meta.statusIndex === batch.indices[0] && meta.merkleRoot === batch.root && Array.isArray(meta.merkleProof)
+  && !("ipfsCid" in meta) && !("onChainVcId" in meta), JSON.stringify(meta).slice(0, 120));
 
 console.log("\n=== 4. Holder tạo bản trình bày và chia sẻ ===");
 const vp = { "@context": ["https://www.w3.org/2018/credentials/v1"], type: ["VerifiablePresentation"],
   holder: holder.did, verifiableCredential: [vc], created: new Date().toISOString() };
 // P3: IPFS chỉ giữ bản trình bày ĐÃ MÃ HOÁ; khoá nằm trong fragment liên kết, trình
 // duyệt người xác minh giải mã rồi gửi bản rõ `vp` lên tuyến xác minh.
-const pin3 = await call("POST", "/ipfs/pin", { json: fakeShareBlob(), name: "vp" }, holder.token);
+// GD3 (DESIGN_HOLDER_CUSTODY C4): than chia se mang `blob` (khong con ghim IPFS / ipfsCid).
 const vpId = `urn:uuid:${randomUUID()}`;
 const vpRes = await call("POST", "/holder/presentations", {
-  vpId, verifierDid: null, vcIds: [vcId], ipfsCid: pin3.data.data.cid,
+  vpId, verifierDid: null, blob: fakeShareBlob(),
   vpHash: sha3(vp), proofValue: holder.sign(canon(vp)), challenge: null, ttlSeconds: 3600,
 }, holder.token);
 check("Tạo VP + liên kết chia sẻ", vpRes.status === 201 && !!vpRes.data?.data?.share?.token);
@@ -135,7 +135,7 @@ if (!token) {
   process.exit(1);
 }
 const preview = await call("GET", `/verify/share/${token}`);
-check("Bên xác minh mở được liên kết (công khai)", preview.status === 200 && preview.data.data.vcIds.length === 1);
+check("Bên xác minh mở được liên kết (công khai)", preview.status === 200 && !("vcIds" in preview.data.data));
 
 console.log("\n=== 5. Xác minh đầy đủ 7 bước ===");
 const noVp = await call("POST", `/verify/share/${token}`);
@@ -185,12 +185,18 @@ check("VP chứa VC đã thu hồi -> xác minh THẤT BẠI",
   reVerify.data?.data?.overallValid === false,
   reVerify.data?.data?.credentials?.[0]?.status);
 
+// Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D4): máy chủ không còn biết VC nào của ai nên KHÔNG chặn tạo VP chứa VC đã thu hồi
+// (phép cũ "Không tạo được VP mới từ VC đã thu hồi → 400" bỏ); VP đó vẫn bị bắt ở bước 5 lúc xác minh (kiểm ngay trên, reVerify).
 const newVp = await call("POST", "/holder/presentations", {
-  vpId: `urn:uuid:${randomUUID()}`, verifierDid: null, vcIds: [vcId],
-  ipfsCid: pin3.data.data.cid, vpHash: sha3(vp), proofValue: holder.sign(canon(vp)),
+  vpId: `urn:uuid:${randomUUID()}`, verifierDid: null,
+  blob: fakeShareBlob(), vpHash: sha3(vp), proofValue: holder.sign(canon(vp)),
   challenge: null, ttlSeconds: 3600,
 }, holder.token);
-check("Không tạo được VP mới từ VC đã thu hồi", newVp.status === 400, String(newVp.data?.error).slice(0, 60));
+const newTok = newVp.data?.data?.share?.token;
+const newRep = newTok ? (await call("POST", `/verify/share/${newTok}`, { vp })).data?.data : null;
+check("VP mới chứa VC đã thu hồi tạo được (máy chủ không biết VC) nhưng xác minh THẤT BẠI ở bước 'còn hiệu lực'",
+  newVp.status === 201 && newRep?.overallValid === false && newRep?.checks?.find((c) => c.name === "Tất cả chứng chỉ còn hiệu lực")?.passed === false,
+  `${newVp.status} overall=${newRep?.overallValid}`);
 
 console.log("\n=== 7. Thu hồi liên kết chia sẻ ===");
 const shares = await call("GET", "/holder/shares", null, holder.token);

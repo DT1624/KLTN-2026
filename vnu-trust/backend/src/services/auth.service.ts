@@ -4,6 +4,7 @@ import { cfg } from "../config/index.js";
 import { query, queryOne } from "../db/pool.js";
 import { unauthorized } from "../utils/errors.js";
 import { verifyEd25519 } from "../utils/ed25519.js";
+import { resolveRole } from "./role.service.js";
 import type { EntityRow, JwtPayload } from "../types/index.js";
 
 const CHALLENGE_TTL_MS = 5 * 60_000;
@@ -66,11 +67,14 @@ export async function verifyChallenge(
   if (!challenge) throw unauthorized("Challenge không tồn tại, đã dùng hoặc đã hết hạn");
   if (challenge.address !== address) throw unauthorized("Challenge không thuộc về địa chỉ này");
 
-  const entity = await queryOne<EntityRow>("SELECT * FROM entities WHERE address = $1", [address]);
-  if (!entity) throw unauthorized("Tài khoản chưa đăng ký trong hệ thống");
+  const found = await queryOne<EntityRow>("SELECT * FROM entities WHERE address = $1", [address]);
+  if (!found) throw unauthorized("Tài khoản chưa đăng ký trong hệ thống");
 
-  const valid = verifyEd25519(entity.public_key_hex, challengeMessage(address, nonce), signature);
+  const valid = verifyEd25519(found.public_key_hex, challengeMessage(address, nonce), signature);
   if (!valid) throw unauthorized("Chữ ký không hợp lệ");
+
+  // Vai trò hiệu lực theo chuỗi (S2), xác định SAU khi chữ ký đã đúng.
+  const entity = await resolveRole(found);
 
   const payload: JwtPayload = { address: entity.address, did: entity.did, role: entity.role };
   const token = jwt.sign(payload, cfg.JWT_SECRET, {
@@ -95,6 +99,14 @@ export function verifyToken(token: string): JwtPayload {
 export async function purgeExpiredChallenges(): Promise<number> {
   const rows = await query<{ count: string }>(
     "WITH d AS (DELETE FROM auth_challenges WHERE expires_at < now() - interval '1 day' RETURNING 1) SELECT count(*)::text AS count FROM d",
+  );
+  return Number(rows[0]?.count ?? 0);
+}
+
+/** C4: dọn blob chia sẻ đã quá hạn (cùng ticker 1 giờ với challenge). */
+export async function purgeExpiredShareBlobs(): Promise<number> {
+  const rows = await query<{ count: string }>(
+    "WITH d AS (DELETE FROM share_blobs WHERE expires_at < now() RETURNING 1) SELECT count(*)::text AS count FROM d",
   );
   return Number(rows[0]?.count ?? 0);
 }

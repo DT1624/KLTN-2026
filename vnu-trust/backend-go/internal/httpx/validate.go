@@ -3,6 +3,7 @@ package httpx
 import (
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Các biểu thức kiểm tra phải khớp với src/utils/validate.ts của backend TypeScript,
@@ -14,7 +15,29 @@ var (
 	reSignature = regexp.MustCompile(`^(0x)?[0-9a-fA-F]{128}$`)
 	reCID       = regexp.MustCompile(`^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{58,})$`)
 	reDID       = regexp.MustCompile(`^did:[a-zA-Z0-9]+:[\w.:%-]+$`)
+
+	// z.string().datetime() của zod 3.25 (mặc định): chỉ nhận kết thúc `Z` (không có offset),
+	// giây và phần thập phân giây tuỳ chọn, có kiểm ngày theo năm nhuận.
+	reDatetime = regexp.MustCompile(`^((\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|` +
+		`\d{4}-((0[13578]|1[02])-(0[1-9]|[12]\d|3[01])|(0[469]|11)-(0[1-9]|[12]\d|30)|(02)-(0[1-9]|1\d|2[0-8])))` +
+		`T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?Z$`)
+
+	// Dạng không có giây: "…T10:00Z" — Go cần giây nên chèn ":00" trước khi phân tích.
+	reDatetimeNoSec = regexp.MustCompile(`T\d\d:\d\dZ$`)
 )
+
+// Datetime kiểm chuỗi thời điểm như z.string().datetime() bên TypeScript: ISO 8601 kết thúc
+// `Z`. Offset (`+07:00`) bị từ chối. ok=false nếu sai định dạng.
+func Datetime(v string) (time.Time, bool) {
+	if !reDatetime.MatchString(v) {
+		return time.Time{}, false
+	}
+	if reDatetimeNoSec.MatchString(v) {
+		v = v[:len(v)-1] + ":00Z"
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	return t, err == nil
+}
 
 // Address chuẩn hoá về DẠNG DUY NHẤT 0x + 64 hex chữ thường, giống zAddress bên
 // TypeScript. Chỉ hạ chữ thường là không đủ: "0xede7…" (rút gọn của root
@@ -36,6 +59,27 @@ func Hash32(v, field string) (string, error) {
 	v = strings.ToLower(v)
 	if !strings.HasPrefix(v, "0x") {
 		v = "0x" + v
+	}
+	return v, nil
+}
+
+var (
+	reInboxTag = regexp.MustCompile(`^0x[0-9a-f]{32}$`)
+	reAckHex   = regexp.MustCompile(`^0x[0-9a-f]{64}$`)
+)
+
+// InboxTag: thẻ hộp thư "0x" + 32 hex chữ thường (D1), không chuẩn hoá.
+func InboxTag(v, field string) (string, error) {
+	if !reInboxTag.MatchString(v) {
+		return "", BadRequest("%s: phải là 0x + 32 ký tự hex chữ thường", field)
+	}
+	return v, nil
+}
+
+// AckHex: bí mật ack hoặc băm của nó, "0x" + 64 hex chữ thường (D2/D3), không chuẩn hoá.
+func AckHex(v, field string) (string, error) {
+	if !reAckHex.MatchString(v) {
+		return "", BadRequest("%s: phải là 0x + 64 ký tự hex chữ thường", field)
 	}
 	return v, nil
 }
@@ -79,6 +123,15 @@ func DID(v, field string) (string, error) {
 		return "", BadRequest("%s: DID không đúng định dạng", field)
 	}
 	return v, nil
+}
+
+// reEmail: phần còn lại của biểu thức email của zod 3 (không phân biệt hoa thường); hai điều kiện
+// nhìn trước của zod (không bắt đầu bằng '.', không có "..") được kiểm riêng trong ValidEmail vì RE2 không có lookahead.
+var reEmail = regexp.MustCompile(`(?i)^[a-z0-9_'+\-.]*[a-z0-9_+\-]@([a-z0-9][a-z0-9\-]*\.)+[a-z]{2,}$`)
+
+// ValidEmail kiểm định dạng email như z.string().email() bên TypeScript.
+func ValidEmail(v string) bool {
+	return !strings.HasPrefix(v, ".") && !strings.Contains(v, "..") && reEmail.MatchString(v)
 }
 
 var validRoles = map[string]bool{"root": true, "admin": true, "issuer": true, "holder": true, "verifier": true}

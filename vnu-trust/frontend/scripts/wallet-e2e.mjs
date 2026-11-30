@@ -4,6 +4,8 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { webcrypto as crypto } from "node:crypto";
+import { guardBases } from "../../backend/scripts/lib-guard.mjs";
+guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE ?? "http://localhost:4000/api";
 const results = [];
@@ -79,9 +81,9 @@ check("Hai ví cùng mật khẩu vẫn có muối và bản mã khác nhau",
 
 console.log("\n=== B. Đăng ký & đăng nhập với backend ===");
 const role = "holder";
-const did = `did:vnu:${role}:${ks.address}`;
+const did = `did:vnu:${ks.address}`; // DESIGN_ROLE_UNIFY S1: DID = did:vnu:<địa chỉ>, đăng ký không gửi role
 const reg = await call("POST", "/entities/register", {
-  address: ks.address, publicKeyHex: ks.publicKeyHex, did, role, label: "Sinh viên thử nghiệm",
+  address: ks.address, publicKeyHex: ks.publicKeyHex, did, label: "Sinh viên thử nghiệm",
 });
 check("Đăng ký thực thể", reg.status === 201, `HTTP ${reg.status}`);
 
@@ -101,7 +103,7 @@ check("Dùng JWT gọi được tuyến cần đăng nhập", me.status === 200 
 
 console.log("\n=== C. Khoá riêng không rời khỏi máy ===");
 const sent = [
-  JSON.stringify({ address: ks.address, publicKeyHex: ks.publicKeyHex, did, role, label: "x" }),
+  JSON.stringify({ address: ks.address, publicKeyHex: ks.publicKeyHex, did, label: "x" }),
   JSON.stringify({ address: ks.address }),
   JSON.stringify({ address: ks.address, nonce, signature }),
 ];
@@ -111,8 +113,9 @@ check("Không gói tin nào gửi đi chứa mật khẩu", !sent.some(b => b.in
 check("Chỉ khoá công khai và chữ ký được gửi lên",
   sent[0].includes(ks.publicKeyHex) && sent[2].includes(signature));
 
-const creds = await call("GET", "/holder/credentials", null, token);
-check("Truy cập ví văn bằng của chính mình", creds.status === 200 && Array.isArray(creds.data.data));
+// Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D3): /holder/credentials đã bỏ (két ở thiết bị); kiểm token dùng được ở tuyến holder còn lại.
+const creds = await call("GET", "/holder/shares", null, token);
+check("Truy cập tuyến holder của chính mình bằng token vừa cấp", creds.status === 200 && Array.isArray(creds.data.data));
 
 const failed = results.filter(r => !r).length;
 console.log(`\n${results.length - failed}/${results.length} PASS` + (failed ? "  — CÓ LỖI" : "  — tất cả đạt"));

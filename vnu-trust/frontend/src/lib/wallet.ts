@@ -43,6 +43,13 @@ function deriveAddress(publicKey: Uint8Array): string {
   return hex(sha3_256(new Uint8Array([...publicKey, 0x00])));
 }
 
+/** Địa chỉ dẫn từ khoá công khai dạng hex (có hoặc không tiền tố 0x); khoá sai độ dài thì ném lỗi. */
+export function addressFromPublicKeyHex(publicKeyHex: string): string {
+  const pub = unhex(publicKeyHex);
+  if (pub.length !== 32) throw new Error("Khoá công khai Ed25519 phải dài đúng 32 byte");
+  return deriveAddress(pub);
+}
+
 /** Cặp khoá đang mở. Khoá riêng chỉ nằm trong bộ nhớ của tab này. */
 export interface KeyPair {
   privateKey: Uint8Array;
@@ -124,17 +131,23 @@ export const deleteKeystore = (address: string) =>
   tx<undefined>("readwrite", (s) => s.delete(address));
 
 /**
- * Cập nhật vai trò đã lưu trong ví theo hồ sơ trên máy chủ.
+ * Cập nhật vai trò và DID đã lưu trong ví theo hồ sơ trên máy chủ.
  *
- * Vai trò trong ví là thứ người dùng tự khai lúc tạo, còn vai trò thật thì đổi
- * theo quyền được cấp trên chuỗi (được phong admin, nhận quyền root…). Không
- * đồng bộ thì menu và mọi chặn phía giao diện cứ bám mãi vào vai trò cũ.
+ * Vai trò trong ví không do người dùng chọn: nó theo quyền thật trên chuỗi (được
+ * phong admin, nhận quyền root…), còn DID là DID máy chủ đã ghi danh. Không đồng
+ * bộ thì menu và mọi chặn phía giao diện cứ bám mãi vào giá trị cũ.
  */
-export async function updateKeystoreRole(address: string, role: Role): Promise<void> {
+export async function updateKeystoreMeta(address: string, meta: { role?: Role; did?: string }): Promise<void> {
   const rec = await getKeystore(address);
-  if (!rec || rec.role === role) return;
-  await tx("readwrite", (s) => s.put({ ...rec, role }));
+  if (!rec) return;
+  const role = meta.role ?? rec.role;
+  const did = meta.did ?? rec.did;
+  if (rec.role === role && rec.did === did) return;
+  await tx("readwrite", (s) => s.put({ ...rec, role, did }));
 }
+
+/** Bí danh giữ cho tương thích với chỗ gọi cũ. */
+export const updateKeystoreRole = (address: string, role: Role) => updateKeystoreMeta(address, { role });
 
 // ---------- Mã hoá ----------
 
@@ -172,16 +185,57 @@ export function checkPassphraseStrength(p: string): { ok: boolean; message: stri
 
 // ---------- Tạo / mở / khoá ví ----------
 
+/** Phương thức DID của hệ thống; DID dựng ở client luôn là `did:vnu:<địa chỉ>`. */
+const DID_METHOD = "did:vnu";
+const defaultDid = (address: string) => `${DID_METHOD}:${address}`;
+
 export interface CreateWalletInput {
   passphrase: string;
-  role: Role;
   label: string;
-  didMethod?: string;
   /** Bỏ trống thì sinh cụm từ mới. Truyền vào khi khôi phục từ 12 từ có sẵn. */
   mnemonic?: string;
 }
 
-export async function createWallet(input: CreateWalletInput): Promise<UnlockedWallet> {
+/** Mã hoá khoá riêng (AES-GCM, PBKDF2) và ghi keystore vào IndexedDB. */
+async function writeKeystore(
+  kp: KeyPair,
+  passphrase: string,
+  did: string,
+  role: Role,
+  label: string,
+): Promise<StoredKeystore> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(passphrase, salt);
+
+  // Khoá riêng dạng hex -> mã hoá. Không ghi bản rõ đi đâu cả.
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: iv as BufferSource },
+    key,
+    new TextEncoder().encode(hex(kp.privateKey)),
+  );
+
+  const record: StoredKeystore = {
+    address: kp.address,
+    publicKeyHex: kp.publicKeyHex,
+    did,
+    role,
+    label,
+    ciphertext: b64.enc(ciphertext),
+    salt: b64.enc(salt),
+    iv: b64.enc(iv),
+    createdAt: new Date().toISOString(),
+    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: PBKDF2_ITERATIONS },
+  };
+  await tx("readwrite", (s) => s.put(record));
+  return record;
+}
+
+/**
+ * Dựng ví TRONG BỘ NHỚ, không ghi IndexedDB: để đăng ký với máy chủ trước, thành
+ * công rồi mới `persistWallet` (lỗi đăng ký không để lại keystore mồ côi).
+ */
+export async function buildWallet(input: CreateWalletInput): Promise<UnlockedWallet> {
   const strength = checkPassphraseStrength(input.passphrase);
   if (!strength.ok) throw new Error(strength.message);
 
@@ -190,45 +244,30 @@ export async function createWallet(input: CreateWalletInput): Promise<UnlockedWa
   // cần chép tệp và không cần máy chủ lưu gì.
   const mnemonic = input.mnemonic ?? newMnemonic();
   const kp = keyPairFromPrivate(privateKeyFromMnemonic(mnemonic));
-  const address = kp.address;
-  const did = `${input.didMethod ?? "did:vnu"}:${input.role}:${address}`;
-
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveKey(input.passphrase, salt);
-
-  // Khoá riêng dạng hex -> mã hoá. Không ghi bản rõ đi đâu cả.
-  const privHex = hex(kp.privateKey);
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: iv as BufferSource },
-    key,
-    new TextEncoder().encode(privHex),
-  );
-
-  const record: StoredKeystore = {
-    address,
-    publicKeyHex: kp.publicKeyHex,
-    did,
-    role: input.role,
-    label: input.label,
-    ciphertext: b64.enc(ciphertext),
-    salt: b64.enc(salt),
-    iv: b64.enc(iv),
-    createdAt: new Date().toISOString(),
-    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: PBKDF2_ITERATIONS },
-  };
-  await tx("readwrite", (s) => s.put(record));
-
   return {
-    address,
-    publicKeyHex: record.publicKeyHex,
-    did,
-    role: input.role,
+    address: kp.address,
+    publicKeyHex: kp.publicKeyHex,
+    did: defaultDid(kp.address),
+    role: "holder",
     label: input.label,
     keyPair: kp,
     /** Chỉ trả về đúng lúc vừa tạo, để hiển thị cho người dùng chép lại. KHÔNG lưu. */
     mnemonic,
   };
+}
+
+/** Ghi keystore mã hoá cho ví đã dựng bằng `buildWallet` / `buildImported`. */
+export async function persistWallet(wallet: UnlockedWallet, passphrase: string): Promise<void> {
+  const strength = checkPassphraseStrength(passphrase);
+  if (!strength.ok) throw new Error(strength.message);
+  await writeKeystore(wallet.keyPair, passphrase, wallet.did, wallet.role, wallet.label);
+}
+
+/** Dựng + ghi ngay (giữ cho tương thích). */
+export async function createWallet(input: CreateWalletInput): Promise<UnlockedWallet> {
+  const w = await buildWallet(input);
+  await persistWallet(w, input.passphrase);
+  return w;
 }
 
 export async function unlockWallet(address: string, passphrase: string): Promise<UnlockedWallet> {
@@ -264,51 +303,42 @@ export async function unlockWallet(address: string, passphrase: string): Promise
   };
 }
 
-/** Nhập lại ví từ khoá riêng (khôi phục trên máy khác). */
-export async function importWallet(
-  privateKeyHex: string,
-  passphrase: string,
-  role: Role,
-  label: string,
-  didMethod = "did:vnu",
-): Promise<UnlockedWallet> {
+/**
+ * Chuẩn hoá khoá riêng người dùng dán vào: bỏ khoảng trắng hai đầu, tiền tố
+ * `ed25519-priv-` (không phân biệt hoa thường), tiền tố `0x`; phải đúng 64 hex.
+ * Trả về 64 hex thường.
+ */
+export function parsePrivateKey(input: string): string {
+  const s = input.trim().replace(/^ed25519-priv-/i, "").replace(/^0x/i, "");
+  if (!/^[0-9a-fA-F]{64}$/.test(s)) throw new Error("Khoá riêng không hợp lệ");
+  return s.toLowerCase();
+}
+
+/** Dựng ví từ khoá riêng TRONG BỘ NHỚ (không ghi IndexedDB), để đăng ký trước khi `persistWallet`. */
+export async function buildImported(privateKey: string, passphrase: string, label: string): Promise<UnlockedWallet> {
   const strength = checkPassphraseStrength(passphrase);
   if (!strength.ok) throw new Error(strength.message);
-
-  let kp: KeyPair;
-  try {
-    kp = keyPairFromPrivate(unhex(privateKeyHex.trim()));
-  } catch {
-    throw new Error("Khoá riêng không hợp lệ");
-  }
-
-  const address = kp.address;
-  if (await getKeystore(address)) throw new Error("Ví này đã có sẵn trong trình duyệt");
-
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveKey(passphrase, salt);
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: iv as BufferSource },
-    key,
-    new TextEncoder().encode(privateKeyHex.trim()),
-  );
-
-  const record: StoredKeystore = {
-    address,
+  const kp = keyPairFromPrivate(unhex(parsePrivateKey(privateKey)));
+  return {
+    address: kp.address,
     publicKeyHex: kp.publicKeyHex,
-    did: `${didMethod}:${role}:${address}`,
-    role,
+    did: defaultDid(kp.address),
+    role: "holder",
     label,
-    ciphertext: b64.enc(ciphertext),
-    salt: b64.enc(salt),
-    iv: b64.enc(iv),
-    createdAt: new Date().toISOString(),
-    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: PBKDF2_ITERATIONS },
+    keyPair: kp,
   };
-  await tx("readwrite", (s) => s.put(record));
+}
 
-  return { address, publicKeyHex: record.publicKeyHex, did: record.did, role, label, keyPair: kp };
+/** Nhập lại ví từ khoá riêng (khôi phục trên máy khác). */
+export async function importWallet(
+  privateKey: string,
+  passphrase: string,
+  label: string,
+): Promise<UnlockedWallet> {
+  const w = await buildImported(privateKey, passphrase, label);
+  if (await getKeystore(w.address)) throw new Error("Ví này đã có sẵn trong trình duyệt");
+  await persistWallet(w, passphrase);
+  return w;
 }
 
 /**
@@ -323,16 +353,14 @@ export async function importWallet(
  * phục được") rồi mới khôi phục lại.
  *
  * `serverDid`: DID mà máy chủ đã ghi danh cho địa chỉ này. Phải dùng đúng chuỗi
- * đó: DID gắn vai trò LÚC ĐĂNG KÝ, còn `role` là vai trò HIỆN TẠI — holder được
- * phong issuer mà dựng lại DID theo vai trò mới thì ví mang DID sai và mọi thao
- * tác DID sau đó bị máy chủ từ chối ("DID không khớp tài khoản").
+ * đó (kể cả dạng cũ có đoạn vai trò ở giữa); không có hoặc khác địa chỉ thì dự
+ * phòng `did:vnu:<địa chỉ>`. Vai trò ban đầu là "holder"; máy chủ đồng bộ sau
+ * khi đăng nhập.
  */
 export async function restoreFromMnemonic(
   mnemonic: string,
   passphrase: string,
-  role: Role,
   label: string,
-  didMethod = "did:vnu",
   serverDid?: string,
 ): Promise<UnlockedWallet> {
   if (!isValidMnemonic(mnemonic)) {
@@ -346,30 +374,10 @@ export async function restoreFromMnemonic(
   // tuyến công khai — P-05) rồi ghi đè bằng mật khẩu mới.
   const existing = await getKeystore(kp.address);
   const keepLabel = existing?.label ?? label;
-  const did = serverDid && serverDid.endsWith(kp.address) ? serverDid : `${didMethod}:${role}:${kp.address}`;
+  const did = serverDid && serverDid.endsWith(kp.address) ? serverDid : defaultDid(kp.address);
+  const role: Role = "holder";
 
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveKey(passphrase, salt);
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: iv as BufferSource },
-    key,
-    new TextEncoder().encode(hex(kp.privateKey)),
-  );
-
-  const record: StoredKeystore = {
-    address: kp.address,
-    publicKeyHex: kp.publicKeyHex,
-    did,
-    role,
-    label: keepLabel,
-    ciphertext: b64.enc(ciphertext),
-    salt: b64.enc(salt),
-    iv: b64.enc(iv),
-    createdAt: new Date().toISOString(),
-    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: PBKDF2_ITERATIONS },
-  };
-  await tx("readwrite", (s) => s.put(record));
+  const record = await writeKeystore(kp, passphrase, did, role, keepLabel);
 
   return {
     address: kp.address,

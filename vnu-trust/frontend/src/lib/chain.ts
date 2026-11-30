@@ -47,7 +47,8 @@ export const explorerTxUrl = (hash: string) => `${CHAIN.explorer}/${hash}?networ
 const MODULE = {
   didRegistry: `${CHAIN.contract}::did_registry`,
   authority: `${CHAIN.contract}::authority`,
-  vcRegistry: `${CHAIN.contract}::vc_registry`,
+  vcAnchor: `${CHAIN.contract}::vc_anchor`,
+  statusList: `${CHAIN.contract}::status_list`,
 } as const;
 
 /**
@@ -77,23 +78,15 @@ export const ENTRY = {
   adminReactivateDid: `${MODULE.authority}::admin_reactivate_did`,
   adminRevokeDid: `${MODULE.authority}::admin_revoke_did`,
 
-  issueVc: `${MODULE.vcRegistry}::issue_vc`,
-  suspendVc: `${MODULE.vcRegistry}::suspend_vc`,
-  revokeVc: `${MODULE.vcRegistry}::revoke_vc`,
-  // Admin dùng bộ `admin_*`, đơn vị cấp bằng dùng `suspend_vc` / `revoke_vc`.
-  // Backend chọn hàm kỳ vọng theo vai trò người gửi (admin → admin_*), nên hai
-  // bên phải khai cùng tên — `scripts/abi-check.mjs` bắt chỗ lệch.
-  adminReinstateVc: `${MODULE.vcRegistry}::admin_reinstate_vc`,
-  adminSuspendVc: `${MODULE.vcRegistry}::admin_suspend_vc`,
-  adminRevokeVc: `${MODULE.vcRegistry}::admin_revoke_vc`,
-  // C2 (nâng cấp 13/11): theo lô — admin mọi VC, issuer cha VC của sub-issuer.
-  adminSuspendVcs: `${MODULE.vcRegistry}::admin_suspend_vcs`,
-  adminRevokeVcs: `${MODULE.vcRegistry}::admin_revoke_vcs`,
-  delegatorSuspendVcs: `${MODULE.vcRegistry}::delegator_suspend_vcs`,
-  delegatorRevokeVcs: `${MODULE.vcRegistry}::delegator_revoke_vcs`,
-  // C3: cấp lại có liên kết cũ → mới.
-  reissueVc: `${MODULE.vcRegistry}::reissue_vc`,
-  adminLinkReplacement: `${MODULE.vcRegistry}::admin_link_replacement`,
+  // Gói v2: cấp = neo MỘT gốc Merkle cho cả lô; đổi trạng thái = bật bit theo chỉ số
+  // trong danh sách của đơn vị cấp. Issuer, issuer cha và admin dùng chung ba hàm
+  // status_list — hợp đồng tự phân quyền theo người ký.
+  anchorBatch: `${MODULE.vcAnchor}::anchor_batch`,
+  reissue: `${MODULE.vcAnchor}::reissue`,
+  adminRevokeRoot: `${MODULE.vcAnchor}::admin_revoke_root`,
+  statusRevoke: `${MODULE.statusList}::revoke`,
+  statusSuspend: `${MODULE.statusList}::suspend`,
+  statusReinstate: `${MODULE.statusList}::reinstate`,
 } as const;
 
 export const VIEW = {
@@ -105,9 +98,12 @@ export const VIEW = {
   getRootAdmin: `${MODULE.authority}::get_root_admin`,
   getPendingRoot: `${MODULE.authority}::get_pending_root`,
   getInfo: `${MODULE.authority}::get_info`,
-  getReplacement: `${MODULE.vcRegistry}::get_replacement`,
   /** Bản ghi DID đầy đủ — cần trường `suspended_by` (ai đã khoá DID). */
   getDidByOwner: `${MODULE.didRegistry}::get_did_by_owner`,
+  /** (exists, issuer, vc_type, count, anchored_at, revoked, revoked_at) của một gốc Merkle. */
+  getRoot: `${MODULE.vcAnchor}::get_root`,
+  /** (used, revoked, suspended) của một chỉ số trong danh sách trạng thái của đơn vị cấp. */
+  getStatus: `${MODULE.statusList}::get_status`,
 } as const;
 
 // ---------- Mã hoá tham số ----------
@@ -128,6 +124,17 @@ export const hashArg = (hex: string): string =>
 
 /** u64 luôn gửi dạng chuỗi để không mất chính xác khi vượt 2^53. */
 export const u64Arg = (n: number | bigint): string => String(n);
+
+/** Lý do thu hồi / tạm ngưng ghi lên chuỗi: tối đa 64 BYTE UTF-8 (tiếng Việt có dấu tốn 2–3 byte/chữ). */
+export const REASON_MAX_BYTES = 64;
+export const reasonBytes = (s: string): number => enc.encode(s.trim()).length;
+/** Thông báo lỗi nếu lý do không hợp lệ, `null` nếu dùng được. Kiểm TRƯỚC khi ký. */
+export function reasonProblem(s: string): string | null {
+  const t = s.trim();
+  if (t.length < 2) return "Lý do cần ít nhất 2 ký tự";
+  const n = reasonBytes(t);
+  return n > REASON_MAX_BYTES ? `Lý do dài ${n} byte, tối đa ${REASON_MAX_BYTES} byte (chữ có dấu tính 2–3 byte)` : null;
+}
 
 // ---------- Gọi fullnode ----------
 
@@ -437,14 +444,14 @@ export function readableVmStatus(raw: string): string {
  * abort chạy ở module khác, nên `vm_status` không chắc có kèm tên. Bảng cũ
  * bắt theo tên và ghi nhầm mã root là 0x1f4 (= 500) thay vì 0x3e9 (= 1001).
  * Chỉ nhận abort từ ba module của gói để mã trùng số của framework không bị
- * dịch nhầm.
+ * dịch nhầm. Gói v2 không còn `vc_registry`; thay bằng `vc_anchor` và `status_list`.
  */
 export function moveAbortCode(raw: string): number | null {
-  const m = raw.match(/::(?:authority|did_registry|vc_registry)\b[^:]*:\s*(?:[A-Za-z_]+\()?0x([0-9a-f]+)\b/i);
+  const m = raw.match(/::(?:authority|did_registry|vc_anchor|status_list)\b[^:]*:\s*(?:[A-Za-z_]+\()?0x([0-9a-f]+)\b/i);
   return m?.[1] ? parseInt(m[1], 16) : null;
 }
 
-/** Đối chiếu với `contracts/sources/utils/errors.move` — đổi mã ở đó thì đổi ở đây. */
+/** Đối chiếu với `contracts-v2/sources/utils/errors.move` — đổi mã ở đó thì đổi ở đây. */
 export const ABORT_MESSAGES: Record<number, string> = {
   1001: "Chỉ tài khoản root mới gọi được hàm này",
   1002: "Địa chỉ này không phải admin",
@@ -479,43 +486,21 @@ export const ABORT_MESSAGES: Record<number, string> = {
   2011: "Chuỗi DID phải kết thúc bằng chính địa chỉ ví của bạn",
   2012: "DID do chính chủ tự khoá — chỉ chủ sở hữu mở lại được",
   2013: "DID của địa chỉ này đã bị thu hồi vĩnh viễn — hãy lập ví mới và nhờ admin cấp lại văn bằng",
-  3001: "Không tìm thấy văn bằng",
-  3002: "Văn bằng không ở trạng thái hiệu lực",
-  3003: "Văn bằng không ở trạng thái tạm ngưng",
+  // Credential (gói v2): 3004, 3011, 3017-3027. Các mã chỉ có ở gói v1 đã xoá khỏi errors.move nên không dịch nữa.
   3004: "Văn bằng đã bị thu hồi",
-  3005: "Văn bằng đã hết hạn, hoặc thời điểm hết hạn đã qua",
-  3006: "Chỉ đơn vị đã cấp văn bằng này mới thao tác được",
-  3009: "Văn bằng này đã được neo trên chuỗi",
-  3010: "Đơn vị cấp không được tự cấp văn bằng cho chính mình",
-  3011: "Danh sách không hợp lệ: 1–100 văn bằng, không trùng, sắp theo số hiệu tăng dần",
-  3012: "Văn bằng cũ đã có bản thay thế",
-  3013: "Holder cũ vẫn đang hoạt động — admin phải khoá/thu hồi DID cũ trước khi cấp sang ví mới",
-  3014: "Chỉ đơn vị đã cấp văn bằng cũ (hoặc đơn vị uỷ quyền cho họ) mới cấp lại được",
-  3015: "Văn bằng thay thế không hợp lệ: phải cùng loại, đang hiệu lực, cấp sau và chưa thay cho văn bằng nào",
-  3016: "Có văn bằng không do đơn vị cấp dưới của bạn cấp",
+  3011: "Danh sách không hợp lệ: 1–256 văn bằng, không trùng, sắp theo số hiệu tăng dần",
+  3017: "Gốc Merkle của lô này đã được neo trên chuỗi — mỗi lô chỉ neo một lần; tải lại trang rồi cấp lô mới",
+  3018: "Trên chuỗi chưa có gốc Merkle này",
+  3019: "Gốc Merkle này đã bị thu hồi trên chuỗi",
+  3020: "Chỉ số trạng thái vượt giới hạn 131072 của danh sách — xin lại chỉ số rồi thử lại",
+  3021: "Có chỉ số trạng thái đã được dùng cho văn bằng khác — tải lại để xin chỉ số mới rồi cấp lại",
+  3022: "Đơn vị cấp này chưa có danh sách trạng thái trên chuỗi (chưa cấp văn bằng nào)",
+  3023: "Loại danh sách trạng thái không hợp lệ",
+  3024: "Lý do dài quá 64 byte — rút ngắn lý do rồi ký lại",
+  3025: "Chỉ đơn vị đã cấp, đơn vị cấp trên hiện hành hoặc quản trị viên mới đổi được trạng thái văn bằng này",
+  3026: "Chỉ số trạng thái này chưa được cấp cho văn bằng nào",
+  3027: "Văn bằng cũ đang tạm ngưng — nhờ quản trị viên kích hoạt lại hoặc thu hồi trước khi cấp lại",
   4001: "Mã băm phải đúng 32 byte",
-  4003: "Số hiệu không tồn tại trên chuỗi",
   4005: "Kết quả quá lớn — dùng bản phân trang",
   4006: "Hợp đồng đã được khởi tạo",
-  4007: "Hợp đồng chưa khởi tạo tính năng này (cần chạy entry init_* sau khi nâng cấp)",
 };
-
-// ---------- Đọc sự kiện ----------
-
-/** Lấy một trường số từ sự kiện có tên khớp — ví dụ `VCIssuedEvent.id`. */
-export function eventNumber(out: TxOutcome, eventName: string, field = "id"): number | null {
-  const ev = out.events.find((e) => typeof e.type === "string" && e.type.includes(eventName));
-  const raw = ev?.data?.[field];
-  if (raw === undefined || raw === null) return null;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : null;
-}
-
-/**
- * Số hiệu VC do chuỗi cấp, đọc từ `VCIssuedEvent`.
- *
- * Trước đây giao diện ghi cứng `onChainVcId: 0` vì nó không tự gửi giao dịch
- * nên chẳng bao giờ thấy phản hồi — một trường bịa nằm im trong CSDL. Nay tự
- * gửi thì đọc được số thật.
- */
-export const vcIdFromEvents = (out: TxOutcome): number | null => eventNumber(out, "VCIssuedEvent", "id");

@@ -42,8 +42,15 @@ type Config struct {
 	IPFSProvider string
 	PinataJWT    string
 	IPFSGateway  string
+	// PinataAPIURL chỉ để test (giả Pinata); mặc định API thật.
+	PinataAPIURL string
 
 	DIDMethod string
+
+	// GĐ4 (D3): số ngày giữ phong bì sau khi holder xác nhận đã nhận (ack, keep=false), và chu kỳ
+	// dọn nền (giây) — dọn phong bì quá hạn, challenge, blob chia sẻ.
+	InboxRetentionDays int
+	PurgeIntervalSec   int
 }
 
 var addrRe = regexp.MustCompile(`^0x[0-9a-fA-F]{1,64}$`)
@@ -99,6 +106,14 @@ func Load() (*Config, error) {
 	proxyHops, err := envInt("TRUST_PROXY_HOPS", 0)
 	if err != nil || proxyHops < 0 {
 		add("TRUST_PROXY_HOPS phải là số nguyên không âm")
+	}
+	inboxDays, err := envInt("INBOX_RETENTION_DAYS", 30)
+	if err != nil || inboxDays < 1 {
+		add("INBOX_RETENTION_DAYS phải là số nguyên dương")
+	}
+	purgeSec, err := envInt("PURGE_INTERVAL_SEC", 3600)
+	if err != nil || purgeSec < 1 {
+		add("PURGE_INTERVAL_SEC phải là số nguyên dương")
 	}
 	sslMode := env("DB_SSLMODE", "disable")
 	switch sslMode {
@@ -163,8 +178,12 @@ func Load() (*Config, error) {
 		IPFSProvider:    provider,
 		PinataJWT:       pinata,
 		IPFSGateway:     strings.TrimRight(env("IPFS_GATEWAY", "https://ipfs.io/ipfs"), "/"),
+		PinataAPIURL:    strings.TrimRight(env("PINATA_API_URL", "https://api.pinata.cloud"), "/"),
 		DIDMethod:       env("DID_METHOD", "did:vnu"),
 	}
+
+	c.InboxRetentionDays = inboxDays
+	c.PurgeIntervalSec = purgeSec
 
 	// VERIFY_ONCHAIN=false bỏ qua xác minh giao dịch VÀ đọc quyền từ CSDL thay vì
 	// chuỗi — ai gọi API cũng tự khai được vai trò. Chỉ dùng để phát triển/kiểm

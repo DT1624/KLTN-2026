@@ -1,54 +1,164 @@
-// Kiểm thử xác minh giao dịch ở chế độ NGHIÊM NGẶT bằng một fullnode GIẢ chạy cục bộ.
+// Kiem thu xac minh giao dich o che do NGHIEM NGAT bang mot fullnode GIA chay cuc bo -- GOI V2.
 //
 //   MOCK_PORT=4099 TS_BASE=http://localhost:4095/api GO_BASE=http://localhost:4096/api \
 //     node scripts/tx-binding.mjs
 //
-// Hai backend phải chạy với VERIFY_ONCHAIN=true và CHAIN_FULLNODE=http://localhost:4099/v1.
-// Vì sao dùng fullnode giả: muốn chứng minh backend từ chối giao dịch "thật nhưng
-// sai tham số" thì phải có giao dịch thành công do CHÍNH người đang đăng nhập gửi —
-// trên chuỗi thật điều đó đòi gửi giao dịch (ghi lên chuỗi). Fullnode giả trả đúng
-// hình dạng JSON của fullnode Movement, kể cả thói quen in địa chỉ ở dạng RÚT GỌN
-// (gói 0x0ede7f… hiện ra là 0xede7f…), là thứ đã làm hỏng phép so tên hàm (S-04).
+// Hai backend phai chay voi VERIFY_ONCHAIN=true va CHAIN_FULLNODE=http://localhost:4099/v1.
+// Vi sao dung fullnode gia: muon chung minh backend tu choi giao dich "that nhung sai tham so"
+// thi phai co giao dich thanh cong do CHINH nguoi dang dang nhap gui -- tren chuoi that dieu do
+// doi gui giao dich (ghi len chuoi). Fullnode gia tra dung hinh dang JSON cua fullnode Movement,
+// ke ca thoi quen in dia chi o dang RUT GON (0x0ede7f.. hien ra la 0xede7f..), la thu da lam
+// hong phep so ten ham (S-04).
 //
-// Phát hiện được kiểm: S-02 (tham số không đối chiếu, dùng lại giao dịch,
-// onChainVcId do client khai, phát lại accept_root), S-04, P-10, và B8-T6/T7.
+// Bai hoc #32: fullnode gia CO TRANG THAI. Giao dich gia ap he qua cua no vao trang thai (anchor_batch
+// danh dau chi so da dung + tao goc; status_list::revoke/suspend/reinstate dat/xoa bit theo dung quy
+// tac bo qua cua hop dong; reissue nguyen tu) va cac view (get_root, get_status, get_status_list,
+// get_list_meta) doc lai tu trang thai do. Su kien gia co dung hinh dang that: ten kieu
+// `<dia chi rut gon>::module::Event`, truong so la CHUOI, mang so la mang chuoi.
+//
+// Phat hien duoc kiem: S-02 (tham so khong doi chieu, dung lai giao dich), S-04, P-10, B8-T6/T7,
+// V2 (giao dich cu), va toan bo duong ghi cua goi v2: cap lo (Merkle), doi trang thai theo chi so,
+// theo lo, cap lai nguyen tu, xac minh VP voi bitstring, /status cong khai, /free, phong bi.
 import { Account } from "@aptos-labs/ts-sdk";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { fakeEnvelope } from "./lib-envelope.mjs";
+import { execFileSync } from "node:child_process";
+import { request as httpRequest } from "node:http";
+import { gunzipSync } from "node:zlib";
+import { sealInbox, fakeShareBlob } from "./lib-envelope.mjs";
+import { guardBases } from "./lib-guard.mjs";
+guardBases(["TS_BASE", "GO_BASE"], { required: false });
 
 const PORT = Number(process.env.MOCK_PORT ?? 4099);
-// Đặt TS_BASE=skip hoặc GO_BASE=skip để chỉ chạy một phía.
+// Dat TS_BASE=skip hoac GO_BASE=skip de chi chay mot phia.
 const SIDES = [["TS", process.env.TS_BASE ?? "http://localhost:4095/api"], ["Go", process.env.GO_BASE ?? "http://localhost:4096/api"]]
   .filter(([, base]) => base !== "skip");
 const CONTRACT = readFileSync(new URL("../../chain.env", import.meta.url), "utf8").match(/^CONTRACT_ADDRESS=(\S+)/m)[1].toLowerCase();
+const VECTORS = JSON.parse(readFileSync(new URL("../../frontend/scripts/fixtures/merkle-vectors.json", import.meta.url), "utf8"));
+const DBN = process.env.DB_NAME ?? "vnu_trust_test";
+const LIST_SIZE = 131072, LIST_BYTES = LIST_SIZE / 8;
 
 const results = [];
 const check = (name, passed, detail = "") => {
   results.push({ name, passed });
-  console.log(`${passed ? "  PASS" : "  FAIL"}  ${name}${detail ? "  → " + detail : ""}`);
+  console.log(`${passed ? "  PASS" : "  FAIL"}  ${name}${detail ? "  -> " + detail : ""}`);
 };
 
-// ---------- fullnode giả ----------
-// MOCK_ADDR_FORM=long: in địa chỉ đầy đủ — chỉ để chứng minh các phép S-02 đỏ
-// đúng nguyên nhân trên mã chưa sửa S-04 (nếu không, S-04 chặn mọi giao dịch trước).
+// ---------- Merkle (cai dat doc lap cua bo kiem thu, doi chieu voi vector) ----------
+const sha3b = (...parts) => { const h = createHash("sha3-256"); for (const p of parts) h.update(p); return h.digest(); };
+const hb = (s) => Buffer.from(s.replace(/^0x/, ""), "hex");
+const leafOf = (contentHash) => "0x" + sha3b(Buffer.from([0]), hb(contentHash)).toString("hex");
+const pairOf = (a, b) => { const x = hb(a), y = hb(b); const [lo, hi] = Buffer.compare(x, y) <= 0 ? [x, y] : [y, x]; return "0x" + sha3b(Buffer.from([1]), lo, hi).toString("hex"); };
+function buildTree(leaves) {
+  const levels = [leaves];
+  while (levels.at(-1).length > 1) {
+    const cur = levels.at(-1), next = [];
+    for (let i = 0; i < cur.length; i += 2) next.push(i + 1 < cur.length ? pairOf(cur[i], cur[i + 1]) : cur[i]);
+    levels.push(next);
+  }
+  const proofs = leaves.map((_, li) => {
+    const p = []; let idx = li;
+    for (let l = 0; l < levels.length - 1; l++) { if ((idx ^ 1) < levels[l].length) p.push(levels[l][idx ^ 1]); idx >>= 1; }
+    return p;
+  });
+  return { root: levels.at(-1)[0], proofs };
+}
+
+// ---------- fullnode gia ----------
+// MOCK_ADDR_FORM=long: in dia chi day du -- chi de chung minh cac phep S-02 do dung nguyen nhan tren ma
+// chua sua S-04 (neu khong, S-04 chan moi giao dich truoc).
 const LONG = process.env.MOCK_ADDR_FORM === "long";
 const short = (a) => LONG ? "0x" + a.replace(/^0x/, "").padStart(64, "0") : "0x" + (a.replace(/^0x/, "").replace(/^0+/, "") || "0");
 const norm = (a) => "0x" + String(a).replace(/^0x/, "").toLowerCase().padStart(64, "0");
 const hexOf = (s) => "0x" + Buffer.from(s, "utf8").toString("hex");
 const C = short(CONTRACT);
-const state = { admins: new Set(), issuers: new Set(), root: CONTRACT, dids: new Map(), txs: new Map(), roles: new Map(), vcs: new Map(),
-  // Nâng cấp 13/11: liên kết thay thế (C3) và DID theo chủ sở hữu (P4.1).
-  replacements: new Map(), owners: new Map(), ownerStatus: new Map() };
-
-// Giao dịch giả được coi là ĐÃ CHẠY trên chuỗi: áp hệ quả của nó vào trạng thái,
-// để các view đọc lại (get_info, get_vc_status) trả đúng điều chuỗi thật sẽ trả.
-// Backend kiểm trạng thái hiện tại sau khi xác minh giao dịch (chống phát lại),
-// nên một fullnode giả có trạng thái cố định sẽ làm hỏng chính các ca hợp lệ.
+const state = {
+  admins: new Set(), issuers: new Set(), root: CONTRACT, dids: new Map(), txs: new Map(), roles: new Map(),
+  owners: new Map(), ownerStatus: new Map(),
+  // Goi v2
+  roots: new Map(),        // goc (0x hex thuong) -> {issuer, vcType, count, revoked}
+  lists: new Map(),        // issuer (norm) -> {used:Set, revoked:Set, suspended:Set, version}
+  delegators: new Map(),   // issuer con (norm) -> issuer cha (norm)
+  failViews: new Set(),    // ten view bi ep loi (vd. "get_status_list")
+  failPurposes: new Set(), // muc dich (0/1/2) cua get_status_list bi ep loi
+  failHttp: new Set(),     // ten view bi ep tra HTTP 500 (loi ha tang, khong phai abort cua hop dong)
+  hangViews: new Set(),    // ten view bi ep treo (khong tra loi) -> backend phai het han cho
+  // P-3 (vong 52): gioi han toc do. Khoa = ten view hoac "by_hash"; gia tri {left, status, retryAfter}.
+  // left = so lan con tra loi loi (Infinity = luon); het thi tra loi binh thuong.
+  rl: new Map(),
+  calls: new Map(),        // khoa -> so loi goi toi fullnode gia (dem MOI loi goi, ke ca loi 429)
+  inflight: 0, maxInflight: 0, viewDelay: 0, // do dong thoi toi da; viewDelay (ms) de cac loi goi chong len nhau
+};
 const ROLE_FX = { approve_issuer: 1, grant_admin: 1, reactivate_issuer: 1, revoke_issuer: 2, revoke_admin: 2, suspend_issuer: 3 };
-const VC_FX = { suspend_vc: 2, admin_suspend_vc: 2, admin_reinstate_vc: 1, revoke_vc: 4, admin_revoke_vc: 4 };
-function apply(fn, args, events) {
+const getList = (issuer) => {
+  const a = norm(issuer);
+  if (!state.lists.has(a)) state.lists.set(a, { used: new Set(), revoked: new Set(), suspended: new Set(), version: 0 });
+  return state.lists.get(a);
+};
+const cloneList = (l) => ({ used: new Set(l.used), revoked: new Set(l.revoked), suspended: new Set(l.suspended), version: l.version });
+const num = (v) => Number(v);
+const ev = (name, mod, data) => ({ type: `${C}::${mod}::${name}`, data });
+
+// Quy tac bo qua cua hop dong (status_list::can_apply): da cap; revoke: chua thu hoi;
+// suspend: chua thu hoi va chua ngung; reinstate: dang ngung va chua thu hoi.
+function canApply(l, action, i) {
+  if (!l.used.has(i)) return false;
+  const r = l.revoked.has(i), s = l.suspended.has(i);
+  if (action === 0) return !r;
+  if (action === 1) return !r && !s;
+  return s && !r;
+}
+// Ap he qua cua mot giao dich goi v2 va tra ve cac su kien dung nhu hop dong phat. dry=true: khong ghi
+// vao trang thai (dung cho giao dich co y sai -- he qua cua no khong duoc lam lech cac ca khac).
+function applyV2(sender, fn, args, dry) {
+  const [mod, name] = fn.split("::");
+  const me = short(sender);
+  if (mod === "vc_anchor" && name === "anchor_batch") {
+    const [root, vcType, indices] = args;
+    const idx = indices.map(num);
+    if (!dry) {
+      const l = getList(sender);
+      idx.forEach((i) => l.used.add(i)); l.version++;
+      state.roots.set(String(root).toLowerCase(), { issuer: norm(sender), vcType: num(vcType), count: idx.length, revoked: false });
+    }
+    return [ev("VCBatchAnchoredEvent", "vc_anchor", { root, issuer: me, vc_type: String(vcType), count: String(idx.length), indices: idx.map(String), at: "0" })];
+  }
+  if (mod === "vc_anchor" && name === "reissue") {
+    const [root, vcType, newIndex, oldIssuer, oldIndex] = args;
+    if (!dry) {
+      const old = getList(oldIssuer); old.revoked.add(num(oldIndex)); old.version++;
+      const l = getList(sender); l.used.add(num(newIndex)); l.version++;
+      state.roots.set(String(root).toLowerCase(), { issuer: norm(sender), vcType: num(vcType), count: 1, revoked: false });
+    }
+    return [
+      ev("VCBatchAnchoredEvent", "vc_anchor", { root, issuer: me, vc_type: String(vcType), count: "1", indices: [String(newIndex)], at: "0" }),
+      ev("VCReissuedEvent", "vc_anchor", { root, issuer: me, new_index: String(newIndex), old_issuer: short(oldIssuer), old_index: String(oldIndex), at: "0" }),
+    ];
+  }
+  if (mod === "vc_anchor" && name === "admin_revoke_root") {
+    const [root, reason] = args;
+    const rec = state.roots.get(String(root).toLowerCase());
+    if (!dry && rec) rec.revoked = true;
+    return [ev("RootRevokedEvent", "vc_anchor", { root, issuer: short(rec?.issuer ?? "0x0"), by: me, reason, at: "0" })];
+  }
+  if (mod === "status_list" && ["revoke", "suspend", "reinstate"].includes(name)) {
+    const action = { revoke: 0, suspend: 1, reinstate: 2 }[name];
+    const [issuer, indices, reason] = args;
+    const l = dry ? cloneList(getList(issuer)) : getList(issuer);
+    const changed = [], skipped = [];
+    for (const i of indices.map(num)) {
+      if (canApply(l, action, i)) {
+        if (action === 0) l.revoked.add(i); else if (action === 1) l.suspended.add(i); else l.suspended.delete(i);
+        changed.push(String(i));
+      } else skipped.push(String(i));
+    }
+    l.version++;
+    return [ev("StatusChangedEvent", "status_list", { issuer: short(issuer), action, changed, skipped, reason, by: me, at: "0" })];
+  }
+  return [];
+}
+function applyOld(fn, args) {
   const [mod, name] = fn.split("::");
   if (mod === "authority" && ROLE_FX[name]) {
     const a = norm(args[0]);
@@ -56,30 +166,17 @@ function apply(fn, args, events) {
     const mask = name === "approve_issuer" ? Number(args[1]) : name === "grant_admin" ? 0 : prev.mask;
     state.roles.set(a, { status: ROLE_FX[name], mask });
   }
-  if (mod === "vc_registry" && VC_FX[name]) state.vcs.set(String(args[0]), VC_FX[name]);
-  if (fn === "vc_registry::issue_vc") for (const e of events) state.vcs.set(String(e.data.id), 1);
-  // C2: hợp đồng chỉ đổi những mục ghi trong VCBatchProcessedEvent.changed.
-  const BATCH_FX = { admin_suspend_vcs: 2, admin_revoke_vcs: 4, delegator_suspend_vcs: 2, delegator_revoke_vcs: 4 };
-  if (mod === "vc_registry" && BATCH_FX[name]) {
-    for (const e of events) if (e.type.endsWith("VCBatchProcessedEvent")) for (const id of e.data.changed) state.vcs.set(String(id), BATCH_FX[name]);
-  }
-  // C3: cấp lại = cấp mới + thu hồi cũ + liên kết; nối = thu hồi cũ (nếu chưa) + liên kết.
-  if (fn === "vc_registry::reissue_vc") {
-    for (const e of events) {
-      if (e.type.endsWith("VCIssuedEvent")) state.vcs.set(String(e.data.id), 1);
-      if (e.type.endsWith("VCReplacedEvent")) { state.vcs.set(String(e.data.old_id), 4); state.replacements.set(String(e.data.old_id), String(e.data.new_id)); }
-    }
-  }
-  if (fn === "vc_registry::admin_link_replacement") { state.vcs.set(String(args[0]), 4); state.replacements.set(String(args[0]), String(args[1])); }
 }
 function applyOwn(sender, fn) {
   if (fn === "did_registry::suspend_own_did") state.ownerStatus.set(norm(sender), 2);
   if (fn === "did_registry::reactivate_own_did") state.ownerStatus.set(norm(sender), 1);
 }
 
-function tx(sender, fn, args, events = []) {
-  apply(fn, args, events);
-  applyOwn(sender, fn);
+// o.dry: khong ap he qua; o.events: thay the su kien tu sinh (mang, co the rong).
+function tx(sender, fn, args, o = {}) {
+  const auto = applyV2(sender, fn, args, o.dry === true);
+  if (!o.dry) { applyOld(fn, args); applyOwn(sender, fn); }
+  const events = o.events ?? auto;
   const hash = "0x" + randomBytes(32).toString("hex");
   state.txs.set(hash, {
     hash, success: true, vm_status: "Executed successfully", sender: short(sender), version: "1", timestamp: "0",
@@ -88,15 +185,24 @@ function tx(sender, fn, args, events = []) {
   });
   return hash;
 }
+const bitsHex = (set) => {
+  const b = Buffer.alloc(LIST_BYTES);
+  for (const i of set) b[i >> 3] |= 0x80 >> (i & 7);
+  return b;
+};
 function view(fn, args) {
   const name = fn.split("::").slice(1).join("::");
   if (norm(fn.split("::")[0]) !== norm(CONTRACT)) return null;
+  if (state.failViews.has(name.split("::")[1])) return null;
   switch (name) {
-    case "authority::is_active_admin": return [state.admins.has(norm(args[0]))];
+    // Chuoi that (authority.move admin_error): root luon la admin hoat dong (addr == root_admin => OK, khong doi DID).
+    // Ban cu chi xet state.admins; DESIGN_ROLE_UNIFY S2 dua vao tinh chat nay (root vao duoc tuyen /admin/*).
+    case "authority::is_active_admin": return [state.admins.has(norm(args[0])) || norm(args[0]) === norm(state.root)];
     case "authority::is_active_issuer": return [state.issuers.has(norm(args[0]))];
     case "authority::can_delegate": return [false];
     case "authority::get_root_admin": return [short(state.root)];
     case "authority::get_pending_root": return ["0x0"];
+    case "authority::get_delegator": return [short(state.delegators.get(norm(args[0])) ?? "0x0")];
     case "did_registry::resolve_did": {
       const d = state.dids.get(String(args[0]).toLowerCase());
       return d ? [args[0], hexOf(d.cid), d.hash, 1, "1"] : null;
@@ -106,14 +212,32 @@ function view(fn, args) {
       const o = state.owners.get(norm(args[0]));
       return o ? [hexOf(o.did), hexOf(o.cid), o.hash, state.ownerStatus.get(norm(args[0])) ?? 1, "1"] : null;
     }
-    case "vc_registry::get_vc_status": return [state.vcs.get(String(args[0])) ?? 1];
-    case "vc_registry::get_replacement": {
-      const n = state.replacements.get(String(args[0]));
-      return n === undefined ? [false, "0"] : [true, n];
-    }
     case "authority::get_info": {
       const r = state.roles.get(norm(args[0]));
       return r ? [short(CONTRACT), String(r.mask), "0x", "0x", "0", r.status] : null;
+    }
+    case "vc_anchor::get_root": {
+      const r = state.roots.get(String(args[0]).toLowerCase());
+      return r ? [true, short(r.issuer), String(r.vcType), String(r.count), "0", r.revoked, "0"] : [false, "0x0", "0", "0", "0", false, "0"];
+    }
+    case "vc_anchor::root_count": return [String(state.roots.size)];
+    // /stats (M-4): TS doc ca hai view nay va nem loi neu thieu; fullnode gia phai tra loi dung, neu khong /stats luon 502 vi ly do khac.
+    case "authority::stats": return [String(state.admins.size), String(state.issuers.size)];
+    case "did_registry::total_dids": return [String(state.dids.size)];
+    case "status_list::get_status_list": {
+      const l = getList(args[0]);
+      // 43.1 (L-1): muc dich 2 = bit "da dung" (anchor ghi chi so; khong phu thuoc CSDL).
+      if (state.failPurposes.has(num(args[1]))) return null;
+      const set = num(args[1]) === 0 ? l.revoked : num(args[1]) === 1 ? l.suspended : l.used;
+      return ["0x" + bitsHex(set).toString("hex")];
+    }
+    case "status_list::get_status": {
+      const l = getList(args[0]), i = num(args[1]);
+      return [l.used.has(i), l.revoked.has(i), l.suspended.has(i)];
+    }
+    case "status_list::get_list_meta": {
+      const l = getList(args[0]);
+      return [l.used.size > 0, String(l.used.size), String(l.revoked.size), String(l.suspended.size), String(l.version), "0"];
     }
     default: return null;
   }
@@ -121,15 +245,37 @@ function view(fn, args) {
 const server = createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
-  req.on("end", () => {
+  req.on("end", async () => {
     const send = (code, obj) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
     const url = req.url ?? "";
+    // P-3: dem loi goi + do dong thoi + tra 429/503 theo state.rl (chi cho view va by_hash).
+    const countHit = (key) => {
+      state.calls.set(key, (state.calls.get(key) ?? 0) + 1);
+      // Do khoang cach bang dong ho DON DIEU: dong ho tuong (Date.now) tren WSL co the lui (da thay hieu -1086 ms).
+      (state.stamps ??= []).push([key, performance.now()]);
+      state.inflight++; state.maxInflight = Math.max(state.maxInflight, state.inflight);
+      res.on("close", () => { state.inflight--; });
+      const rule = state.rl.get(key);
+      if (rule && rule.left > 0) {
+        rule.left--;
+        res.writeHead(rule.status, { "content-type": "application/json", ...(rule.retryAfter !== undefined ? { "retry-after": String(rule.retryAfter) } : {}) });
+        res.end(JSON.stringify({ message: "fullnode gia: gioi han toc do" }));
+        return true;
+      }
+      return false;
+    };
     if (url === "/v1/" || url === "/v1") return send(200, { chain_id: 250, ledger_version: "1" });
     const m = url.match(/^\/v1\/transactions\/by_hash\/(0x[0-9a-f]+)$/i);
+    if (m && countHit("by_hash")) return;
     if (m) return state.txs.has(m[1].toLowerCase()) ? send(200, state.txs.get(m[1].toLowerCase())) : send(404, { message: "not found" });
     if (url === "/v1/view" && req.method === "POST") {
       try {
         const { function: fn, arguments: args } = JSON.parse(body);
+        const vname = String(fn).split("::")[2];
+        if (state.hangViews.has(vname)) return; // khong tra loi: client phai tu het han
+        if (countHit(vname)) return;
+        if (state.viewDelay > 0) await new Promise((ok) => setTimeout(ok, state.viewDelay));
+        if (state.failHttp.has(vname)) return send(500, { message: "fullnode gia: loi he thong" });
         const out = view(fn, args ?? []);
         return out ? send(200, out) : send(400, { message: "Move abort" });
       } catch { return send(400, { message: "bad" }); }
@@ -139,7 +285,7 @@ const server = createServer((req, res) => {
 });
 await new Promise((ok, fail) => server.once("error", fail).listen(PORT, "127.0.0.1", ok));
 
-// ---------- tiện ích gọi API ----------
+// ---------- tien ich goi API ----------
 async function call(base, method, path, body, token) {
   const r = await fetch(base + path, {
     method,
@@ -158,27 +304,44 @@ function canonical(v) {
 const sha3 = (v) => "0x" + createHash("sha3-256").update(typeof v === "string" ? v : canonical(v)).digest("hex");
 const cidOf = () => "b" + Array.from(randomBytes(58), (b) => "abcdefghijklmnopqrstuvwxyz234567"[b % 32]).join("");
 const err = (r) => (typeof r.data === "object" ? r.data?.error : r.data) ?? "";
+const rnd = () => "0x" + randomBytes(32).toString("hex");
 
 async function actor(base, role, onChain) {
   const acct = Account.generate();
   const address = acct.accountAddress.toStringLong();
   if (onChain === "admin") state.admins.add(address);
   if (onChain === "issuer") state.issuers.add(address);
-  const did = `did:vnu:${role}:${address}`;
-  const reg = await call(base, "POST", "/entities/register", { address, publicKeyHex: acct.publicKey.toString(), did, role, label: "Kiểm thử giao dịch" });
-  if (reg.status !== 201) throw new Error(`đăng ký ${role} lỗi ${reg.status}: ${err(reg)}`);
+  // DESIGN_ROLE_UNIFY S1: dang ky luon la holder (khong gui role, DID did:vnu:<dia chi>); vai tro admin/issuer den tu
+  // chuoi gia (state.admins/issuers) luc dang nhap (S2). Tham so `role` chi con la nhan de doc kich ban.
+  const did = `did:vnu:${address}`;
+  const reg = await call(base, "POST", "/entities/register", { address, publicKeyHex: acct.publicKey.toString(), did, label: "Kiem thu giao dich" });
+  if (reg.status !== 201) throw new Error(`dang ky ${role} loi ${reg.status}: ${err(reg)}`);
   const ch = await call(base, "POST", "/auth/challenge", { address });
   const signature = acct.sign(new TextEncoder().encode(ch.data.data.message)).toString();
   const vf = await call(base, "POST", "/auth/verify", { address, nonce: ch.data.data.nonce, signature });
-  return { address, did, token: vf.data.data.token };
+  return { address, did, token: vf.data.data.token, acct };
 }
 
+// Ket qua cua tung phep theo ten, de doi chieu TS voi Go o cuoi.
 const statuses = {};
+// Tu kiem: cai dat Merkle cua bo kiem thu phai khop vector doc lap (khong tu bia gia tri ky vong).
+{
+  const t5 = VECTORS.trees["5"], t3 = VECTORS.trees["3"];
+  const okLeaf = leafOf(VECTORS.leaf.contentHash) === VECTORS.leaf.leaf;
+  const b5 = buildTree(t5.contentHashes.map(leafOf)), b3 = buildTree(t3.contentHashes.map(leafOf));
+  check("tu kiem: Merkle cua bo kiem thu khop vector doc lap (la, cay 3 va 5 la, proof)",
+    okLeaf && b5.root === t5.root && b3.root === t3.root && JSON.stringify(b5.proofs) === JSON.stringify(t5.proofs));
+}
+
 async function run(side, base) {
   const rec = (key, r) => { (statuses[key] ??= {})[side] = r.status; return r; };
   console.log(`\n=== ${side} (${base}) ===`);
   const health = await call(base, "GET", "/health");
-  if (health.data?.data?.verifyOnChain !== true) { check(`${side}: backend chạy chế độ nghiêm ngặt`, false, "verifyOnChain != true"); return; }
+  if (health.data?.data?.verifyOnChain !== true) { check(`${side}: backend chay che do nghiem ngat`, false, "verifyOnChain != true"); return; }
+
+  // Moi phep "bi tu choi" phai bi tu choi DUNG O BUOC DANG KIEM (bai hoc 2): `why` la mau thong diep loi.
+  const no = (r, why) => r.status === 400 && err(r).includes(why);
+  const conflictWith = (r, why) => r.status === 409 && err(r).includes(why);
 
   // --- DID ---
   const h = await actor(base, "holder");
@@ -188,224 +351,1266 @@ async function run(side, base) {
   const didArgs = [hexOf(h.did), hexOf(cid1), sha3(doc)];
   const good = tx(h.address, "did_registry::register_did", didArgs);
   const save = (cid, txHash) => call(base, "POST", "/did/save", { did: h.did, documentCid: cid, documentHash: sha3(doc), docJson: doc, txHash }, h.token);
-
-  // Mỗi phép "bị từ chối" phải bị từ chối ĐÚNG Ở BƯỚC ĐANG KIỂM (bài học 2):
-  // lượt đầu viết bộ này, ca "người gửi khác" PASS vì bị bước P-10 chặn trước,
-  // nên phá phép kiểm người gửi mà bộ vẫn xanh. `why` là mẩu thông điệp lỗi.
-  const no = (r, why) => r.status === 400 && err(r).includes(why);
   let r = rec("did-cid", await save(cid2, good));
-  check(`${side} S-02 /did/save: CID khác CID trong giao dịch → 400`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
+  check(`${side} S-02 /did/save: CID khac CID trong giao dich -> 400`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
   r = rec("did-missing", await save(cid1, good));
-  check(`${side} P-10 /did/save: DID chưa đọc được trên chuỗi → 400`, no(r, "Không đọc được DID"), `${r.status} ${err(r)}`);
+  check(`${side} P-10 /did/save: DID chua doc duoc tren chuoi -> 400`, no(r, "Không đọc được DID"), `${r.status} ${err(r)}`);
   state.dids.set(hexOf(h.did).toLowerCase(), { cid: cid1, hash: sha3(doc) });
-  // Cùng tham số, khác hàm — chỉ phép kiểm tên hàm chặn được.
   r = rec("did-fn", await save(cid1, tx(h.address, "did_registry::update_did_document", didArgs)));
-  check(`${side} B8-T7 /did/save: giao dịch gọi hàm khác → 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
-  // Cùng hàm, cùng tham số, khác người gửi — chỉ phép kiểm người gửi chặn được.
+  check(`${side} B8-T7 /did/save: giao dich goi ham khac -> 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
   r = rec("did-sender", await save(cid1, tx(other.address, "did_registry::register_did", didArgs)));
-  check(`${side} B8-T6 /did/save: giao dịch của người khác → 400`, no(r, "Người gửi"), `${r.status} ${err(r)}`);
+  check(`${side} B8-T6 /did/save: giao dich cua nguoi khac -> 400`, no(r, "Người gửi"), `${r.status} ${err(r)}`);
   r = rec("did-ok", await save(cid1, good));
-  check(`${side} S-04 /did/save: giao dịch đúng (tên hàm in dạng rút gọn) → 201`, r.status === 201, `${r.status} ${err(r)}`);
+  check(`${side} S-04 /did/save: giao dich dung (ten ham in dang rut gon) -> 201`, r.status === 201, `${r.status} ${err(r)}`);
 
-  // --- Quyền hạn ---
+  // --- Quyen han ---
   const admin = await actor(base, "admin", "admin");
   const x = await actor(base, "holder"), y = await actor(base, "holder");
   const approve = tx(admin.address, "authority::approve_issuer", [short(x.address), "1", "0x", "0x", "0"]);
   r = rec("auth-target", await call(base, "POST", "/admin/authority/issuers", { address: y.address, vcTypeMask: 1, expiresAt: 0, txHash: approve }, admin.token));
-  check(`${side} S-02 approve_issuer dùng cho địa chỉ khác → 400`, no(r, "Tham số thứ 1"), `${r.status} ${err(r)}`);
+  check(`${side} S-02 approve_issuer dung cho dia chi khac -> 400`, no(r, "Tham số thứ 1"), `${r.status} ${err(r)}`);
   r = rec("auth-mask", await call(base, "POST", "/admin/authority/issuers", { address: x.address, vcTypeMask: 2, expiresAt: 0, txHash: approve }, admin.token));
-  check(`${side} S-02 approve_issuer khai mặt nạ khác giao dịch → 400`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
+  check(`${side} S-02 approve_issuer khai mat na khac giao dich -> 400`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
   r = rec("auth-ok", await call(base, "POST", "/admin/authority/issuers", { address: x.address, vcTypeMask: 1, expiresAt: 0, txHash: approve }, admin.token));
-  check(`${side} approve_issuer đúng địa chỉ + mặt nạ → 201`, r.status === 201, `${r.status} ${err(r)}`);
-
-  // accept_root cũ
+  check(`${side} approve_issuer dung dia chi + mat na -> 201`, r.status === 201, `${r.status} ${err(r)}`);
   const ex = await actor(base, "holder");
-  const accept = tx(ex.address, "authority::accept_root", []);
-  r = rec("root-replay", await call(base, "POST", "/authority/root/accept", { txHash: accept }, ex.token));
-  check(`${side} S-02 phát lại accept_root khi chuỗi nói root là người khác → 403`, r.status === 403 && err(r).includes("accept_root đã cũ"), `${r.status} ${err(r)}`);
+  r = rec("root-replay", await call(base, "POST", "/authority/root/accept", { txHash: tx(ex.address, "authority::accept_root", []) }, ex.token));
+  check(`${side} S-02 phat lai accept_root khi chuoi noi root la nguoi khac -> 403`, r.status === 403 && err(r).includes("accept_root đã cũ"), `${r.status} ${err(r)}`);
+  const revokeIss = tx(admin.address, "authority::revoke_issuer", [short(x.address), hexOf("thu hoi")]);
+  r = rec("role-revoke", await call(base, "POST", `/admin/authority/issuers/${x.address}/status`, { status: "revoked", reason: "kiem thu", txHash: revokeIss }, admin.token));
+  check(`${side} thu hoi issuer bang giao dich dung -> 200`, r.status === 200, `${r.status} ${err(r)}`);
+  r = rec("role-reapprove", await call(base, "POST", "/admin/authority/issuers", { address: x.address, vcTypeMask: 1, expiresAt: 0, txHash: tx(admin.address, "authority::approve_issuer", [short(x.address), "1", "0x", "0x", "0"]) }, admin.token));
+  check(`${side} cap lai issuer -> 201`, r.status === 201, `${r.status} ${err(r)}`);
+  r = rec("role-replay", await call(base, "POST", `/admin/authority/issuers/${x.address}/status`, { status: "revoked", reason: "phat lai", txHash: revokeIss }, admin.token));
+  check(`${side} phat lai revoke_issuer CU sau khi cap lai -> 409`, conflictWith(r, "giao dịch đã cũ"), `${r.status} ${err(r)}`);
 
-  // --- Văn bằng ---
+  // ===== GOI V2: cap lo =====
   const issuer = await actor(base, "issuer", "issuer");
-  // P3: máy chủ kiểm cấu trúc phong bì TRƯỚC khi xác minh giao dịch (rẻ trước, đắt sau),
-  // nên mỗi ca "sai tham số giao dịch" phải mang phong bì ĐÚNG cho dữ liệu nó khai —
-  // nếu không nó bị chặn ở bước phong bì và PASS vì lý do sai (bài học #2).
-  const pinEnv = async (vid, holderAddr) =>
-    (await call(base, "POST", "/ipfs/pin", { json: fakeEnvelope(sha3(vid), holderAddr, issuer.address), name: "vc" }, issuer.token)).data.data.cid;
-  const vcId = "urn:uuid:" + randomUUID();
-  const vcJson = { id: vcId, issuer: issuer.did, credentialSubject: { id: h.did } };
-  const cid = await pinEnv(vcId, h.address);
-  const issueArgs = [short(h.address), "1", sha3(vcId), hexOf(cid), sha3(vcJson), "0"];
-  const ev = [{ type: `${C}::vc_registry::VCIssuedEvent`, data: { id: "41", holder_addr: short(h.address), holder_did: hexOf(h.did) } }];
-  const issueTx = tx(issuer.address, "vc_registry::issue_vc", issueArgs, ev);
-  const body = (over = {}) => ({
-    vcId, onChainVcId: 41, holderDid: h.did, holderAddress: h.address, vcType: 1, ipfsCid: cid,
-    vcIdHash: sha3(vcId), contentHash: sha3(vcJson), proofValue: "z".repeat(32),
-    issuedAt: new Date().toISOString(), expiresAt: null, txHash: issueTx, ...over,
-  });
-  r = rec("vc-id", await call(base, "POST", "/issuer/credentials", body({ onChainVcId: 42 }), issuer.token));
-  check(`${side} S-02 onChainVcId khác sự kiện VCIssuedEvent → 400`, no(r, "onChainVcId"), `${r.status} ${err(r)}`);
-  const vcJsonY = { id: vcId, issuer: issuer.did, credentialSubject: { id: y.did } };
-  r = rec("vc-holder", await call(base, "POST", "/issuer/credentials", body({ holderDid: y.did, holderAddress: y.address, contentHash: sha3(vcJsonY), ipfsCid: await pinEnv(vcId, y.address) }), issuer.token));
-  check(`${side} S-02 cấp cho holder khác holder trong giao dịch → 400`, no(r, "Tham số thứ 1"), `${r.status} ${err(r)}`);
-  r = rec("vc-type", await call(base, "POST", "/issuer/credentials", body({ vcType: 4 }), issuer.token));
-  check(`${side} S-02 khai loại văn bằng khác giao dịch → 400`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
-  r = rec("vc-ok", await call(base, "POST", "/issuer/credentials", body(), issuer.token));
-  check(`${side} cấp văn bằng khớp giao dịch → 201, lưu số hiệu 41`, r.status === 201 && Number(r.data?.data?.on_chain_vc_id) === 41, `${r.status} ${err(r)}`);
-  const vcId2 = "urn:uuid:" + randomUUID();
-  const vcJson2 = { id: vcId2, issuer: issuer.did, credentialSubject: { id: h.did } };
-  r = rec("vc-reuse", await call(base, "POST", "/issuer/credentials", body({ vcId: vcId2, vcIdHash: sha3(vcId2), contentHash: sha3(vcJson2), ipfsCid: await pinEnv(vcId2, h.address) }), issuer.token));
-  check(`${side} S-02 dùng lại giao dịch issue_vc cho văn bằng thứ hai → 400`, no(r, "Tham số thứ 3"), `${r.status} ${err(r)}`);
-
-  const enc = encodeURIComponent(vcId);
-
-  // --- Chống phát lại (2026-11-13): giao dịch có thật nhưng CŨ ---
-  // Issuer tạm ngưng, admin kích hoạt lại, rồi issuer gửi lại ĐÚNG giao dịch tạm
-  // ngưng cũ: đúng hàm, đúng người gửi, đúng số hiệu VC — chỉ phép kiểm trạng
-  // thái hiện tại trên chuỗi chặn được.
-  const suspendTx = tx(issuer.address, "vc_registry::suspend_vc", ["41", hexOf("tạm ngưng")]);
-  r = rec("st-suspend", await call(base, "POST", `/issuer/credentials/${enc}/suspend`, { reason: "kiểm thử", txHash: suspendTx }, issuer.token));
-  check(`${side} issuer tạm ngưng VC bằng giao dịch đúng → 200`, r.status === 200, `${r.status} ${err(r)}`);
-  const reinstateTx = tx(admin.address, "vc_registry::admin_reinstate_vc", ["41", hexOf("kích hoạt lại")]);
-  r = rec("st-reinstate", await call(base, "POST", `/admin/credentials/${enc}/reinstate`, { reason: "kiểm thử", txHash: reinstateTx }, admin.token));
-  check(`${side} admin kích hoạt lại VC → 200`, r.status === 200, `${r.status} ${err(r)}`);
-  r = rec("st-replay", await call(base, "POST", `/issuer/credentials/${enc}/suspend`, { reason: "phát lại", txHash: suspendTx }, issuer.token));
-  check(`${side} phát lại giao dịch tạm ngưng CŨ sau khi admin kích hoạt lại → 409`,
-    r.status === 409 && err(r).includes("giao dịch đã cũ"), `${r.status} ${err(r)}`);
-  // Admin tạm ngưng phải dùng admin_suspend_vc; gửi suspend_vc (hàm của issuer) bị từ chối.
-  r = rec("st-admin-fn", await call(base, "POST", `/admin/credentials/${enc}/suspend`, { reason: "kiểm thử", txHash: tx(admin.address, "vc_registry::suspend_vc", ["41", hexOf("x")]) }, admin.token));
-  check(`${side} admin tạm ngưng bằng suspend_vc (hàm của issuer) → 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
-
-  // Phát lại revoke_issuer cũ sau khi issuer được cấp lại: chỉ mục không được hạ vai trò.
-  const revokeIss = tx(admin.address, "authority::revoke_issuer", [short(x.address), hexOf("thu hồi")]);
-  r = rec("role-revoke", await call(base, "POST", `/admin/authority/issuers/${x.address}/status`, { status: "revoked", reason: "kiểm thử", txHash: revokeIss }, admin.token));
-  check(`${side} thu hồi issuer bằng giao dịch đúng → 200`, r.status === 200, `${r.status} ${err(r)}`);
-  const reapprove = tx(admin.address, "authority::approve_issuer", [short(x.address), "1", "0x", "0x", "0"]);
-  r = rec("role-reapprove", await call(base, "POST", "/admin/authority/issuers", { address: x.address, vcTypeMask: 1, expiresAt: 0, txHash: reapprove }, admin.token));
-  check(`${side} cấp lại issuer → 201`, r.status === 201, `${r.status} ${err(r)}`);
-  r = rec("role-replay", await call(base, "POST", `/admin/authority/issuers/${x.address}/status`, { status: "revoked", reason: "phát lại", txHash: revokeIss }, admin.token));
-  check(`${side} phát lại revoke_issuer CŨ sau khi cấp lại → 409`,
-    r.status === 409 && err(r).includes("giao dịch đã cũ"), `${r.status} ${err(r)}`);
-
-  // ===== Nâng cấp 13/11/2026: C2 (theo lô), C3 (cấp lại / nối), P4.1 (tự khoá DID) =====
-  const issueOne = async (id) => {
-    const vid = "urn:uuid:" + randomUUID();
-    const json = { id: vid, issuer: issuer.did, credentialSubject: { id: h.did } };
-    const c = await pinEnv(vid, h.address);
-    const t = tx(issuer.address, "vc_registry::issue_vc", [short(h.address), "1", sha3(vid), hexOf(c), sha3(json), "0"],
-      [{ type: `${C}::vc_registry::VCIssuedEvent`, data: { id: String(id), holder_addr: short(h.address), holder_did: hexOf(h.did) } }]);
-    const res = await call(base, "POST", "/issuer/credentials", {
-      vcId: vid, onChainVcId: id, holderDid: h.did, holderAddress: h.address, vcType: 1, ipfsCid: c,
-      vcIdHash: sha3(vid), contentHash: sha3(json), proofValue: "z".repeat(32),
-      issuedAt: new Date().toISOString(), expiresAt: null, txHash: t,
-    }, issuer.token);
-    if (res.status !== 201) throw new Error(`cấp VC ${id} lỗi ${res.status}: ${err(res)}`);
-    return vid;
+  const takenIdx = new Set(); // chi so da ghi vao CSDL cua issuer, de kiem /free
+  const free = async (who, n) => (await call(base, "GET", `/issuer/status-list/free?count=${n}`, null, who.token)).data?.data?.indices;
+  // Dung mot lo: n van bang cho `holder`. tweakDoc(i, doc, idx) cho phep lam hong credentialStatus.
+  async function makeBatch(who, holder, n, o = {}) {
+    const indices = o.indices ?? await free(who, n);
+    // M-3: moi van bang mang chu ky Ed25519 THAT cua issuer tren canonicalize(VC bo `proof`) -- backend
+    // kiem chu ky nay khi xac minh (bindingProblem). o.signer: ky bang khoa khac; o.afterSign: sua SAU khi ky
+    // (la Merkle tinh tren ban cuoi nen proof van khop); o.expiresAt: hang het han + validUntil trong VC;
+    // o.itemExpiresAt: ghi de rieng han o hang CSDL.
+    const signer = o.signer ?? who.acct;
+    const sigs = [];
+    const docs = indices.map((idx, i) => {
+      const vcId = "urn:uuid:" + randomUUID();
+      let d = {
+        "@context": ["https://www.w3.org/ns/credentials/v2"], id: vcId, issuer: who.did,
+        credentialSubject: { id: holder.did, degree: "Bachelor " + i },
+        credentialStatus: ["revocation", "suspension"].map((p) => ({
+          type: "BitstringStatusListEntry", statusPurpose: p, statusListIndex: String(idx),
+          statusListCredential: `${base}/status/${who.address}/${p}`,
+        })),
+      };
+      if (o.expiresAt) d.validUntil = o.expiresAt;
+      if (o.tweakDoc) d = o.tweakDoc(i, d, idx);
+      const sig = signer.sign(new TextEncoder().encode(canonical(d))).toString().replace(/^0x/, "");
+      sigs.push(sig);
+      return o.afterSign ? o.afterSign(i, d, sig) : d;
+    });
+    const contentHashes = docs.map((d) => sha3(d));
+    const { root, proofs } = buildTree(contentHashes.map(leafOf));
+    const itemExpires = "itemExpiresAt" in o ? o.itemExpiresAt : (o.expiresAt ?? null);
+    // Dac ta doi o GD4 (DESIGN_HOLDER_CUSTODY D2): item bo holderDid/holderAddress, them inboxTag + ackHash; muc holder cua phong bi
+    // co kid = inboxTag (lam mu nguoi nhan).
+    const seals = docs.map((d) => sealInbox(sha3(d.id), who.address));
+    const items = docs.map((d, i) => ({
+      vcId: d.id, statusIndex: indices[i], contentHash: contentHashes[i],
+      proofValue: sigs[i], merkleProof: proofs[i], envelope: seals[i].envelope, inboxTag: seals[i].inboxTag, ackHash: seals[i].ackHash,
+      issuedAt: new Date(Date.now() - 60_000).toISOString(), expiresAt: itemExpires,
+    }));
+    return { who, holder, vcType: 1, indices, docs, items, seals, root, proofs, vcIds: docs.map((d) => d.id) };
+  }
+  const anchor = (b, o = {}) => tx(b.who.address, "vc_anchor::anchor_batch", [b.root, String(b.vcType), b.indices.map(String)], o);
+  const post = (b, txHash, mut) => {
+    const body = { txHash, root: b.root, vcType: b.vcType, items: structuredClone(b.items) };
+    if (mut) mut(body);
+    return call(base, "POST", "/issuer/credentials", body, b.who.token);
   };
-  const batchEv = (changed, skipped = []) => [{ type: `${C}::vc_registry::VCBatchProcessedEvent`, data: { new_status: 4, changed, skipped } }];
-  const [v51, v52, v53] = [await issueOne(51), await issueOne(52), await issueOne(53)];
-  const reasonB = "xem xét theo lô";
-  const batchBody = (ids, txHash, action = "revoke") => ({ action, vcIds: ids, reason: reasonB, txHash });
-  // Thứ tự id phải TĂNG DẦN như hợp đồng đòi: giao dịch ["52","51"] không khớp danh sách backend sắp lại.
-  let bt = tx(admin.address, "vc_registry::admin_revoke_vcs", [["52", "51"], hexOf(reasonB)], []);
-  r = rec("c2-order", await call(base, "POST", "/admin/credentials/batch", batchBody([v51, v52], bt), admin.token));
-  check(`${side} C2 lô: id trong giao dịch không đúng thứ tự tăng dần → 400`, no(r, "Tham số thứ 1"), `${r.status} ${err(r)}`);
-  bt = tx(admin.address, "vc_registry::admin_revoke_vcs", [["51", "52"], hexOf("lý do khác")], []);
-  r = rec("c2-reason", await call(base, "POST", "/admin/credentials/batch", batchBody([v51, v52], bt), admin.token));
-  check(`${side} C2 lô: lý do khác lý do trên chuỗi → 400`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
-  bt = tx(admin.address, "vc_registry::admin_suspend_vcs", [["51", "52"], hexOf(reasonB)], []);
-  r = rec("c2-fn", await call(base, "POST", "/admin/credentials/batch", batchBody([v51, v52], bt), admin.token));
-  check(`${side} C2 lô: action revoke nhưng giao dịch admin_suspend_vcs → 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
-  bt = tx(admin.address, "vc_registry::admin_revoke_vcs", [["51", "52"], hexOf(reasonB)], []);
-  r = rec("c2-noevent", await call(base, "POST", "/admin/credentials/batch", batchBody([v51, v52], bt), admin.token));
-  check(`${side} C2 lô: giao dịch không phát VCBatchProcessedEvent → 400`, no(r, "VCBatchProcessedEvent"), `${r.status} ${err(r)}`);
-  // Hợp đồng bỏ qua 52 (đổi 51) — backend ghi theo SỰ KIỆN, không theo danh sách client gửi.
-  bt = tx(admin.address, "vc_registry::admin_revoke_vcs", [["51", "52"], hexOf(reasonB)], batchEv(["51"], ["52"]));
-  r = rec("c2-ok", await call(base, "POST", "/admin/credentials/batch", batchBody([v51, v52], bt), admin.token));
-  const d = r.data?.data ?? {};
-  check(`${side} C2 lô hợp lệ: ghi đúng mục sự kiện báo đổi (51), bỏ qua 52 → 200`,
-    r.status === 200 && d.changed?.length === 1 && d.changed[0] === v51 && d.skipped?.[0] === v52, `${r.status} ${JSON.stringify(d)}`);
-  // Phát lại lô tạm ngưng CŨ sau khi admin kích hoạt lại → mọi mục đều cũ → 409.
-  const sus53 = tx(admin.address, "vc_registry::admin_suspend_vcs", [["53"], hexOf(reasonB)], [{ type: `${C}::vc_registry::VCBatchProcessedEvent`, data: { new_status: 2, changed: ["53"], skipped: [] } }]);
-  r = rec("c2-sus", await call(base, "POST", "/admin/credentials/batch", batchBody([v53], sus53, "suspend"), admin.token));
-  check(`${side} C2 lô tạm ngưng → 200`, r.status === 200, `${r.status} ${err(r)}`);
-  r = rec("c2-reinstate", await call(base, "POST", `/admin/credentials/${encodeURIComponent(v53)}/reinstate`, { reason: "kiểm thử", txHash: tx(admin.address, "vc_registry::admin_reinstate_vc", ["53", hexOf("x")]) }, admin.token));
-  r = rec("c2-replay", await call(base, "POST", "/admin/credentials/batch", batchBody([v53], sus53, "suspend"), admin.token));
-  check(`${side} C2 phát lại lô tạm ngưng CŨ sau khi kích hoạt lại → 409`, r.status === 409 && err(r).includes("giao dịch đã cũ"), `${r.status} ${err(r)}`);
+  const track = (b) => b.indices.forEach((i) => takenIdx.add(i));
 
-  // --- C3: cấp lại ---
-  const v61 = await issueOne(61);
-  const nid = "urn:uuid:" + randomUUID();
-  const njson = { id: nid, issuer: issuer.did, credentialSubject: { id: h.did }, "vnu:replaces": v61 };
-  const ncid = await pinEnv(nid, h.address);
-  const reArgs = (old) => [old, short(h.address), "1", sha3(nid), hexOf(ncid), sha3(njson), "0"];
-  const issued62 = { type: `${C}::vc_registry::VCIssuedEvent`, data: { id: "62", holder_addr: short(h.address), holder_did: hexOf(h.did) } };
-  const replaced = { type: `${C}::vc_registry::VCReplacedEvent`, data: { old_id: "61", new_id: "62" } };
-  const reBody = (txHash) => ({
-    vcId: nid, onChainVcId: 62, holderDid: h.did, holderAddress: h.address, vcType: 1, ipfsCid: ncid,
-    vcIdHash: sha3(nid), contentHash: sha3(njson), proofValue: "z".repeat(32),
-    issuedAt: new Date().toISOString(), expiresAt: null, txHash,
+  const hA = await actor(base, "holder"), hB = await actor(base, "holder");
+  // Cap lo 1 va 3 van bang thanh cong.
+  const b1 = await makeBatch(issuer, hA, 1);
+  r = rec("b1-ok", await post(b1, anchor(b1)));
+  check(`${side} cap lo 1 van bang khop giao dich + su kien + chuoi -> 201`, r.status === 201 && r.data?.data?.count === 1 && r.data?.data?.vcIds?.[0] === b1.vcIds[0] && r.data?.data?.root === b1.root, `${r.status} ${err(r)}`);
+  if (r.status === 201) track(b1);
+  const b3 = await makeBatch(issuer, hA, 3);
+  r = rec("b3-ok", await post(b3, anchor(b3)));
+  check(`${side} cap lo 3 van bang -> 201, vcIds dung thu tu`, r.status === 201 && JSON.stringify(r.data?.data?.vcIds) === JSON.stringify(b3.vcIds), `${r.status} ${err(r)}`);
+  if (r.status === 201) track(b3);
+  // CSDL: hang credentials co status_index / merkle_root / merkle_proof; vc_envelopes co hang (doc qua API).
+  // Dac ta doi o GD4 (DESIGN_HOLDER_CUSTODY D3): GET /holder/credentials[/:id/envelope] da bo (404 "Khong co tuyen"); holder doc
+  // phong bi + meta o hop thu cong khai theo the (/inbox/{tag}).
+  const mineOld = await call(base, "GET", "/holder/credentials", null, hA.token);
+  check(`${side} GD4: GET /holder/credentials da bo -> 404 "Không có tuyến"`, mineOld.status === 404 && /Không có tuyến/.test(err(mineOld)), `${mineOld.status} ${err(mineOld)}`);
+  const metas = [];
+  for (const sl of b3.seals) metas.push((await call(base, "GET", `/inbox/${sl.inboxTag}`)).data?.data?.meta);
+  const okRows = b3.vcIds.every((id, i) => {
+    const m = metas[i];
+    return m && m.vcId === id && m.statusIndex === b3.indices[i] && m.merkleRoot === b3.root && JSON.stringify(m.merkleProof) === JSON.stringify(b3.proofs[i]);
   });
-  r = rec("c3-old", await call(base, "POST", `/issuer/credentials/${encodeURIComponent(v61)}/reissue`,
-    reBody(tx(issuer.address, "vc_registry::reissue_vc", reArgs("60"), [issued62, replaced])), issuer.token));
-  check(`${side} C3 cấp lại: giao dịch nhắm văn bằng cũ khác → 400`, no(r, "Tham số thứ 1"), `${r.status} ${err(r)}`);
-  r = rec("c3-issue-fn", await call(base, "POST", `/issuer/credentials/${encodeURIComponent(v61)}/reissue`,
-    reBody(tx(issuer.address, "vc_registry::issue_vc", reArgs("61").slice(1), [issued62])), issuer.token));
-  check(`${side} C3 cấp lại bằng giao dịch issue_vc (không thu hồi cũ) → 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
-  state.replacements.delete("61"); state.vcs.set("61", 1);
-  r = rec("c3-noevent", await call(base, "POST", `/issuer/credentials/${encodeURIComponent(v61)}/reissue`,
-    reBody(tx(issuer.address, "vc_registry::reissue_vc", reArgs("61"), [issued62])), issuer.token));
-  check(`${side} C3 cấp lại: thiếu VCReplacedEvent → 400`, no(r, "VCReplacedEvent"), `${r.status} ${err(r)}`);
-  r = rec("c3-ok", await call(base, "POST", `/issuer/credentials/${encodeURIComponent(v61)}/reissue`,
-    reBody(tx(issuer.address, "vc_registry::reissue_vc", reArgs("61"), [issued62, replaced])), issuer.token));
-  check(`${side} C3 cấp lại khớp giao dịch + sự kiện + chuỗi → 201`, r.status === 201 && r.data?.data?.replaces_vc_id === v61, `${r.status} ${err(r)}`);
+  check(`${side} CSDL (qua /inbox/{tag}.meta): statusIndex, merkleRoot, merkleProof dung cho tung van bang cua lo 3`, okRows, JSON.stringify(metas[0]));
+  const envH = await call(base, "GET", `/inbox/${b3.seals[0].inboxTag}`);
+  check(`${side} vc_envelopes co hang: hop thu tra phong bi, aad gan voi van bang`, envH.status === 200 && envH.data?.data?.envelope?.aad === `vnu-vc:${sha3(b3.vcIds[0])}`, `${envH.status} ${err(envH)}`);
+  r = rec("env-wrong-tag", await call(base, "GET", `/inbox/${sealInbox(sha3("urn:uuid:x"), issuer.address).inboxTag}`));
+  check(`${side} the hop thu KHONG ton tai -> 404 "Không tìm thấy hộp thư"`, r.status === 404 && /Không tìm thấy hộp thư/.test(err(r)), `${r.status} ${err(r)}`);
+  r = rec("env-addr-tag", await call(base, "GET", `/inbox/${hB.address}`));
+  check(`${side} /inbox/{dia chi vi} (sai dinh dang the) -> 400, khong phai 404`, r.status === 400, `${r.status} ${err(r)}`);
+  const ackBad = await call(base, "POST", `/inbox/${b3.seals[0].inboxTag}/ack`, { ackSecret: "0x" + "ab".repeat(32), keep: false });
+  check(`${side} ack sai bi mat -> 403 "Bí mật xác nhận không đúng"`, ackBad.status === 403 && /Bí mật xác nhận không đúng/.test(err(ackBad)), `${ackBad.status} ${err(ackBad)}`);
+  const ackOk = await call(base, "POST", `/inbox/${b3.seals[0].inboxTag}/ack`, { ackSecret: b3.seals[0].ackSecret, keep: false });
+  check(`${side} ack dung bi mat -> 200`, ackOk.status === 200, `${ackOk.status} ${err(ackOk)}`);
+  const envI = await call(base, "GET", `/issuer/credentials/${encodeURIComponent(b3.vcIds[0])}/envelope`, null, issuer.token);
+  check(`${side} issuer da cap doc duoc phong bi`, envI.status === 200 && !!envI.data?.data?.envelope, `${envI.status} ${err(envI)}`);
+  const issuer2 = await actor(base, "issuer", "issuer");
+  r = rec("env-other-issuer", await call(base, "GET", `/issuer/credentials/${encodeURIComponent(b3.vcIds[0])}/envelope`, null, issuer2.token));
+  check(`${side} phong bi cua issuer KHAC -> 404`, r.status === 404, `${r.status} ${err(r)}`);
 
-  // --- C3: admin nối liên kết + chống phát lại ---
-  const [v71, v72, v81, v82] = [await issueOne(71), await issueOne(72), await issueOne(81), await issueOne(82)];
-  r = rec("c3-link-args", await call(base, "POST", `/admin/credentials/${encodeURIComponent(v71)}/replacement`,
-    { newVcId: v72, txHash: tx(admin.address, "vc_registry::admin_link_replacement", ["71", "73"]) }, admin.token));
-  check(`${side} C3 nối: giao dịch nhắm văn bằng mới khác → 400`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
-  state.replacements.delete("71"); state.vcs.set("71", 1);
-  r = rec("c3-link-ok", await call(base, "POST", `/admin/credentials/${encodeURIComponent(v71)}/replacement`,
-    { newVcId: v72, txHash: tx(admin.address, "vc_registry::admin_link_replacement", ["71", "72"]) }, admin.token));
-  check(`${side} C3 nối liên kết khớp giao dịch → 200`, r.status === 200, `${r.status} ${err(r)}`);
-  const link81 = tx(admin.address, "vc_registry::admin_link_replacement", ["81", "82"]);
-  state.replacements.set("81", "999"); // chuỗi hiện ghi liên kết khác — giao dịch đã cũ
-  r = rec("c3-link-stale", await call(base, "POST", `/admin/credentials/${encodeURIComponent(v81)}/replacement`,
-    { newVcId: v82, txHash: link81 }, admin.token));
-  check(`${side} C3 nối: chuỗi đang ghi liên kết khác → 409`, r.status === 409 && err(r).includes("đang được thay bằng"), `${r.status} ${err(r)}`);
+  // /free: chi so ngau nhien, tang dan, khong trung chi so da dung.
+  const f1 = await call(base, "GET", "/issuer/status-list/free?count=8", null, issuer.token);
+  const f2 = await call(base, "GET", "/issuer/status-list/free?count=8", null, issuer.token);
+  const fi = f1.data?.data?.indices ?? [], fj = f2.data?.data?.indices ?? [];
+  const ascending = (a) => a.every((v, i) => i === 0 || v > a[i - 1]);
+  check(`${side} /free: 8 chi so tang nghiem ngat, trong [0,131072), khong trung chi so da dung, capacity 131072`,
+    f1.status === 200 && fi.length === 8 && ascending(fi) && fi.every((i) => Number.isInteger(i) && i >= 0 && i < LIST_SIZE && !takenIdx.has(i)) && f1.data.data.capacity === LIST_SIZE, `${f1.status} ${JSON.stringify(f1.data?.data)}`);
+  check(`${side} /free: hai lan goi cho tap chi so khac nhau (ngau nhien, khong tuan tu)`, fi.length === 8 && fj.length === 8 && JSON.stringify(fi) !== JSON.stringify(fj));
+  r = rec("free-0", await call(base, "GET", "/issuer/status-list/free?count=0", null, issuer.token));
+  check(`${side} /free?count=0 -> 400`, r.status === 400, `${r.status} ${err(r)}`);
+  r = rec("free-257", await call(base, "GET", "/issuer/status-list/free?count=257", null, issuer.token));
+  check(`${side} /free?count=257 -> 400`, r.status === 400, `${r.status} ${err(r)}`);
 
-  // --- P4.1: tự khoá DID ---
+  // --- Cac ca bi tu choi (moi ca dung lo MOI; giao dich sai dung dry de khong lam lech trang thai) ---
+  let b = await makeBatch(issuer, hA, 2);
+  r = rec("a-fn", await post(b, tx(issuer.address, "vc_anchor::reissue", [b.root, "1", String(b.indices[0]), short(issuer.address), "1"], { dry: true })));
+  check(`${side} cap lo bang giao dich sai ham (reissue) -> 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
+  r = rec("a-sender", await post(b, tx(other.address, "vc_anchor::anchor_batch", [b.root, "1", b.indices.map(String)], { dry: true })));
+  check(`${side} cap lo bang giao dich cua nguoi khac -> 400`, no(r, "Người gửi"), `${r.status} ${err(r)}`);
+  r = rec("a-root", await post(b, tx(issuer.address, "vc_anchor::anchor_batch", [rnd(), "1", b.indices.map(String)], { dry: true })));
+  check(`${side} S-02 args lech goc Merkle -> 400 (tham so thu 1)`, no(r, "Tham số thứ 1"), `${r.status} ${err(r)}`);
+  r = rec("a-type", await post(b, tx(issuer.address, "vc_anchor::anchor_batch", [b.root, "2", b.indices.map(String)], { dry: true })));
+  check(`${side} S-02 args lech loai van bang -> 400 (tham so thu 2)`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
+  r = rec("a-idx", await post(b, tx(issuer.address, "vc_anchor::anchor_batch", [b.root, "1", [String(b.indices[0]), String(b.indices[1] + 1)]], { dry: true })));
+  check(`${side} S-02 args lech chi so -> 400 (tham so thu 3)`, no(r, "Tham số thứ 3"), `${r.status} ${err(r)}`);
+  r = rec("a-idx-short", await post(b, tx(issuer.address, "vc_anchor::anchor_batch", [b.root, "1", [String(b.indices[0])]], { dry: true })));
+  check(`${side} S-02 args thieu mot chi so (do dai khac) -> 400 (tham so thu 3)`, no(r, "Tham số thứ 3"), `${r.status} ${err(r)}`);
+  r = rec("a-noevent", await post(b, anchor(b, { dry: true, events: [] })));
+  check(`${side} giao dich khong phat VCBatchAnchoredEvent -> 400`, no(r, "VCBatchAnchoredEvent"), `${r.status} ${err(r)}`);
+  const evOf = (over) => [ev("VCBatchAnchoredEvent", "vc_anchor", { root: b.root, issuer: short(issuer.address), vc_type: "1", count: "2", indices: b.indices.map(String), at: "0", ...over })];
+  r = rec("a-ev-root", await post(b, anchor(b, { dry: true, events: evOf({ root: rnd() }) })));
+  check(`${side} su kien neo goc KHAC goc dang ghi -> 400`, no(r, "Gốc Merkle không khớp sự kiện"), `${r.status} ${err(r)}`);
+  r = rec("a-ev-issuer", await post(b, anchor(b, { dry: true, events: evOf({ issuer: short(other.address) }) })));
+  check(`${side} su kien neo cua issuer KHAC -> 400`, no(r, "Người neo"), `${r.status} ${err(r)}`);
+  // get_root lech (V2)
+  b = await makeBatch(issuer, hA, 2);
+  let t = anchor(b); state.roots.get(b.root).count = 99;
+  r = rec("a-count", await post(b, t));
+  check(`${side} V2 get_root: count tren chuoi lech -> 409`, conflictWith(r, "neo 99 văn bằng"), `${r.status} ${err(r)}`);
+  b = await makeBatch(issuer, hA, 2);
+  t = anchor(b); state.roots.get(b.root).revoked = true;
+  r = rec("a-revoked", await post(b, t));
+  check(`${side} V2 get_root: goc da bi thu hoi tren chuoi -> 409`, conflictWith(r, "đã bị thu hồi trên chuỗi"), `${r.status} ${err(r)}`);
+  b = await makeBatch(issuer, hA, 2);
+  t = anchor(b); state.roots.delete(b.root);
+  r = rec("a-noroot", await post(b, t));
+  check(`${side} V2 get_root: chuoi chua co goc nay -> 409`, conflictWith(r, "chưa có gốc Merkle"), `${r.status} ${err(r)}`);
+  b = await makeBatch(issuer, hA, 2);
+  t = anchor(b); state.roots.get(b.root).issuer = norm(other.address);
+  r = rec("a-rootissuer", await post(b, t));
+  check(`${side} V2 get_root: goc thuoc issuer khac -> 409`, conflictWith(r, "issuer khác"), `${r.status} ${err(r)}`);
+  // Kiem ngoai chuoi
+  b = await makeBatch(issuer, hA, 2);
+  r = rec("a-proof", await post(b, anchor(b, { dry: true }), (body) => { body.items[0].merkleProof = [rnd()]; }));
+  check(`${side} bang chung Merkle sai -> 400`, no(r, "bằng chứng Merkle"), `${r.status} ${err(r)}`);
+  r = rec("a-proof-short", await post(b, anchor(b, { dry: true }), (body) => { body.items[1].merkleProof = []; }));
+  check(`${side} bang chung Merkle bi cat -> 400`, no(r, "bằng chứng Merkle"), `${r.status} ${err(r)}`);
+  r = rec("a-leaf", await post(b, anchor(b, { dry: true }), (body) => { body.items[0].contentHash = rnd(); }));
+  check(`${side} contentHash khong phai la cua cay (la sai) -> 400`, no(r, "bằng chứng Merkle"), `${r.status} ${err(r)}`);
+  r = rec("a-order", await post(b, anchor(b, { dry: true }), (body) => { body.items.reverse(); }));
+  check(`${side} chi so khong tang nghiem ngat theo thu tu items -> 400`, no(r, "tăng nghiêm ngặt"), `${r.status} ${err(r)}`);
+  r = rec("a-dupid", await post(b, anchor(b, { dry: true }), (body) => { body.items[1].vcId = body.items[0].vcId; }));
+  check(`${side} vcId trung trong lo -> 400`, no(r, "trùng"), `${r.status} ${err(r)}`);
+  r = rec("a-env", await post(b, anchor(b, { dry: true }), (body) => { const z = sealInbox(sha3("urn:uuid:khac"), issuer.address); Object.assign(body.items[0], { envelope: z.envelope, inboxTag: z.inboxTag, ackHash: z.ackHash }); }));
+  check(`${side} phong bi gan voi van bang KHAC (aad lech) -> 400`, no(r, "aad"), `${r.status} ${err(r)}`);
+  // Dac ta doi o GD4 (DESIGN_HOLDER_CUSTODY D2/D4): "phong bi khong co holder dang cap" = muc holder phai co kid == inboxTag;
+  // phep "issuer tu cap cho chinh minh" (a-self) bo khoi may chu -- may chu khong con biet nguoi nhan; chan o trinh duyet issuer
+  // (localIndexProblem) va o buoc xac minh 5b ("credentialSubject.id trung don vi cap").
+  r = rec("a-env-holder", await post(b, anchor(b, { dry: true }), (body) => { body.items[0].inboxTag = sealInbox(sha3(body.items[0].vcId), issuer.address).inboxTag; }));
+  check(`${side} inboxTag khac kid muc holder cua phong bi -> 400 "holder không nằm"`, no(r, "holder không nằm"), `${r.status} ${err(r)}`);
+  r = rec("a-kid-addr", await post(b, anchor(b, { dry: true }), (body) => { body.items[0].envelope.recipients[0].kid = hA.address; }));
+  // TS assertEnvelope theo thu tu Go (59.2): holder kid phai la the -> CUNG thong diep o hai backend (bo chap nhan "holder khong nam").
+  check(`${side} kid muc holder la dia chi vi (kieu cu) -> 400 "kid phải là địa chỉ hoặc nhãn hộp thư"`, no(r, "kid phải là địa chỉ hoặc nhãn hộp thư"), `${r.status} ${err(r)}`);
+  r = rec("a-kid-junk", await post(b, anchor(b, { dry: true }), (body) => { body.items[0].envelope.recipients[0].kid = "khong-phai-dia-chi-hay-the"; }));
+  check(`${side} kid muc holder khong phai dia chi cung khong phai the -> 400 "kid phải là địa chỉ hoặc nhãn hộp thư"`, no(r, "kid phải là địa chỉ hoặc nhãn hộp thư"), `${r.status} ${err(r)}`);
+  r = rec("a-notag", await post(b, anchor(b, { dry: true }), (body) => { delete body.items[0].inboxTag; }));
+  check(`${side} thieu inboxTag -> 400 nhac inboxTag`, r.status === 400 && /inboxTag/.test(err(r)), `${r.status} ${err(r)}`);
+  r = rec("a-noack", await post(b, anchor(b, { dry: true }), (body) => { delete body.items[0].ackHash; }));
+  check(`${side} thieu ackHash -> 400 nhac ackHash`, r.status === 400 && /ackHash/.test(err(r)), `${r.status} ${err(r)}`);
+  r = rec("a-badack", await post(b, anchor(b, { dry: true }), (body) => { body.items[0].ackHash = "0x" + "A".repeat(64); }));
+  check(`${side} ackHash sai dinh dang (chu hoa) -> 400 nhac ackHash`, r.status === 400 && /ackHash/.test(err(r)), `${r.status} ${err(r)}`);
+  r = rec("a-oldholder", await post(b, anchor(b, { dry: true }), (body) => { body.items[0].holderDid = hA.did; }));
+  check(`${side} thân cu con holderDid (truong la) -> 400 nhac holderDid`, r.status === 400 && /holderDid/.test(err(r)), `${r.status} ${err(r)}`);
+  r = rec("a-exp", await post(b, anchor(b, { dry: true }), (body) => { body.items[0].expiresAt = new Date(Date.now() - 3_600_000).toISOString(); }));
+  check(`${side} het han truoc thoi diem cap -> 400`, no(r, "hết hạn"), `${r.status} ${err(r)}`);
+  r = rec("a-vctype", await post(b, anchor(b, { dry: true }), (body) => { body.vcType = 3; }));
+  check(`${side} vcType khong phai mot bit don -> 400`, r.status === 400, `${r.status} ${err(r)}`);
+  // 409: trung vcId / goc / chi so da ghi
+  r = rec("a-dup-vcid", await post(b3, anchor(b3, { dry: true })));
+  check(`${side} gui lai lo da ghi (vcId da co) -> 409`, conflictWith(r, "đã được ghi nhận"), `${r.status} ${err(r)}`);
+  {
+    const dup = await makeBatch(issuer, hA, 1);
+    dup.items[0].contentHash = b1.items[0].contentHash; dup.items[0].merkleProof = b1.proofs[0]; dup.root = b1.root;
+    r = rec("a-dup-root", await post(dup, anchor(dup, { dry: true })));
+    check(`${side} goc Merkle da ghi (vcId moi) -> 409`, conflictWith(r, "Gốc Merkle này đã được ghi nhận"), `${r.status} ${err(r)}`);
+    const dupIdx = await makeBatch(issuer, hA, 1, { indices: [b1.indices[0]] });
+    r = rec("a-dup-index", await post(dupIdx, anchor(dupIdx, { dry: true })));
+    check(`${side} chi so trang thai da dung (goc moi) -> 409`, conflictWith(r, "Chỉ số trạng thái"), `${r.status} ${err(r)}`);
+  }
+  // Chi so tren chuoi da dung bat thuong: khong co ca nay o backend (chuoi chan) -- khong kiem.
+
+  // ===== Doi trang thai theo chi so (don) =====
+  const vcS = b3.vcIds[0], iS = b3.indices[0];
+  const encS = encodeURIComponent(vcS);
+  const stArgs = (idx, reason) => [short(issuer.address), [String(idx)], hexOf(reason)];
+  const suspendTx = tx(issuer.address, "status_list::suspend", stArgs(iS, "tam ngung"));
+  r = rec("st-suspend", await call(base, "POST", `/issuer/credentials/${encS}/suspend`, { reason: "tam ngung", txHash: suspendTx }, issuer.token));
+  check(`${side} issuer tam ngung VC bang giao dich dung -> 200`, r.status === 200 && r.data?.data?.status === "suspended", `${r.status} ${err(r)}`);
+  r = rec("st-reinstate-issuer", await call(base, "POST", `/admin/credentials/${encS}/reinstate`, { reason: "kich hoat lai", txHash: tx(issuer.address, "status_list::reinstate", stArgs(iS, "kich hoat lai"), { dry: true }) }, issuer.token));
+  check(`${side} issuer goi tuyen admin kich hoat lai -> 403`, r.status === 403, `${r.status} ${err(r)}`);
+  r = rec("st-reinstate", await call(base, "POST", `/admin/credentials/${encS}/reinstate`, { reason: "kich hoat lai", txHash: tx(admin.address, "status_list::reinstate", stArgs(iS, "kich hoat lai")) }, admin.token));
+  check(`${side} admin kich hoat lai VC -> 200`, r.status === 200 && r.data?.data?.status === "active", `${r.status} ${err(r)}`);
+  r = rec("st-replay", await call(base, "POST", `/issuer/credentials/${encS}/suspend`, { reason: "tam ngung", txHash: suspendTx }, issuer.token));
+  check(`${side} V2 phat lai giao dich tam ngung CU sau khi admin kich hoat lai -> 409`, conflictWith(r, "giao dịch đã cũ"), `${r.status} ${err(r)}`);
+  r = rec("st-admin-fn", await call(base, "POST", `/admin/credentials/${encS}/suspend`, { reason: "kiem thu", txHash: tx(admin.address, "status_list::revoke", stArgs(iS, "kiem thu"), { dry: true }) }, admin.token));
+  check(`${side} admin tam ngung bang giao dich revoke (sai ham) -> 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
+  r = rec("st-idx", await call(base, "POST", `/issuer/credentials/${encS}/suspend`, { reason: "kiem thu", txHash: tx(issuer.address, "status_list::suspend", stArgs(b3.indices[1], "kiem thu"), { dry: true }) }, issuer.token));
+  check(`${side} S-02 tam ngung bang giao dich cua CHI SO khac -> 400 (tham so thu 2)`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
+  r = rec("st-reason", await call(base, "POST", `/issuer/credentials/${encS}/suspend`, { reason: "ly do A", txHash: tx(issuer.address, "status_list::suspend", stArgs(iS, "ly do B"), { dry: true }) }, issuer.token));
+  check(`${side} S-02 ly do khac ly do tren chuoi -> 400 (tham so thu 3)`, no(r, "Tham số thứ 3"), `${r.status} ${err(r)}`);
+  r = rec("st-sender", await call(base, "POST", `/issuer/credentials/${encS}/suspend`, { reason: "kiem thu", txHash: tx(other.address, "status_list::suspend", stArgs(iS, "kiem thu"), { dry: true }) }, issuer.token));
+  check(`${side} giao dich cua nguoi khac -> 400`, no(r, "Người gửi"), `${r.status} ${err(r)}`);
+  r = rec("st-foreign", await call(base, "POST", `/issuer/credentials/${encS}/suspend`, { reason: "kiem thu", txHash: tx(issuer2.address, "status_list::suspend", stArgs(iS, "kiem thu"), { dry: true }) }, issuer2.token));
+  check(`${side} issuer KHAC (khong cap van bang) tam ngung -> 403`, r.status === 403, `${r.status} ${err(r)}`);
+  r = rec("st-revoke-ok", await call(base, "POST", `/issuer/credentials/${encS}/revoke`, { reason: "thu hoi", txHash: tx(issuer.address, "status_list::revoke", stArgs(iS, "thu hoi")) }, issuer.token));
+  check(`${side} issuer thu hoi VC -> 200`, r.status === 200 && r.data?.data?.status === "revoked", `${r.status} ${err(r)}`);
+  r = rec("st-after-revoke", await call(base, "POST", `/issuer/credentials/${encS}/suspend`, { reason: "phat lai", txHash: suspendTx }, issuer.token));
+  check(`${side} thu hoi roi gui lai giao dich tam ngung cu -> 409 (VC da thu hoi)`, conflictWith(r, "đã bị thu hồi"), `${r.status} ${err(r)}`);
+  const adminRevoke = tx(admin.address, "status_list::revoke", stArgs(b3.indices[1], "admin thu hoi"));
+  r = rec("st-admin-revoke", await call(base, "POST", `/admin/credentials/${encodeURIComponent(b3.vcIds[1])}/revoke`, { reason: "admin thu hoi", txHash: adminRevoke }, admin.token));
+  check(`${side} admin thu hoi VC cua issuer -> 200`, r.status === 200, `${r.status} ${err(r)}`);
+  r = rec("st-reason-long", await call(base, "POST", `/issuer/credentials/${encodeURIComponent(b1.vcIds[0])}/suspend`, { reason: "x".repeat(65), txHash: rnd() }, issuer.token));
+  check(`${side} ly do > 64 byte -> 400`, r.status === 400, `${r.status} ${err(r)}`);
+
+  // ===== Theo lo (C2) =====
+  const bb = await makeBatch(issuer, hA, 5);
+  r = await post(bb, anchor(bb)); track(bb);
+  if (r.status !== 201) throw new Error(`cap lo 5 loi ${r.status}: ${err(r)}`);
+  const [c1, c2, c3, c4, c5] = bb.vcIds, [i1, i2, i3, i4, i5] = bb.indices;
+  const batchBody = (ids, txHash, action = "revoke", reason = "xem xet theo lo") => ({ action, vcIds: ids, reason, txHash });
+  const sorted = (a) => a.map(String);
+  // c2 da bi thu hoi tu truoc: hop dong se bo qua.
+  await call(base, "POST", `/issuer/credentials/${encodeURIComponent(c2)}/revoke`, { reason: "thu hoi", txHash: tx(issuer.address, "status_list::revoke", stArgs(i2, "thu hoi")) }, issuer.token);
+  const bargs = (idx, reason = "xem xet theo lo") => [short(issuer.address), sorted(idx), hexOf(reason)];
+  r = rec("c2-fn", await call(base, "POST", "/admin/credentials/batch", batchBody([c1, c2, c3], tx(admin.address, "status_list::suspend", bargs([i1, i2, i3]), { dry: true })), admin.token));
+  check(`${side} lo: action revoke nhung giao dich suspend -> 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
+  r = rec("c2-idx", await call(base, "POST", "/admin/credentials/batch", batchBody([c1, c2, c3], tx(admin.address, "status_list::revoke", bargs([i1, i2, i4]), { dry: true })), admin.token));
+  check(`${side} lo: chi so trong giao dich khac danh sach -> 400 (tham so thu 2)`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
+  r = rec("c2-reason", await call(base, "POST", "/admin/credentials/batch", batchBody([c1, c2, c3], tx(admin.address, "status_list::revoke", bargs([i1, i2, i3], "ly do khac"), { dry: true })), admin.token));
+  check(`${side} lo: ly do khac ly do tren chuoi -> 400 (tham so thu 3)`, no(r, "Tham số thứ 3"), `${r.status} ${err(r)}`);
+  r = rec("c2-noevent", await call(base, "POST", "/admin/credentials/batch", batchBody([c1, c2, c3], tx(admin.address, "status_list::revoke", bargs([i1, i2, i3]), { dry: true, events: [] })), admin.token));
+  check(`${side} lo: giao dich khong phat StatusChangedEvent -> 400`, no(r, "StatusChangedEvent"), `${r.status} ${err(r)}`);
+  const sev = (over) => [ev("StatusChangedEvent", "status_list", { issuer: short(issuer.address), action: 0, changed: [String(i1)], skipped: [], reason: hexOf("xem xet theo lo"), by: short(admin.address), at: "0", ...over })];
+  r = rec("c2-ev-action", await call(base, "POST", "/admin/credentials/batch", batchBody([c1, c2, c3], tx(admin.address, "status_list::revoke", bargs([i1, i2, i3]), { dry: true, events: sev({ action: 1 }) })), admin.token));
+  check(`${side} lo: su kien sai hanh dong -> 400`, no(r, "StatusChangedEvent không khớp"), `${r.status} ${err(r)}`);
+  r = rec("c2-ev-issuer", await call(base, "POST", "/admin/credentials/batch", batchBody([c1, c2, c3], tx(admin.address, "status_list::revoke", bargs([i1, i2, i3]), { dry: true, events: sev({ issuer: short(other.address) }) })), admin.token));
+  check(`${side} lo: su kien cua danh sach issuer khac -> 400`, no(r, "StatusChangedEvent không khớp"), `${r.status} ${err(r)}`);
+  // Mot phan bi bo qua: i2 da thu hoi tren chuoi -> hop dong bo qua; backend ghi theo SU KIEN.
+  r = rec("c2-ok", await call(base, "POST", "/admin/credentials/batch", batchBody([c1, c2, c3], tx(admin.address, "status_list::revoke", bargs([i1, i2, i3]))), admin.token));
+  let d = r.data?.data ?? {};
+  check(`${side} lo admin hop le: doi 2 (c1,c3), bo qua c2 da thu hoi -> 200`,
+    r.status === 200 && JSON.stringify(d.changed) === JSON.stringify([c1, c3]) && JSON.stringify(d.skipped) === JSON.stringify([c2]) && (d.stale ?? []).length === 0, `${r.status} ${JSON.stringify(d)}`);
+  // Toan bo cu: tam ngung c4, kich hoat lai, phat lai giao dich cu -> moi muc stale -> 409.
+  const susB = tx(admin.address, "status_list::suspend", bargs([i4]));
+  r = rec("c2-sus", await call(base, "POST", "/admin/credentials/batch", batchBody([c4], susB, "suspend"), admin.token));
+  check(`${side} lo tam ngung -> 200`, r.status === 200 && r.data?.data?.changed?.[0] === c4, `${r.status} ${err(r)}`);
+  r = await call(base, "POST", `/admin/credentials/${encodeURIComponent(c4)}/reinstate`, { reason: "mo lai", txHash: tx(admin.address, "status_list::reinstate", stArgs(i4, "mo lai")) }, admin.token);
+  r = rec("c2-replay", await call(base, "POST", "/admin/credentials/batch", batchBody([c4], susB, "suspend"), admin.token));
+  check(`${side} V2 phat lai lo tam ngung CU sau khi kich hoat lai (toan stale) -> 409`, conflictWith(r, "giao dịch đã cũ"), `${r.status} ${err(r)}`);
+  // Khac issuer -> 400 (khong cham chuoi).
+  const bx = await makeBatch(issuer2, hB, 1);
+  r = await post(bx, anchor(bx)); track(bx);
+  r = rec("c2-mixed", await call(base, "POST", "/admin/credentials/batch", batchBody([c5, bx.vcIds[0]], rnd()), admin.token));
+  check(`${side} lo tron van bang cua hai issuer -> 400`, no(r, "cùng một đơn vị cấp"), `${r.status} ${err(r)}`);
+  r = rec("c2-missing", await call(base, "POST", "/admin/credentials/batch", batchBody([c5, "urn:uuid:khong-ton-tai"], rnd()), admin.token));
+  check(`${side} lo co van bang khong ton tai -> 404`, r.status === 404, `${r.status} ${err(r)}`);
+  r = rec("c2-dup", await call(base, "POST", "/admin/credentials/batch", batchBody([c5, c5], rnd()), admin.token));
+  check(`${side} lo co vcId trung -> 400`, r.status === 400, `${r.status} ${err(r)}`);
+  // Issuer cha xem xet van bang cua sub-issuer.
+  const sub = await actor(base, "issuer", "issuer");
+  state.delegators.set(norm(sub.address), norm(issuer.address));
+  const bs = await makeBatch(sub, hB, 2);
+  r = await post(bs, anchor(bs)); track(bs);
+  const subArgs = (action, reason = "cha xem xet") => [short(sub.address), sorted(bs.indices), hexOf(reason)];
+  r = rec("par-notparent", await call(base, "POST", "/issuer/review/batch", batchBody(bs.vcIds, rnd(), "suspend", "cha xem xet"), issuer2.token));
+  check(`${side} issuer KHONG phai cha cua sub-issuer xem xet lo -> 403`, r.status === 403, `${r.status} ${err(r)}`);
+  r = rec("par-ok", await call(base, "POST", "/issuer/review/batch", batchBody(bs.vcIds, tx(issuer.address, "status_list::suspend", subArgs()), "suspend", "cha xem xet"), issuer.token));
+  d = r.data?.data ?? {};
+  check(`${side} issuer cha tam ngung lo van bang cua sub-issuer -> 200 (2 doi)`, r.status === 200 && d.changed?.length === 2, `${r.status} ${JSON.stringify(d)}`);
+
+  // ===== Cap lai nguyen tu (C3) =====
+  const hx = await actor(base, "holder"), hy = await actor(base, "holder");
+  const bo = await makeBatch(issuer, hx, 1);
+  r = await post(bo, anchor(bo)); track(bo);
+  const oldId = bo.vcIds[0], oldIdx = bo.indices[0];
+  const newBatch = async (holder, over = {}) => {
+    const nb = await makeBatch(issuer, holder, 1, over);
+    return nb;
+  };
+  const rePost = (id, nb, txHash, mut) => {
+    const body = { txHash, root: nb.root, vcType: 1, item: structuredClone(nb.items[0]) };
+    if (mut) mut(body);
+    return call(base, "POST", `/issuer/credentials/${encodeURIComponent(id)}/reissue`, body, issuer.token);
+  };
+  const reArgs = (nb, oIdx = oldIdx, oIss = issuer) => [nb.root, "1", String(nb.indices[0]), short(oIss.address), String(oIdx)];
+  let nb = await newBatch(hx);
+  r = rec("re-args-old", await rePost(oldId, nb, tx(issuer.address, "vc_anchor::reissue", reArgs(nb, oldIdx + 1), { dry: true })));
+  check(`${side} cap lai: giao dich nham chi so van bang cu khac -> 400 (tham so thu 5)`, no(r, "Tham số thứ 5"), `${r.status} ${err(r)}`);
+  r = rec("re-args-root", await rePost(oldId, nb, tx(issuer.address, "vc_anchor::reissue", [rnd(), ...reArgs(nb).slice(1)], { dry: true })));
+  check(`${side} cap lai: giao dich neo goc khac -> 400 (tham so thu 1)`, no(r, "Tham số thứ 1"), `${r.status} ${err(r)}`);
+  r = rec("re-fn", await rePost(oldId, nb, tx(issuer.address, "vc_anchor::anchor_batch", [nb.root, "1", [String(nb.indices[0])]], { dry: true })));
+  check(`${side} cap lai bang giao dich anchor_batch (khong thu hoi cu) -> 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
+  r = rec("re-noev", await rePost(oldId, nb, tx(issuer.address, "vc_anchor::reissue", reArgs(nb), { dry: true, events: [ev("VCBatchAnchoredEvent", "vc_anchor", { root: nb.root, issuer: short(issuer.address), vc_type: "1", count: "1", indices: [String(nb.indices[0])], at: "0" })] })));
+  check(`${side} cap lai: thieu VCReissuedEvent -> 400`, no(r, "VCReissuedEvent"), `${r.status} ${err(r)}`);
+  r = rec("re-ev-old", await rePost(oldId, nb, tx(issuer.address, "vc_anchor::reissue", reArgs(nb), { dry: true, events: [
+    ev("VCBatchAnchoredEvent", "vc_anchor", { root: nb.root, issuer: short(issuer.address), vc_type: "1", count: "1", indices: [String(nb.indices[0])], at: "0" }),
+    ev("VCReissuedEvent", "vc_anchor", { root: nb.root, issuer: short(issuer.address), new_index: String(nb.indices[0]), old_issuer: short(issuer.address), old_index: String(oldIdx + 1), at: "0" })] })));
+  check(`${side} cap lai: VCReissuedEvent ghi chi so cu khac -> 400`, no(r, "VCReissuedEvent"), `${r.status} ${err(r)}`);
+  // V2: goc co tren chuoi nhung chi so cu CHUA thu hoi -> 409.
+  state.roots.set(nb.root, { issuer: norm(issuer.address), vcType: 1, count: 1, revoked: false });
+  r = rec("re-stale", await rePost(oldId, nb, tx(issuer.address, "vc_anchor::reissue", reArgs(nb), { dry: true })));
+  check(`${side} V2 cap lai: chi so cu chua thu hoi tren chuoi -> 409`, conflictWith(r, "chưa bị thu hồi"), `${r.status} ${err(r)}`);
+  state.roots.delete(nb.root);
+  r = rec("re-noroot", await rePost(oldId, nb, tx(issuer.address, "vc_anchor::reissue", reArgs(nb), { dry: true })));
+  check(`${side} V2 cap lai: chuoi chua co goc moi -> 409`, conflictWith(r, "chưa có gốc Merkle"), `${r.status} ${err(r)}`);
+  // Dac ta doi o GD4 (DESIGN_HOLDER_CUSTODY D4): phep "cap lai sang vi moi khi holder cu con DID hoat dong -> 409" BO khoi may chu
+  // (may chu khong con biet vi cu); chuyen sang trinh duyet issuer (lay vi cu tu ket issuer, hasActiveDid) -- khong kiem o day.
+  r = rec("re-type", await rePost(oldId, nb, tx(issuer.address, "vc_anchor::reissue", reArgs(nb), { dry: true }), (body) => { body.vcType = 2; }));
+  check(`${side} cap lai khac loai van bang -> 400`, no(r, "cùng loại"), `${r.status} ${err(r)}`);
+  const nbF = await makeBatch(issuer2, hx, 1); // phong bi phai dung cho issuer2, neu khong bi chan o buoc phong bi truoc
+  r = rec("re-forbid", await call(base, "POST", `/issuer/credentials/${encodeURIComponent(oldId)}/reissue`, { txHash: rnd(), root: nbF.root, vcType: 1, item: nbF.items[0] }, issuer2.token));
+  check(`${side} issuer khac (khong cap, khong phai cha) cap lai -> 403`, r.status === 403, `${r.status} ${err(r)}`);
+  // Thanh cong (cung holder).
+  r = rec("re-ok", await rePost(oldId, nb, tx(issuer.address, "vc_anchor::reissue", reArgs(nb))));
+  check(`${side} cap lai khop giao dich + 2 su kien + chuoi -> 201, mang replaces_vc_id`, r.status === 201 && r.data?.data?.replaces_vc_id === oldId && r.data?.data?.status_index === nb.indices[0], `${r.status} ${err(r)}`);
+  track(nb);
+  const oldRow = await call(base, "GET", `/issuer/credentials/${encodeURIComponent(oldId)}`, null, issuer.token);
+  check(`${side} cap lai: van bang cu revoked, ly do "replaced", tro toi ban moi`,
+    oldRow.data?.data?.status === "revoked" && oldRow.data?.data?.status_reason === "replaced" && oldRow.data?.data?.replaced_by_vc_id === nb.vcIds[0], JSON.stringify(oldRow.data?.data));
+  const nb2 = await newBatch(hx);
+  r = rec("re-twice", await rePost(oldId, nb2, tx(issuer.address, "vc_anchor::reissue", reArgs(nb2), { dry: true })));
+  check(`${side} cap lai lan hai cho van bang da bi thay -> 409`, conflictWith(r, "đã bị thu hồi"), `${r.status} ${err(r)}`);
+  // Doi holder khi holder cu da bi khoa DID.
+  const bo2 = await makeBatch(issuer, hx, 1);
+  r = await post(bo2, anchor(bo2)); track(bo2);
+  state.ownerStatus.set(norm(hx.address), 2);
+  const nbZ = await newBatch(hy);
+  r = rec("re-holder-ok", await rePost(bo2.vcIds[0], nbZ, tx(issuer.address, "vc_anchor::reissue", reArgs(nbZ, bo2.indices[0]))));
+  // GD4: ket qua khong con holder_address; chi kiem 201 va the moi cua nguoi nhan moi nam o hop thu.
+  const inboxZ = await call(base, "GET", `/inbox/${nbZ.seals[0].inboxTag}`);
+  check(`${side} cap lai sang nguoi nhan moi (khong con chan o may chu) -> 201 va the hop thu moi tra phong bi`, r.status === 201 && inboxZ.status === 200 && inboxZ.data?.data?.meta?.vcId === nbZ.vcIds[0], `${r.status} ${err(r)} inbox ${inboxZ.status}`);
+  track(nbZ);
+  state.ownerStatus.delete(norm(hx.address));
+
+  // ===== Xac minh VP (7 buoc) voi bitstring =====
+  const hv = h; // h co DID da dang ky tren fullnode gia (buoc "DID nguoi trinh bay" can resolve duoc)
+  const verifyBatch = await makeBatch(issuer, hv, 3);
+  r = await post(verifyBatch, anchor(verifyBatch)); track(verifyBatch);
+  const mkShare = async (docsToShare, vcIds) => {
+    const vp = { "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["VerifiablePresentation"], holder: hv.did, verifiableCredential: docsToShare, created: new Date().toISOString() };
+    // GD3 (C4): than chia se mang `blob`, khong con ghim IPFS.
+    const res = await call(base, "POST", "/holder/presentations", {
+      vpId: "urn:uuid:" + randomUUID(), verifierDid: null, blob: fakeShareBlob(), vpHash: sha3(vp),
+      proofValue: hv.acct.sign(new TextEncoder().encode(canonical(vp))).toString(), challenge: null, ttlSeconds: 3600,
+    }, hv.token);
+    return { vp, token: res.data?.data?.share?.token, res };
+  };
+  const stepOf = (rep, name) => rep.data?.data?.checks?.find((c) => c.name === name);
+  const S5 = "Tất cả chứng chỉ còn hiệu lực", S5b = "Nội dung văn bằng khớp bản neo trên chuỗi";
+  const [v0, v1, v2] = verifyBatch.docs, [vi0, vi1, vi2] = verifyBatch.indices;
+  const share = await mkShare([v0], [v0.id]);
+  check(`${side} tao VP cho van bang dang hieu luc -> 201`, share.res.status === 201 && !!share.token, `${share.res.status} ${err(share.res)}`);
+  let rep = rec("vp-ok", await call(base, "POST", `/verify/share/${share.token}`, { vp: share.vp }));
+  check(`${side} xac minh VP: buoc "con hieu luc" + "khop goc Merkle" xanh, overallValid`,
+    rep.status === 200 && stepOf(rep, S5)?.passed === true && stepOf(rep, S5b)?.passed === true && rep.data.data.overallValid === true, `${rep.status} ${JSON.stringify(rep.data?.data?.checks?.map((c) => [c.name, c.passed]))}`);
+  // Bit thu hoi bat -> buoc 5 do, trang thai "revoked".
+  getList(issuer.address).revoked.add(vi0);
+  rep = rec("vp-revoked", await call(base, "POST", `/verify/share/${share.token}`, { vp: share.vp }));
+  check(`${side} xac minh: bit thu hoi bat -> buoc "con hieu luc" DO (status revoked)`,
+    stepOf(rep, S5)?.passed === false && rep.data?.data?.credentials?.[0]?.status === "revoked" && rep.data?.data?.overallValid === false, `${rep.status} ${JSON.stringify(rep.data?.data?.credentials)}`);
+  getList(issuer.address).revoked.delete(vi0);
+  // Bit tam ngung bat -> suspended.
+  getList(issuer.address).suspended.add(vi0);
+  rep = rec("vp-suspended", await call(base, "POST", `/verify/share/${share.token}`, { vp: share.vp }));
+  check(`${side} xac minh: bit tam ngung bat -> status suspended, buoc DO`, stepOf(rep, S5)?.passed === false && rep.data?.data?.credentials?.[0]?.status === "suspended", `${rep.status} ${JSON.stringify(rep.data?.data?.credentials)}`);
+  getList(issuer.address).suspended.delete(vi0);
+  // View loi -> unknown, KHONG BAO GIO active.
+  state.failViews.add("get_status_list");
+  rep = rec("vp-unknown", await call(base, "POST", `/verify/share/${share.token}`, { vp: share.vp }));
+  check(`${side} xac minh: view get_status_list loi -> status "unknown", buoc DO (khong bao gio active)`,
+    stepOf(rep, S5)?.passed === false && rep.data?.data?.credentials?.[0]?.status === "unknown" && rep.data?.data?.overallValid === false, `${rep.status} ${JSON.stringify(rep.data?.data?.credentials)}`);
+  state.failViews.delete("get_status_list");
+  // Goc bi admin thu hoi -> revoked; buoc 5b van xanh (bang chung van dung), buoc 5 do.
+  state.roots.get(verifyBatch.root).revoked = true;
+  rep = rec("vp-rootrev", await call(base, "POST", `/verify/share/${share.token}`, { vp: share.vp }));
+  check(`${side} xac minh: goc Merkle bi thu hoi tren chuoi -> status revoked`, stepOf(rep, S5)?.passed === false && rep.data?.data?.credentials?.[0]?.status === "revoked", `${rep.status} ${JSON.stringify(rep.data?.data?.credentials)}`);
+  state.roots.get(verifyBatch.root).revoked = false;
+  // Goc khong doc duoc -> buoc 5b do.
+  state.failViews.add("get_root");
+  rep = rec("vp-rootview", await call(base, "POST", `/verify/share/${share.token}`, { vp: share.vp }));
+  check(`${side} xac minh: view get_root loi -> buoc "khop goc Merkle" DO va trang thai unknown`,
+    stepOf(rep, S5b)?.passed === false && rep.data?.data?.credentials?.[0]?.status === "unknown", `${rep.status} ${JSON.stringify(rep.data?.data?.checks?.map((c) => [c.name, c.passed]))}`);
+  state.failViews.delete("get_root");
+  // Noi dung bi sua (la khong dan toi goc) -> 5b do, con buoc 5 van xanh.
+  const tampered = structuredClone(share.vp);
+  tampered.verifiableCredential[0].credentialSubject.degree = "PhD (gia mao)";
+  rep = rec("vp-tamper", await call(base, "POST", `/verify/share/${share.token}`, { vp: tampered }));
+  check(`${side} xac minh: noi dung van bang bi sua -> buoc "khop goc Merkle" DO, buoc "con hieu luc" van xanh`,
+    stepOf(rep, S5b)?.passed === false && stepOf(rep, S5)?.passed === true && rep.data?.data?.overallValid === false, `${rep.status} ${JSON.stringify(rep.data?.data?.checks?.map((c) => [c.name, c.passed]))}`);
+  // statusListIndex trong VC khac chi so trong CSDL (proof van hop le vi cay dung tren chinh tai lieu do).
+  const badIdx = await makeBatch(issuer, hv, 1, { tweakDoc: (i, d, idx) => { d.credentialStatus[0].statusListIndex = String(idx + 1); return d; } });
+  r = await post(badIdx, anchor(badIdx)); track(badIdx);
+  const control = await makeBatch(issuer, hv, 1);
+  r = await post(control, anchor(control)); track(control);
+  const shBad = await mkShare([badIdx.docs[0]], [badIdx.vcIds[0]]);
+  const shCtl = await mkShare([control.docs[0]], [control.vcIds[0]]);
+  const repBad = rec("vp-statusindex", await call(base, "POST", `/verify/share/${shBad.token}`, { vp: shBad.vp }));
+  const repCtl = await call(base, "POST", `/verify/share/${shCtl.token}`, { vp: shCtl.vp });
+  check(`${side} xac minh: statusListIndex trong VC != chi so CSDL (proof hop le) -> buoc "khop goc Merkle" DO; doi chung xanh`,
+    stepOf(repBad, S5b)?.passed === false && stepOf(repCtl, S5b)?.passed === true, `bad=${stepOf(repBad, S5b)?.detail} ctl=${stepOf(repCtl, S5b)?.detail}`);
+  // Khong tao duoc VP cho van bang dang bi thu hoi / tam ngung (chuoi la nguon su that).
+  getList(issuer.address).revoked.add(vi1);
+  // Dac ta doi o GD4 (DESIGN_HOLDER_CUSTODY D4): POST /holder/presentations bo vcIds va phep kiem VC (may chu khong biet VC cua ai) nen phep
+  // cu "khong tao duoc VP cho van bang bi thu hoi -> 400" bi bo; chuoi van la nguon su that -- VP bi bat o buoc 5 LUC XAC MINH.
+  const blocked = await mkShare([v1], [v1.id]);
+  const blockedRep = await call(base, "POST", `/verify/share/${blocked.token}`, { vp: blocked.vp });
+  check(`${side} van bang bi thu hoi tren chuoi: tao VP duoc (201) nhung xac minh THAT BAI o buoc "con hieu luc"`,
+    blocked.res.status === 201 && blockedRep.data?.data?.overallValid === false && stepOf(blockedRep, S5)?.passed === false,
+    `${blocked.res.status} overall=${blockedRep.data?.data?.overallValid} s5=${stepOf(blockedRep, S5)?.passed}`);
+  getList(issuer.address).revoked.delete(vi1);
+  void v2; void vi2;
+
+  // ===== /status cong khai (W3C Bitstring Status List) =====
+  const stIss = await actor(base, "issuer", "issuer");  // issuer moi => khong dinh dem 5 giay cua lan truoc
+  const sl = getList(stIss.address);
+  [3, 7, 8, 131071].forEach((i) => sl.used.add(i));
+  [3, 131071].forEach((i) => sl.revoked.add(i));
+  sl.suspended.add(8);
+  const decode = (j) => gunzipSync(Buffer.from(j.credentialSubject.encodedList.slice(1), "base64url"));
+  const fetchStatus = async (addr, purpose) => {
+    const rr = await fetch(`${base}/status/${addr}/${purpose}`);
+    const txt = await rr.text(); let j; try { j = JSON.parse(txt); } catch { j = txt; }
+    return { status: rr.status, j };
+  };
+  const sr = await fetchStatus(stIss.address, "revocation");
+  const bytesR = sr.status === 200 ? decode(sr.j) : Buffer.alloc(0);
+  check(`${side} /status revocation: 200, KHONG boc {success,data}, giai gzip ra dung 16384 byte, bit khop trang thai gia`,
+    sr.status === 200 && sr.j.success === undefined && sr.j.type?.includes("BitstringStatusListCredential") && sr.j.credentialSubject?.statusPurpose === "revocation"
+      && sr.j.credentialSubject.encodedList.startsWith("u") && bytesR.length === LIST_BYTES && bytesR.equals(bitsHex(sl.revoked)), `${sr.status} len=${bytesR.length}`);
+  const ss = await fetchStatus(stIss.address, "suspension");
+  const bytesS = ss.status === 200 ? decode(ss.j) : Buffer.alloc(0);
+  check(`${side} /status suspension: bit khop (chi bit 8 bat)`, ss.status === 200 && bytesS.length === LIST_BYTES && bytesS.equals(bitsHex(sl.suspended)) && sl.suspended.size === 1, `${ss.status}`);
+  const sBad = await fetchStatus(stIss.address, "bogus");
+  check(`${side} /status purpose sai -> 400`, sBad.status === 400, `${sBad.status}`);
+  const sBadAddr = await fetchStatus("khong-phai-dia-chi", "revocation");
+  check(`${side} /status issuer sai dinh dang -> 400`, sBadAddr.status === 400, `${sBadAddr.status}`);
+  state.failViews.add("get_status_list");
+  const sFail = await fetchStatus(norm(randomBytes(32).toString("hex")), "revocation");
+  check(`${side} /status khi chuoi loi -> 502 (khong bao gio tra danh sach rong gia)`, sFail.status === 502, `${sFail.status}`);
+  state.failViews.delete("get_status_list");
+  (statuses["status-200"] ??= {})[side] = sr.status; (statuses["status-400"] ??= {})[side] = sBad.status; (statuses["status-502"] ??= {})[side] = sFail.status;
+
+  // ===== VONG 44: ban sua ra soat v2 (H-1 /check, M-1, M-2, M-3, M-4, L-1, L-2) =====
+  const sameErr = (r, code, why) => r.status === code && err(r).includes(why);
+  const M1 = "DID người nhận không khớp địa chỉ ví người nhận";
+  const dbCounts = () => {
+    if (DBN === "vnu_trust") throw new Error("tu choi doi CSDL dev vnu_trust");
+    return execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-Atc",
+      "SELECT (SELECT count(*) FROM credentials)||','||(SELECT count(*) FROM vc_envelopes)||','||(SELECT count(*) FROM audit_log)"]).toString().trim();
+  };
+
+  // --- H-1: /check la kiem kho, KHONG ghi gi ---
+  {
+    const ck = await makeBatch(issuer, hA, 2);
+    const checkBody = (bt, mut) => { const body = { root: bt.root, vcType: bt.vcType, items: structuredClone(bt.items) }; if (mut) mut(body); return body; };
+    const chk = (bt, mut) => call(base, "POST", "/issuer/credentials/check", checkBody(bt, mut), issuer.token);
+    const before = dbCounts();
+    r = rec("ck-ok", await chk(ck));
+    const after = dbCounts();
+    check(`${side} H-1 /check lo hop le -> 200 {ok:true}, KHONG ghi gi (credentials, vc_envelopes, audit_log truoc/sau)`,
+      r.status === 200 && r.data?.data?.ok === true && before === after, `${r.status} ${JSON.stringify(r.data)} truoc=${before} sau=${after}`);
+    r = rec("ck-txhash", await call(base, "POST", "/issuer/credentials/check", { ...checkBody(ck), txHash: rnd() }, issuer.token));
+    check(`${side} H-1 /check co txHash trong than -> 400 (truong la bi tu choi)`, r.status === 400, `${r.status} ${err(r)}`);
+    // Dac ta doi o GD4 (DESIGN_HOLDER_CUSTODY D4): M-1 chuyen sang trinh duyet issuer; may chu kiem CAU TRUC the hop thu.
+    r = rec("ck-m1", await chk(ck, (body) => { body.items[0].holderDid = `did:vnu:fake:${hA.address}`; }));
+    check(`${side} GD4 /check item con holderDid (truong la) -> 400 nhac holderDid`, r.status === 400 && /holderDid/.test(err(r)), `${r.status} ${err(r)}`);
+    r = rec("ck-m1b", await chk(ck, (body) => { delete body.items[1].ackHash; }));
+    check(`${side} GD4 /check muc thu 2 thieu ackHash -> 400 nhac ackHash`, r.status === 400 && /ackHash/.test(err(r)), `${r.status} ${err(r)}`);
+    r = rec("ck-m1c", await chk(ck, (body) => { delete body.items[0].inboxTag; }));
+    check(`${side} GD4 /check thieu inboxTag -> 400 nhac inboxTag`, r.status === 400 && /inboxTag/.test(err(r)), `${r.status} ${err(r)}`);
+    // Dac ta doi o GD5 (DESIGN_HOLDER_CUSTODY E1): loi tung muc (vcId/goc/chi so da ton tai) khong con la 409 ma gom vao
+    // 200 {ok:false, problems:[{index,vcId,message}]}; goc da ton tai co index:null. Thong diep van la cua tuyen cap that.
+    r = rec("ck-dup", await chk(b3));
+    const dupP = r.data?.data?.problems ?? [];
+    check(`${side} GD5 E1 /check lo da cap (vcId, goc, chi so da co) -> 200 {ok:false}, problems gom goc (index null) + vcId tung muc`,
+      r.status === 200 && r.data?.data?.ok === false && dupP.some((p) => p.index === null && /Gốc Merkle này đã được ghi nhận/.test(p.message))
+        && [0, 1, 2].every((i) => dupP.some((p) => p.index === i && p.vcId === b3.vcIds[i] && /VC này đã được ghi nhận/.test(p.message))),
+      `${r.status} ${JSON.stringify(r.data?.data ?? r.data).slice(0, 300)}`);
+    r = rec("ck-shape", await chk(ck, (body) => { body.items.reverse(); }));
+    check(`${side} H-1 /check chi so khong tang nghiem ngat -> 400 (cung thong diep tuyen that)`, no(r, "tăng nghiêm ngặt"), `${r.status} ${err(r)}`);
+    const after2 = dbCounts();
+    check(`${side} H-1 /check cac ca loi cung khong ghi gi`, before === after2, `truoc=${before} sau=${after2}`);
+
+    // --- GD5 E2: GET /admin/reconcile (chi doc): CSDL lech chuoi -> drift; khong lech -> khong co muc cua minh; KHONG ghi gi ---
+    {
+      const psql = (q) => {
+        if (DBN === "vnu_trust") throw new Error("tu choi doi CSDL dev vnu_trust");
+        return execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-Atc", q]).toString().trim();
+      };
+      const snap = () => psql("SELECT (SELECT count(*) FROM audit_log)||'/'||(SELECT count(*) FROM credentials)||'/'||(SELECT md5(coalesce(string_agg(vc_id||status::text, ',' ORDER BY vc_id),'')) FROM credentials)");
+      const rcB = await makeBatch(issuer, hA, 2);
+      r = await post(rcB, anchor(rcB)); track(rcB);
+      check(`${side} GD5 E2 chuan bi: cap lo 2 van bang cho doi soat -> 201`, r.status === 201, `${r.status} ${err(r)}`);
+      const [rcV0, rcV1] = rcB.vcIds, encV0 = encodeURIComponent(rcV0);
+      const revTx = tx(issuer.address, "status_list::revoke", [short(issuer.address), [String(rcB.indices[0])], hexOf("doi soat")]);
+      r = await call(base, "POST", `/issuer/credentials/${encV0}/revoke`, { reason: "doi soat", txHash: revTx }, issuer.token);
+      check(`${side} GD5 E2 chuan bi: issuer thu hoi van bang 0 (chuoi gia + CSDL cung 'revoked') -> 200`, r.status === 200 && r.data?.data?.status === "revoked", `${r.status} ${err(r)}`);
+      const nonAdmin = await call(base, "GET", "/admin/reconcile", null, hA.token);
+      check(`${side} GD5 E2 non-admin (holder) GET /admin/reconcile -> 403`, nonAdmin.status === 403, `${nonAdmin.status} ${err(nonAdmin)}`);
+      const s0 = snap();
+      const rc0 = await call(base, "GET", "/admin/reconcile", null, admin.token);
+      const d0 = rc0.data?.data;
+      const mine = (d) => (d?.drift ?? []).filter((x) => x.vcId === rcV0 || x.vcId === rcV1);
+      check(`${side} GD5 E2 CSDL khop chuoi -> 200 {checked >= 2, drift, unreadable}, KHONG co muc nao cua hai van bang nay`,
+        rc0.status === 200 && Number.isInteger(d0?.checked) && d0.checked >= 2 && Array.isArray(d0?.drift) && Array.isArray(d0?.unreadable) && mine(d0).length === 0,
+        `${rc0.status} ${err(rc0)} checked=${d0?.checked} drift=${JSON.stringify(d0?.drift)?.slice(0, 200)} unreadable=${JSON.stringify(d0?.unreadable)?.slice(0, 120)}`);
+      const base0 = (d0?.drift ?? []).length;
+      // Lech 1: chuoi noi 'revoked', CSDL bi sua thanh 'active'.
+      psql(`UPDATE credentials SET status = 'active' WHERE vc_id = '${rcV0}'`);
+      // Lech 2: chuoi noi 'active' (khong ai thu hoi), CSDL bi sua thanh 'revoked'.
+      psql(`UPDATE credentials SET status = 'revoked' WHERE vc_id = '${rcV1}'`);
+      const s1 = snap();
+      const rc1 = await call(base, "GET", "/admin/reconcile", null, admin.token);
+      const d1 = rc1.data?.data, m1 = mine(d1);
+      const e0 = m1.find((x) => x.vcId === rcV0), e1 = m1.find((x) => x.vcId === rcV1);
+      check(`${side} GD5 E2 sua CSDL lech chuoi -> drift co DUNG 2 muc: vc0 {db:active, chain:revoked}, vc1 {db:revoked, chain:active}`,
+        rc1.status === 200 && m1.length === 2 && e0?.db === "active" && e0?.chain === "revoked" && e1?.db === "revoked" && e1?.chain === "active",
+        `${rc1.status} ${err(rc1)} ${JSON.stringify(m1)}`);
+      check(`${side} GD5 E2 drift tang dung 2 muc so voi truoc khi lech (khong sinh muc la)`, (d1?.drift ?? []).length === base0 + 2, `truoc=${base0} sau=${(d1?.drift ?? []).length}`);
+      const s2 = snap();
+      check(`${side} GD5 E2 reconcile KHONG ghi gi (so hang audit_log/credentials + md5 trang thai truoc/sau lan goi)`, s1 === s2, `truoc=${s1} sau=${s2}`);
+      // Hoan tac, doi soat lai: het lech.
+      psql(`UPDATE credentials SET status = 'revoked' WHERE vc_id = '${rcV0}'`);
+      psql(`UPDATE credentials SET status = 'active' WHERE vc_id = '${rcV1}'`);
+      const rc2 = await call(base, "GET", "/admin/reconcile", null, admin.token);
+      check(`${side} GD5 E2 khoi phuc CSDL -> khong con muc lech cua hai van bang (drift tro ve ${base0} muc)`,
+        rc2.status === 200 && mine(rc2.data?.data).length === 0 && (rc2.data?.data?.drift ?? []).length === base0, `${rc2.status} ${JSON.stringify(mine(rc2.data?.data))}`);
+      check(`${side} GD5 E2 reconcile lan dau cung khong ghi gi (audit/credentials truoc == sau lan goi dau)`, s0.split("/")[0] === s1.split("/")[0], `s0=${s0} s1=${s1}`);
+    }
+
+    // reissue/check
+    const bo3 = await makeBatch(issuer, hx, 1);
+    r = await post(bo3, anchor(bo3)); track(bo3);
+    const rn = await makeBatch(issuer, hx, 1);
+    const rck = (mut, id = bo3.vcIds[0], rbody) => {
+      const body = rbody ?? { root: rn.root, vcType: 1, item: structuredClone(rn.items[0]) };
+      if (mut) mut(body);
+      return call(base, "POST", `/issuer/credentials/${encodeURIComponent(id)}/reissue/check`, body, issuer.token);
+    };
+    const rb = dbCounts();
+    r = rec("rck-ok", await rck());
+    const ra = dbCounts();
+    check(`${side} H-1 reissue/check hop le -> 200 {ok:true}, KHONG ghi gi`, r.status === 200 && r.data?.data?.ok === true && rb === ra, `${r.status} ${JSON.stringify(r.data)} truoc=${rb} sau=${ra}`);
+    r = rec("rck-txhash", await rck((body) => { body.txHash = rnd(); }));
+    check(`${side} H-1 reissue/check co txHash trong than -> 400`, r.status === 400, `${r.status} ${err(r)}`);
+    r = rec("rck-m1", await rck((body) => { body.item.holderDid = `did:vnu:fake:${hx.address}`; }));
+    check(`${side} GD4 reissue/check item con holderDid (truong la) -> 400 nhac holderDid`, r.status === 400 && /holderDid/.test(err(r)), `${r.status} ${err(r)}`);
+    r = rec("rck-notag", await rck((body) => { delete body.item.inboxTag; }));
+    check(`${side} GD4 reissue/check thieu inboxTag -> 400 nhac inboxTag`, r.status === 400 && /inboxTag/.test(err(r)), `${r.status} ${err(r)}`);
+    r = rec("rck-dup", await rck(null, bo3.vcIds[0], { root: b3.root, vcType: 1, item: structuredClone(b3.items[0]) }));
+    check(`${side} H-1 reissue/check vcId moi da ton tai -> 409`, conflictWith(r, "đã được ghi nhận"), `${r.status} ${err(r)}`);
+    r = rec("rck-type", await rck((body) => { body.vcType = 2; }));
+    check(`${side} H-1 reissue/check khac loai van bang -> 400`, no(r, "cùng loại"), `${r.status} ${err(r)}`);
+    check(`${side} H-1 reissue/check cac ca loi cung khong ghi gi`, rb === dbCounts());
+
+    // --- GD4: kiem cau truc the hop thu o tuyen THAT (cap lo + cap lai) thay cho M-1 ---
+    // Dac ta doi o GD4 (DESIGN_HOLDER_CUSTODY D4): 4 phep M-1 cu (DID khop duoi dia chi / DID cua nguoi khac) chuyen sang trinh duyet
+    // issuer (getDidByOwner tren chuoi); phep "reissue 409 vi cu" cung chuyen sang trinh duyet issuer (D4).
+    const m1b = await makeBatch(issuer, hA, 2);
+    r = rec("m1-fake", await post(m1b, anchor(m1b, { dry: true }), (body) => { body.items[0].holderDid = `did:vnu:fake:${hA.address}`; }));
+    check(`${side} GD4 cap lo: item con holderDid -> 400 nhac holderDid`, r.status === 400 && /holderDid/.test(err(r)), `${r.status} ${err(r)}`);
+    r = rec("m1-other", await post(m1b, anchor(m1b, { dry: true }), (body) => { body.items[1].inboxTag = body.items[0].inboxTag; }));
+    check(`${side} GD4 cap lo: inboxTag muc 2 khac kid muc holder cua phong bi (trung the muc 1) -> 400 "holder không nằm"`, no(r, "holder không nằm"), `${r.status} ${err(r)}`);
+    r = rec("m1-re", await rePost(bo3.vcIds[0], rn, tx(issuer.address, "vc_anchor::reissue", reArgs(rn, bo3.indices[0]), { dry: true }), (body) => { body.item.holderDid = hy.did; }));
+    check(`${side} GD4 cap lai: item con holderDid -> 400 nhac holderDid`, r.status === 400 && /holderDid/.test(err(r)), `${r.status} ${err(r)}`);
+    r = rec("m1-re2", await rePost(bo3.vcIds[0], rn, tx(issuer.address, "vc_anchor::reissue", reArgs(rn, bo3.indices[0]), { dry: true }), (body) => { delete body.item.ackHash; }));
+    check(`${side} GD4 cap lai: thieu ackHash -> 400 nhac ackHash`, r.status === 400 && /ackHash/.test(err(r)), `${r.status} ${err(r)}`);
+  }
+
+  // --- M-2: `effective` o 5 tuyen ---
+  {
+    const E = await makeBatch(issuer, hA, 2);
+    r = await post(E, anchor(E)); track(E);
+    const S = await makeBatch(sub, hB, 1);
+    r = await post(S, anchor(S)); track(S);
+    const routes = [
+      ["GET /issuer/credentials", `/issuer/credentials`, issuer.token, E],
+      ["GET /issuer/credentials/:vcId", `/issuer/credentials/${encodeURIComponent(E.vcIds[0])}`, issuer.token, E],
+      ["GET /issuer/review/:address/credentials", `/issuer/review/${sub.address}/credentials`, issuer.token, S],
+      ["GET /admin/credentials/:vcId", `/admin/credentials/${encodeURIComponent(E.vcIds[0])}`, admin.token, E],
+      ["GET /admin/issuers/:address/credentials", `/admin/issuers/${issuer.address}/credentials`, admin.token, E],
+    ];
+    const effOf = (rr, vcId) => {
+      const dd = rr.data?.data;
+      return (Array.isArray(dd) ? dd.find((x) => x?.vc_id === vcId) : dd)?.effective;
+    };
+    const owner = (bt) => bt === S ? sub : issuer;
+    const snap = async () => Promise.all(routes.map(([, path, tok]) => call(base, "GET", path, null, tok)));
+    const base0 = await snap();
+    getList(issuer.address).revoked.add(E.indices[0]); getList(sub.address).revoked.add(S.indices[0]);
+    const rev = await snap();
+    state.failViews.add("get_status_list");
+    const unk = await snap();
+    state.failViews.delete("get_status_list");
+    getList(issuer.address).revoked.delete(E.indices[0]); getList(sub.address).revoked.delete(S.indices[0]);
+    routes.forEach(([name, , , bt], k) => {
+      const id = bt.vcIds[0];
+      const a = effOf(base0[k], id), b = effOf(rev[k], id), c = effOf(unk[k], id);
+      (statuses[`m2-${name}`] ??= {})[side] = `${base0[k].status}/${rev[k].status}/${unk[k].status}`;
+      check(`${side} M-2 ${name}: co effective; bit thu hoi bat tren chuoi ma CSDL con active -> revoked + drift; view loi -> unknown`,
+        a?.status === "active" && a.drift === false && a.source === "chain"
+        && b?.status === "revoked" && b.drift === true && b.source === "chain"
+        && c?.status === "unknown" && c.drift === false,
+        `${name}: ${JSON.stringify([a, b, c])} http=${base0[k].status}/${rev[k].status}/${unk[k].status}`);
+    });
+    void owner;
+    // CSDL con 'active' (khong bi sua): chi effective moi doi
+    const dbRow = (rev[0].data?.data ?? []).find((x) => x.vc_id === E.vcIds[0]);
+    check(`${side} M-2 hang CSDL van la active khi chuoi da thu hoi (chi so lech duoc lo ra qua effective)`, dbRow?.status === "active", JSON.stringify(dbRow?.status));
+    const lineOther = (rev[0].data?.data ?? []).find((x) => x.vc_id === E.vcIds[1]);
+    check(`${side} M-2 van bang con lai (bit khong bat) giu active, drift=false`, lineOther?.effective?.status === "active" && lineOther.effective.drift === false, JSON.stringify(lineOther?.effective));
+  }
+
+  // --- M-3: ban trinh bay phai nhat quan voi hang CSDL (issuer, subject.id, URL, proof, chu ky, validUntil) ---
+  {
+    const E1 = new Date(Date.now() + 86_400_000).toISOString(), E2 = new Date(Date.now() + 172_800_000).toISOString();
+    const pb = async (o) => {
+      const bt = await makeBatch(issuer, hv, 1, o);
+      const pr = await post(bt, anchor(bt)); track(bt);
+      if (pr.status !== 201) return { fail: `cap lo ${pr.status} ${err(pr)}` };
+      const sh = await mkShare([bt.docs[0]], [bt.vcIds[0]]);
+      if (!sh.token) return { fail: `tao VP ${sh.res.status} ${err(sh.res)}` };
+      const rp = await call(base, "POST", `/verify/share/${sh.token}`, { vp: sh.vp });
+      return { rp, step: stepOf(rp, S5b), vcId: bt.vcIds[0], overall: rp.data?.data?.overallValid };
+    };
+    const norm1 = (t) => String(t ?? "").replace(/urn:uuid:[0-9a-f-]+/g, "<vc>");
+    const details = (statuses.__m3detail ??= {});
+    const red = async (key, label, o, reason) => {
+      const x = await pb(o);
+      if (x.fail) return check(`${side} M-3 ${label}`, false, x.fail);
+      (details[key] ??= {})[side] = norm1(x.step?.detail);
+      rec(`m3-${key}`, x.rp);
+      check(`${side} M-3 ${label} -> buoc "khop ban neo" DO, ly do: ${reason}`,
+        x.step?.passed === false && x.overall === false && x.step.detail.includes(` — không đạt: ${x.vcId}: ${reason}`) && x.step.detail.startsWith("0/1 khớp"),
+        x.step?.detail);
+    };
+    const green = await pb({});
+    check(`${side} M-3 VP hop le (chu ky issuer that) -> buoc "khop ban neo" xanh, overallValid`, !green.fail && green.step?.passed === true && green.overall === true && !green.step.detail.includes("không đạt"), green.fail ?? green.step?.detail);
+    const gv = await pb({ expiresAt: E1 });
+    check(`${side} M-3 VP co validUntil == expires_at -> xanh`, !gv.fail && gv.step?.passed === true && gv.overall === true, gv.fail ?? gv.step?.detail);
+    await red("issuer", "doc.issuer != issuer_did", { tweakDoc: (i, d) => { d.issuer = other.did; return d; } }, "issuer trong văn bằng không khớp đơn vị cấp đã ghi");
+    await red("subject", "credentialSubject.id != holder_did", { tweakDoc: (i, d) => { d.credentialSubject.id = hB.did; return d; } }, "credentialSubject.id không khớp người nhận đã ghi");
+    await red("url", "statusListCredential tro issuer khac",
+      { tweakDoc: (i, d) => { d.credentialStatus[0].statusListCredential = `${base}/status/${issuer2.address}/revocation`; return d; } },
+      "statusListCredential của mục revocation không trỏ tới danh sách của đơn vị cấp");
+    await red("nosus", "thieu muc suspension", { tweakDoc: (i, d) => { d.credentialStatus = [d.credentialStatus[0]]; return d; } }, "thiếu mục credentialStatus suspension");
+    await red("proofval", "proof.proofValue khac hang CSDL", { afterSign: (i, d) => ({ ...d, proof: { type: "Ed25519Signature2020", proofValue: "0".repeat(128) } }) }, "proof.proofValue không khớp chữ ký đã ghi");
+    await red("sig", "chu ky bang khoa khac (noi dung ky lai, la Merkle van khop)", { signer: issuer2.acct }, "chữ ký của đơn vị cấp không khớp nội dung văn bằng");
+    await red("until-diff", "validUntil lech expires_at", { expiresAt: E1, tweakDoc: (i, d) => { d.validUntil = E2; return d; } }, "validUntil không khớp hạn đã ghi");
+    await red("until-null", "validUntil co ma expires_at null", { itemExpiresAt: null, tweakDoc: (i, d) => { d.validUntil = E1; return d; } }, "văn bằng có validUntil nhưng bản ghi không có hạn");
+  }
+
+  // --- L-1: /free dung bit "da dung" tren chuoi + regex count ---
+  {
+    const fx = await actor(base, "issuer", "issuer");
+    const fl = getList(fx.address);
+    for (let i = 0; i < 65536; i++) fl.used.add(i);           // chi so da dung CHI tren chuoi (anchor, khong co hang CSDL)
+    const fcall = (q) => call(base, "GET", `/issuer/status-list/free${q}`, null, fx.token);
+    r = rec("free-chain", await fcall("?count=32"));
+    const fidx = r.data?.data?.indices ?? [];
+    check(`${side} L-1 /free: khong tra chi so dang bat o bit "da dung" tren chuoi (32 chi so, nua dau danh sach da dung chi tren chuoi)`,
+      r.status === 200 && fidx.length === 32 && fidx.every((i) => i >= 65536 && !fl.used.has(i)) && r.data.data.used >= 65536, `${r.status} ${JSON.stringify(r.data?.data)?.slice(0, 200)}`);
+    for (const q of ["", "0x10", "1e2", "1.5", "-1", "0", "257", " 5", "5 "]) {
+      r = rec(`free-q-${q}`, await fcall(`?count=${encodeURIComponent(q)}`));
+      check(`${side} M-4 /free?count=${JSON.stringify(q)} -> 400`, r.status === 400, `${r.status} ${err(r)}`);
+    }
+    r = rec("free-001", await fcall("?count=001"));
+    check(`${side} M-4 /free?count=001 -> 200, 1 chi so`, r.status === 200 && r.data?.data?.indices?.length === 1, `${r.status} ${err(r)}`);
+    state.failPurposes.add(2);
+    r = rec("free-p2fail", await fcall("?count=2"));
+    check(`${side} L-1 /free khi view purpose 2 loi -> 502 (khong chon mu)`, sameErr(r, 502, "chỉ số đã dùng"), `${r.status} ${err(r)}`);
+    const s2 = await fetchStatus(fx.address, "revocation");
+    check(`${side} L-1 purpose 2 loi khong lam hong /status revocation (van 200)`, s2.status === 200, `${s2.status}`);
+    state.failPurposes.delete(2);
+  }
+
+  // --- M-4: lech TS<->Go da dong ---
+  {
+    const ck = await makeBatch(issuer, hA, 1);
+    const cb = (mut) => { const body = { root: ck.root, vcType: 1, items: structuredClone(ck.items) }; mut(body); return body; };
+    r = rec("m4-offset", await call(base, "POST", "/issuer/credentials/check", cb((body) => { body.items[0].expiresAt = "2099-01-01T00:00:00+07:00"; }), issuer.token));
+    check(`${side} M-4 expiresAt co offset +07:00 -> 400 (chi nhan Z)`, r.status === 400, `${r.status} ${err(r)}`);
+    r = rec("m4-z", await call(base, "POST", "/issuer/credentials/check", cb((body) => { body.items[0].expiresAt = "2099-01-01T00:00:00Z"; }), issuer.token));
+    check(`${side} M-4 expiresAt dang Z -> 200`, r.status === 200, `${r.status} ${err(r)}`);
+    const raw = JSON.stringify({ root: ck.root, vcType: 1, items: ck.items });
+    const rr = await fetch(base + "/issuer/credentials/check", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + issuer.token }, body: raw + raw });
+    (statuses["m4-trailing"] ??= {})[side] = rr.status;
+    check(`${side} M-4 than {..}{..} (du lieu thua sau JSON) -> 400`, rr.status === 400, `${rr.status} ${(await rr.text()).slice(0, 120)}`);
+    const rr2 = await fetch(base + "/issuer/credentials/check", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + issuer.token }, body: raw + "  \n" });
+    check(`${side} M-4 than JSON + khoang trang cuoi -> 200 (khong chan nham)`, rr2.status === 200, `${rr2.status}`);
+    // /stats khi root_count loi -> 502 (khong 0 gia). Dam bao dem 5 giay da het truoc.
+    await new Promise((ok) => setTimeout(ok, 5200));
+    state.failViews.add("root_count");
+    const st = await call(base, "GET", "/stats");
+    (statuses["m4-stats"] ??= {})[side] = st.status;
+    check(`${side} M-4 /stats khi root_count loi -> 502`, st.status === 502, `${st.status} ${err(st)}`);
+    state.failViews.delete("root_count");
+    await new Promise((ok) => setTimeout(ok, 5200));
+    const st2 = await call(base, "GET", "/stats");
+    check(`${side} M-4 /stats khi view tro lai -> 200`, st2.status === 200, `${st2.status} ${err(st2)}`);
+  }
+
+  // --- L-2: /status tu hai Host khac nhau: id khac, encodedList nhu nhau ---
+  {
+    const hi = await actor(base, "issuer", "issuer");
+    [5, 9].forEach((i) => getList(hi.address).revoked.add(i));
+    const u = new URL(base);
+    const getWithHost = (host) => new Promise((ok, fail) => {
+      const rq = httpRequest({ host: u.hostname, port: u.port, path: `${u.pathname}/status/${hi.address}/revocation`, headers: { host } }, (res) => {
+        let t = ""; res.on("data", (c) => (t += c)); res.on("end", () => ok({ status: res.statusCode, j: JSON.parse(t) }));
+      });
+      rq.on("error", fail); rq.end();
+    });
+    const A = await getWithHost("a.example.test:1111"), B = await getWithHost("b.example.test:2222");
+    check(`${side} L-2 /status tu hai Host khac nhau trong 5 giay: id theo Host tung yeu cau`, A.status === 200 && B.status === 200
+      && A.j.id === `http://a.example.test:1111/api/status/${hi.address}/revocation` && B.j.id === `http://b.example.test:2222/api/status/${hi.address}/revocation` && A.j.id !== B.j.id,
+      `${A.j?.id} | ${B.j?.id}`);
+    check(`${side} L-2 /status hai Host: encodedList (giai nen) nhu nhau, dung bit thu hoi`, A.status === 200 && B.status === 200
+      && decode(A.j).equals(decode(B.j)) && decode(A.j).equals(bitsHex(getList(hi.address).revoked)), "");
+  }
+
+  // ===== P4.1: tu khoa DID =====
   state.owners.set(norm(h.address), { did: h.did, cid: cid1, hash: sha3(doc) });
   r = rec("p41-fn", await call(base, "POST", "/did/self-status", { status: "suspended", txHash: tx(h.address, "did_registry::reactivate_own_did", []) }, h.token));
-  check(`${side} P4.1 tự khoá bằng giao dịch reactivate_own_did → 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
+  check(`${side} P4.1 tu khoa bang giao dich reactivate_own_did -> 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
   r = rec("p41-sender", await call(base, "POST", "/did/self-status", { status: "suspended", txHash: tx(other.address, "did_registry::suspend_own_did", []) }, h.token));
-  check(`${side} P4.1 tự khoá bằng giao dịch của người khác → 400`, no(r, "Người gửi"), `${r.status} ${err(r)}`);
+  check(`${side} P4.1 tu khoa bang giao dich cua nguoi khac -> 400`, no(r, "Người gửi"), `${r.status} ${err(r)}`);
   const selfLock = tx(h.address, "did_registry::suspend_own_did", []);
   r = rec("p41-ok", await call(base, "POST", "/did/self-status", { status: "suspended", txHash: selfLock }, h.token));
-  check(`${side} P4.1 tự khoá DID bằng giao dịch đúng → 200`, r.status === 200, `${r.status} ${err(r)}`);
+  check(`${side} P4.1 tu khoa DID bang giao dich dung -> 200`, r.status === 200, `${r.status} ${err(r)}`);
   r = rec("p41-open", await call(base, "POST", "/did/self-status", { status: "active", txHash: tx(h.address, "did_registry::reactivate_own_did", []) }, h.token));
-  check(`${side} P4.1 tự mở DID → 200`, r.status === 200, `${r.status} ${err(r)}`);
+  check(`${side} P4.1 tu mo DID -> 200`, r.status === 200, `${r.status} ${err(r)}`);
   r = rec("p41-replay", await call(base, "POST", "/did/self-status", { status: "suspended", txHash: selfLock }, h.token));
-  check(`${side} P4.1 phát lại giao dịch tự khoá CŨ sau khi đã mở → 409`, r.status === 409 && err(r).includes("giao dịch đã cũ"), `${r.status} ${err(r)}`);
+  check(`${side} P4.1 phat lai giao dich tu khoa CU sau khi da mo -> 409`, conflictWith(r, "giao dịch đã cũ"), `${r.status} ${err(r)}`);
 
-  const wrong = tx(issuer.address, "vc_registry::revoke_vc", ["99", hexOf("lý do")]);
-  r = rec("st-wrong", await call(base, "POST", `/issuer/credentials/${enc}/revoke`, { reason: "kiểm thử", txHash: wrong }, issuer.token));
-  check(`${side} S-02 thu hồi bằng giao dịch của VC khác → 400`, no(r, "Tham số thứ 1"), `${r.status} ${err(r)}`);
-  const right = tx(issuer.address, "vc_registry::revoke_vc", ["41", hexOf("lý do")]);
-  r = rec("st-ok", await call(base, "POST", `/issuer/credentials/${enc}/revoke`, { reason: "kiểm thử", txHash: right }, issuer.token));
-  check(`${side} thu hồi bằng giao dịch đúng VC → 200`, r.status === 200, `${r.status} ${err(r)}`);
+  // ===== VONG 51: P-1 (loi fullnode o phep kiem quyen -> 502, khong 403 nham, khong dem loi) va
+  //       P-2 (admin thu hoi CA LO: POST /admin/batches/:root/revoke + truong `batch`) =====
+  // Tien de can doc ky (bai hoc 31): "view tra false" la CAU TRA LOI HOP LE cua chuoi -> 403; "view loi"
+  // (HTTP 500, abort, treo) la KHONG DOC DUOC -> 502. Khong bao gio dung 403 cho loi ha tang, va 502 khong duoc
+  // dem lai (sau khi fullnode hoi phuc, yeu cau ke tiep phai thanh cong ngay, khong cho het han dem 5 giay).
+  {
+    const MSG = "Không đọc được quyền trên chuỗi";
+    // Dem vai tro 5 giay (ROLE_CACHE_MS) co the con "da qua cua" tu luc dang ky/dang nhap: cho het han de
+    // phep kiem THAT SU di qua view (neu khong, phep "view loi" khong cham toi view va tra 200).
+    const cold = () => new Promise((ok) => setTimeout(ok, 5300));
+    const probe = async (label, key, viewName, mkTarget, mode = "http") => {
+      const t = await mkTarget();
+      await cold();
+      const set = mode === "hang" ? state.hangViews : mode === "abort" ? state.failViews : state.failHttp;
+      set.add(viewName);
+      let res;
+      try { res = rec(`${key}-502`, await t.go()); } finally { set.delete(viewName); }
+      check(`${side} P-1 ${label}: fullnode ${mode === "hang" ? "treo" : mode === "abort" ? "abort" : "tra 500"} -> 502 "${MSG}" (khong 403)`, sameErr(res, 502, MSG), `${res.status} ${err(res)}`);
+      if (mode === "http") {
+        const back = rec(`${key}-back`, await t.go());
+        check(`${side} P-1 ${label}: fullnode hoi phuc -> yeu cau ke tiep thanh cong NGAY (loi khong bi dem)`, back.status === (t.okStatus ?? 200), `${back.status} ${err(back)}`);
+      }
+    };
+    const vcA = encodeURIComponent(b3.vcIds[0]);
+    const mkAdmin = async () => { const a = await actor(base, "admin", "admin"); return { go: () => call(base, "GET", `/admin/credentials/${vcA}`, null, a.token) }; };
+    // /issuer/status-list/free chi can vai tro trong CSDL (khong hoi chuoi) -> dung /issuer/credentials/check (onchain issuer).
+    const checkCall = async (a) => { const ck = await makeBatch(a, hA, 1); return () => call(base, "POST", "/issuer/credentials/check", { root: ck.root, vcType: 1, items: structuredClone(ck.items) }, a.token); };
+    const mkIssuer = async () => { const a = await actor(base, "issuer", "issuer"); return { go: await checkCall(a) }; };
+    await probe("is_active_admin (tuyen admin)", "p1-admin", "is_active_admin", mkAdmin);
+    await probe("is_active_issuer (tuyen issuer)", "p1-issuer", "is_active_issuer", mkIssuer);
+    await probe("get_root_admin (/admin/authority/root)", "p1-root", "get_root_admin", async () => {
+      const a = await actor(base, "admin", "admin"); return { go: () => call(base, "GET", "/admin/authority/root", null, a.token) };
+    });
+    await probe("has_active_did (/auth/me)", "p1-did", "has_active_did", async () => {
+      const a = await actor(base, "holder"); return { go: () => call(base, "GET", "/auth/me", null, a.token) };
+    });
+    // get_delegator: view tra binh thuong (0x0) -> 403 "khong phai sub-issuer do ban cap"; view loi -> 502.
+    const sub = await actor(base, "issuer", "issuer");
+    const dl = await actor(base, "issuer", "issuer");
+    const subStatus = () => call(base, "POST", `/issuer/sub-issuers/${sub.address}/status`, { status: "suspended", reason: "kiem thu", txHash: rnd() }, dl.token);
+    r = rec("p1-deleg-403", await subStatus());
+    check(`${side} P-1 get_delegator tra 0x0 (cau tra loi hop le) -> 403 "khong phai sub-issuer do ban cap"`, sameErr(r, 403, "không phải sub-issuer do bạn cấp"), `${r.status} ${err(r)}`);
+    state.failHttp.add("get_delegator");
+    r = rec("p1-deleg-502", await subStatus());
+    state.failHttp.delete("get_delegator");
+    check(`${side} P-1 get_delegator: fullnode tra 500 -> 502 "${MSG}" (khong 403 nham)`, sameErr(r, 502, MSG), `${r.status} ${err(r)}`);
+    r = rec("p1-deleg-back", await subStatus());
+    check(`${side} P-1 get_delegator: hoi phuc -> 403 dung nghia (khong dem loi)`, sameErr(r, 403, "không phải sub-issuer do bạn cấp"), `${r.status} ${err(r)}`);
+    // View tra FALSE -> van 403 (khong bi 502 nuot mat).
+    // Dang ky duoc (co quyen luc dang ky), roi bi thu hoi tren chuoi -> CSDL con vai tro admin, chuoi noi false.
+    const nAdmin = await actor(base, "admin", "admin"); state.admins.delete(norm(nAdmin.address));
+    const nIss = await actor(base, "issuer", "issuer"); const nIssGo = await checkCall(nIss); state.issuers.delete(norm(nIss.address));
+    await cold();
+    r = rec("p1-admin-403", await call(base, "GET", `/admin/credentials/${vcA}`, null, nAdmin.token));
+    check(`${side} P-1 is_active_admin tra false -> 403 (khong phai 502)`, sameErr(r, 403, "không phải admin đang hoạt động trên chuỗi"), `${r.status} ${err(r)}`);
+    r = rec("p1-issuer-403", await nIssGo());
+    check(`${side} P-1 is_active_issuer tra false -> 403 (khong phai 502)`, sameErr(r, 403, "chưa được cấp quyền issuer"), `${r.status} ${err(r)}`);
+    // Mat kiem: bao gio loi roi thanh cong cung khong lam hong dem THANH CONG (5 giay): admin da qua cua van qua.
+    // Timeout: fullnode treo -> backend het han cho (TS 15 giay, Go 20 giay) -> 502, khong treo mai.
+    await probe("is_active_admin (tuyen admin)", "p1-hang", "is_active_admin", mkAdmin, "hang");
+  }
+
+  // --- P-1: /verify khi is_active_issuer loi: buoc 6 la CANH BAO -> passed:false + chi tiet moi, van 200 ---
+  {
+    const S6 = "Đơn vị cấp còn được tin cậy";
+    const vb = await makeBatch(issuer, hv, 1);
+    r = await post(vb, anchor(vb)); track(vb);
+    const sh = await mkShare([vb.docs[0]], [vb.vcIds[0]]);
+    const ok0 = rec("p1v-ok", await call(base, "POST", `/verify/share/${sh.token}`, { vp: sh.vp }));
+    check(`${side} P-1 /verify binh thuong: buoc 6 passed:true, overallValid:true`, ok0.status === 200 && stepOf(ok0, S6)?.passed === true && ok0.data.data.overallValid === true, `${ok0.status} ${JSON.stringify(stepOf(ok0, S6))}`);
+    state.failHttp.add("is_active_issuer");
+    const bad = rec("p1v-fail", await call(base, "POST", `/verify/share/${sh.token}`, { vp: sh.vp }));
+    state.failHttp.delete("is_active_issuer");
+    const s6 = stepOf(bad, S6);
+    check(`${side} P-1 /verify khi is_active_issuer loi: 200, buoc 6 passed:false + "Không đọc được quyền của đơn vị cấp trên chuỗi lúc này", advisory`,
+      bad.status === 200 && s6?.passed === false && s6?.advisory === true && s6?.detail === "Không đọc được quyền của đơn vị cấp trên chuỗi lúc này", `${bad.status} ${JSON.stringify(s6)}`);
+    check(`${side} P-1 /verify khi is_active_issuer loi: overallValid KHONG doi (true), cac buoc khac van xanh`,
+      bad.data?.data?.overallValid === true && bad.data.data.checks.filter((c) => !c.advisory).every((c) => c.passed), `${JSON.stringify(bad.data?.data?.checks?.map((c) => [c.name, c.passed]))}`);
+    const ok1 = await call(base, "POST", `/verify/share/${sh.token}`, { vp: sh.vp });
+    check(`${side} P-1 /verify sau khi hoi phuc: buoc 6 xanh lai ngay (khong dem loi)`, stepOf(ok1, S6)?.passed === true && ok1.data?.data?.overallValid === true, `${JSON.stringify(stepOf(ok1, S6))}`);
+  }
+
+  // ===== P-2: POST /admin/batches/:root/revoke =====
+  {
+    const adm = admin; // admin co quyen tren chuoi (state.admins)
+    const rb = await makeBatch(issuer, hv, 2);
+    r = await post(rb, anchor(rb)); track(rb);
+    const shR = await mkShare([rb.docs[0]], [rb.vcIds[0]]);   // tao VP TRUOC khi thu hoi (sau do bi chan)
+    check(`${side} P-2 tien de: cap lo 2 van bang -> 201`, r.status === 201, `${r.status} ${err(r)}`);
+    const REASON = "gian lan khoa";
+    const url = (root) => `/admin/batches/${root}/revoke`;
+    const rv = (root, body, token = adm.token) => call(base, "POST", url(root), body, token);
+    const entry = (args, o) => tx(adm.address, "vc_anchor::admin_revoke_root", args, o);
+    const good = () => ({ reason: REASON, txHash: rnd() });
+    const dbRow = (sql) => execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-Atc", sql]).toString().trim();
+    if (DBN === "vnu_trust") throw new Error("tu choi doi CSDL dev vnu_trust");
+
+    r = rec("p2-badroot", await rv("0x1234", good()));
+    check(`${side} P-2 root sai dinh dang (0x1234) -> 400`, r.status === 400, `${r.status} ${err(r)}`);
+    r = rec("p2-noroot", await rv(rnd(), good()));
+    check(`${side} P-2 goc khong co trong CSDL -> 404 "Không tìm thấy lô"`, sameErr(r, 404, "Không tìm thấy lô"), `${r.status} ${err(r)}`);
+    r = rec("p2-fn", await rv(rb.root, { reason: REASON, txHash: tx(adm.address, "vc_anchor::reissue", [rb.root, "1", "1", short(issuer.address), "1"], { dry: true }) }));
+    check(`${side} P-2 giao dich sai ham (reissue) -> 400 "gọi hàm"`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
+    r = rec("p2-sender", await rv(rb.root, { reason: REASON, txHash: tx(other.address, "vc_anchor::admin_revoke_root", [rb.root, hexOf(REASON)], { dry: true }) }));
+    check(`${side} P-2 giao dich cua nguoi khac -> 400 "Người gửi"`, no(r, "Người gửi"), `${r.status} ${err(r)}`);
+    r = rec("p2-argroot", await rv(rb.root, { reason: REASON, txHash: entry([rnd(), hexOf(REASON)], { dry: true }) }));
+    check(`${side} P-2 giao dich thu hoi goc KHAC -> 400 "Tham số thứ 1"`, no(r, "Tham số thứ 1"), `${r.status} ${err(r)}`);
+    r = rec("p2-argreason", await rv(rb.root, { reason: REASON, txHash: entry([rb.root, hexOf("ly do khac")], { dry: true }) }));
+    check(`${side} P-2 giao dich ly do KHAC ly do khai -> 400 "Tham số thứ 2"`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
+    r = rec("p2-noev", await rv(rb.root, { reason: REASON, txHash: entry([rb.root, hexOf(REASON)], { dry: true, events: [] }) }));
+    check(`${side} P-2 giao dich khong phat RootRevokedEvent -> 400`, no(r, "RootRevokedEvent"), `${r.status} ${err(r)}`);
+    r = rec("p2-evroot", await rv(rb.root, { reason: REASON, txHash: entry([rb.root, hexOf(REASON)], { dry: true, events: [ev("RootRevokedEvent", "vc_anchor", { root: rnd(), issuer: short(issuer.address), by: short(adm.address), reason: hexOf(REASON), at: "0" })] }) }));
+    check(`${side} P-2 su kien RootRevokedEvent cua goc KHAC -> 400 "Gốc Merkle không khớp sự kiện"`, no(r, "Gốc Merkle không khớp sự kiện"), `${r.status} ${err(r)}`);
+    // V2: giao dich dung hinh dang nhung chuoi CHUA thu hoi (dry khong ap he qua) -> 409.
+    const stale = entry([rb.root, hexOf(REASON)], { dry: true });
+    r = rec("p2-stale", await rv(rb.root, { reason: REASON, txHash: stale }));
+    check(`${side} P-2 V2: chuoi chua thu hoi goc -> 409 "chưa bị thu hồi"`, conflictWith(r, "chưa bị thu hồi"), `${r.status} ${err(r)}`);
+    state.failViews.add("get_root");
+    r = rec("p2-getroot-fail", await rv(rb.root, { reason: REASON, txHash: stale }));
+    state.failViews.delete("get_root");
+    check(`${side} P-2 get_root loi -> 502 "Không đọc được gốc Merkle" (khong 409/400)`, sameErr(r, 502, "Không đọc được gốc Merkle"), `${r.status} ${err(r)}`);
+    r = rec("p2-extra", await rv(rb.root, { ...good(), extra: 1 }));
+    check(`${side} P-2 truong la trong than -> 400`, r.status === 400, `${r.status} ${err(r)}`);
+    r = rec("p2-long", await rv(rb.root, { reason: "x".repeat(65), txHash: rnd() }));
+    check(`${side} P-2 ly do 65 byte -> 400`, r.status === 400 && /64|reason|lý do/i.test(err(r) + JSON.stringify(r.data)), `${r.status} ${err(r)}`);
+    r = rec("p2-notadmin", await rv(rb.root, good(), h.token));
+    check(`${side} P-2 holder goi tuyen admin -> 403`, r.status === 403, `${r.status} ${err(r)}`);
+    // Chua co hang audit nao cho goc nay (moi ca loi o tren khong duoc ghi).
+    check(`${side} P-2 cac ca loi KHONG ghi audit vc.revoke_root`, dbRow(`SELECT count(*) FROM audit_log WHERE action='vc.revoke_root' AND target='${rb.root}'`) === "0");
+    // Truoc khi thu hoi: batch.revoked === false.
+    const vcOf = (b, i = 0) => encodeURIComponent(b.vcIds[i]);
+    r = rec("p2-batch-before", await call(base, "GET", `/admin/credentials/${vcOf(rb)}`, null, adm.token));
+    check(`${side} P-2 GET /admin/credentials/:vcId batch truoc thu hoi = {root, count:2, revoked:false, revokedAt:null}`,
+      r.status === 200 && r.data?.data?.batch?.root === rb.root && r.data.data.batch.count === 2 && r.data.data.batch.revoked === false && r.data.data.batch.revokedAt === null, JSON.stringify(r.data?.data?.batch));
+    // Thanh cong.
+    const okTx = entry([rb.root, hexOf(REASON)]);
+    r = rec("p2-ok", await rv(rb.root, { reason: REASON, txHash: okTx }));
+    check(`${side} P-2 thu hoi lo bang giao dich + su kien + chuoi dung -> 200 {root, revoked:true, count:2}`,
+      r.status === 200 && r.data?.data?.root === rb.root && r.data.data.revoked === true && r.data.data.count === 2, `${r.status} ${err(r)} ${JSON.stringify(r.data?.data)}`);
+    check(`${side} P-2 audit vc.revoke_root ghi dung 1 hang cho goc nay`, dbRow(`SELECT count(*) FROM audit_log WHERE action='vc.revoke_root' AND target='${rb.root}'`) === "1");
+    r = rec("p2-batch-after", await call(base, "GET", `/admin/credentials/${vcOf(rb, 1)}`, null, adm.token));
+    check(`${side} P-2 batch sau thu hoi: revoked:true, count:2 (ca hai van bang cua lo)`,
+      r.status === 200 && r.data?.data?.batch?.revoked === true && r.data.data.batch.count === 2, JSON.stringify(r.data?.data?.batch));
+    // batch cua lo chua thu hoi (b3, 3 van bang).
+    r = rec("p2-batch-b3", await call(base, "GET", `/admin/credentials/${vcOf(b3, 2)}`, null, adm.token));
+    check(`${side} P-2 batch cua lo khac (b3): count:3, revoked:false`, r.status === 200 && r.data?.data?.batch?.count === 3 && r.data.data.batch.revoked === false, JSON.stringify(r.data?.data?.batch));
+    // View loi -> batch.revoked null (KHONG phai false), van 200.
+    state.failViews.add("get_root");
+    r = rec("p2-batch-viewfail", await call(base, "GET", `/admin/credentials/${vcOf(rb)}`, null, adm.token));
+    state.failViews.delete("get_root");
+    check(`${side} P-2 batch khi get_root loi: 200, revoked:null, revokedAt:null (khong noi doi la false)`,
+      r.status === 200 && r.data?.data?.batch?.revoked === null && r.data.data.batch.revokedAt === null && r.data.data.batch.root === rb.root, `${r.status} ${JSON.stringify(r.data?.data?.batch)}`);
+    // Hang khong co merkle_root -> batch null.
+    const nb0 = await makeBatch(issuer, hA, 1);
+    r = await post(nb0, anchor(nb0)); track(nb0);
+    dbRow(`UPDATE credentials SET merkle_root = NULL WHERE vc_id = '${nb0.vcIds[0]}'`);
+    r = rec("p2-batch-null", await call(base, "GET", `/admin/credentials/${vcOf(nb0)}`, null, adm.token));
+    check(`${side} P-2 hang khong co merkle_root -> batch === null`, r.status === 200 && r.data?.data?.batch === null, `${r.status} ${JSON.stringify(r.data?.data?.batch)}`);
+    // /verify sau thu hoi lo: status revoked.
+    r = rec("p2-verify-pre", { status: shR.res.status });
+    check(`${side} P-2 tien de: tao VP cho van bang cua lo truoc thu hoi -> 201`, shR.res.status === 201 && !!shR.token, `${shR.res.status} ${err(shR.res)}`);
+    const rr = rec("p2-verify", await call(base, "POST", `/verify/share/${shR.token}`, { vp: shR.vp }));
+    check(`${side} P-2 /verify van bang thuoc lo da thu hoi -> status revoked, buoc "con hieu luc" do, overallValid false`,
+      stepOf(rr, S5)?.passed === false && rr.data?.data?.credentials?.[0]?.status === "revoked" && rr.data.data.overallValid === false, `${rr.status} ${JSON.stringify(rr.data?.data?.credentials)}`);
+  }
+
+  // ===== VONG 52: P-3 -- fullnode cong khai gioi han toc do (429/503) =====
+  // Tien de can doc ky (bai hoc 31): CHI yeu cau DOC duoc thu lai (toi da 3 loi goi TONG, cho 300/900 ms
+  // hoac Retry-After chan 2 s, tong cho <= 3 s); 400/404 la cau tra loi that cua chuoi -> KHONG thu lai
+  // (1 loi goi). Hai backend phai cung hanh vi. Dem loi goi do CHINH fullnode gia dem (state.calls), khong
+  // phai do backend tu bao. Backend khong gui POST /transactions (giao dich do trinh duyet gui) nen khong co
+  // duong ghi nao de kiem "khong thu lai ghi" o day -- rao nay chi la hang `retryable()` o hai client.
+  {
+    const S6 = "Đơn vị cấp còn được tin cậy";
+    const vb = await makeBatch(issuer, hv, 1);
+    r = await post(vb, anchor(vb)); track(vb);
+    const sh = await mkShare([vb.docs[0]], [vb.vcIds[0]]);
+    const ver = () => call(base, "POST", `/verify/share/${sh.token}`, { vp: sh.vp });
+    const timed = async (fn) => { const t0 = performance.now(); const res = await fn(); return { res, ms: Math.round(performance.now() - t0) }; }; // performance.now(): don dieu, khong lui nhu dong ho tuong
+    const rule = (key, status, n, retryAfter) => state.rl.set(key, { left: n, status, retryAfter });
+    const calls = (key) => state.calls.get(key) ?? 0;
+    const fresh = () => { state.rl.clear(); state.calls.clear(); state.stamps = []; };
+    // Do thoi gian cho bang MOC DEN cua chinh fullnode gia (khoang cach giua cac loi goi), khong bang tong thoi gian
+    // yeu cau: tong con cong them do tre ngau nhien cua may (da thay +1,4 s ngau nhien tren Go, gap thuc van dung).
+    const gapSum = (key) => { const t0 = (state.stamps ?? []).filter((x) => x[0] === key).map((x) => x[1]); return t0.length > 1 ? t0.at(-1) - t0[0] : 0; };
+    const gaps = (key) => { const t0 = (state.stamps ?? []).filter((x) => x[0] === key).map((x) => x[1]); return t0.slice(1).map((x, i) => x - t0[i]).join("+"); };
+    const nm = (x) => String(x).replace(/^\s+/, "");
+    // Do thoi gian cho: neu khoang cach vuot can tren (mot so lan Go dung ~1,5 s ngau nhien giua hai loi goi, chua ro
+    // nguyen nhan, TS khong bi), thu lai TOI DA 3 lan. Mot lo hong that (cho 4 s thay vi 3 s) vuot can tren ca 3 lan nen
+    // van do; chi do tre ngau nhien cua moi truong moi qua duoc o lan thu 2-3. So lan thu duoc in ra.
+    let attemptsUsed = 1;
+    const timedBound = async (status, n, retryAfter, maxGap) => {
+      let out;
+      for (attemptsUsed = 1; attemptsUsed <= 3; attemptsUsed++) {
+        fresh(); rule("is_active_issuer", status, n, retryAfter);
+        out = await timed(ver);
+        if (gapSum("is_active_issuer") <= maxGap) break;
+        console.log(`  INFO  ${side} lan ${attemptsUsed}: khoang cach ${gapSum("is_active_issuer")} ms > ${maxGap} (${gaps("is_active_issuer")}), thu lai`);
+      }
+      attemptsUsed = Math.min(attemptsUsed, 3);
+      return out;
+    };
+    check(`${side} P-3 tien de: cap lo + tao VP -> 201`, r.status === 201 && !!sh.token, `${r.status} ${sh.res.status}`);
+
+    fresh();
+    const b0 = await timed(ver); rec("p3-base", b0.res);
+    const nIss = calls("is_active_issuer"), nSl = calls("get_status_list");
+    check(`${side} P-3 moc: khong gioi han -> 200 overallValid, ${nIss} loi goi is_active_issuer, ${nSl} get_status_list (${b0.ms} ms)`,
+      b0.res.status === 200 && b0.res.data?.data?.overallValid === true && nIss >= 1 && nSl >= 1, `${b0.res.status} ${nIss} ${nSl}`);
+
+    // 1) 429 x2 roi OK -> xanh, dung nIss+2 loi goi
+    let t = await timedBound(429, 2, undefined, 2500); rec("p3-429x2", t.res);
+    check(`${side} P-3 is_active_issuer 429 x2 roi OK: /verify xanh, buoc 6 passed, DUNG ${nIss + 2} loi goi view do (la ${calls("is_active_issuer")}), cho ${gapSum("is_active_issuer")} ms giua loi goi dau va cuoi`,
+      t.res.status === 200 && t.res.data?.data?.overallValid === true && stepOf(t.res, S6)?.passed === true && calls("is_active_issuer") === nIss + 2 && gapSum("is_active_issuer") >= 1000 && gapSum("is_active_issuer") <= 2500,
+      `${t.res.status} ${calls("is_active_issuer")} ${JSON.stringify(stepOf(t.res, S6))}`);
+
+    // 2) luon 429 -> dung 3 * nIss loi goi, buoc 6 canh bao "khong doc duoc"
+    t = await timedBound(429, Infinity, undefined, 2500); rec("p3-429always-s6", t.res);
+    const s6 = stepOf(t.res, S6);
+    check(`${side} P-3 is_active_issuer LUON 429: dung ${3 * nIss} loi goi (la ${calls("is_active_issuer")}), buoc 6 advisory "Không đọc được", /verify van 200 (${t.ms} ms)`,
+      t.res.status === 200 && calls("is_active_issuer") === 3 * nIss && s6?.passed === false && s6?.advisory === true && String(s6?.detail).includes("Không đọc được") && t.res.data?.data?.overallValid === true,
+      `${t.res.status} ${calls("is_active_issuer")} ${JSON.stringify(s6)}`);
+    check(`${side} P-3 luon 429: tong cho 300+900 ms (+jitter) -> ${gapSum("is_active_issuer")} ms giua loi goi dau va cuoi, nam trong [1100, 2500]`, gapSum("is_active_issuer") >= 1100 && gapSum("is_active_issuer") <= 2500, `${gapSum("is_active_issuer")}`);
+
+    // 3) get_status_list luon 429 -> unknown
+    fresh(); rule("get_status_list", 429, Infinity);
+    t = await timed(ver); rec("p3-429always-sl", t.res);
+    const cSl = calls("get_status_list");
+    check(`${side} P-3 get_status_list LUON 429: trang thai "unknown", buoc "con hieu luc" DO, moi loi goi bi thu DUNG 3 lan (${cSl} loi goi, boi cua 3, <= ${3 * nSl})`,
+      t.res.data?.data?.credentials?.[0]?.status === "unknown" && stepOf(t.res, S5)?.passed === false && t.res.data?.data?.overallValid === false && cSl >= 3 && cSl % 3 === 0 && cSl <= 3 * nSl,
+      `${t.res.status} ${cSl} ${JSON.stringify(t.res.data?.data?.credentials)}`);
+
+    // 4) phep kiem quyen (is_active_admin) luon 429 -> 502 dung thong diep, dung 3 loi goi; hoi phuc ngay
+    {
+      const a = await actor(base, "admin", "admin");
+      const vcA = encodeURIComponent(b3.vcIds[0]);
+      const go = () => call(base, "GET", `/admin/credentials/${vcA}`, null, a.token);
+      await new Promise((ok) => setTimeout(ok, 5300)); // het dem vai tro 5 giay -> phep kiem THAT SU di qua view
+      fresh(); rule("is_active_admin", 429, Infinity);
+      t = await timed(go); rec("p3-admin-502", t.res);
+      check(`${side} P-3 is_active_admin LUON 429: 502 "Không đọc được quyền trên chuỗi, thử lại sau" (khong 403), DUNG 3 loi goi (la ${calls("is_active_admin")}), ${t.ms} ms`,
+        t.res.status === 502 && err(t.res).includes("Không đọc được quyền trên chuỗi, thử lại sau") && calls("is_active_admin") === 3, `${t.res.status} ${err(t.res)} ${calls("is_active_admin")}`);
+      fresh();
+      const back = rec("p3-admin-back", await go());
+      check(`${side} P-3 sau khi het gioi han: yeu cau ke tiep 200 NGAY (loi 429 khong bi dem)`, back.status === 200, `${back.status} ${err(back)}`);
+    }
+
+    // 5) Retry-After: 10 -> cho chan 2 s roi thu lai
+    t = await timedBound(429, 1, 10, 2300); rec("p3-ra10", t.res);
+    check(`${side} P-3 Retry-After: 10 x1: cho chan ~2 s (khong 10 s), 2 loi goi tuong ung, xanh (${gapSum("is_active_issuer")} ms giua loi goi dau va cuoi)`,
+      t.res.status === 200 && stepOf(t.res, S6)?.passed === true && calls("is_active_issuer") === nIss + 1 && (console.log(`  INFO  khoang cach giua cac loi goi view (ms): ${gaps("is_active_issuer")}`), true) && gapSum("is_active_issuer") >= 1900 && gapSum("is_active_issuer") <= 3300, `${t.res.status} ${calls("is_active_issuer")} ${gapSum("is_active_issuer")}`);
+    t = await timedBound(429, 2, 10, 3300); rec("p3-ra10x2", t.res);
+    check(`${side} P-3 Retry-After: 10 x2: tong cho bi chan 3 s (2 s + 1 s), van thu lan 3 va xanh (${gapSum("is_active_issuer")} ms giua loi goi dau va cuoi)`,
+      t.res.status === 200 && stepOf(t.res, S6)?.passed === true && calls("is_active_issuer") === nIss + 2 && (console.log(`  INFO  khoang cach giua cac loi goi view (ms): ${gaps("is_active_issuer")}`), true) && gapSum("is_active_issuer") >= 2800 && gapSum("is_active_issuer") <= 3400, `${t.res.status} ${calls("is_active_issuer")} ${gapSum("is_active_issuer")}`);
+
+    // 6) 503 -> thu lai
+    fresh(); rule("is_active_issuer", 503, 1);
+    t = await timed(ver); rec("p3-503", t.res);
+    check(`${side} P-3 is_active_issuer 503 x1 roi OK: thu lai, xanh, ${nIss + 1} loi goi (la ${calls("is_active_issuer")})`,
+      t.res.status === 200 && stepOf(t.res, S6)?.passed === true && calls("is_active_issuer") === nIss + 1, `${t.res.status} ${calls("is_active_issuer")}`);
+
+    // 7) 400 / 404 -> KHONG thu lai (dung nIss loi goi)
+    fresh(); state.failViews.add("is_active_issuer");
+    t = await timed(ver); state.failViews.delete("is_active_issuer"); rec("p3-400", t.res);
+    check(`${side} P-3 is_active_issuer tra 400 (abort): KHONG thu lai, dung ${nIss} loi goi (la ${calls("is_active_issuer")})`, calls("is_active_issuer") === nIss && gapSum("is_active_issuer") === 0, `${calls("is_active_issuer")}`);
+    fresh(); rule("is_active_issuer", 404, Infinity);
+    t = await timed(ver); rec("p3-404", t.res);
+    check(`${side} P-3 is_active_issuer tra 404: KHONG thu lai, dung ${nIss} loi goi (la ${calls("is_active_issuer")})`, calls("is_active_issuer") === nIss && gapSum("is_active_issuer") === 0, `${calls("is_active_issuer")}`);
+    fresh(); rule("is_active_issuer", 500, Infinity);
+    t = await timed(ver); rec("p3-500", t.res);
+    check(`${side} P-3 is_active_issuer tra 500: KHONG thu lai (chi 429/503 + loi mang tam), dung ${nIss} loi goi (la ${calls("is_active_issuer")})`, calls("is_active_issuer") === nIss && gapSum("is_active_issuer") === 0, `${calls("is_active_issuer")}`);
+
+    // 8) by_hash: 404 -> "khong tim thay giao dich" NGAY (1 loi goi); 429 x2 roi OK -> 201; luon 429 -> 502 sau 3 loi goi
+    {
+      const n = await actor(base, "holder");
+      const ndoc = { "@context": ["https://www.w3.org/ns/did/v1"], id: n.did };
+      const ncid = cidOf();
+      const nsave = (txHash) => call(base, "POST", "/did/save", { did: n.did, documentCid: ncid, documentHash: sha3(ndoc), docJson: ndoc, txHash }, n.token);
+      fresh();
+      t = await timed(() => nsave(rnd())); rec("p3-bh404", t.res);
+      check(`${side} P-3 by_hash 404: "Không tìm thấy giao dịch" NGAY, DUNG 1 loi goi (la ${calls("by_hash")}), ${t.ms} ms`,
+        t.res.status === 400 && err(t.res).includes("Không tìm thấy giao dịch") && calls("by_hash") === 1 && t.ms < 700, `${t.res.status} ${err(t.res)} ${calls("by_hash")}`);
+      fresh(); rule("by_hash", 429, Infinity);
+      t = await timed(() => nsave(rnd())); rec("p3-bh429", t.res);
+      // Ghi chu: getTransaction (TS va Go) nuot MOI loi cua by_hash thanh null -> "khong tim thay giao dich", ke ca 429
+      // da het luot thu. Day la hanh vi co san (an toan: tu choi), KHONG thuoc dac ta P-3 -> chi kiem: bi tu choi + dung 3 loi goi.
+      check(`${side} P-3 by_hash LUON 429: giao dich bi TU CHOI (khong 2xx), DUNG 3 loi goi (la ${calls("by_hash")})`,
+        t.res.status >= 400 && calls("by_hash") === 3, `${t.res.status} ${err(t.res)} ${calls("by_hash")}`);
+      const nargs = [hexOf(n.did), hexOf(ncid), sha3(ndoc)];
+      const ntx = tx(n.address, "did_registry::register_did", nargs);
+      state.dids.set(hexOf(n.did).toLowerCase(), { cid: ncid, hash: sha3(ndoc) });
+      fresh(); rule("by_hash", 429, 2);
+      t = await timed(() => nsave(ntx)); rec("p3-bh429x2", t.res);
+      check(`${side} P-3 by_hash 429 x2 roi OK: /did/save 201, DUNG 3 loi goi (la ${calls("by_hash")})`, t.res.status === 201 && calls("by_hash") === 3, `${t.res.status} ${err(t.res)} ${calls("by_hash")}`);
+    }
+
+    // 9) dong thoi: xac minh VP nhieu VC / nhieu issuer, moi view tre 80 ms de cac loi goi chong len nhau
+    {
+      const iss2 = await actor(base, "issuer", "issuer");
+      const bigA = await makeBatch(issuer, hv, 6); r = await post(bigA, anchor(bigA)); track(bigA);
+      const bigB = await makeBatch(iss2, hv, 6);   const rB = await post(bigB, anchor(bigB));
+      const docs = [...bigA.docs, ...bigB.docs], ids = [...bigA.vcIds, ...bigB.vcIds];
+      const big = await mkShare(docs, ids);
+      check(`${side} P-3 tien de: 12 van bang / 2 issuer cap + tao VP -> 201`, r.status === 201 && rB.status === 201 && !!big.token, `${r.status} ${rB.status} ${big.res.status}`);
+      fresh(); state.viewDelay = 80; state.maxInflight = 0;
+      t = await timed(() => call(base, "POST", `/verify/share/${big.token}`, { vp: big.vp }));
+      state.viewDelay = 0; rec("p3-conc", t.res);
+      const total = [...state.calls.values()].reduce((x, y) => x + y, 0);
+      console.log(`  INFO  ${side} P-3 dong thoi toi da toi fullnode gia khi xac minh VP 12 VC / 2 issuer: ${state.maxInflight} (tong ${total} loi goi view, ${t.ms} ms)`);
+      check(`${side} P-3 VP 12 VC / 2 issuer: 200 overallValid${side === "Go" ? ", dong thoi toi fullnode <= 4 (do duoc " + state.maxInflight + ")" : " (TS khong gioi han, chi ghi nhan so do " + state.maxInflight + ")"}`,
+        t.res.status === 200 && t.res.data?.data?.overallValid === true && (side !== "Go" || state.maxInflight <= 4), `${t.res.status} max=${state.maxInflight}`);
+      // Go: de mutation "cap 64" do duoc, can chung minh tai nay THUC SU can >4 neu khong co rao
+      if (side === "Go") check(`${side} P-3 Go co hon 1 loi goi dong thoi (tai nay khong tam thuong): max >= 2`, state.maxInflight >= 2, `${state.maxInflight}`);
+      // Nhieu yeu cau /verify DONG THOI: moi yeu cau tu gioi han 4 view, nen chi semaphore CHUNG cua client Go
+      // moi chan duoc tong dong thoi (6 yeu cau x 4 = 24 neu khong co rao).
+      fresh(); state.viewDelay = 80; state.maxInflight = 0;
+      const many = await timed(() => Promise.all(Array.from({ length: 6 }, () => call(base, "POST", `/verify/share/${big.token}`, { vp: big.vp }))));
+      state.viewDelay = 0;
+      const allOk = many.res.every((x) => x.status === 200 && x.data?.data?.overallValid === true);
+      console.log(`  INFO  ${side} P-3 6 yeu cau /verify dong thoi (12 VC): dong thoi toi da toi fullnode gia = ${state.maxInflight} (${many.ms} ms)`);
+      check(`${side} P-3 6 /verify dong thoi: tat ca 200 overallValid${side === "Go" ? ", dong thoi toi fullnode <= 4 (do duoc " + state.maxInflight + ")" : " (TS khong gioi han, chi ghi nhan so do " + state.maxInflight + ")"}`,
+        allOk && (side !== "Go" || state.maxInflight <= 4), `${many.res.map((x) => x.status)} max=${state.maxInflight}`);
+      if (side === "Go") check(`${side} P-3 Go: 6 /verify dong thoi that su tao tai > 4 neu khong co rao (tai tong so loi goi >= 24): ${[...state.calls.values()].reduce((x, y) => x + y, 0)}`,
+        [...state.calls.values()].reduce((x, y) => x + y, 0) >= 24);
+      state.calls.clear();
+    }
+    state.rl.clear();
+  }
+
+}
+
+
+// ===== DESIGN_ROLE_UNIFY (30/11/2026) S1-S3: mot kieu dang ky, vai tro theo chuoi =====
+// Doc docs/DESIGN_ROLE_UNIFY.md. Vai tro hieu luc luc dang nhap = GetRootAdmin==addr ? root : is_active_admin ? admin :
+// is_active_issuer ? issuer : holder (Online); loi chuoi => giu vai tro CSDL, khong nang, khong ghi.
+async function roleUnify(side, base) {
+  const rec = (key, r) => { (statuses[key] ??= {})[side] = r.status; return r; };
+  console.log(`\n=== ${side} (${base}) -- DESIGN_ROLE_UNIFY S1/S2 ===`);
+  const sql = (q) => {
+    if (DBN === "vnu_trust") throw new Error("tu choi doi CSDL dev vnu_trust");
+    return execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-Atc", q]).toString().trim();
+  };
+  const dbRole = (addr) => sql(`SELECT role FROM entities WHERE address = '${addr}'`);
+  const seedRole = (addr, role) => sql(`UPDATE entities SET role = '${role}' WHERE address = '${addr}'`);
+  const enroll = async (label = "Kiem thu vai tro") => {
+    const acct = Account.generate();
+    const address = acct.accountAddress.toStringLong(), publicKeyHex = acct.publicKey.toString();
+    const r = await call(base, "POST", "/entities/register", { address, publicKeyHex, did: `did:vnu:${address}`, label });
+    if (r.status !== 201) throw new Error(`dang ky lỗi ${r.status}: ${err(r)}`);
+    return { acct, address };
+  };
+  const login = async (a) => {
+    const ch = await call(base, "POST", "/auth/challenge", { address: a.address });
+    const signature = a.acct.sign(new TextEncoder().encode(ch.data.data.message)).toString();
+    const vf = await call(base, "POST", "/auth/verify", { address: a.address, nonce: ch.data.data.nonce, signature });
+    return { status: vf.status, token: vf.data?.data?.token, role: vf.data?.data?.entity?.role, error: err(vf) };
+  };
+  const jwtRole = (tok) => JSON.parse(Buffer.from(tok.split(".")[1], "base64url").toString()).role;
+  const meRole = async (tok) => (await call(base, "GET", "/auth/me", null, tok)).data?.data?.entity?.role;
+  const rootBefore = state.root;
+  const resetChain = () => { state.root = rootBefore; state.failHttp.delete("is_active_admin"); state.failHttp.delete("is_active_issuer"); state.failHttp.delete("get_root_admin"); };
+  try {
+    // --- S1: dang ky kieu moi ---
+    {
+      const a = Account.generate(), address = a.accountAddress.toStringLong();
+      const r = await call(base, "POST", "/entities/register", { address, publicKeyHex: a.publicKey.toString(), did: `did:vnu:${address}`, label: "Kiem thu S1" });
+      rec("ru-s1-new", r);
+      check(`${side} S1: dang ky khong role, DID did:vnu:<dia chi> (che do nghiem ngat) -> 201 role holder`,
+        r.status === 201 && r.data?.data?.role === "holder", `${r.status} ${err(r)} role=${r.data?.data?.role}`);
+    }
+
+    // --- T-A: root theo chuoi ---
+    {
+      const a = await enroll("Root theo chuoi");
+      state.root = a.address; // get_root_admin tren fullnode gia tro vao dia chi nay (resetChain() khoi phuc sau ca)
+      const l = await login(a);
+      rec("ru-A-login", l);
+      check(`${side} T-A: get_root_admin == dia chi => dang nhap 200, entity.role = root (la "${l.role}" ${l.error})`, l.status === 200 && l.role === "root", `${l.status} ${l.role}`);
+      check(`${side} T-A: JWT mang vai tro root (la "${l.token ? jwtRole(l.token) : "-"}")`, !!l.token && jwtRole(l.token) === "root");
+      check(`${side} T-A: /auth/me entity.role = root (la "${l.token ? await meRole(l.token) : "-"}")`, !!l.token && (await meRole(l.token)) === "root");
+      check(`${side} T-A: CSDL ghi dem vai tro root`, dbRole(a.address) === "root", dbRole(a.address));
+      const g = await call(base, "GET", "/admin/authority/root", null, l.token);
+      rec("ru-A-getroot", g);
+      check(`${side} T-A: GET /admin/authority/root khong bi 403 vi vai tro -> 200 va callerIsRoot (la ${g.status} ${err(g)})`, g.status === 200 && g.data?.data?.callerIsRoot === true, `${g.status}`);
+      const p = await call(base, "POST", "/admin/authority/admins", { address: "0x" + "ab".repeat(32), txHash: rnd() }, l.token);
+      rec("ru-A-grant", p);
+      check(`${side} T-A: POST /admin/authority/admins (than toi thieu) khong bi 403 vi vai tro: toi buoc kiem giao dich -> 400 "giao dịch" (la ${p.status} ${err(p)})`,
+        p.status === 400 && /giao dịch/i.test(err(p)), `${p.status} ${err(p)}`);
+      resetChain();
+    }
+
+    // --- T-B: cap quyen SAU khi dang ky ---
+    {
+      const a = await enroll("Cap issuer sau dang ky");
+      const l0 = await login(a);
+      check(`${side} T-B tien de: chua duoc cap quyen => dang nhap role holder`, l0.status === 200 && l0.role === "holder", `${l0.status} ${l0.role}`);
+      state.issuers.add(a.address);
+      const l = await login(a);
+      rec("ru-B-issuer", l);
+      check(`${side} T-B: cap issuer tren chuoi SAU khi dang ky => dang nhap lai role issuer (la "${l.role}")`, l.status === 200 && l.role === "issuer", `${l.status} ${l.role}`);
+      const st = await call(base, "GET", "/issuer/stats", null, l.token);
+      rec("ru-B-stats", st);
+      check(`${side} T-B: GET /issuer/stats voi token moi -> 200 (la ${st.status} ${err(st)})`, st.status === 200, `${st.status}`);
+      check(`${side} T-B: CSDL ghi dem issuer`, dbRole(a.address) === "issuer", dbRole(a.address));
+      state.issuers.delete(a.address);
+
+      const b = await enroll("Cap admin sau dang ky");
+      state.admins.add(b.address);
+      const lb = await login(b);
+      rec("ru-B-admin", lb);
+      check(`${side} T-B: admin tren chuoi => role admin (la "${lb.role}")`, lb.status === 200 && lb.role === "admin", `${lb.status} ${lb.role}`);
+      const ov = await call(base, "GET", "/admin/authority/root", null, lb.token);
+      check(`${side} T-B: admin goi GET /admin/authority/root -> 200 (la ${ov.status} ${err(ov)})`, ov.status === 200, `${ov.status}`);
+      state.admins.delete(b.address);
+
+      const c = await enroll("Vua admin vua issuer");
+      state.admins.add(c.address); state.issuers.add(c.address);
+      const lc = await login(c);
+      rec("ru-B-both", lc);
+      check(`${side} T-B: vua admin vua issuer => admin (admin xet truoc issuer) (la "${lc.role}")`, lc.status === 200 && lc.role === "admin", `${lc.status} ${lc.role}`);
+      state.admins.delete(c.address); state.issuers.delete(c.address);
+    }
+
+    // --- T-C: root dong thoi trong admins => root ---
+    {
+      const a = await enroll("Root va admin");
+      state.root = a.address; state.admins.add(a.address); state.issuers.add(a.address);
+      const l = await login(a);
+      rec("ru-C", l);
+      check(`${side} T-C: root dong thoi la admin va issuer => root (root xet truoc) (la "${l.role}")`, l.status === 200 && l.role === "root", `${l.status} ${l.role}`);
+      state.admins.delete(a.address); state.issuers.delete(a.address); resetChain();
+    }
+
+    // --- T-D: bi go khoi chuoi => ha ve holder, ghi dem ---
+    {
+      const a = await enroll("Bi go quyen");
+      seedRole(a.address, "issuer"); // chi muc CSDL con "issuer" nhung chuoi khong con cong nhan
+      check(`${side} T-D tien de: CSDL dang ghi issuer, chuoi khong cong nhan`, dbRole(a.address) === "issuer" && !state.issuers.has(a.address));
+      const l = await login(a);
+      rec("ru-D", l);
+      check(`${side} T-D: chuoi khong cong nhan => dang nhap role holder (la "${l.role}")`, l.status === 200 && l.role === "holder", `${l.status} ${l.role}`);
+      check(`${side} T-D: JWT mang vai tro holder (la "${l.token ? jwtRole(l.token) : "-"}")`, !!l.token && jwtRole(l.token) === "holder");
+      check(`${side} T-D: CSDL da ghi lai holder (la "${dbRole(a.address)}")`, dbRole(a.address) === "holder");
+      const st = await call(base, "GET", "/issuer/stats", null, l.token);
+      check(`${side} T-D: /issuer/stats bi chan 403 vi vai tro (la ${st.status} ${err(st)})`, st.status === 403 && /vai trò/i.test(err(st)), `${st.status}`);
+    }
+
+    // --- T-E: chuoi loi luc dang nhap => giu vai tro CSDL, khong nang, khong ghi ---
+    {
+      const a = await enroll("Chuoi loi luc dang nhap");
+      state.issuers.add(a.address);
+      for (const v of ["is_active_admin", "is_active_issuer", "get_root_admin"]) state.failHttp.add(v);
+      const l = await login(a);
+      rec("ru-E", l);
+      check(`${side} T-E: fullnode loi view luc dang nhap => van 200, role = CSDL holder, KHONG nang (la ${l.status} "${l.role}" ${l.error})`, l.status === 200 && l.role === "holder", `${l.status} ${l.role}`);
+      check(`${side} T-E: CSDL khong bi ghi (van holder)`, dbRole(a.address) === "holder", dbRole(a.address));
+      // Hai chieu: chuoi loi cung KHONG ha vai tro CSDL (khong ghi khi loi).
+      const b = await enroll("Chuoi loi, CSDL issuer");
+      seedRole(b.address, "issuer");
+      const lb = await login(b);
+      check(`${side} T-E: fullnode loi + CSDL issuer => van issuer, KHONG ha (la ${lb.status} "${lb.role}")`, lb.status === 200 && lb.role === "issuer", `${lb.status} ${lb.role}`);
+      check(`${side} T-E: CSDL van issuer sau khi chuoi loi`, dbRole(b.address) === "issuer", dbRole(b.address));
+      resetChain();
+      const l2 = await login(a);
+      check(`${side} T-E: het loi + chuoi cong nhan issuer => dang nhap lai len issuer (la "${l2.role}")`, l2.status === 200 && l2.role === "issuer", `${l2.status} ${l2.role}`);
+      state.issuers.delete(a.address);
+    }
+  } finally { resetChain(); }
 }
 
 try {
-  for (const [side, base] of SIDES) await run(side, base);
+  for (const [side, base] of SIDES) { if (process.env.ONLY_ROLE_UNIFY !== "1") await run(side, base); await roleUnify(side, base); }
   for (const [key, v] of Object.entries(statuses)) {
-    if (v.TS !== undefined && v.Go !== undefined && v.TS !== v.Go) check(`đối chiếu ${key}: TS=${v.TS} Go=${v.Go}`, false);
+    if (key === "__m3detail") {
+      for (const [k, dv] of Object.entries(v)) if (dv.TS !== undefined && dv.Go !== undefined && dv.TS !== dv.Go) check(`doi chieu M-3 detail ${k}: TS=${dv.TS} Go=${dv.Go}`, false);
+      continue;
+    }
+    if (v.TS !== undefined && v.Go !== undefined && v.TS !== v.Go) check(`doi chieu ${key}: TS=${v.TS} Go=${v.Go}`, false);
   }
 } catch (e) {
-  check("kịch bản chạy hết", false, String(e?.message ?? e));
+  check("kich ban chay het", false, String(e?.stack ?? e));
 } finally {
   server.close();
 }
 const failed = results.filter((r) => !r.passed);
-console.log(`\n${results.length - failed.length}/${results.length} PASS  — ${failed.length ? failed.length + " FAIL" : "xác minh giao dịch đối chiếu đủ tham số"}`);
+console.log(`\n${results.length - failed.length}/${results.length} PASS  -- ${failed.length ? failed.length + " FAIL" : "xac minh giao dich doi chieu du tham so (goi v2)"}`);
 process.exit(failed.length ? 1 : 0);

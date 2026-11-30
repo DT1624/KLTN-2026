@@ -4,7 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -99,6 +101,9 @@ func (a *API) AuthVerify(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Unauthorized("Chữ ký không hợp lệ")
 	}
 
+	// S2: vai trò hiệu lực theo chuỗi (ghi đệm CSDL nếu khác); JWT và entity mang vai trò mới.
+	a.resolveRole(r.Context(), e)
+
 	token, err := auth.Sign(a.Cfg.JWTSecret, a.Cfg.JWTExpiry, e.Address, e.DID, e.Role)
 	if err != nil {
 		return err
@@ -143,19 +148,27 @@ func (a *API) AuthMe(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx := r.Context()
+	a.resolveRole(ctx, e) // S2: vai trò theo chuỗi, trước khi tính consistent
 	// P5: bốn câu hỏi độc lập — chạy song song (trước đây tuần tự, 4 vòng fullnode).
+	// Một câu lỗi (fullnode không đọc được) ⇒ cả yêu cầu 502, không coi là false.
 	var hasDID, isAdmin, isIssuer, canDelegate bool
+	var errs [4]error
 	var wg sync.WaitGroup
 	for _, f := range []func(){
-		func() { hasDID = a.Chain.HasActiveDID(ctx, e.Address) },
-		func() { isAdmin = a.Chain.IsActiveAdmin(ctx, e.Address) },
-		func() { isIssuer = a.Chain.IsActiveIssuer(ctx, e.Address) },
-		func() { canDelegate = a.Chain.CanDelegate(ctx, e.Address) },
+		func() { hasDID, errs[0] = a.Chain.HasActiveDID(ctx, e.Address) },
+		func() { isAdmin, errs[1] = a.Chain.IsActiveAdmin(ctx, e.Address) },
+		func() { isIssuer, errs[2] = a.Chain.IsActiveIssuer(ctx, e.Address) },
+		func() { canDelegate, errs[3] = a.Chain.CanDelegate(ctx, e.Address) },
 	} {
 		wg.Add(1)
 		go func(f func()) { defer wg.Done(); f() }(f)
 	}
 	wg.Wait()
+	for _, e := range errs {
+		if e != nil {
+			return e
+		}
+	}
 
 	consistent := hasDID
 	switch e.Role {
@@ -182,7 +195,6 @@ func (a *API) RegisterEntity(w http.ResponseWriter, r *http.Request) error {
 		Address      string  `json:"address"`
 		PublicKeyHex string  `json:"publicKeyHex"`
 		DID          string  `json:"did"`
-		Role         string  `json:"role"`
 		Label        string  `json:"label"`
 		Email        *string `json:"email"`
 	}
@@ -202,15 +214,12 @@ func (a *API) RegisterEntity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	role, err := httpx.Role(body.Role, "role")
-	if err != nil {
-		return err
-	}
-	if len(body.Label) < 2 || len(body.Label) > 120 {
+	label := strings.TrimSpace(body.Label)
+	if n := utf8.RuneCountInString(label); n < 2 || n > 120 {
 		return httpx.BadRequest("label: tên hiển thị phải dài 2..120 ký tự")
 	}
-	if role == "root" {
-		return httpx.BadRequest("Không thể tự đăng ký vai trò root — root do contract quy định lúc publish")
+	if body.Email != nil && !httpx.ValidEmail(*body.Email) {
+		return httpx.BadRequest("email: email không hợp lệ")
 	}
 
 	// Địa chỉ phải là địa chỉ của CHÍNH khoá công khai được khai (S-01). Thiếu
@@ -220,10 +229,9 @@ func (a *API) RegisterEntity(w http.ResponseWriter, r *http.Request) error {
 		return httpx.BadRequest("Địa chỉ ví không khớp khoá công khai (địa chỉ = SHA3-256(khoá công khai ‖ 0x00))")
 	}
 
-	// DID phải bám theo địa chỉ ví để không thể mạo danh DID của người khác.
-	want := a.Cfg.DIDMethod + ":" + role + ":"
-	if len(did) <= len(want) || did[:len(want)] != want || did[len(did)-len(address):] != address {
-		return httpx.BadRequest("DID phải có dạng %s<địa chỉ ví>", want)
+	// DID phải đúng bằng <DID_METHOD>:<địa chỉ> để không thể mạo danh DID của người khác (S1).
+	if did != a.Cfg.DIDMethod+":"+address {
+		return httpx.BadRequest("DID phải đúng dạng %s:<địa chỉ ví>", a.Cfg.DIDMethod)
 	}
 
 	if e, err := a.Store.EntityByAddress(r.Context(), address); err != nil {
@@ -237,21 +245,9 @@ func (a *API) RegisterEntity(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Conflict("DID này đã được đăng ký")
 	}
 
-	// Chế độ nghiêm ngặt: admin/issuer phải được chuỗi công nhận trước, nếu không
-	// ai cũng tự khai admin để đọc văn bằng và nhật ký của người khác.
-	if !a.Chain.Offline() && (role == "admin" || role == "issuer") {
-		ok := a.Chain.IsActiveIssuer(r.Context(), address)
-		if role == "admin" {
-			ok = a.Chain.IsActiveAdmin(r.Context(), address)
-		}
-		if !ok {
-			return httpx.Forbidden("Địa chỉ này chưa được cấp quyền %s trên chuỗi — hãy đăng ký với vai trò holder, "+
-				"vai trò sẽ tự nâng khi được cấp quyền", role)
-		}
-	}
-
+	// Vai trò luôn là holder; vai trò thật do chuỗi quyết định lúc đăng nhập (resolveRole).
 	e, err := a.Store.RegisterEntity(r.Context(), services.RegisterEntityInput{
-		Address: address, PublicKeyHex: pub, DID: did, Role: role, Label: body.Label, Email: body.Email,
+		Address: address, PublicKeyHex: pub, DID: did, Role: "holder", Label: label, Email: body.Email,
 	})
 	if err != nil {
 		return err

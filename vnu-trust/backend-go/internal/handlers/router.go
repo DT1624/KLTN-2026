@@ -44,6 +44,8 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/health", httpx.Handler(a.Health))
 	mux.Handle("GET /api/stats", httpx.Handler(a.Stats))
 	mux.Handle("GET /api/lookup", httpx.Handler(a.Lookup))
+	// Gói v2: danh sách trạng thái công khai (W3C Bitstring Status List), trả THẲNG tài liệu.
+	mux.Handle("GET /api/status/{issuer}/{purpose}", httpx.Handler(a.StatusList))
 	mux.Handle("GET /api/did/resolve", httpx.Handler(a.ResolveDIDHandler))
 	mux.Handle("GET /api/ipfs/{cid}", httpx.Handler(a.GetIPFS))
 	mux.Handle("GET /api/did/by-address/{address}", httpx.Handler(a.ResolveDIDByAddressHandler))
@@ -53,6 +55,10 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/auth/verify", limited(a.AuthVerify))
 	mux.Handle("GET /api/verify/share/{token}", httpx.Handler(a.OpenShare))
 	mux.Handle("POST /api/verify/share/{token}", httpx.Handler(a.VerifyShare))
+	// GĐ4 (D3): hộp thư mù — KHÔNG đăng nhập; chỉ nhận thẻ (tag) và bí mật ack, không nhận danh tính.
+	mux.Handle("GET /api/inbox/scan", httpx.Handler(a.InboxScan))
+	mux.Handle("GET /api/inbox/{tag}", httpx.Handler(a.InboxGet))
+	mux.Handle("POST /api/inbox/{tag}/ack", httpx.Handler(a.InboxAck))
 
 	// --- Cần đăng nhập ---
 	mux.Handle("GET /api/auth/me", authed(a.AuthMe))
@@ -64,12 +70,19 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/issuer/stats", role(a.IssuerStats, "issuer"))
 	mux.Handle("GET /api/issuer/credentials", role(a.IssuerCredentials, "issuer"))
 	mux.Handle("GET /api/issuer/credentials/{vcId}", role(a.IssuerCredential, "issuer"))
+	mux.Handle("GET /api/issuer/credentials/{vcId}/envelope", role(a.IssuerEnvelope, "issuer"))
+	// N chỉ số trạng thái ngẫu nhiên chưa dùng cho lô cấp mới (gợi ý; chỉ requireAuth + vai trò issuer).
+	mux.Handle("GET /api/issuer/status-list/free", role(a.IssuerStatusFree, "issuer"))
 	mux.Handle("POST /api/issuer/credentials", onchain(a.IssueCredential, "issuer", "issuer"))
+	// H-1: kiểm khô — cùng middleware như tuyến thật, chạy các phép kiểm trước bước xác minh giao dịch.
+	mux.Handle("POST /api/issuer/credentials/check", onchain(a.CheckIssueCredential, "issuer", "issuer"))
+	mux.Handle("POST /api/issuer/credentials/{vcId}/reissue/check",
+		onchain(a.CheckReissueCredential, "issuer", "issuer"))
 	mux.Handle("POST /api/issuer/credentials/{vcId}/revoke", role(a.ChangeVCStatus("revoked"), "issuer"))
 	mux.Handle("POST /api/issuer/credentials/{vcId}/suspend", role(a.ChangeVCStatus("suspended"), "issuer"))
 	// C3: cấp lại; P4.2: ví mới của holder; C2: issuer cha xem xét VC của sub-issuer.
 	mux.Handle("POST /api/issuer/credentials/{vcId}/reissue", onchain(a.ReissueCredential, "issuer", "issuer"))
-	mux.Handle("GET /api/issuer/holders/{address}/migration", role(a.IssuerHolderMigration, "issuer"))
+	mux.Handle("GET /api/issuer/holders/{address}/migration", onchain(a.IssuerHolderMigration, "issuer", "issuer"))
 	mux.Handle("GET /api/issuer/review/{address}/credentials", role(a.ParentReviewCredentials, "issuer"))
 	mux.Handle("POST /api/issuer/review/batch", role(a.ParentBatch, "issuer"))
 	// Uỷ quyền: issuer có bit VC_DELEGATION cấp và quản lý sub-issuer.
@@ -78,17 +91,16 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/issuer/sub-issuers/{address}/status", role(a.SubIssuerStatus, "issuer"))
 
 	// --- Holder ---
-	mux.Handle("GET /api/holder/credentials", role(a.HolderCredentials, "holder"))
-	mux.Handle("GET /api/holder/credentials/{vcId}", role(a.HolderCredential, "holder"))
-	mux.Handle("GET /api/holder/presentations", role(a.HolderPresentations, "holder"))
-	mux.Handle("POST /api/holder/presentations", role(a.CreatePresentation, "holder"))
-	mux.Handle("GET /api/holder/shares", role(a.HolderShares, "holder"))
-	mux.Handle("DELETE /api/holder/shares/{token}", role(a.RevokeShare, "holder"))
+	// GĐ4 (D3): /holder/credentials* đã bỏ (rơi vào tuyến 404 cuối); holder đọc văn bằng qua hộp thư.
+	// S3 (DESIGN_ROLE_UNIFY): mọi tài khoản đã đăng nhập đều dùng được.
+	mux.Handle("GET /api/holder/presentations", authed(a.HolderPresentations))
+	mux.Handle("POST /api/holder/presentations", authed(a.CreatePresentation))
+	mux.Handle("GET /api/holder/shares", authed(a.HolderShares))
+	mux.Handle("DELETE /api/holder/shares/{token}", authed(a.RevokeShare))
 
-	// --- Verifier ---
-	mux.Handle("POST /api/verify/share/{token}/record",
-		role(a.VerifyAndRecord, "verifier", "admin", "root"))
-	mux.Handle("GET /api/verify/history", role(a.VerifyHistory, "verifier", "admin", "root"))
+	// --- Xác minh (mọi tài khoản đã đăng nhập; lịch sử chỉ của chính mình) ---
+	mux.Handle("POST /api/verify/share/{token}/record", authed(a.VerifyAndRecord))
+	mux.Handle("GET /api/verify/history", authed(a.VerifyHistory))
 
 	// --- Admin ---
 	// V1: MỌI tuyến admin đối chiếu quyền trên chuỗi (không riêng tuyến ghi) —
@@ -109,12 +121,14 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/admin/credentials/{vcId}/reinstate",
 		onchain(a.ChangeVCStatus("active"), "admin", "admin", "root"))
 	mux.Handle("GET /api/admin/audit", onchain(a.AdminAudit, "admin", "admin", "root"))
+	// GĐ5 (E2, E3): đối soát chỉ mục ↔ chuỗi và kiểm chuỗi băm nhật ký — chỉ đọc.
+	mux.Handle("GET /api/admin/audit/verify", onchain(a.AdminAuditVerify, "admin", "admin", "root"))
+	mux.Handle("GET /api/admin/reconcile", onchain(a.AdminReconcile, "admin", "admin", "root"))
 	// C2/C3/P4.2 (nâng cấp 13/11): xem xét theo lô, nối liên kết cấp lại, chuyển ví.
 	mux.Handle("GET /api/admin/issuers/{address}/credentials",
 		onchain(a.AdminIssuerCredentials, "admin", "admin", "root"))
 	mux.Handle("POST /api/admin/credentials/batch", onchain(a.AdminBatch, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/credentials/{vcId}/replacement",
-		onchain(a.AdminLinkReplacement, "admin", "admin", "root"))
+	mux.Handle("POST /api/admin/batches/{root}/revoke", onchain(a.AdminRevokeRoot, "admin", "admin", "root"))
 	mux.Handle("POST /api/admin/identity-migrations", onchain(a.AdminRecordMigration, "admin", "admin", "root"))
 	mux.Handle("GET /api/admin/identity-migrations/{address}", onchain(a.AdminMigration, "admin", "admin", "root"))
 

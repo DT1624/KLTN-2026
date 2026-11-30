@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/db"
 	"github.com/vnu-trust/backend-go/internal/httpx"
+	"github.com/vnu-trust/backend-go/internal/merkle"
 	"github.com/vnu-trust/backend-go/internal/middleware"
 )
 
@@ -33,7 +33,9 @@ type CredSummary struct {
 	Status    string `json:"status"`
 	IssuerDID string `json:"issuerDid"`
 	TypeLabel string `json:"typeLabel"`
-	// ReplacedBy (C3): vc_id của văn bằng thay thế — chỉ khi chuỗi xác nhận liên kết.
+	// ReplacedBy (C3): vc_id của văn bằng thay thế. Gói v2: chuỗi không lưu liên kết cũ → mới,
+	// nên chỉ báo khi chuỗi xác nhận văn bằng này ĐÃ bị thu hồi (status "revoked") và chỉ mục
+	// ghi bản thay thế; ngược lại null.
 	ReplacedBy *string `json:"replacedBy"`
 }
 
@@ -48,23 +50,192 @@ type Report struct {
 
 func (a *API) OpenShare(w http.ResponseWriter, r *http.Request) error {
 	token := r.PathValue("token")
-	st, err := a.Store.OpenShareToken(r.Context(), token)
+	st, blob, err := a.Store.OpenShareToken(r.Context(), token)
 	if err != nil {
 		return err
 	}
-	vp, err := a.Store.VPByID(r.Context(), st.VPID)
-	if err != nil {
-		return err
-	}
-	ids := []string{}
-	if vp != nil {
-		ids = vp.VCIDs
-	}
+	// GĐ4: máy chủ không biết bản mã chứa VC nào nên không còn trả vcIds.
 	httpx.OK(w, http.StatusOK, map[string]any{
-		"vpId": st.VPID, "holderDid": st.HolderDID, "ipfsCid": st.IPFSCid,
-		"expiresAt": st.ExpiresAt, "viewCount": st.ViewCount, "vcIds": ids,
+		"vpId": st.VPID, "holderDid": st.HolderDID, "blob": blob,
+		"expiresAt": st.ExpiresAt, "viewCount": st.ViewCount,
 	})
 	return nil
+}
+
+// rootRead đảm bảo một gốc chỉ hỏi chuỗi MỘT lần dù nhiều VC cùng lô.
+type rootRead struct {
+	once sync.Once
+	rec  *chain.OnChainRoot
+}
+
+// issuerRead đảm bảo thực thể của một issuer chỉ đọc CSDL MỘT lần dù nhiều VC cùng issuer.
+type issuerRead struct {
+	once sync.Once
+	ent  *db.Entity
+	err  error
+}
+
+// credentialStatusEntries: `credentialStatus` của VC — một mục (đối tượng) hoặc một mảng.
+func credentialStatusEntries(doc map[string]any) []any {
+	switch cs := doc["credentialStatus"].(type) {
+	case []any:
+		return cs
+	case map[string]any:
+		return []any{cs}
+	}
+	return nil
+}
+
+// sameMillis: validUntil (chuỗi thời điểm) trùng hạn đã ghi theo MILI GIÂY, như
+// new Date(s).getTime() === expires.getTime() bên TypeScript. Chuỗi không phân tích được → false.
+func sameMillis(s string, expires time.Time) bool {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04Z07:00"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UnixMilli() == expires.UnixMilli()
+		}
+	}
+	return false
+}
+
+// bindingProblem (M-3): nội dung văn bằng phải nhất quán với hàng CSDL đã được chuỗi neo. Trả lý
+// do đầu tiên không đạt, "" nếu đạt. Thứ tự: issuer → người nhận → credentialStatus (đủ hai mục
+// đích, đúng URL danh sách của issuer) → chữ ký issuer → hạn. Khoá công khai lấy từ
+// entities.public_key_hex (địa chỉ ví = SHA3-256(khoá ‖ 0x00) đã được kiểm lúc ghi danh).
+// Giống bindingProblem trong vp.service.ts.
+//
+// GĐ4 (D4): máy chủ không còn lưu người nhận nên subject.id so với DID của NGƯỜI TRÌNH BÀY
+// (presentations.holder_did) chứ không phải hàng CSDL; thêm: subject.id != issuer (không tự cấp).
+func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, holderDID string) string {
+	var issID any
+	switch t := doc["issuer"].(type) {
+	case string:
+		issID = t
+	case map[string]any:
+		issID = t["id"]
+	}
+	if s, ok := issID.(string); !ok || s != vc.IssuerDID {
+		return "issuer trong văn bằng không khớp đơn vị cấp đã ghi"
+	}
+
+	var subjID any
+	if subj, ok := doc["credentialSubject"].(map[string]any); ok {
+		subjID = subj["id"]
+	}
+	if s, ok := subjID.(string); !ok || s != holderDID {
+		return "credentialSubject.id không khớp người nhận đã ghi"
+	} else if s == vc.IssuerDID {
+		return "credentialSubject.id trùng đơn vị cấp (tự cấp)"
+	}
+
+	entries := credentialStatusEntries(doc)
+	for _, purpose := range []string{"revocation", "suspension"} {
+		suffix := "/status/" + vc.IssuerAddress + "/" + purpose
+		found := false
+		for _, e := range entries {
+			m, ok := e.(map[string]any)
+			if !ok {
+				continue
+			}
+			if p, _ := m["statusPurpose"].(string); p != purpose {
+				continue
+			}
+			found = true
+			if url, ok := m["statusListCredential"].(string); !ok || !strings.HasSuffix(url, suffix) {
+				return "statusListCredential của mục " + purpose + " không trỏ tới danh sách của đơn vị cấp"
+			}
+		}
+		if !found {
+			return "thiếu mục credentialStatus " + purpose
+		}
+	}
+
+	// Chữ ký issuer trên bản VC KHÔNG có `proof` (giống cách giao diện ký: canonicalize(vc)).
+	unsigned := make(map[string]any, len(doc))
+	for k, v := range doc {
+		if k != "proof" {
+			unsigned[k] = v
+		}
+	}
+	if proof, ok := doc["proof"].(map[string]any); ok {
+		if claimed, has := proof["proofValue"]; has {
+			if s, isStr := claimed.(string); !isStr || s != vc.ProofValue {
+				return "proof.proofValue không khớp chữ ký đã ghi"
+			}
+		}
+	}
+	if issuer == nil {
+		return "không tìm thấy khoá công khai của đơn vị cấp"
+	}
+	if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(unsigned), vc.ProofValue) {
+		return "chữ ký của đơn vị cấp không khớp nội dung văn bằng"
+	}
+
+	_, hasUntil := doc["validUntil"]
+	if vc.ExpiresAt == nil {
+		if hasUntil {
+			return "văn bằng có validUntil nhưng bản ghi không có hạn"
+		}
+	} else if s, ok := doc["validUntil"].(string); !ok || !sameMillis(s, *vc.ExpiresAt) {
+		return "validUntil không khớp hạn đã ghi"
+	}
+	return ""
+}
+
+// jsString đổi giá trị JSON về chuỗi như String(x) của JavaScript (đủ cho so sánh statusListIndex).
+func jsString(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return "null"
+	case string:
+		return t
+	case bool:
+		return strconv.FormatBool(t)
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	case []any:
+		parts := make([]string, len(t))
+		for i, e := range t {
+			if e != nil {
+				parts[i] = jsString(e)
+			}
+		}
+		return strings.Join(parts, ",")
+	case map[string]any:
+		return "[object Object]"
+	}
+	return ""
+}
+
+// statusEntriesMatch: credentialStatus của VC (một mục hoặc mảng BitstringStatusListEntry) phải
+// có ít nhất một mục và MỌI mục đều mang statusListIndex đúng bằng chỉ số của hàng CSDL (chuỗi
+// số hoặc số, so theo dạng chuỗi). Giống vp.service.ts statusEntriesMatch.
+func statusEntriesMatch(doc map[string]any, statusIndex int) bool {
+	var entries []any
+	switch cs := doc["credentialStatus"].(type) {
+	case []any:
+		entries = cs
+	case map[string]any:
+		entries = []any{cs}
+	}
+	if len(entries) == 0 {
+		return false
+	}
+	want := strconv.Itoa(statusIndex)
+	for _, e := range entries {
+		m, ok := e.(map[string]any)
+		if !ok {
+			return false
+		}
+		v, has := m["statusListIndex"]
+		got := "undefined"
+		if has {
+			got = jsString(v)
+		}
+		if got != want {
+			return false
+		}
+	}
+	return true
 }
 
 // verify chạy 7 bước kiểm tra độc lập; mỗi bước trả kết quả riêng để giao diện
@@ -75,15 +246,15 @@ func (a *API) OpenShare(w http.ResponseWriter, r *http.Request) error {
 // vpDoc lên; máy chủ chạy 7 bước trên chính bản đó và KHÔNG lưu nó — giống bản TS.
 func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Report, error) {
 	ctx := r.Context()
-	st, err := a.Store.OpenShareToken(ctx, token)
+	st, blob, err := a.Store.OpenShareToken(ctx, token)
 	if err != nil {
 		return nil, err
 	}
 	checks := []Check{}
 
-	// 1. Bản trình bày đã mã hoá còn nằm trên IPFS, đúng định dạng.
-	if ferr := a.assertShareBlob(ctx, st.IPFSCid); ferr == nil {
-		checks = append(checks, newCheck("Tải VP từ IPFS", true, "Bản mã tại CID "+st.IPFSCid))
+	// 1. Bản trình bày đã mã hoá còn nằm trong kho chia sẻ (share_blobs), đúng định dạng.
+	if ferr := assertShareBlob(blob); ferr == nil {
+		checks = append(checks, newCheck("Tải VP từ IPFS", true, "Bản mã còn trong kho chia sẻ có hạn"))
 	} else {
 		checks = append(checks, newCheck("Tải VP từ IPFS", false, ferr.Error()))
 	}
@@ -138,18 +309,33 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		}
 	}
 
-	// 5. Từng VC còn hiệu lực
-	creds := []CredSummary{}
-	allValid := vp != nil && len(vp.VCIDs) > 0
-	activeCount := 0
-	// Giữ lại hàng đã đọc để bước 5b dùng lại: đọc hai lần cùng một VC là nhân
-	// đôi số truy vấn CSDL cho mỗi văn bằng trong bản trình bày.
-	// P5: MỘT câu truy vấn cho mọi VC và MỘT lần đọc lô trên chuỗi (trạng thái + hash),
-	// dùng chung cho bước 5 và 7 — trước đây là 2 view mỗi văn bằng. Giống bản TS.
-	fetched := []*db.Credential{}
-	var recs map[int64]chain.VCLite
+	// 5. Từng VC còn hiệu lực (đối chiếu chuỗi).
+	// Gói v2: MỘT câu truy vấn cho mọi VC; trạng thái đọc từ bitstring trên chuỗi, MỘT lần
+	// get_status_list mỗi issuer × mỗi mục đích — KHÔNG hỏi đích danh từng VC (quyền riêng tư:
+	// chuỗi không thấy người xác minh đang quan tâm văn bằng nào). Không đệm. Giữ lại hàng đã
+	// đọc để bước 5b và 6 dùng lại. Giống bản TS.
+	// GĐ4 (D4): vcId lấy từ CHÍNH bản trình bày (vp.verifiableCredential[].id), không còn lưu ở VP.
+	if vcList, isList := vpDoc["verifiableCredential"].([]any); !isList || len(vcList) < 1 || len(vcList) > 20 {
+		return nil, httpx.BadRequest("Bản trình bày phải có từ 1 đến 20 văn bằng")
+	}
+	ids := []string{}
+	holderDID := ""
 	if vp != nil {
-		rows, err := a.Store.VCsByIDs(ctx, vp.VCIDs)
+		holderDID = vp.HolderDID
+		if list, ok := vpDoc["verifiableCredential"].([]any); ok {
+			for _, v := range list {
+				if m, ok := v.(map[string]any); ok {
+					if id, ok := m["id"].(string); ok {
+						ids = append(ids, id)
+					}
+				}
+			}
+		}
+	}
+	fetched := make([]*db.Credential, len(ids))
+	present := []*db.Credential{}
+	if len(ids) > 0 {
+		rows, err := a.Store.VCsByIDs(ctx, ids)
 		if err != nil {
 			return nil, err
 		}
@@ -157,37 +343,49 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		for i := range rows {
 			byID[rows[i].VCID] = &rows[i]
 		}
-		for _, id := range vp.VCIDs {
-			fetched = append(fetched, byID[id])
-		}
-		recs = a.Chain.VCRecords(ctx, onChainIDs(fetched))
-		for i, id := range vp.VCIDs {
-			vc := fetched[i]
-			if vc == nil {
-				allValid = false
-				creds = append(creds, CredSummary{id, "không tìm thấy", "-", "-", nil})
-				continue
+		for i, id := range ids {
+			fetched[i] = byID[id]
+			if fetched[i] != nil {
+				present = append(present, fetched[i])
 			}
-			stt, _ := a.effectiveFrom(vc, recs)
-			if stt != "active" {
-				allValid = false
-			} else {
-				activeCount++
-			}
-			creds = append(creds, CredSummary{id, stt, vc.IssuerDID, vcTypeLabel(vc.VCType), a.confirmedReplacement(ctx, vc)})
 		}
+	}
+	effs := a.effectiveStatuses(ctx, present)
+	creds := []CredSummary{}
+	allValid := vp != nil && len(ids) > 0
+	activeCount := 0
+	for i, id := range ids {
+		vc := fetched[i]
+		if vc == nil {
+			allValid = false
+			creds = append(creds, CredSummary{id, "không tìm thấy", "-", "-", nil})
+			continue
+		}
+		eff := effs[vc.VCID]
+		if eff.Status != "active" {
+			allValid = false
+		} else {
+			activeCount++
+		}
+		var replacedBy *string
+		if eff.Status == "revoked" {
+			replacedBy = vc.ReplacedByVCID
+		}
+		creds = append(creds, CredSummary{id, eff.Status, vc.IssuerDID, vcTypeLabel(vc.VCType), replacedBy})
 	}
 	checks = append(checks, newCheck("Tất cả chứng chỉ còn hiệu lực", allValid,
 		strconv.Itoa(activeCount)+"/"+strconv.Itoa(len(creds))+" còn hiệu lực"))
 
 	// 5b. Nội dung văn bằng vẫn khớp bản đã neo trên chuỗi.
 	//
-	// Bước 5 mới chỉ hỏi "văn bằng này còn hiệu lực không". Nó KHÔNG phát hiện
-	// được việc nội dung bị sửa sau khi cấp: đổi điểm trong văn bằng rồi trình bày
-	// thì trạng thái vẫn "active". Ở đây ta băm lại CHÍNH nội dung có trong bản
-	// trình bày rồi hỏi chuỗi xem có đúng hash đã neo không (P3: máy chủ không còn
-	// giữ bản rõ — dùng bản người xác minh nhận được, đúng thứ cần kiểm).
-	presented := map[string]any{}
+	// Bước 5 mới chỉ hỏi "văn bằng này còn hiệu lực không". Nó KHÔNG phát hiện được việc nội
+	// dung bị sửa sau khi cấp: đổi điểm trong văn bằng rồi trình bày thì trạng thái vẫn
+	// "active". Gói v2: chuỗi không giữ hash từng VC mà giữ GỐC MERKLE của lô, nên ta băm lại
+	// CHÍNH bản người xác minh nhận được (P3: máy chủ không giữ bản rõ), lấy lá, đi theo bằng
+	// chứng lưu trong CSDL lên gốc, rồi hỏi chuỗi: gốc đó có được neo không, đúng issuer và
+	// đúng loại không. Thêm: credentialStatus trong VC phải trỏ đúng chỉ số trạng thái của hàng
+	// — lệch thì bước này đỏ (VC mang chỉ số khác sẽ được đối chiếu với bit của VC khác).
+	presented := map[string]map[string]any{}
 	if list, ok := vpDoc["verifiableCredential"].([]any); ok {
 		for _, v := range list {
 			if m, ok := v.(map[string]any); ok {
@@ -197,43 +395,97 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 			}
 		}
 	}
-	allIntact := len(creds) > 0
-	intactCount := 0
-	// Các VC độc lập với nhau nên hỏi chuỗi song song: tuần tự thì một bản trình
-	// bày 5 văn bằng phải chờ 5 vòng mạng nối tiếp.
-	intact := make([]bool, len(fetched))
+	// Các VC độc lập với nhau nên hỏi chuỗi song song. Một gốc chỉ hỏi chuỗi MỘT lần dù nhiều
+	// VC cùng lô.
+	var rmu sync.Mutex
+	rootReads := map[string]*rootRead{}
+	readRoot := func(root string) *chain.OnChainRoot {
+		rmu.Lock()
+		rr := rootReads[root]
+		if rr == nil {
+			rr = &rootRead{}
+			rootReads[root] = rr
+		}
+		rmu.Unlock()
+		rr.once.Do(func() { rr.rec = a.Chain.GetRoot(ctx, root) })
+		return rr.rec
+	}
+	// M-3: khoá công khai issuer đọc MỘT lần mỗi issuer (entities.public_key_hex).
+	var imu sync.Mutex
+	issuerReads := map[string]*issuerRead{}
+	issuerEntity := func(addr string) (*db.Entity, error) {
+		imu.Lock()
+		ir := issuerReads[addr]
+		if ir == nil {
+			ir = &issuerRead{}
+			issuerReads[addr] = ir
+		}
+		imu.Unlock()
+		ir.once.Do(func() { ir.ent, ir.err = a.Store.EntityByAddress(ctx, addr) })
+		return ir.ent, ir.err
+	}
+	intact := make([]bool, len(ids))
+	problems := make([]string, len(ids)) // lý do không đạt (M-3), cùng thứ tự với ids
+	errs := make([]error, len(ids))
 	var wg sync.WaitGroup
 	for i, vc := range fetched {
-		doc, ok := presented[vp.VCIDs[i]] // fetched song song với vp.VCIDs
-		if vc == nil || vc.OnChainVCID == nil || !ok {
+		doc, ok := presented[ids[i]]
+		if vc == nil || !ok || vc.StatusIndex == nil || vc.MerkleRoot == nil || *vc.MerkleRoot == "" || vc.MerkleProof == nil {
 			continue
 		}
 		wg.Add(1)
-		go func(i int, vc *db.Credential, doc any) {
+		go func(i int, vc *db.Credential, doc map[string]any) {
 			defer wg.Done()
-			// Bản ghi lô đã có content_hash: so tại chỗ, cùng ngữ nghĩa verify_integrity
-			// (online: ACTIVE và hash khớp; offline giữ đúng hành vi cũ: chỉ so hash).
-			if rec, ok := recs[*vc.OnChainVCID]; ok && rec.ContentHash != "" {
-				intact[i] = (a.Chain.Offline() || rec.Status == "active") && rec.ContentHash == strings.ToLower(auth.SHA3256Hex(doc))
+			if !statusEntriesMatch(doc, *vc.StatusIndex) {
 				return
 			}
-			intact[i] = a.Chain.VerifyIntegrity(ctx, *vc.OnChainVCID, auth.SHA3256Hex(doc))
+			issuer, ierr := issuerEntity(vc.IssuerAddress)
+			if ierr != nil {
+				errs[i] = ierr
+				return
+			}
+			if p := bindingProblem(doc, vc, issuer, holderDID); p != "" {
+				problems[i] = ids[i] + ": " + p
+				return
+			}
+			leaf, err := merkle.LeafOf(auth.SHA3256Hex(doc))
+			if err != nil || !merkle.VerifyProof(leaf, vc.MerkleProof, *vc.MerkleRoot) {
+				return
+			}
+			rec := readRoot(*vc.MerkleRoot)
+			intact[i] = rec != nil && rec.Issuer == vc.IssuerAddress && rec.VCType == vc.VCType
 		}(i, vc, doc)
 	}
 	wg.Wait()
-	for _, ok := range intact {
+	for _, e := range errs {
+		if e != nil {
+			return nil, e
+		}
+	}
+	allIntact := len(creds) > 0
+	intactCount := 0
+	reasons := []string{}
+	for i, ok := range intact {
 		if ok {
 			intactCount++
 		} else {
 			allIntact = false
 		}
+		if problems[i] != "" {
+			reasons = append(reasons, problems[i])
+		}
 	}
-	checks = append(checks, newCheck("Nội dung văn bằng khớp bản neo trên chuỗi", allIntact,
-		strconv.Itoa(intactCount)+"/"+strconv.Itoa(len(creds))+" khớp hash đã neo"))
+	intactDetail := strconv.Itoa(intactCount) + "/" + strconv.Itoa(len(creds)) + " khớp gốc Merkle đã neo"
+	if len(reasons) > 0 {
+		intactDetail += " — không đạt: " + strings.Join(reasons, "; ")
+	}
+	checks = append(checks, newCheck("Nội dung văn bằng khớp bản neo trên chuỗi", allIntact, intactDetail))
 
 	// 6. Issuer còn được tin cậy trên chuỗi — P5: hỏi mỗi issuer MỘT lần, song song.
 	trust := map[string]bool{}
 	var tmu sync.Mutex
+	// Bước này chỉ là cảnh báo: fullnode lỗi thì bước 6 báo không đọc được, không làm cả xác minh 502.
+	issuerReadFailed := false
 	for _, vc := range fetched {
 		if vc == nil {
 			continue
@@ -245,19 +497,24 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		wg.Add(1)
 		go func(addr string) {
 			defer wg.Done()
-			ok := a.Chain.IsActiveIssuer(ctx, addr)
+			ok, ierr := a.Chain.IsActiveIssuer(ctx, addr)
 			tmu.Lock()
+			if ierr != nil {
+				issuerReadFailed = true
+			}
 			trust[addr] = ok
 			tmu.Unlock()
 		}(vc.IssuerAddress)
 	}
 	wg.Wait()
-	allTrusted := len(creds) > 0
+	allTrusted := !issuerReadFailed && len(creds) > 0
 	for _, vc := range fetched {
 		allTrusted = allTrusted && vc != nil && trust[vc.IssuerAddress]
 	}
 	detail := "Tất cả issuer đang hoạt động trên chuỗi"
-	if !allTrusted {
+	if issuerReadFailed {
+		detail = "Không đọc được quyền của đơn vị cấp trên chuỗi lúc này"
+	} else if !allTrusted {
 		detail = "Có issuer đã bị thu hồi/tạm ngưng — văn bằng vẫn hiệu lực cho tới khi cấp trên xem xét"
 	}
 	// C2 (13/11/2026): thu hồi / tạm ngưng một đơn vị KHÔNG làm văn bằng họ đã cấp mất
@@ -334,24 +591,5 @@ func (a *API) VerifyHistory(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.OK(w, http.StatusOK, rows)
-	return nil
-}
-
-// confirmedReplacement: văn bằng thay thế cho vc (C3), chỉ khi chuỗi xác nhận đúng
-// liên kết đó — giống bản TypeScript (vp.service.ts confirmedReplacement).
-func (a *API) confirmedReplacement(ctx context.Context, vc *db.Credential) *string {
-	if vc.ReplacedByVCID == nil {
-		return nil
-	}
-	if a.Chain.Offline() {
-		return vc.ReplacedByVCID
-	}
-	repl, err := a.Store.VCByID(ctx, *vc.ReplacedByVCID)
-	if err != nil || repl == nil || repl.OnChainVCID == nil || vc.OnChainVCID == nil {
-		return nil
-	}
-	if linked, ok := a.Chain.VCReplacement(ctx, *vc.OnChainVCID); ok && linked == *repl.OnChainVCID {
-		return &repl.VCID
-	}
 	return nil
 }

@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { listKeystores, unlockWallet, updateKeystoreRole, type StoredKeystore, type UnlockedWallet } from "../lib/wallet";
+import { listKeystores, unlockWallet, updateKeystoreMeta, type StoredKeystore, type UnlockedWallet } from "../lib/wallet";
 import { login, logout as doLogout } from "../lib/auth";
 import { useQueryClient } from "@tanstack/react-query";
-import { session } from "../lib/api";
+import { api, session, type Role } from "../lib/api";
+import { getBackend } from "../lib/backend";
 import { keySession } from "../lib/session";
 
 /** Tự khoá ví sau khoảng thời gian không thao tác, để máy bỏ quên không bị lợi dụng. */
@@ -16,6 +17,8 @@ interface WalletCtx {
   adopt: (w: UnlockedWallet) => Promise<void>;
   lock: () => void;
   refreshKeystores: () => Promise<void>;
+  /** Đồng bộ vai trò/DID theo máy chủ (không đăng nhập lại). */
+  syncMeta: (role: Role, did?: string) => void;
   secondsUntilLock: number | null;
 }
 
@@ -84,13 +87,15 @@ export function WalletProvider({ children }: { children: ReactNode }) {
    * thấy menu admin, chứ không phải giữ mãi vai trò tự khai lúc tạo ví.
    */
   const finishUnlock = useCallback(async (w: UnlockedWallet): Promise<UnlockedWallet> => {
-    const { role } = await login(w);
+    const { role, entity } = await login(w);
+    // Ưu tiên DID máy chủ đã ghi danh (ví cũ có thể mang DID dạng có đoạn vai trò).
+    const did = entity.did || w.did;
     // Cụm từ ghi nhớ chỉ để hiển thị một lần lúc tạo ví — không mang vào context
     // toàn cục, nơi mọi component (và React DevTools) đọc được suốt phiên (W-03).
     const { mnemonic: _shownOnce, ...rest } = w;
     void _shownOnce;
-    const synced: UnlockedWallet = { ...rest, role };
-    if (role !== w.role) await updateKeystoreRole(w.address, role);
+    const synced: UnlockedWallet = { ...rest, role, did };
+    if (role !== w.role || did !== w.did) await updateKeystoreMeta(w.address, { role, did }).catch(() => undefined);
     qc.clear();
     openedRef.current = true;
     setWallet(synced);
@@ -140,14 +145,48 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     };
   }, [wallet, lock]);
 
+  /**
+   * Đồng bộ vai trò và DID theo máy chủ (ưu tiên máy chủ) mà không bắt đăng nhập
+   * lại: cập nhật context và keystore khi khác giá trị đang giữ. Không đổi phiên/khoá phiên.
+   */
+  const syncMeta = useCallback((role: Role, did?: string) => {
+    setWallet((w) => {
+      if (!w) return w;
+      const nextDid = did || w.did;
+      if (w.role === role && w.did === nextDid) return w;
+      void updateKeystoreMeta(w.address, { role, did: nextDid }).catch(() => undefined);
+      return { ...w, role, did: nextDid };
+    });
+  }, []);
+
+  // Mỗi lần mở ví và mỗi lần cửa sổ lấy lại tiêu điểm: hỏi /auth/me (cùng khoá
+  // truy vấn với useMe nên dùng chung bộ đệm) rồi đồng bộ vai trò + DID.
+  const address = wallet?.address;
+  useEffect(() => {
+    if (!address) return;
+    let cancelled = false;
+    const pull = () => {
+      qc.fetchQuery({
+        queryKey: ["me", address, getBackend().id],
+        queryFn: () => api.get<{ entity: { role: Role; did: string } }>("/auth/me"),
+        staleTime: 10_000,
+      })
+        .then((me) => { if (!cancelled && me?.entity?.role) syncMeta(me.entity.role, me.entity.did); })
+        .catch(() => undefined);
+    };
+    pull();
+    window.addEventListener("focus", pull);
+    return () => { cancelled = true; window.removeEventListener("focus", pull); };
+  }, [address, qc, syncMeta]);
+
   // Token phiên mất (hết hạn hoặc bị 401) thì khoá ví theo.
   useEffect(() => {
     if (wallet && !session.get()) lock();
   });
 
   const value = useMemo(
-    () => ({ wallet, keystores, loading, unlock, adopt, lock, refreshKeystores, secondsUntilLock }),
-    [wallet, keystores, loading, unlock, adopt, lock, refreshKeystores, secondsUntilLock],
+    () => ({ wallet, keystores, loading, unlock, adopt, lock, refreshKeystores, syncMeta, secondsUntilLock }),
+    [wallet, keystores, loading, unlock, adopt, lock, refreshKeystores, syncMeta, secondsUntilLock],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

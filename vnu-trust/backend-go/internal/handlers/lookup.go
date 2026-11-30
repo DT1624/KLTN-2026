@@ -64,13 +64,12 @@ func (a *API) Lookup(w http.ResponseWriter, r *http.Request) error {
 		if vc == nil {
 			return httpx.BadRequest("Không tìm thấy VC %s", q)
 		}
-		status, source := a.effectiveStatus(r, vc)
+		eff := a.effectiveOne(r.Context(), vc)
 		// Chỉ công bố thông tin không nhạy cảm — không trả nội dung VC.
 		httpx.OK(w, http.StatusOK, map[string]any{"kind": "vcId", "result": map[string]any{
-			"vcId": vc.VCID, "status": status, "statusSource": source, "issuerDid": vc.IssuerDID,
-			"holderDid": vc.HolderDID, "typeLabel": vcTypeLabel(vc.VCType),
-			"issuedAt": vc.IssuedAt, "expiresAt": vc.ExpiresAt,
-			"ipfsCid": vc.IPFSCid, "txHash": vc.TxHash,
+			"vcId": vc.VCID, "status": eff.Status, "statusSource": eff.Source, "issuerDid": vc.IssuerDID,
+			"typeLabel": vcTypeLabel(vc.VCType), "issuedAt": vc.IssuedAt, "expiresAt": vc.ExpiresAt,
+			"merkleRoot": vc.MerkleRoot, "anchorTxHash": vc.AnchorTxHash, "txHash": vc.TxHash,
 		}})
 		return nil
 

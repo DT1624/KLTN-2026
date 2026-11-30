@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Kiem thu dot bien cho cac rao chan cua goi contracts-v2 (status_list, vc_anchor).
+
+Moi dot bien go hoac lam yeu MOT rao, chay tren BAN SAO tam cua goi (ma that
+khong bao gio bi sua), roi doi phai co it nhat mot test chuyen do. Rao nao
+"song sot" nghia la chua co test that su kiem no (bai hoc #15, #29).
+Dau/cuoi lan chay in sha256 cua cac tep nguon that va doi chieu: phai khop.
+
+    python3 contracts-v2/scripts/mutation.py              # chay het, TUAN TU
+    python3 contracts-v2/scripts/mutation.py SL-bsl-order # chay mot so dot bien
+    python3 contracts-v2/scripts/mutation.py --list
+
+CHAY TUAN TU co chu y: may 3 GB RAM, moi `aptos move test` ~1 GB; chay song song
+lam sap WSL (bai hoc #34).
+"""
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+S = "sources/status_list.move"
+V = "sources/vc_anchor.move"
+A = "sources/authority.move"
+SL = "status_list_test"
+VA = "vc_anchor_test"
+
+ANCHOR_ROOT_LEN = (
+    "        assert!(vector::length(&root) == ROOT_BYTES, errors::hash_wrong_length());\n"
+    "        assert!(constants::is_single_vc_type(vc_type), errors::invalid_vc_type());\n"
+    "        status_list::assert_batch(&indices);")
+REISSUE_ROOT_LEN = (
+    "        assert!(vector::length(&root) == ROOT_BYTES, errors::hash_wrong_length());\n"
+    "        assert!(constants::is_single_vc_type(vc_type), errors::invalid_vc_type());\n"
+    "\n        let reg = borrow_global_mut<AnchorRegistry>(@vnu);\n"
+    "        assert!(!smart_table::contains(&reg.roots, root), errors::root_exists());\n"
+    "\n        authority::assert_is_active_issuer(issuer_addr, vc_type);\n        assert!(")
+ANCHOR_DUP = (
+    "        assert!(!smart_table::contains(&reg.roots, root), errors::root_exists());\n"
+    "\n        authority::assert_is_active_issuer(issuer_addr, vc_type);\n        status_list::mark_used")
+ANCHOR_ISSUER = (
+    "        authority::assert_is_active_issuer(issuer_addr, vc_type);\n        status_list::mark_used")
+REISSUE_ISSUER = (
+    "        authority::assert_is_active_issuer(issuer_addr, vc_type);\n        assert!(\n            old_issuer")
+
+# (id, tep, nguyen van, thay bang, --filter cho aptos move test)
+MUTATIONS = [
+    # --- lo chi so ---
+    ("SL-batch-empty", S, "assert!(n > 0 && n <= MAX_BATCH, errors::invalid_batch());",
+     "assert!(n <= MAX_BATCH, errors::invalid_batch());", SL),
+    ("SL-batch-max", S, "assert!(n > 0 && n <= MAX_BATCH, errors::invalid_batch());",
+     "assert!(n > 0, errors::invalid_batch());", SL),
+    ("SL-batch-increasing", S,
+     "assert!(*vector::borrow(indices, i) > *vector::borrow(indices, i - 1), errors::invalid_batch());",
+     "assert!(*vector::borrow(indices, i) >= *vector::borrow(indices, i - 1), errors::invalid_batch());", SL),
+    ("SL-batch-order-removed", S,
+     "assert!(*vector::borrow(indices, i) > *vector::borrow(indices, i - 1), errors::invalid_batch());", "", SL),
+    ("SL-index-range", S, "assert!(index < LIST_SIZE, errors::index_out_of_range());", "", VA),
+    ("SL-index-used", S, "assert!(!get_bit(&list.used, index), errors::index_used());", "", VA),
+    ("SL-reason-len", S, "assert!(vector::length(reason) <= MAX_REASON_BYTES, errors::reason_too_long());", "", SL),
+    ("SL-purpose", S,
+     "purpose == PURPOSE_REVOCATION || purpose == PURPOSE_SUSPENSION || purpose == PURPOSE_USED,", "true,", SL),
+    ("SL-purpose-used-allowed", S,
+     "purpose == PURPOSE_REVOCATION || purpose == PURPOSE_SUSPENSION || purpose == PURPOSE_USED,",
+     "purpose == PURPOSE_REVOCATION || purpose == PURPOSE_SUSPENSION,", SL),
+    ("SL-purpose-used-table", S,
+     "        } else {\n            &list.used\n        };", "        } else {\n            &list.revoked\n        };", SL),
+    # --- thu tu bit BSL ---
+    ("SL-bsl-order", S, "128u8 >> shift", "1u8 << shift", SL),
+    # --- quyen revoke / suspend / reinstate ---
+    ("SL-own-state", S,
+     "        if (caller == issuer) {\n            authority::assert_can_manage_own_vcs(caller);\n            return",
+     "        if (caller == issuer) {\n            return", SL),
+    ("SL-admin-bypass", S, "if (authority::is_active_admin(caller)) return;", "", SL),
+    ("SL-parent-check", S,
+     "assert!(authority::is_current_parent(caller, issuer), errors::not_status_authority());", "", SL),
+    ("SL-parent-state", S,
+     "        authority::assert_can_manage_own_vcs(caller);\n    }\n\n    /// Chi so da cap;",
+     "    }\n\n    /// Chi so da cap;", SL),
+    ("SL-reinstate-admin-only", S,
+     "            authority::assert_is_active_admin(caller);\n            return",
+     "            return", SL),
+    ("AU-current-parent", A, "owner == parent && *smart_table::borrow(&a.issuers, owner) == id",
+     "owner == parent", "reapproved"),
+    # --- bo qua (skipped) va mot chieu ---
+    ("SL-skip-unused", S, "if (!get_bit(&list.used, index)) return false;", "", SL),
+    ("SL-skip-revoked", S, "if (action == ACTION_REVOKE) return !revoked;", "if (action == ACTION_REVOKE) return true;", SL),
+    ("SL-suspend-revoked", S, "if (action == ACTION_SUSPEND) return !revoked && !suspended;",
+     "if (action == ACTION_SUSPEND) return !suspended;", SL),
+    ("SL-suspend-twice", S, "if (action == ACTION_SUSPEND) return !revoked && !suspended;",
+     "if (action == ACTION_SUSPEND) return !revoked;", SL),
+    ("SL-reinstate-revoked", S, "        suspended && !revoked\n    }", "        suspended\n    }", SL),
+    ("SL-version", S,
+     "        list.version = list.version + 1;\n        list.updated_at = now;\n        event::emit(StatusChangedEvent { issuer, action,",
+     "        list.updated_at = now;\n        event::emit(StatusChangedEvent { issuer, action,", SL),
+    # --- revoke_for_reissue ---
+    ("SL-reissue-suspended", S, "assert!(!get_bit(&list.suspended, old_index), errors::vc_suspended());", "", VA),
+    ("SL-reissue-revoked", S, "assert!(!get_bit(&list.revoked, old_index), errors::vc_already_revoked());", "", VA),
+    ("SL-reissue-used", S, "assert!(get_bit(&list.used, old_index), errors::index_not_used());", "", VA),
+    ("SL-reissue-nolist", S,
+     "assert!(smart_table::contains(&reg.lists, old_issuer), errors::index_not_used());", "", VA),
+    # --- anchor_batch ---
+    ("VA-root-len", V, ANCHOR_ROOT_LEN,
+     "        assert!(constants::is_single_vc_type(vc_type), errors::invalid_vc_type());\n"
+     "        status_list::assert_batch(&indices);", VA),
+    ("VA-vc-type", V, ANCHOR_ROOT_LEN,
+     "        assert!(vector::length(&root) == ROOT_BYTES, errors::hash_wrong_length());\n"
+     "        status_list::assert_batch(&indices);", VA),
+    ("VA-vc-type-multibit", V, "constants::is_single_vc_type(vc_type), errors::invalid_vc_type());\n        status_list::assert_batch",
+     "constants::is_valid_mask(vc_type), errors::invalid_vc_type());\n        status_list::assert_batch", VA),
+    ("VA-root-dup", V, ANCHOR_DUP,
+     "\n        authority::assert_is_active_issuer(issuer_addr, vc_type);\n        status_list::mark_used", VA),
+    ("VA-issuer-active", V, ANCHOR_ISSUER, "        status_list::mark_used", VA),
+    # --- reissue ---
+    ("VA-reissue-root-len", V, REISSUE_ROOT_LEN,
+     "        assert!(constants::is_single_vc_type(vc_type), errors::invalid_vc_type());\n"
+     "\n        let reg = borrow_global_mut<AnchorRegistry>(@vnu);\n"
+     "        assert!(!smart_table::contains(&reg.roots, root), errors::root_exists());\n"
+     "\n        authority::assert_is_active_issuer(issuer_addr, vc_type);\n        assert!(", VA),
+    ("VA-reissue-root-dup", V, REISSUE_ROOT_LEN,
+     "        assert!(vector::length(&root) == ROOT_BYTES, errors::hash_wrong_length());\n"
+     "        assert!(constants::is_single_vc_type(vc_type), errors::invalid_vc_type());\n"
+     "\n        let reg = borrow_global_mut<AnchorRegistry>(@vnu);\n"
+     "\n        authority::assert_is_active_issuer(issuer_addr, vc_type);\n        assert!(", VA),
+    ("VA-reissue-issuer-active", V, REISSUE_ISSUER, "        assert!(\n            old_issuer", VA),
+    ("VA-reissue-old-authority", V,
+     "old_issuer == issuer_addr || authority::is_current_parent(issuer_addr, old_issuer),", "true,", VA),
+    ("VA-reissue-old-parent", V,
+     "old_issuer == issuer_addr || authority::is_current_parent(issuer_addr, old_issuer),",
+     "old_issuer == issuer_addr,", VA),
+    ("VA-reissue-revoke-old", V, "status_list::revoke_for_reissue(old_issuer, old_index, issuer_addr);", "", VA),
+    # --- admin_revoke_root ---
+    ("VA-revoke-root-admin", V, "authority::assert_is_active_admin(caller_addr);", "", VA),
+    ("VA-revoke-root-reason", V, "status_list::assert_reason(&reason);", "", VA),
+    ("VA-revoke-root-notfound", V, "assert!(smart_table::contains(&reg.roots, root), errors::root_not_found());", "", VA),
+    ("VA-revoke-root-twice", V, "assert!(!record.revoked, errors::root_already_revoked());", "", VA),
+]
+
+
+def sha(path):
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+
+def snapshot():
+    return {p: sha(os.path.join(PKG, p)) for p in (S, V, A, "sources/did_registry.move")}
+
+
+def run_one(mid, path, old, new, flt, base):
+    d = os.path.join(base, mid)
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(PKG, d, ignore=shutil.ignore_patterns("scripts", "build"))
+    try:
+        p = os.path.join(d, path)
+        src = open(p, encoding="utf-8").read()
+        if src.count(old) != 1:
+            return "KHONG-AP-DUNG", f"nguyen van xuat hien {src.count(old)} lan"
+        open(p, "w", encoding="utf-8").write(src.replace(old, new))
+        r = subprocess.run(["aptos", "move", "test", "--skip-fetch-latest-git-deps", "--filter", flt],
+                           cwd=d, capture_output=True, text=True)
+        out = r.stdout + r.stderr
+        fails = [l.split("::")[-1].strip() for l in out.splitlines() if l.startswith("[ FAIL")]
+        if fails:
+            return "BI-BAT", f"{len(fails)} test do: {', '.join(fails[:3])}"
+        if "Test result" not in out:
+            return "KHONG-BIEN-DICH", out.strip().splitlines()[-1][:120] if out.strip() else ""
+        return "SONG-SOT", "khong test nao do"
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["--list"]:
+        print("\n".join(m[0] for m in MUTATIONS))
+        return 0
+    chosen = [m for m in MUTATIONS if not args or m[0] in args]
+    before = snapshot()
+    for k, v in before.items():
+        print(f"sha256 truoc {k} = {v}")
+    base = tempfile.mkdtemp(prefix="vnu-mut2-", dir=os.environ.get("MUT_TMP"))
+    bad = 0
+    try:
+        for i, (mid, path, old, new, flt) in enumerate(chosen, 1):
+            verdict, detail = run_one(mid, path, old, new, flt, base)
+            bad += verdict != "BI-BAT"
+            print(f"[{i}/{len(chosen)}] {mid:26} {verdict:16} {detail}", flush=True)
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+    after = snapshot()
+    same = before == after
+    for k, v in after.items():
+        print(f"sha256 sau   {k} = {v}")
+    print("sha256 nguon that: " + ("KHOP (khong bi sua)" if same else "LECH!!"))
+    print(f"\n{len(chosen) - bad}/{len(chosen)} dot bien bi bat")
+    return 1 if (bad or not same) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

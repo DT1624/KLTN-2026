@@ -56,10 +56,10 @@ const rejects = async (p: Promise<unknown>) => { try { await p; return false; } 
 
 const OLD = "Mat-khau-cu-2026!", NEW = "Mat-khau-moi-2026!";
 const phrase = newMnemonic();
-const created = await createWallet({ role: "holder", label: "Sinh vien A", passphrase: OLD, mnemonic: phrase });
+const created = await createWallet({ label: "Sinh vien A", passphrase: OLD, mnemonic: phrase });
 
 // 1. Quên mật khẩu trên chính máy này: cụm từ phải đủ để đặt mật khẩu mới.
-const restored = await restoreFromMnemonic(phrase, NEW, "holder", "Ví khôi phục").catch((e: Error) => e);
+const restored = await restoreFromMnemonic(phrase, NEW, "Ví khôi phục").catch((e: Error) => e);
 check("khôi phục bằng 12 từ khi ví đã có trên máy (quên mật khẩu) không bị chặn",
   !(restored instanceof Error), restored instanceof Error ? restored.message : "");
 check("ra đúng địa chỉ cũ", !(restored instanceof Error) && restored.address === created.address);
@@ -69,16 +69,18 @@ check("giữ tên hiển thị cục bộ (máy chủ không trả tên — P-05
   !(restored instanceof Error) && restored.label === "Sinh vien A", !(restored instanceof Error) ? restored.label : "");
 check("không tạo bản trùng trong kho", (await listKeystores()).length === 1);
 
-// 2. DID phải là DID máy chủ đã ghi danh, không dựng lại theo vai trò hiện tại.
-const serverDid = `did:vnu:holder:${created.address}`;
-const promoted = await restoreFromMnemonic(phrase, NEW, "issuer", "x", undefined, serverDid);
-check("holder được phong issuer khôi phục ví vẫn mang DID đã ghi danh", promoted.did === serverDid, promoted.did);
-check("vai trò cập nhật theo máy chủ", promoted.role === "issuer");
+// 2. DID. Doi ky vong (30/11/2026, DESIGN_ROLE_UNIFY S4): ma hop nhat vai tro, khong con role trong
+// createWallet/restoreFromMnemonic; DID du phong la did:vnu:<addr>. serverDid dung dia chi (dang cu
+// did:vnu:holder:<addr> hoac dang moi) van duoc dung nguyen van; serverDid cua dia chi khac van bi bo qua.
+const legacyDid = `did:vnu:holder:${created.address}`;
+const fallbackDid = `did:vnu:${created.address}`;
+const withServer = await restoreFromMnemonic(phrase, NEW, "x", legacyDid);
+check("DID may chu (dang cu) dung dia chi duoc dung nguyen van", withServer.did === legacyDid, withServer.did);
+const noServer = await restoreFromMnemonic(phrase, NEW, "x");
+check("khong co serverDid -> DID du phong did:vnu:<addr>", noServer.did === fallbackDid, noServer.did);
 
-// Đối chứng: DID máy chủ của địa chỉ KHÁC thì bỏ qua — không để máy chủ (hay kẻ
-// giả máy chủ) gán cho ví một DID không gắn với khoá của nó.
-const bogus = await restoreFromMnemonic(phrase, NEW, "holder", "x", undefined, "did:vnu:holder:0x" + "9".repeat(64));
-check("DID máy chủ không kết thúc bằng địa chỉ ví thì bị bỏ qua", bogus.did === serverDid, bogus.did);
+const bogus = await restoreFromMnemonic(phrase, NEW, "x", "did:vnu:holder:0x" + "9".repeat(64));
+check("DID máy chủ không kết thúc bằng địa chỉ ví thì bị bỏ qua (về did:vnu:<addr>)", bogus.did === fallbackDid, bogus.did);
 
 // Đối chứng: cụm từ sai vẫn bị từ chối (phép thử phải đỏ được).
 // Lý do sửa (17/11/2026): bản cũ đảo thứ tự từ, nhưng 12 từ có 4 bit kiểm tra nên ~1/16 hoán vị
@@ -90,7 +92,7 @@ const head = phrase.split(" ").slice(0, 11).join(" ");
 const badTail = WL.find((w) => !isValidMnemonic(`${head} ${w}`))!;
 const badPhrase = `${head} ${badTail}`;
 check("tiền đề: cụm từ thử là cụm từ sai mã kiểm tra", !isValidMnemonic(badPhrase));
-check("cụm từ sai mã kiểm tra bị từ chối", await rejects(restoreFromMnemonic(badPhrase, NEW, "holder", "x")));
+check("cụm từ sai mã kiểm tra bị từ chối", await rejects(restoreFromMnemonic(badPhrase, NEW, "x")));
 
 console.log(`\n${failed ? `${failed} FAIL` : "11/11 PASS  — khôi phục ví từ cụm từ"}`);
 process.exit(failed ? 1 : 0);

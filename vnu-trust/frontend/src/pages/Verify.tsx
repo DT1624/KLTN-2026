@@ -1,10 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { api, type VerificationReport } from "../lib/api";
+import { api, ApiError, type VerificationReport } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
 import { openPresentation, parseShareInput } from "../lib/vcStore";
+import type { ShareBlob } from "../lib/vcCrypto";
+import { chainViews, verifyPayload, type CheckGroup, type ClientReport, type SharePayload } from "../lib/verify";
+import { credentialTitle, statusBase } from "../lib/vcBuild";
 import { Alert, Spinner, Mono, Empty, Row, StatusBadge, Badge, Section } from "../components/ui";
 import { IconCheck, IconCross } from "../components/icons";
 import Rosette from "../components/Rosette";
@@ -17,8 +20,158 @@ const CHECK_LABEL: Record<string, string> = {
   "Chữ ký của người trình bày": "Chữ ký của người trình bày hợp lệ",
   "DID người trình bày còn hiệu lực": "Danh tính người trình bày còn hoạt động",
   "Tất cả chứng chỉ còn hiệu lực": "Văn bằng chưa bị thu hồi, tạm ngưng hay hết hạn",
+  "Nội dung văn bằng khớp bản neo trên chuỗi": "Nội dung văn bằng khớp gốc Merkle đã neo trên chuỗi",
 };
 const checkLabel = (name: string) => CHECK_LABEL[name] ?? name;
+
+/** DID của đơn vị cấp kết thúc bằng địa chỉ ví → đường dẫn danh sách trạng thái công khai (thu hồi). */
+function statusListUrl(issuerDid: string): string | null {
+  const m = issuerDid.match(/(0x[0-9a-fA-F]{64})$/);
+  return m ? `${statusBase()}/status/${m[1]!.toLowerCase()}/revocation` : null;
+}
+
+interface VerifyResult {
+  client: ClientReport | null;
+  server: VerificationReport | null;
+  serverErr: string | null;
+  legacy: boolean;
+  vp: Record<string, unknown>;
+  evidence: SharePayload["evidence"];
+}
+
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+
+const GROUPS: Array<{ id: CheckGroup; title: string }> = [
+  { id: "issuer", title: "Đúng đơn vị cấp" },
+  { id: "integrity", title: "Toàn vẹn dữ liệu" },
+  { id: "validity", title: "Hiệu lực văn bằng" },
+];
+
+/** Kết luận chính: do CHÍNH TRÌNH DUYỆT này tính, hỏi thẳng chuỗi; máy chủ chỉ là đối chiếu phụ. */
+function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef: React.RefObject<HTMLHeadingElement> }) {
+  const { client, server, serverErr, legacy, vp, evidence } = result;
+  const vcs = Array.isArray(vp.verifiableCredential) ? (vp.verifiableCredential as unknown[]) : [];
+  const disagree = client !== null && client.overallValid !== null && server !== null
+    && server.overallValid !== client.overallValid;
+
+  const content = vcs.length > 0 && (
+    <Section title="Văn bằng trong bản trình bày">
+      <ul className="border-t border-rule">
+        {vcs.map((v, i) => {
+          const vc = isRecord(v) ? v : {};
+          const id = typeof vc.id === "string" ? vc.id : `#${i + 1}`;
+          const issuer = typeof vc.issuer === "string" ? vc.issuer : "";
+          const from = typeof vc.validFrom === "string" ? Date.parse(vc.validFrom) : NaN;
+          return (
+            <li key={`${id}-${i}`} className="flex items-start gap-4 border-b border-rule py-4 last:border-b-0">
+              <Rosette seed={id} size={56} />
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-semibold">
+                  {credentialTitle(isRecord(v) ? v : null, evidence[i]?.vcType ?? 0)}
+                </h3>
+                {issuer && <p className="mt-1 text-sm text-muted">Cấp bởi <Mono value={issuer} /></p>}
+                {!Number.isNaN(from) && (
+                  <p className="mt-1 text-sm text-muted">Có hiệu lực từ ngày {new Date(from).toLocaleDateString("vi-VN")}</p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {typeof vp.holder === "string" && (
+        <dl className="space-y-3 mt-4"><Row label="Người trình bày"><Mono value={vp.holder} /></Row></dl>
+      )}
+    </Section>
+  );
+
+  if (!client) {
+    return (
+      <div className="space-y-6">
+        <Alert tone="warn" title="Chưa có kết quả từ trình duyệt">
+          Liên kết tạo bằng phiên bản cũ — chỉ có kết quả của máy chủ.
+          {serverErr ? ` Máy chủ cũng báo lỗi: ${serverErr}` : ""}
+        </Alert>
+        {legacy && content}
+      </div>
+    );
+  }
+
+  const ok = client.overallValid;
+  const failed = client.checks.find((c) => c.passed === false && !c.advisory);
+  return (
+    <div className="space-y-6">
+      <section className="sheet shadow-raised p-6 sm:p-8">
+        <div className="flex gap-4 items-start">
+          <span className={`w-11 h-11 shrink-0 rounded-full grid place-items-center ${
+            ok === true ? "bg-success-soft text-success" : ok === null ? "bg-warning-soft text-ink" : "bg-son-tint text-son"}`}>
+            {ok === true ? <IconCheck className="w-6 h-6" /> : <IconCross className="w-6 h-6" />}
+          </span>
+          <div className="min-w-0">
+            <h2 ref={verdictRef} tabIndex={-1}
+              className={`text-3xl font-bold tracking-tight ${ok === false ? "text-son" : "text-ink"}`}>
+              {ok === true ? (vcs.length > 1 ? `${vcs.length} văn bằng đều thật` : "Văn bằng thật")
+                : ok === null ? "Chưa xác minh được đầy đủ với chuỗi" : "Không xác minh được"}
+            </h2>
+            <p className="mt-2 text-lg text-ink-2 max-w-[52ch]">
+              {ok === true && "Trình duyệt của bạn đã tự kiểm chữ ký, cây Merkle và hỏi thẳng chuỗi."}
+              {ok === null && "Có phép kiểm chuỗi chưa trả lời; không được coi là đạt. Thử lại sau."}
+              {ok === false && (failed ? `${failed.name}: ${failed.detail}` : "Có phép kiểm không đạt.")}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-6 space-y-5">
+          {GROUPS.map((g) => {
+            const items = client.checks.filter((c) => c.group === g.id);
+            const core = items.filter((c) => !c.advisory);
+            const gs = core.some((c) => c.passed === false) ? false : core.some((c) => c.passed === null) ? null : true;
+            return (
+              <div key={g.id}>
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-base font-semibold">{g.title}</h3>
+                  {gs === true ? <Badge tone="ok">Đạt</Badge>
+                    : gs === null ? <Badge tone="warn">Không kiểm được</Badge> : <Badge tone="bad">Không đạt</Badge>}
+                </div>
+                <ul className="rounded-sheet border border-rule overflow-hidden mt-2">
+                  {items.map((c, i) => (
+                    <li key={`${c.name}-${c.vcId ?? ""}-${i}`}
+                      className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-3 border-t border-rule first:border-t-0 items-center">
+                      <div className="min-w-0">
+                        <p className="font-semibold">
+                          {c.name}
+                          {c.advisory && <span className="ml-2 text-sm font-normal text-muted">(cảnh báo)</span>}
+                        </p>
+                        {(c.passed !== true || c.advisory) && (
+                          <p className="mt-0.5 text-sm text-muted break-words">{c.detail}</p>
+                        )}
+                        {c.advisory && c.passed === false && (
+                          <p className="text-sm text-muted">Không ảnh hưởng kết luận chính.</p>
+                        )}
+                      </div>
+                      {c.passed === true ? <Badge tone={c.advisory ? "muted" : "ok"}>Đạt</Badge>
+                        : c.passed === null ? <Badge tone="warn">Không kiểm được</Badge>
+                          : <Badge tone={c.advisory ? "warn" : "bad"}>{c.advisory ? "Cần lưu ý" : "Không đạt"}</Badge>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {disagree && (
+        <Alert tone="warn" title="Kết luận khác nhau">
+          Máy chủ và trình duyệt cho kết luận khác nhau — tin kết quả của trình duyệt.
+        </Alert>
+      )}
+      {serverErr && (
+        <Alert tone="warn" title="Báo cáo của máy chủ">{serverErr}</Alert>
+      )}
+      {content}
+    </div>
+  );
+}
 
 /** Trang xác minh công khai: bên xác minh mở liên kết người học gửi là vào thẳng đây. */
 export default function Verify() {
@@ -30,15 +183,28 @@ export default function Verify() {
   // P3: khoá giải mã nằm trong FRAGMENT (#k=…) — trình duyệt không gửi phần này lên máy chủ.
   const routeKey = new URLSearchParams(location.hash.slice(1)).get("k");
   const [token, setToken] = useState(routeToken ? `${routeToken}${routeKey ? `#k=${routeKey}` : ""}` : "");
-  const [report, setReport] = useState<VerificationReport | null>(null);
+  const [result, setResult] = useState<VerifyResult | null>(null);
   const [err, setErr] = useState("");
+  const serverVerdictRef = useRef<HTMLHeadingElement>(null);
 
   const preview = useQuery({
     queryKey: ["share", routeToken],
-    queryFn: () => api.get<{ vpId: string; holderDid: string; expiresAt: string; vcIds: string[] }>(
-      // Mã hoá: liên kết kiểu /verify/..%2F..%2Fadmin%2Faudit từng khiến trình duyệt
-      // gửi kèm token của người đang đăng nhập sang tuyến khác (W-08).
-      `/verify/share/${encodeURIComponent(routeToken ?? "")}`),
+    queryFn: async () => {
+      const s = await api.get<{ expiresAt: string; blob?: ShareBlob }>(
+        // Mã hoá: liên kết kiểu /verify/..%2F..%2Fadmin%2Faudit từng khiến trình duyệt
+        // gửi kèm token của người đang đăng nhập sang tuyến khác (W-08).
+        `/verify/share/${encodeURIComponent(routeToken ?? "")}`);
+      // Máy chủ không biết có bao nhiêu văn bằng: đếm từ bản trình bày sau khi giải mã bằng khoá trong liên kết.
+      let vcCount: number | null = null;
+      if (routeKey && s.blob) {
+        try {
+          const p = await openPresentation(s.blob, routeKey);
+          const vp = isRecord(p.vp) ? p.vp : p;
+          if (Array.isArray(vp.verifiableCredential)) vcCount = vp.verifiableCredential.length;
+        } catch { /* khoá sai: để bước Xác minh báo lỗi cụ thể */ }
+      }
+      return { expiresAt: s.expiresAt, vcCount };
+    },
     enabled: Boolean(routeToken),
     retry: false,
   });
@@ -47,27 +213,55 @@ export default function Verify() {
     mutationFn: async (input: string) => {
       const { token: t, key } = parseShareInput(input);
       if (!key) throw new Error("Liên kết thiếu khoá giải mã (#k=…). Hãy dùng đúng liên kết hoặc mã QR người sở hữu gửi.");
-      const share = await api.get<{ ipfsCid: string }>(`/verify/share/${encodeURIComponent(t)}`);
-      // Giải mã NGAY TRÊN MÁY người xác minh; sửa bản mã thì AES-GCM báo lỗi ở đây.
-      let vp: Record<string, unknown>;
+      let share: { blob: ShareBlob };
       try {
-        vp = await openPresentation(share.ipfsCid, key);
+        share = await api.get<{ blob: ShareBlob }>(`/verify/share/${encodeURIComponent(t)}`);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 410) {
+          throw new Error("Liên kết đã hết hạn hoặc đã bị người giữ văn bằng thu hồi; nội dung đã bị xoá khỏi máy chủ.");
+        }
+        throw e;
+      }
+      // Giải mã NGAY TRÊN MÁY người xác minh; sửa bản mã thì AES-GCM báo lỗi ở đây.
+      let p: Record<string, unknown>;
+      try {
+        p = await openPresentation(share.blob, key);
       } catch {
         throw new Error("Không giải mã được bản trình bày — khoá trong liên kết sai, hoặc bản mã đã bị sửa.");
       }
-      // Đăng nhập với vai trò xác minh thì lưu vào lịch sử, không thì chỉ kiểm tra.
-      // Máy chủ chạy 7 bước trên bản rõ này rồi bỏ đi — chỉ lưu báo cáo.
-      const canRecord = wallet && ["verifier", "admin", "root"].includes(wallet.role);
-      return api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}${canRecord ? "/record" : ""}`, { vp });
+      // Gói v2 có bằng chứng để trình duyệt tự xác minh; gói cũ (chính là VP) thì chỉ có kết quả máy chủ.
+      const isV2 = p.v === 2 && isRecord(p.vp) && Array.isArray(p.evidence);
+      const vp = isV2 ? (p.vp as Record<string, unknown>) : p;
+      let client: ClientReport | null = null;
+      if (isV2) {
+        client = await verifyPayload(p as unknown as SharePayload, chainViews());
+      }
+      // Đã đăng nhập (mọi vai trò) thì lưu vào lịch sử của chính mình, không thì chỉ kiểm tra.
+      // Máy chủ chạy 7 bước trên bản rõ này rồi bỏ đi — chỉ lưu báo cáo. Kết luận chính là của trình duyệt.
+      const canRecord = !!wallet;
+      let server: VerificationReport | null = null;
+      let serverErr: string | null = null;
+      try {
+        server = await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}${canRecord ? "/record" : ""}`, { vp });
+      } catch (e) {
+        serverErr = e instanceof ApiError && e.status === 410
+          ? "Liên kết đã hết hạn hoặc đã bị người giữ văn bằng thu hồi; nội dung đã bị xoá khỏi máy chủ."
+          : (e as Error).message;
+        if (!client) throw new Error(serverErr);
+      }
+      return {
+        client, server, serverErr, legacy: !isV2, vp,
+        evidence: isV2 ? (p.evidence as SharePayload["evidence"]) : [],
+      } as VerifyResult;
     },
-    onSuccess: (r) => { setReport(r); setErr(""); },
-    onError: (e) => { setErr((e as Error).message); setReport(null); },
+    onSuccess: (r) => { setResult(r); setErr(""); },
+    onError: (e) => { setErr((e as Error).message); setResult(null); },
   });
 
   // Kết quả vừa về thì đưa focus tới kết luận.
   useEffect(() => {
-    if (report) verdictRef.current?.focus();
-  }, [report]);
+    if (result) verdictRef.current?.focus();
+  }, [result]);
 
   return (
     <div className="max-w-4xl space-y-10">
@@ -97,11 +291,11 @@ export default function Verify() {
             {(preview.error as Error).message}
           </Alert></div>
         )}
-        {preview.data && !report && (
+        {preview.data && !result && (
           <p className="mt-4 text-sm text-muted">
             Liên kết còn hạn đến{" "}
             <strong className="font-semibold">{new Date(preview.data.expiresAt).toLocaleString("vi-VN")}</strong>,
-            chứa {preview.data.vcIds.length} văn bằng. Bấm Xác minh để kiểm đủ bảy bước.
+            {preview.data.vcCount != null ? `chứa ${preview.data.vcCount} văn bằng. ` : ""}Bấm Xác minh để kiểm đủ bảy bước.
           </p>
         )}
       </section>
@@ -109,8 +303,16 @@ export default function Verify() {
       {err && <Alert tone="bad" title="Xác minh thất bại">{err}</Alert>}
       {run.isPending && <Spinner label="Đang đối chiếu với sổ đăng ký trên chuỗi…" />}
 
-      <div aria-live="polite">
-        {report && <Report report={report} verdictRef={verdictRef} />}
+      <div aria-live="polite" className="space-y-6">
+        {result && <ClientResult result={result} verdictRef={verdictRef} />}
+        {result?.server && (
+          <details className="sheet p-5">
+            <summary className="cursor-pointer font-semibold">Báo cáo của máy chủ (tham khảo)</summary>
+            <div className="mt-4">
+              <Report report={result.server} verdictRef={serverVerdictRef} />
+            </div>
+          </details>
+        )}
       </div>
     </div>
   );
@@ -225,6 +427,16 @@ function Report({ report, verdictRef }: { report: VerificationReport; verdictRef
                 <div className="min-w-0 flex-1">
                   <h3 className="text-base font-semibold">{c.typeLabel}</h3>
                   <p className="mt-1 text-sm text-muted">Cấp bởi <Mono value={c.issuerDid} /></p>
+                  {statusListUrl(c.issuerDid) && (
+                    <p className="mt-1 text-sm">
+                      <a className="link" href={statusListUrl(c.issuerDid)!} target="_blank" rel="noreferrer">
+                        Danh sách trạng thái (W3C)
+                      </a>
+                    </p>
+                  )}
+                  {c.status === "unknown" && (
+                    <p className="mt-1 text-sm text-muted">Không đọc được trạng thái trên chuỗi lúc này.</p>
+                  )}
                   {c.replacedBy && (
                     <p className="mt-2 rounded-ctrl bg-warning-soft text-ink p-2 text-sm">
                       Văn bằng này đã được cấp lại. Bản mới: <Mono value={c.replacedBy} />

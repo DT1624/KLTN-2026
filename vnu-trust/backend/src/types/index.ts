@@ -40,14 +40,9 @@ export interface DidDocumentRow {
 export interface CredentialRow {
   id: string;
   vc_id: string;
-  on_chain_vc_id: number | null;
   issuer_did: string;
   issuer_address: string;
-  holder_did: string;
-  holder_address: string;
   vc_type: number;
-  ipfs_cid: string;
-  vc_id_hash: string;
   content_hash: string;
   proof_value: string;
   status: VcStatus;
@@ -59,6 +54,12 @@ export interface CredentialRow {
   /** C3: vc_id của văn bằng mà văn bằng này thay thế / văn bằng thay cho nó. */
   replaces_vc_id: string | null;
   replaced_by_vc_id: string | null;
+  /** Gói v2: chỉ số trong danh sách trạng thái của issuer; null ở dữ liệu của gói v1. */
+  status_index: number | null;
+  /** Gốc Merkle của lô neo văn bằng này (0x + 64 hex) và bằng chứng từ lá lên gốc. */
+  merkle_root: string | null;
+  merkle_proof: string[] | null;
+  anchor_tx_hash: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -68,8 +69,7 @@ export interface PresentationRow {
   vp_id: string;
   holder_did: string;
   verifier_did: string | null;
-  vc_ids: string[];
-  ipfs_cid: string;
+  ipfs_cid: string | null;
   vp_hash: string;
   proof_value: string;
   challenge: string | null;
@@ -80,7 +80,7 @@ export interface ShareTokenRow {
   token: string;
   vp_id: string;
   holder_did: string;
-  ipfs_cid: string;
+  ipfs_cid: string | null;
   expires_at: Date;
   revoked_at: Date | null;
   view_count: number;

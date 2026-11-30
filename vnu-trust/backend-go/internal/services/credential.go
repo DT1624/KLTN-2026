@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"time"
@@ -64,17 +65,21 @@ func (s *Store) SaveDID(ctx context.Context, in SaveDIDInput) (*db.DIDDocument, 
 	return d, nil
 }
 
-const vcCols = `id, vc_id, on_chain_vc_id, issuer_did, issuer_address, holder_did, holder_address,
-	vc_type, ipfs_cid, vc_id_hash, content_hash, proof_value, status, status_reason,
-	issued_at, expires_at, tx_hash, status_tx_hash, created_at, updated_at,
-	replaces_vc_id, replaced_by_vc_id`
+// vcCols là các cột trả ra ngoài API — cố ý KHÔNG có on_chain_vc_id / ipfs_cid / vc_id_hash
+// của gói v1. Thứ tự phải khớp scanVC; tên cột khớp CRED_COLS bên TypeScript.
+const vcCols = `id, vc_id, issuer_did, issuer_address,
+	vc_type, content_hash, proof_value, status, status_reason,
+	issued_at, expires_at, tx_hash, status_tx_hash,
+	replaces_vc_id, replaced_by_vc_id, status_index, merkle_root, merkle_proof, anchor_tx_hash,
+	created_at, updated_at`
 
 func scanVC(row pgx.Row) (*db.Credential, error) {
 	var c db.Credential
-	err := row.Scan(&c.ID, &c.VCID, &c.OnChainVCID, &c.IssuerDID, &c.IssuerAddress,
-		&c.HolderDID, &c.HolderAddress, &c.VCType, &c.IPFSCid, &c.VCIDHash, &c.ContentHash,
+	err := row.Scan(&c.ID, &c.VCID, &c.IssuerDID, &c.IssuerAddress,
+		&c.VCType, &c.ContentHash,
 		&c.ProofValue, &c.Status, &c.StatusReason, &c.IssuedAt, &c.ExpiresAt,
-		&c.TxHash, &c.StatusTxHash, &c.CreatedAt, &c.UpdatedAt, &c.ReplacesVCID, &c.ReplacedByVCID)
+		&c.TxHash, &c.StatusTxHash, &c.ReplacesVCID, &c.ReplacedByVCID,
+		&c.StatusIndex, &c.MerkleRoot, &c.MerkleProof, &c.AnchorTxHash, &c.CreatedAt, &c.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -121,10 +126,6 @@ func (s *Store) listVCsOrdered(ctx context.Context, where, order string, args ..
 	return out, rows.Err()
 }
 
-func (s *Store) VCsByHolder(ctx context.Context, did string) ([]db.Credential, error) {
-	return s.listVCs(ctx, "holder_did = $1", did)
-}
-
 // VCsByIssuer — status rỗng là mọi trạng thái.
 func (s *Store) VCsByIssuer(ctx context.Context, did, status string) ([]db.Credential, error) {
 	if status != "" {
@@ -133,46 +134,200 @@ func (s *Store) VCsByIssuer(ctx context.Context, did, status string) ([]db.Crede
 	return s.listVCs(ctx, "issuer_did = $1", did)
 }
 
-type SaveVCInput struct {
-	VCID                                       string
-	OnChainVCID                                int64
-	IssuerDID, IssuerAddress                   string
-	HolderDID, HolderAddress                   string
-	VCType                                     int
-	IPFSCid, VCIDHash, ContentHash, ProofValue string
-	IssuedAt                                   time.Time
-	ExpiresAt                                  *time.Time
-	TxHash                                     string
-	ReplacesVCID                               *string
+// SaveVCItem là một văn bằng trong lô cấp (gói v2): chuỗi chỉ biết gốc Merkle và chỉ số;
+// phong bì mã hoá đi THẲNG trong thân yêu cầu và lưu ở bảng vc_envelopes.
+type SaveVCItem struct {
+	VCID                    string
+	StatusIndex             int
+	ContentHash, ProofValue string
+	MerkleProof             []string
+	Envelope                map[string]any
+	InboxTag, AckHash       string
+	IssuedAt                time.Time
+	ExpiresAt               *time.Time
 }
 
-// querier là phần chung của pool và pgx.Tx, để cùng một câu INSERT chạy được
-// cả trong lẫn ngoài giao dịch CSDL (cấp lại ghi hai bản ghi một lượt).
-type querier interface {
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+// SaveVCBatchInput là một lô văn bằng của MỘT issuer, MỘT gốc Merkle, MỘT giao dịch neo.
+type SaveVCBatchInput struct {
+	IssuerDID, IssuerAddress string
+	VCType                   int
+	Root, TxHash             string
+	Items                    []SaveVCItem
 }
 
-func (s *Store) SaveVC(ctx context.Context, in SaveVCInput) (*db.Credential, error) {
-	return saveVC(ctx, s.DB.Pool, in)
-}
+const errVCDuplicate = "Văn bằng, chỉ số trạng thái hoặc gốc Merkle này đã được ghi nhận"
 
-func saveVC(ctx context.Context, q querier, in SaveVCInput) (*db.Credential, error) {
-	c, err := scanVC(q.QueryRow(ctx,
-		`INSERT INTO credentials
-		   (vc_id, on_chain_vc_id, issuer_did, issuer_address, holder_did, holder_address,
-		    vc_type, ipfs_cid, vc_id_hash, content_hash, proof_value,
-		    issued_at, expires_at, tx_hash, replaces_vc_id)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING `+vcCols,
-		in.VCID, in.OnChainVCID, in.IssuerDID, in.IssuerAddress, in.HolderDID, in.HolderAddress,
-		in.VCType, in.IPFSCid, in.VCIDHash, in.ContentHash, in.ProofValue,
-		in.IssuedAt, in.ExpiresAt, in.TxHash, in.ReplacesVCID))
+// insertVC chèn một văn bằng và phong bì của nó (trong giao dịch tx). replacesVCID chỉ dùng
+// khi cấp lại. anchor_tx_hash = tx_hash: giao dịch neo chính là giao dịch cấp.
+func insertVC(ctx context.Context, tx pgx.Tx, in SaveVCBatchInput, it SaveVCItem, replacesVCID *string) (*db.Credential, error) {
+	proof, err := json.Marshal(it.MerkleProof)
 	if err != nil {
-		if isUniqueViolation(err) {
-			return nil, httpx.Conflict("VC này đã được ghi nhận")
-		}
+		return nil, err
+	}
+	env, err := json.Marshal(it.Envelope)
+	if err != nil {
+		return nil, err
+	}
+	c, err := scanVC(tx.QueryRow(ctx,
+		`INSERT INTO credentials
+		   (vc_id, issuer_did, issuer_address, vc_type, content_hash,
+		    proof_value, issued_at, expires_at, tx_hash, anchor_tx_hash, replaces_vc_id,
+		    status_index, merkle_root, merkle_proof)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11,$12,$13::jsonb)
+		 RETURNING `+vcCols,
+		it.VCID, in.IssuerDID, in.IssuerAddress, in.VCType, it.ContentHash,
+		it.ProofValue, it.IssuedAt, it.ExpiresAt, in.TxHash, replacesVCID,
+		it.StatusIndex, in.Root, string(proof)))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO vc_envelopes (vc_id, envelope, inbox_tag, ack_hash) VALUES ($1, $2::jsonb, $3, $4)`,
+		it.VCID, string(env), it.InboxTag, it.AckHash); err != nil {
 		return nil, err
 	}
 	return c, nil
+}
+
+// SaveVCBatch ghi cả lô trong MỘT giao dịch CSDL. Trùng khoá (UNIQUE: vc_id, chỉ số, gốc) → 409.
+func (s *Store) SaveVCBatch(ctx context.Context, in SaveVCBatchInput) error {
+	err := pgx.BeginFunc(ctx, s.DB.Pool, func(tx pgx.Tx) error {
+		for _, it := range in.Items {
+			if _, err := insertVC(ctx, tx, in, it, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil && isUniqueViolation(err) {
+		return httpx.Conflict(errVCDuplicate)
+	}
+	return err
+}
+
+// FirstExistingVCID trả vc_id đầu tiên đã có trong CSDL, hoặc "" nếu không có cái nào.
+func (s *Store) FirstExistingVCID(ctx context.Context, ids []string) (string, error) {
+	var id string
+	err := s.DB.Pool.QueryRow(ctx, `SELECT vc_id FROM credentials WHERE vc_id = ANY($1) LIMIT 1`, ids).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// MerkleRootRecorded: gốc này đã được ghi nhận cho một lô nào chưa.
+func (s *Store) MerkleRootRecorded(ctx context.Context, root string) (bool, error) {
+	var one int
+	err := s.DB.Pool.QueryRow(ctx, `SELECT 1 FROM credentials WHERE merkle_root = $1 LIMIT 1`, root).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// CountByMerkleRoot: số văn bằng trong chỉ mục cùng một gốc Merkle (lô).
+func (s *Store) CountByMerkleRoot(ctx context.Context, root string) (int, error) {
+	var n int
+	err := s.DB.Pool.QueryRow(ctx, `SELECT count(*) FROM credentials WHERE merkle_root = $1`, root).Scan(&n)
+	return n, err
+}
+
+// UsedStatusIndex trả một chỉ số (trong số `indices`) đã cấp cho văn bằng của issuer này.
+func (s *Store) UsedStatusIndex(ctx context.Context, issuer string, indices []int) (int, bool, error) {
+	var idx int
+	err := s.DB.Pool.QueryRow(ctx,
+		`SELECT status_index FROM credentials WHERE issuer_address = $1 AND status_index = ANY($2) LIMIT 1`,
+		issuer, indices).Scan(&idx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return idx, err == nil, err
+}
+
+// ExistingVCIDs trả tập các vcId (trong số `ids`) đã được ghi nhận. Chỉ đọc.
+func (s *Store) ExistingVCIDs(ctx context.Context, ids []string) (map[string]bool, error) {
+	rows, err := s.DB.Pool.Query(ctx, `SELECT vc_id FROM credentials WHERE vc_id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// UsedStatusIndexes trả tập các chỉ số (trong số `indices`) đã cấp cho văn bằng của issuer này. Chỉ đọc.
+func (s *Store) UsedStatusIndexes(ctx context.Context, issuer string, indices []int) (map[int]bool, error) {
+	rows, err := s.DB.Pool.Query(ctx,
+		`SELECT status_index FROM credentials WHERE issuer_address = $1 AND status_index = ANY($2)`,
+		issuer, indices)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var i int
+		if err := rows.Scan(&i); err != nil {
+			return nil, err
+		}
+		out[i] = true
+	}
+	return out, rows.Err()
+}
+
+// IndexedVCs là mọi văn bằng có chỉ số trạng thái (gói v2) — đầu vào của đối soát. Chỉ đọc.
+func (s *Store) IndexedVCs(ctx context.Context) ([]db.Credential, error) {
+	return s.listVCsOrdered(ctx, "status_index IS NOT NULL", "id")
+}
+
+// StatusIndexesOf là mọi status_index của issuer đã ghi trong CSDL.
+func (s *Store) StatusIndexesOf(ctx context.Context, issuer string) ([]int, error) {
+	rows, err := s.DB.Pool.Query(ctx,
+		`SELECT status_index FROM credentials WHERE issuer_address = $1 AND status_index IS NOT NULL`, issuer)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []int{}
+	for rows.Next() {
+		var i int
+		if err := rows.Scan(&i); err != nil {
+			return nil, err
+		}
+		out = append(out, i)
+	}
+	return out, rows.Err()
+}
+
+// EnvelopeFor là phong bì mã hoá của văn bằng, chỉ cho issuer CỦA văn bằng đó (so DID).
+// Không phải chủ (hoặc phong bì đã bị dọn) thì 404 như văn bằng không tồn tại. GĐ4: holder
+// không còn đọc qua tuyến có đăng nhập — dùng hộp thư (InboxByTag).
+func (s *Store) EnvelopeFor(ctx context.Context, vcID, did string) (json.RawMessage, error) {
+	var env []byte
+	err := s.DB.Pool.QueryRow(ctx,
+		`SELECT e.envelope FROM vc_envelopes e JOIN credentials c ON c.vc_id = e.vc_id
+		  WHERE e.vc_id = $1 AND c.issuer_did = $2`, vcID, did).Scan(&env)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, httpx.NotFound("Không tìm thấy VC")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(env), nil
+}
+
+// CredentialCount là số văn bằng trong chỉ mục CSDL (chuỗi gói v2 không đếm toàn cục).
+func (s *Store) CredentialCount(ctx context.Context) int {
+	var n int
+	_ = s.DB.Pool.QueryRow(ctx, `SELECT count(*) FROM credentials`).Scan(&n)
+	return n
 }
 
 func (s *Store) UpdateVCStatus(ctx context.Context, vcID, status, reason, txHash string) (*db.Credential, error) {

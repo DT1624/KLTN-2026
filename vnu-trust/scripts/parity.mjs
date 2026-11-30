@@ -8,6 +8,15 @@
 //   node scripts/parity.mjs
 import { ed25519 } from "@noble/curves/ed25519";
 import { sha3_256 } from "@noble/hashes/sha3";
+import { gunzipSync } from "node:zlib";
+import { execFileSync } from "node:child_process";
+// Goi v2: dung lo hop le (Merkle, chu ky that, phong bi, credentialStatus). Bo nay luon chay qua
+// node_noble (chep thanh frontend/.tmp-parity.mjs) nen duong dan tuong doi la tu frontend/.
+import { buildBatch, batchBody, freeIndices, plainVp, sha3 as sha3v, canonical } from "../backend/scripts/lib-v2.mjs";
+import { fakeShareBlob } from "../backend/scripts/lib-envelope.mjs";
+import { seedRole } from "../backend/scripts/lib-seed.mjs";
+import { guardBases } from "../backend/scripts/lib-guard.mjs";
+guardBases(["TS_BASE", "GO_BASE"]);
 
 const TS = process.env.TS_BASE ?? "http://localhost:4000/api";
 const GO = process.env.GO_BASE ?? "http://localhost:4001/api";
@@ -58,7 +67,7 @@ function compare(name, a, b, { compareShape = true } = {}) {
     ? `mã khác nhau: TS=${a.status} GO=${b.status}`
     : !sameShape
       ? `hình dạng khác nhau:\n      TS: ${shape(a.data?.data)}\n      GO: ${shape(b.data?.data)}`
-      : `cả hai ${a.status}`;
+      : `cả hai ${a.status}${a.status >= 400 && typeof a.data?.error === "string" ? " — " + a.data.error.slice(0, 90) : ""}`;
   console.log(`${ok ? "  KHỚP" : "  LỆCH"}  ${name}  → ${detail}`);
   return ok;
 }
@@ -69,12 +78,15 @@ async function makeActor(role, label) {
   const priv = ed25519.utils.randomPrivateKey();
   const pub = ed25519.getPublicKey(priv);
   const address = hex(sha3_256(new Uint8Array([...pub, 0x00])));
-  const did = `did:vnu:${role}:${address}`;
+  const did = `did:vnu:${address}`;
 
+  // DESIGN_ROLE_UNIFY S1: đăng ký luôn là holder (không gửi role). Offline: vai trò admin/issuer gieo vào CSDL KIỂM THU
+  // (seedRole từ chối vnu_trust) trước khi đăng nhập; online vai trò đến từ chuỗi nên không gieo.
   const reg = await call(TS, "POST", "/entities/register", {
-    address, publicKeyHex: hex(pub), did, role, label,
+    address, publicKeyHex: hex(pub), did, label,
   });
   if (reg.status !== 201) throw new Error(`đăng ký lỗi: ${JSON.stringify(reg.data)}`);
+  if (role !== "holder" && (await call(TS, "GET", "/health")).data?.data?.verifyOnChain === false) seedRole(address, role);
 
   const login = async (base) => {
     const ch = await call(base, "POST", "/auth/challenge", { address });
@@ -85,7 +97,10 @@ async function makeActor(role, label) {
     return vf.data.data.token;
   };
 
-  return { address, did, priv, pub, tokenTS: await login(TS), tokenGO: await login(GO) };
+  return {
+    address, did, priv, pub, tokenTS: await login(TS), tokenGO: await login(GO),
+    sign: (m) => hex(ed25519.sign(new TextEncoder().encode(m), priv)),
+  };
 }
 
 console.log("\n=== A. Tuyến công khai ===");
@@ -103,19 +118,18 @@ compare("GET /did/resolve — DID không tồn tại",
 console.log("\n=== B. Kiểm tra dữ liệu vào ===");
 const badInputs = [
   ["địa chỉ ví sai định dạng", "POST", "/entities/register",
-    { address: "sai", publicKeyHex: "0x" + "a".repeat(64), did: "did:vnu:holder:0x1", role: "holder", label: "X" }],
-  ["tự đăng ký vai trò root", "POST", "/entities/register",
+    { address: "sai", publicKeyHex: "0x" + "a".repeat(64), did: "did:vnu:0x1", label: "X" }],
+  // Đặc tả đổi (DESIGN_ROLE_UNIFY S1): không còn trường role; "tự đăng ký root" / "vai trò không tồn tại" nay đều là
+  // trường lạ (400), nên chỉ còn giữ một ca "gửi role" ở mục M; ở đây giữ phép đối chiếu hai bên cùng 400.
+  ["tự khai role root (trường lạ)", "POST", "/entities/register",
     { address: "0x" + "1".repeat(64), publicKeyHex: "0x" + "a".repeat(64),
-      did: "did:vnu:root:0x" + "1".repeat(64), role: "root", label: "X" }],
-  ["vai trò không tồn tại", "POST", "/entities/register",
-    { address: "0x" + "2".repeat(64), publicKeyHex: "0x" + "a".repeat(64),
-      did: "did:vnu:holder:0x" + "2".repeat(64), role: "superuser", label: "X" }],
+      did: "did:vnu:0x" + "1".repeat(64), role: "root", label: "X" }],
   ["DID không bám theo địa chỉ ví", "POST", "/entities/register",
     { address: "0x" + "3".repeat(64), publicKeyHex: "0x" + "a".repeat(64),
-      did: "did:vnu:holder:0x" + "4".repeat(64), role: "holder", label: "X" }],
+      did: "did:vnu:0x" + "4".repeat(64), label: "X" }],
   ["tên hiển thị quá ngắn", "POST", "/entities/register",
     { address: "0x" + "5".repeat(64), publicKeyHex: "0x" + "a".repeat(64),
-      did: "did:vnu:holder:0x" + "5".repeat(64), role: "holder", label: "X" }],
+      did: "did:vnu:0x" + "5".repeat(64), label: "X" }],
   ["challenge cho địa chỉ chưa đăng ký", "POST", "/auth/challenge", { address: "0x" + "7".repeat(64) }],
   ["chữ ký sai độ dài", "POST", "/auth/verify",
     { address: "0x" + "8".repeat(64), nonce: "abcdefgh", signature: "0xdeadbeef" }],
@@ -126,8 +140,9 @@ for (const [name, method, path, body] of badInputs) {
 
 console.log("\n=== C. Kiểm soát truy cập ===");
 const authCases = [
-  ["không có token", "GET", "/holder/credentials", null, null],
-  ["token rác", "GET", "/holder/credentials", null, "khong-phai-jwt"],
+  // Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D3): /holder/credentials đã bỏ; phép 401 chuyển sang /holder/shares.
+  ["không có token", "GET", "/holder/shares", null, null],
+  ["token rác", "GET", "/holder/shares", null, "khong-phai-jwt"],
   ["tuyến admin, không token", "GET", "/admin/overview", null, null],
   ["tuyến issuer, không token", "GET", "/issuer/stats", null, null],
 ];
@@ -145,15 +160,19 @@ compare("GET /auth/me (mỗi bên dùng token của mình)",
   await call(GO, "GET", "/auth/me", null, holder.tokenGO));
 
 // Token do TS cấp phải dùng được ở Go và ngược lại, vì chung JWT_SECRET.
-const crossA = await call(GO, "GET", "/holder/credentials", null, holder.tokenTS);
-const crossB = await call(TS, "GET", "/holder/credentials", null, holder.tokenGO);
+const crossA = await call(GO, "GET", "/holder/shares", null, holder.tokenTS);
+const crossB = await call(TS, "GET", "/holder/shares", null, holder.tokenGO);
 const crossOK = crossA.status === 200 && crossB.status === 200;
 rows.push({ name: "Token cấp bởi backend này dùng được ở backend kia", ok: crossOK });
 console.log(`  ${crossOK ? "KHỚP" : "LỆCH"}  Token cấp bởi backend này dùng được ở backend kia  → TS→GO ${crossA.status}, GO→TS ${crossB.status}`);
 
-compare("GET /holder/credentials",
-  await call(TS, "GET", "/holder/credentials", null, holder.tokenTS),
-  await call(GO, "GET", "/holder/credentials", null, holder.tokenGO));
+// GĐ4 (D3): ba tuyến holder đọc theo tài khoản đã bỏ ở CẢ HAI backend => cùng 404 "Không có tuyến".
+for (const p of ["/holder/credentials", "/holder/credentials/urn:uuid:x", "/holder/credentials/urn:uuid:x/envelope"]) {
+  const a = await call(TS, "GET", p, null, holder.tokenTS), g = await call(GO, "GET", p, null, holder.tokenGO);
+  const okR = a.status === 404 && g.status === 404 && /Không có tuyến/.test(JSON.stringify(a.data)) && /Không có tuyến/.test(JSON.stringify(g.data));
+  rows.push({ name: `GET ${p} đã bỏ → 404 "Không có tuyến" ở cả hai`, ok: okR });
+  console.log(`  ${okR ? "KHỚP" : "LỆCH"}  GET ${p} đã bỏ → 404 ở cả hai  → TS ${a.status}, GO ${g.status}`);
+}
 compare("GET /holder/shares",
   await call(TS, "GET", "/holder/shares", null, holder.tokenTS),
   await call(GO, "GET", "/holder/shares", null, holder.tokenGO));
@@ -289,14 +308,19 @@ console.log("\n=== G. Trường lạ trong thân yêu cầu ===");
 const unknownFieldCases = [
   ["đăng ký thực thể kèm trường lạ", "POST", "/entities/register",
     { address: "0x" + "d".repeat(64), publicKeyHex: "0x" + "a".repeat(64),
-      did: "did:vnu:holder:0x" + "d".repeat(64), role: "holder",
+      did: "did:vnu:0x" + "d".repeat(64),
       label: "Kiem thu truong la", truongLa: "gia tri thua" }, null],
   ["xin challenge kèm trường lạ", "POST", "/auth/challenge",
     { address: "0x" + "d".repeat(64), themGiDo: 1 }, null],
   ["tạo bản trình bày kèm trường lạ", "POST", "/holder/presentations",
-    { vpId: "urn:uuid:khong-quan-trong", vcIds: ["urn:uuid:x-khong-quan-trong"],
-      ipfsCid: "bafkrei" + "a".repeat(52), vpHash: "0x" + "b".repeat(64),
+    { vpId: "urn:uuid:khong-quan-trong",
+      blob: fakeShareBlob(), vpHash: "0x" + "b".repeat(64),
       proofValue: "0x" + "c".repeat(128), vpJson: { thua: true } }, "HOLDER"],
+  // Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D4): vcIds bị bỏ khỏi thân => nay là trường lạ.
+  ["tạo bản trình bày còn gửi vcIds (đã bỏ) → 400", "POST", "/holder/presentations",
+    { vpId: "urn:uuid:khong-quan-trong", vcIds: ["urn:uuid:x-khong-quan-trong"],
+      blob: fakeShareBlob(), vpHash: "0x" + "b".repeat(64),
+      proofValue: "0x" + "c".repeat(128) }, "HOLDER"],
   ["đổi trạng thái VC kèm trường lạ", "POST", "/issuer/credentials/khong-ton-tai/revoke",
     { reason: "thu nghiem", txHash: fakeTx, themTruong: "x" }, "HOLDER"],
 ];
@@ -327,7 +351,6 @@ console.log("\n=== I. Tra một văn bằng theo mã ===");
 // quản trị cần chúng để đọc số hiệu on-chain của văn bằng trước khi ký giao
 // dịch cưỡng chế, nên chỗ lệch này đã thành lỗi thật chứ không còn là lý thuyết.
 const vcLookupCases = [
-  ["GET /holder/credentials/{vcId} — không tồn tại", "/holder/credentials/urn:uuid:khong-ton-tai", "HOLDER"],
   ["GET /issuer/credentials/{vcId} — vai trò holder → 403", "/issuer/credentials/urn:uuid:khong-ton-tai", "HOLDER"],
   ["GET /admin/credentials/{vcId} — vai trò holder → 403", "/admin/credentials/urn:uuid:khong-ton-tai", "HOLDER"],
   ["GET /admin/credentials/{vcId} — admin, mã không tồn tại", "/admin/credentials/urn:uuid:khong-ton-tai", "ADMIN"],
@@ -365,7 +388,7 @@ async function callRaw(base, method, path, raw) {
   // S-01: địa chỉ không khớp khoá công khai; địa chỉ chữ hoa được chuẩn hoá.
   const p1 = ed25519.getPublicKey(ed25519.utils.randomPrivateKey());
   const other = "0x" + "7".repeat(64);
-  const bad = { address: other, publicKeyHex: hex(p1), did: `did:vnu:holder:${other}`, role: "holder", label: "Mạo danh" };
+  const bad = { address: other, publicKeyHex: hex(p1), did: `did:vnu:${other}`, label: "Mạo danh" };
   compare("S-01 đăng ký địa chỉ không khớp khoá công khai → 400",
     await call(TS, "POST", "/entities/register", bad), await call(GO, "POST", "/entities/register", bad));
 
@@ -526,37 +549,19 @@ for (const [name, method, path, body, a] of delegCases) {
 
 // vc_type phải là đúng MỘT bit: hợp đồng từ chối "cử nhân + thạc sĩ" (3).
 const vcIss = await withDid(await makeActor("issuer", "Issuer kiem loai van bang"));
-const multiBit = {
-  vcId: "urn:uuid:doi-chieu-nhieu-bit", onChainVcId: 1, holderDid: holder.did, holderAddress: holder.address,
-  vcType: 3, ipfsCid: "bafkrei" + "a".repeat(52), vcIdHash: "0x" + "1".repeat(64), contentHash: "0x" + "2".repeat(64),
-  proofValue: "0x" + "c".repeat(128), issuedAt: new Date().toISOString(), expiresAt: null, txHash: fakeTx,
-};
+// Goi v2: than cap lo HOP LE moi cho thay duoc rao vc_type (schema), khong phai thieu truong.
+const mbBatch = (base, tok) => buildBatch(base, { ...vcIss, token: vcIss[tok] }, holder, [3], { vcType: 3 });
+const multiBitTS = batchBody(mbBatch(TS, "tokenTS"), fakeTx), multiBitGO = batchBody(mbBatch(GO, "tokenGO"), fakeTx);
 compare("POST /issuer/credentials — vcType nhiều bit → 400",
-  await call(TS, "POST", "/issuer/credentials", multiBit, vcIss.tokenTS),
-  await call(GO, "POST", "/issuer/credentials", multiBit, vcIss.tokenGO));
+  await call(TS, "POST", "/issuer/credentials", multiBitTS, vcIss.tokenTS),
+  await call(GO, "POST", "/issuer/credentials", multiBitGO, vcIss.tokenGO));
 
-console.log("\n=== L. Nâng cấp 13/11/2026: xem xét theo lô (C2), cấp lại (C3), chuyển ví (P4.2), tự khoá DID (P4.1) ===");
-// Chế độ offline đi được HẾT luồng (không xác minh giao dịch), nên ở đây ghi thật
-// rồi so cả GIÁ TRỊ ở những chỗ quyết định, không chỉ mã trạng thái. Mỗi bên một
-// bộ actor và văn bằng riêng — hai backend dùng chung CSDL (bài học #7).
-const canon = (v) => v === null || typeof v !== "object" ? JSON.stringify(v)
-  : Array.isArray(v) ? "[" + v.map(canon).join(",") + "]"
-    : "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
+console.log("\n=== L. Goi v2 (25/11/2026): cap lo Merkle, kiem kho, cap lai, doi trang thai don/lo, /free, /status, effective, xem xet theo lo, chuyen vi, tu khoa DID ===");
+// Che do offline di duoc HET luong (khong xac minh giao dich), nen o day ghi that roi so ca GIA TRI o nhung
+// cho quyet dinh, khong chi ma trang thai. Moi ben mot bo actor va van bang rieng -- hai backend dung chung
+// CSDL (bai hoc #7); chi so trang thai la cua tung issuer nen hai issuer khac nhau khong dung nhau.
+const canon = canonical;
 const sha3hex = (str) => hex(sha3_256(new TextEncoder().encode(str)));
-let chainSeq = 900000 + Math.floor(Math.random() * 1e6) * 10;
-// P3: nội dung chỉ nằm trong phong bì mã hoá; phong bì ghim qua ĐÚNG backend và mang
-// ĐÚNG issuer sẽ gọi (pin = [base, issuer, khoá token]) — máy chủ kiểm điều đó trước.
-async function vcBody(holderActor, vcType, extra, [base, issuerActor, tok]) {
-  const vcId = `urn:uuid:${crypto.randomUUID()}`;
-  const vcJson = { id: vcId, credentialSubject: { id: holderActor.did, "vnu:degreeName": "Cu nhan doi chieu" }, ...extra };
-  const pin = await call(base, "POST", "/ipfs/pin",
-    { json: envelopeFor(sha3hex(vcId), holderActor.address, issuerActor.address), name: "vc" }, issuerActor[tok]);
-  return {
-    vcId, onChainVcId: chainSeq++, holderDid: holderActor.did, holderAddress: holderActor.address,
-    vcType, ipfsCid: pin.data?.data?.cid, vcIdHash: sha3hex(vcId), contentHash: sha3hex(canon(vcJson)),
-    proofValue: "0x" + "c".repeat(128), issuedAt: new Date().toISOString(), expiresAt: null, txHash: fakeTx,
-  };
-}
 const valueCheck = (name, ok, detail) => {
   rows.push({ name, ok });
   console.log(`  ${ok ? "KHỚP" : "LỆCH"}  ${name}  → ${detail}`);
@@ -567,98 +572,475 @@ async function both(name, method, pTS, bTS, tTS, pGO, bGO, tGO) {
   compare(name, a, b);
   return [a, b];
 }
+// /status tra THANG tai lieu (khong boc phong bi): boc lai de compare() so hinh dang cua chinh tai lieu.
+const wrapDoc = (r) => ({ status: r.status, data: { data: r.data } });
+// Bit i cua danh sach da giai nen: byte i/8, mat na 0x80 >> (i%8).
+const bitsOf = (doc) => {
+  const enc = doc?.credentialSubject?.encodedList;
+  if (typeof enc !== "string" || enc[0] !== "u") return null;
+  return gunzipSync(Buffer.from(enc.slice(1), "base64url"));
+};
+const bitAt = (bits, i) => bits !== null && (bits[i >> 3] & (0x80 >> (i & 7))) !== 0;
 
 if (!live) {
-  // Mỗi bên: một issuer, hai holder (ví cũ, ví mới), một admin dùng chung.
+  const enc = encodeURIComponent;
+  // Moi ben: mot issuer, hai holder (vi cu, vi moi). Lo 4 van bang dau tien cho holder cu.
   const side = async (tag) => {
+    const base = tag === "TS" ? TS : GO, tok = tag === "TS" ? "tokenTS" : "tokenGO";
     const iss = await withDid(await makeActor("issuer", `Issuer L ${tag}`));
     const h1 = await withDid(await makeActor("holder", `Holder cu L ${tag}`));
     const h2 = await withDid(await makeActor("holder", `Holder moi L ${tag}`));
-    const tok = tag === "TS" ? "tokenTS" : "tokenGO";
-    const base = tag === "TS" ? TS : GO;
-    const vcs = [];
-    for (let i = 0; i < 4; i++) {
-      const b = await vcBody(h1, 1, {}, [base, iss, tok]);
-      const r = await call(base, "POST", "/issuer/credentials", b, iss[tok]);
-      if (r.status !== 201) throw new Error(`cấp VC ${tag} lỗi ${r.status}: ${JSON.stringify(r.data)}`);
-      vcs.push(b);
-    }
-    return { iss, h1, h2, vcs, tok };
+    const call_ = (m, p, b, t) => call(base, m, p, b, t);
+    const who = { ...iss, token: iss[tok] };
+    const freeR = await call_("GET", "/issuer/status-list/free?count=4", null, who.token);
+    const idx = freeR.data?.data?.indices;
+    const b = buildBatch(base, who, h1, idx, { fields: { "vnu:degreeName": "Cu nhan doi chieu" } });
+    return { tag, base, tok, iss, h1, h2, who, b, call_, freeR };
   };
   const T = await side("TS");
   const G = await side("GO");
   const A = modAdmin;
-  const enc = encodeURIComponent;
 
-  // --- C2: danh sách VC của một issuer + lô ---
-  await both("GET /admin/issuers/{addr}/credentials — admin",
+  // --- /free ---
+  compare("GET /issuer/status-list/free?count=4", T.freeR, G.freeR);
+  await both("GET /issuer/status-list/free?count=0 → 400", "GET", "/issuer/status-list/free?count=0", null, T.iss.tokenTS,
+    "/issuer/status-list/free?count=0", null, G.iss.tokenGO);
+  await both("GET /issuer/status-list/free?count=257 → 400", "GET", "/issuer/status-list/free?count=257", null, T.iss.tokenTS,
+    "/issuer/status-list/free?count=257", null, G.iss.tokenGO);
+  await both("GET /issuer/status-list/free?count=0x10 → 400 (không coerce)", "GET", "/issuer/status-list/free?count=0x10", null, T.iss.tokenTS,
+    "/issuer/status-list/free?count=0x10", null, G.iss.tokenGO);
+  await both("GET /issuer/status-list/free?thua=1 → 400", "GET", "/issuer/status-list/free?thua=1", null, T.iss.tokenTS,
+    "/issuer/status-list/free?thua=1", null, G.iss.tokenGO);
+  await both("GET /issuer/status-list/free — vai trò holder → 403", "GET", "/issuer/status-list/free", null, holder.tokenTS,
+    "/issuer/status-list/free", null, holder.tokenGO);
+
+  // --- Kiem kho (H-1) cap lo: hop le → 200, hong → cung ma, KHONG ghi gi ---
+  const bodyOf = (S, mut) => batchBody(S.b, undefined, mut);
+  const noTx = (S, mut) => { const x = bodyOf(S, mut); delete x.txHash; return x; };
+  const [ck1] = await both("POST /issuer/credentials/check — lô hợp lệ → 200", "POST", "/issuer/credentials/check", noTx(T), T.iss.tokenTS,
+    "/issuer/credentials/check", noTx(G), G.iss.tokenGO);
+  valueCheck("Kiểm khô lô hợp lệ trả {ok:true} ở cả hai", ck1.data?.data?.ok === true, JSON.stringify(ck1.data?.data));
+  // Dac ta doi o GD5 (DESIGN_HOLDER_CUSTODY E1): loi tung muc khong con la 400 ma gom thanh 200 {ok:false, problems}.
+  const [ckM1, ckM2] = await both("POST /issuer/credentials/check — bằng chứng Merkle sai → 200 {ok:false, problems} (E1)", "POST", "/issuer/credentials/check",
+    noTx(T, (x) => { x.items[0].merkleProof = [hex(new Uint8Array(32).fill(7))]; }), T.iss.tokenTS,
+    "/issuer/credentials/check", noTx(G, (x) => { x.items[0].merkleProof = [hex(new Uint8Array(32).fill(7))]; }), G.iss.tokenGO);
+  valueCheck("E1: Merkle sai -> status 200, ok:false, problems[0] {index:0, message Merkle} ở cả hai, cùng thông điệp (sau khi bỏ vcId/gốc riêng từng bên)",
+    [ckM1, ckM2].every((r) => r.status === 200 && r.data?.data?.ok === false && r.data.data.problems?.[0]?.index === 0 && /Merkle/.test(r.data.data.problems[0].message ?? ""))
+      && (ckM1.data?.data?.problems?.[0]?.message ?? "").replace(/\(.*?\)|0x[0-9a-f]{64}/g, "#") === (ckM2.data?.data?.problems?.[0]?.message ?? "").replace(/\(.*?\)|0x[0-9a-f]{64}/g, "#"),
+    `TS=${ckM1.status} ${JSON.stringify(ckM1.data?.data ?? ckM1.data)?.slice(0, 160)} | GO=${ckM2.status} ${JSON.stringify(ckM2.data?.data ?? ckM2.data)?.slice(0, 160)}`);
+  await both("POST /issuer/credentials/check — kèm txHash (trường lạ) → 400", "POST", "/issuer/credentials/check",
+    bodyOf(T), T.iss.tokenTS, "/issuer/credentials/check", bodyOf(G), G.iss.tokenGO);
+  await both("POST /issuer/credentials/check — vcType là chuỗi → 400 (không coerce)", "POST", "/issuer/credentials/check",
+    noTx(T, (x) => { x.vcType = "1"; }), T.iss.tokenTS, "/issuer/credentials/check", noTx(G, (x) => { x.vcType = "1"; }), G.iss.tokenGO);
+  // Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D2): phép M-1 (DID người nhận khớp ví) bỏ khỏi máy chủ; thay bằng kiểm cấu trúc.
+  await both("POST /issuer/credentials/check — thân cũ còn holderDid (trường lạ) → 400", "POST", "/issuer/credentials/check",
+    noTx(T, (x) => { x.items[0].holderDid = T.h2.did; }), T.iss.tokenTS,
+    "/issuer/credentials/check", noTx(G, (x) => { x.items[0].holderDid = G.h2.did; }), G.iss.tokenGO);
+  await both("POST /issuer/credentials/check — thân cũ còn holderAddress (trường lạ) → 400", "POST", "/issuer/credentials/check",
+    noTx(T, (x) => { x.items[0].holderAddress = T.h2.address; }), T.iss.tokenTS,
+    "/issuer/credentials/check", noTx(G, (x) => { x.items[0].holderAddress = G.h2.address; }), G.iss.tokenGO);
+  await both("POST /issuer/credentials/check — thiếu inboxTag → 400", "POST", "/issuer/credentials/check",
+    noTx(T, (x) => { delete x.items[0].inboxTag; }), T.iss.tokenTS,
+    "/issuer/credentials/check", noTx(G, (x) => { delete x.items[0].inboxTag; }), G.iss.tokenGO);
+  await both("POST /issuer/credentials/check — thiếu ackHash → 400", "POST", "/issuer/credentials/check",
+    noTx(T, (x) => { delete x.items[0].ackHash; }), T.iss.tokenTS,
+    "/issuer/credentials/check", noTx(G, (x) => { delete x.items[0].ackHash; }), G.iss.tokenGO);
+  const [e1tagT, e1tagG] = await both("POST /issuer/credentials/check — inboxTag khác kid mục holder → 200 {ok:false} (E1: lỗi phong bì gom vào problems)", "POST", "/issuer/credentials/check",
+    noTx(T, (x) => { x.items[0].inboxTag = x.items[1].inboxTag; }), T.iss.tokenTS,
+    "/issuer/credentials/check", noTx(G, (x) => { x.items[0].inboxTag = x.items[1].inboxTag; }), G.iss.tokenGO);
+  valueCheck("E1: inboxTag khác kid mục holder -> status 200, ok:false, problems có mục index 0 ở cả hai (không còn 400)",
+    [e1tagT, e1tagG].every((r) => r.status === 200 && r.data?.data?.ok === false && r.data.data.problems?.some((p) => p.index === 0)),
+    `TS=${e1tagT.status} ${JSON.stringify(e1tagT.data?.data ?? e1tagT.data)?.slice(0, 120)} | GO=${e1tagG.status}`);
+  // GIU 400 (E1 chi gom loi MUC, con loi HINH DANG than van 400): inboxTag la dia chi vi sai dinh dang `0x + 32 hex` ngay o schema.
+  await both("POST /issuer/credentials/check — kid mục holder là địa chỉ ví (kiểu cũ) → 400 (sai hình dạng inboxTag, không gom vào problems)", "POST", "/issuer/credentials/check",
+    noTx(T, (x) => { x.items[0].envelope.recipients[0].kid = T.h1.address; x.items[0].inboxTag = T.h1.address; }), T.iss.tokenTS,
+    "/issuer/credentials/check", noTx(G, (x) => { x.items[0].envelope.recipients[0].kid = G.h1.address; x.items[0].inboxTag = G.h1.address; }), G.iss.tokenGO);
+  await both("POST /issuer/credentials/check — vai trò holder → 403", "POST", "/issuer/credentials/check", noTx(T), holder.tokenTS,
+    "/issuer/credentials/check", noTx(G), holder.tokenGO);
+  // GĐ4: "ví holder rỗng" kiểm qua hộp thư công khai — thẻ của lô vừa kiểm khô chưa được ghi.
+  const afterCheckT = await call(TS, "GET", `/inbox/${T.b.seals[0].inboxTag}`), afterCheckG = await call(GO, "GET", `/inbox/${G.b.seals[0].inboxTag}`);
+  valueCheck("Kiểm khô không ghi gì: hộp thư chưa có phong bì của lô (404 ở cả hai)", afterCheckT.status === 404 && afterCheckG.status === 404, `TS ${afterCheckT.status} GO ${afterCheckG.status}`);
+
+  // --- Cap lo that ---
+  for (const [name, mk] of [
+    ["kèm trường lạ trong item → 400", (S) => bodyOf(S, (x) => { x.items[0].ipfsCid = "bafkrei" + "a".repeat(52); })],
+    ["chỉ số không tăng (trùng) → 400", (S) => bodyOf(S, (x) => { x.items[1].statusIndex = x.items[0].statusIndex; })],
+    ["lá không thuộc cây → 400", (S) => bodyOf(S, (x) => { x.items[2].contentHash = hex(new Uint8Array(32).fill(9)); })],
+    ["thiếu phong bì → 400", (S) => bodyOf(S, (x) => { delete x.items[0].envelope; })],
+  ]) {
+    await both(`POST /issuer/credentials — ${name}`, "POST", "/issuer/credentials", mk(T), T.iss.tokenTS,
+      "/issuer/credentials", mk(G), G.iss.tokenGO);
+  }
+  const [isT, isG] = await both("POST /issuer/credentials — cấp lô 4 văn bằng → 201", "POST", "/issuer/credentials", bodyOf(T), T.iss.tokenTS,
+    "/issuer/credentials", bodyOf(G), G.iss.tokenGO);
+  valueCheck("Cấp lô: root + count + vcIds đúng thứ tự ở cả hai",
+    [[T, isT], [G, isG]].every(([S, r]) => r.data?.data?.root === S.b.root && r.data?.data?.count === 4 && JSON.stringify(r.data?.data?.vcIds) === JSON.stringify(S.b.vcIds)),
+    `TS=${isT.data?.data?.count} GO=${isG.data?.data?.count}`);
+  await both("POST /issuer/credentials — cấp lại đúng lô đã cấp → 409", "POST", "/issuer/credentials", bodyOf(T), T.iss.tokenTS,
+    "/issuer/credentials", bodyOf(G), G.iss.tokenGO);
+
+  // --- Doc: phong bi, danh sach, effective ---
+  const vcT = T.b.vcIds, vcG = G.b.vcIds;
+  // Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D3): tuyến holder đọc phong bì theo tài khoản bỏ; hộp thư công khai theo thẻ.
+  const [ibT, ibG] = await both("GET /inbox/{tag} — thẻ đúng (không đăng nhập)", "GET", `/inbox/${T.b.seals[0].inboxTag}`, null, null,
+    `/inbox/${G.b.seals[0].inboxTag}`, null, null);
+  valueCheck("/inbox/{tag}: envelope + meta đúng vcId/issuer/gốc Merkle, không có holder ở cả hai",
+    [[ibT, T], [ibG, G]].every(([r, S]) => r.data?.data?.meta?.vcId === S.b.vcIds[0] && r.data.data.meta.issuerAddress === S.iss.address
+      && r.data.data.meta.merkleRoot === S.b.root && r.data.data.envelope?.recipients?.find((x) => x.role === "holder")?.kid === S.b.seals[0].inboxTag
+      && !JSON.stringify(r.data).includes(S.h1.address) && !JSON.stringify(r.data).includes(S.h1.did)),
+    `TS=${JSON.stringify(ibT.data?.data?.meta)?.slice(0, 80)}`);
+  await both("GET /inbox/{tag} — thẻ không tồn tại → 404", "GET", `/inbox/0x${"0".repeat(32)}`, null, null, `/inbox/0x${"0".repeat(32)}`, null, null);
+  await both("GET /inbox/{tag} — thẻ sai định dạng (địa chỉ ví) → 400", "GET", `/inbox/${T.h1.address}`, null, null, `/inbox/${G.h1.address}`, null, null);
+  // scan: duyệt hết các trang (CSDL kiểm thử dùng chung, có thể > 500 hàng), lọc theo thẻ của mình.
+  const scanAll = async (base) => {
+    let after = 0; const out = [];
+    for (let i = 0; i < 200; i++) {
+      const r = await call(base, "GET", `/inbox/scan?after=${after}&limit=500`);
+      if (r.status !== 200) return { status: r.status, items: out, first: r };
+      const items = r.data?.data?.items ?? []; out.push(...items);
+      if (items.length === 0 || r.data?.data?.next == null) break;
+      after = r.data.data.next;
+    }
+    return { status: 200, items: out };
+  };
+  const [scT, scG] = [await scanAll(TS), await scanAll(GO)];
+  const mineOf = (sc, S) => sc.items.filter((x) => S.b.seals.some((z) => z.inboxTag === x.tag));
+  valueCheck("/inbox/scan (duyệt trang): thấy đủ 4 thẻ của lô, mỗi mục đúng khoá {seq, epk, tag}, seq tăng dần, ở cả hai",
+    [[scT, T], [scG, G]].every(([sc, S]) => mineOf(sc, S).length === 4
+      && mineOf(sc, S).every((x) => Object.keys(x).sort().join() === "epk,seq,tag")
+      && sc.items.every((x, i) => i === 0 || x.seq > sc.items[i - 1].seq)),
+    `TS=${mineOf(scT, T).length}/${scT.items.length} GO=${mineOf(scG, G).length}/${scG.items.length}`);
+  compare("GET /inbox/scan?after=0&limit=1 — hình dạng", await call(TS, "GET", "/inbox/scan?after=0&limit=1"), await call(GO, "GET", "/inbox/scan?after=0&limit=1"));
+  compare("GET /inbox/scan?after=abc → 400", await call(TS, "GET", "/inbox/scan?after=abc"), await call(GO, "GET", "/inbox/scan?after=abc"));
+  compare("GET /inbox/scan?limit=501 → 400", await call(TS, "GET", "/inbox/scan?limit=501"), await call(GO, "GET", "/inbox/scan?limit=501"));
+  // ack: sai bí mật 403, đúng 200 (gọi lại được), thẻ lạ 404, thân hỏng 400.
+  const ackBoth = async (name, tagT, tagG, bT, bG) => (await both(name, "POST", `/inbox/${tagT}/ack`, bT, null, `/inbox/${tagG}/ack`, bG, null));
+  const [a403T, a403G] = await ackBoth("POST /inbox/{tag}/ack — sai bí mật → 403", T.b.seals[1].inboxTag, G.b.seals[1].inboxTag,
+    { ackSecret: hex(new Uint8Array(32).fill(5)), keep: false }, { ackSecret: hex(new Uint8Array(32).fill(5)), keep: false });
+  valueCheck("ack sai bí mật: 403 + thông điệp 'Bí mật xác nhận không đúng' ở cả hai", [a403T, a403G].every((r) => r.status === 403 && /Bí mật xác nhận không đúng/.test(JSON.stringify(r.data))),
+    `TS=${JSON.stringify(a403T.data)?.slice(0, 80)} GO=${JSON.stringify(a403G.data)?.slice(0, 80)}`);
+  await ackBoth("POST /inbox/{tag}/ack — đúng bí mật → 200", T.b.seals[1].inboxTag, G.b.seals[1].inboxTag,
+    { ackSecret: T.b.seals[1].ackSecret, keep: false }, { ackSecret: G.b.seals[1].ackSecret, keep: false });
+  await ackBoth("POST /inbox/{tag}/ack — gọi lại (idempotent), keep=true → 200", T.b.seals[1].inboxTag, G.b.seals[1].inboxTag,
+    { ackSecret: T.b.seals[1].ackSecret, keep: true }, { ackSecret: G.b.seals[1].ackSecret, keep: true });
+  await ackBoth("POST /inbox/{tag}/ack — thẻ không tồn tại → 404", `0x${"0".repeat(32)}`, `0x${"0".repeat(32)}`,
+    { ackSecret: hex(new Uint8Array(32).fill(5)), keep: false }, { ackSecret: hex(new Uint8Array(32).fill(5)), keep: false });
+  await ackBoth("POST /inbox/{tag}/ack — ackSecret sai định dạng → 400", T.b.seals[1].inboxTag, G.b.seals[1].inboxTag,
+    { ackSecret: "khong-phai-hex", keep: false }, { ackSecret: "khong-phai-hex", keep: false });
+  await ackBoth("POST /inbox/{tag}/ack — kèm trường lạ → 400", T.b.seals[1].inboxTag, G.b.seals[1].inboxTag,
+    { ackSecret: T.b.seals[1].ackSecret, keep: false, thua: 1 }, { ackSecret: G.b.seals[1].ackSecret, keep: false, thua: 1 });
+  await both("GET /issuer/credentials/{vcId}/envelope — issuer đúng", "GET", `/issuer/credentials/${enc(vcT[0])}/envelope`, null, T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[0])}/envelope`, null, G.iss.tokenGO);
+  await both("GET /issuer/credentials/{vcId}/envelope — issuer khác → 404", "GET", `/issuer/credentials/${enc(vcT[0])}/envelope`, null, G.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[0])}/envelope`, null, T.iss.tokenGO);
+  const [lT, lG] = await both("GET /issuer/credentials (kèm effective)", "GET", "/issuer/credentials", null, T.iss.tokenTS,
+    "/issuer/credentials", null, G.iss.tokenGO);
+  const effOf = (r) => JSON.stringify((r.data?.data ?? []).map((x) => [x.status, x.effective?.status, x.effective?.source, x.effective?.drift]));
+  const effT = effOf(lT), effG = effOf(lG);
+  valueCheck("effective: 4 văn bằng active/db-index/không lệch, cùng giá trị ở cả hai", effT === effG && (lT.data?.data ?? []).length === 4 &&
+    lT.data.data.every((x) => x.effective?.status === "active" && x.effective?.drift === false), `TS=${effT.slice(0, 90)}`);
+  await both("GET /issuer/credentials/{vcId}", "GET", `/issuer/credentials/${enc(vcT[1])}`, null, T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[1])}`, null, G.iss.tokenGO);
+
+  // --- Doi trang thai DON (status_list::revoke/suspend/reinstate) ---
+  const reason = (extra = {}) => ({ reason: "Doi chieu trang thai", txHash: fakeTx, ...extra });
+  await both("POST /issuer/credentials/{vcId}/suspend → 200", "POST", `/issuer/credentials/${enc(vcT[1])}/suspend`, reason(), T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[1])}/suspend`, reason(), G.iss.tokenGO);
+  await both("POST /issuer/credentials/{vcId}/suspend — đã ngưng → 409", "POST", `/issuer/credentials/${enc(vcT[1])}/suspend`, reason(), T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[1])}/suspend`, reason(), G.iss.tokenGO);
+  await both("POST /issuer/credentials/{vcId}/suspend — lý do > 64 byte → 400", "POST", `/issuer/credentials/${enc(vcT[2])}/suspend`, reason({ reason: "x".repeat(65) }), T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[2])}/suspend`, reason({ reason: "x".repeat(65) }), G.iss.tokenGO);
+  await both("POST /admin/credentials/{vcId}/reinstate — admin → 200", "POST", `/admin/credentials/${enc(vcT[1])}/reinstate`, reason(), A.tokenTS,
+    `/admin/credentials/${enc(vcG[1])}/reinstate`, reason(), A.tokenGO);
+  await both("POST /admin/credentials/{vcId}/reinstate — chưa ngưng → 409", "POST", `/admin/credentials/${enc(vcT[1])}/reinstate`, reason(), A.tokenTS,
+    `/admin/credentials/${enc(vcG[1])}/reinstate`, reason(), A.tokenGO);
+  await both("POST /issuer/credentials/{vcId}/revoke — VC[3] → 200", "POST", `/issuer/credentials/${enc(vcT[3])}/revoke`, reason(), T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[3])}/revoke`, reason(), G.iss.tokenGO);
+  await both("POST /issuer/credentials/{vcId}/revoke — đã thu hồi → 409", "POST", `/issuer/credentials/${enc(vcT[3])}/revoke`, reason(), T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[3])}/revoke`, reason(), G.iss.tokenGO);
+
+  // --- Xem xet theo LO (C2) ---
+  const batch = (S, ids, extra = {}) => ({ action: "revoke", vcIds: ids, reason: "Xem xet sau thu hoi", txHash: fakeTx, ...extra });
+  await both("GET /admin/issuers/{addr}/credentials — admin (kèm effective)",
     "GET", `/admin/issuers/${T.iss.address}/credentials`, null, A.tokenTS,
     `/admin/issuers/${G.iss.address}/credentials`, null, A.tokenGO);
   await both("GET /admin/issuers/{addr}/credentials — vai trò holder → 403",
     "GET", `/admin/issuers/${T.iss.address}/credentials`, null, holder.tokenTS,
     `/admin/issuers/${G.iss.address}/credentials`, null, holder.tokenGO);
-  const batch = (S, ids, extra = {}) => ({ action: "revoke", vcIds: ids, reason: "Xem xet sau thu hoi", txHash: fakeTx, ...extra });
   for (const [name, mk] of [
     ["lô rỗng → 400", (S) => batch(S, [])],
-    ["mã trùng → 400", (S) => batch(S, [S.vcs[0].vcId, S.vcs[0].vcId])],
-    ["action lạ → 400", (S) => batch(S, [S.vcs[0].vcId], { action: "xoa" })],
-    ["kèm trường lạ → 400", (S) => batch(S, [S.vcs[0].vcId], { thua: 1 })],
-    ["mã không tồn tại → 404", (S) => batch(S, [S.vcs[0].vcId, "urn:uuid:khong-ton-tai-l"])],
+    ["mã trùng → 400", (S) => batch(S, [S.b.vcIds[0], S.b.vcIds[0]])],
+    ["action lạ → 400", (S) => batch(S, [S.b.vcIds[0]], { action: "xoa" })],
+    ["kèm trường lạ → 400", (S) => batch(S, [S.b.vcIds[0]], { thua: 1 })],
+    ["lý do > 64 byte → 400", (S) => batch(S, [S.b.vcIds[0]], { reason: "x".repeat(65) })],
+    ["mã không tồn tại → 404", (S) => batch(S, [S.b.vcIds[0], "urn:uuid:khong-ton-tai-l"])],
   ]) {
     await both(`POST /admin/credentials/batch — ${name}`, "POST",
       "/admin/credentials/batch", mk(T), A.tokenTS, "/admin/credentials/batch", mk(G), A.tokenGO);
   }
-  // VC[3] bị issuer tự thu hồi trước → lô phải BỎ QUA nó, đổi VC[2].
-  for (const S of [T, G]) {
-    const base = S === T ? TS : GO;
-    await call(base, "POST", `/issuer/credentials/${enc(S.vcs[3].vcId)}/revoke`, { reason: "Tu thu hoi", txHash: fakeTx }, S.iss[S.tok]);
-  }
+  // VC[3] da bi issuer thu hoi truoc → lo phai BO QUA no, doi VC[2].
   const [bT, bG] = await both("POST /admin/credentials/batch — thu hồi 2 mục, 1 mục đã thu hồi", "POST",
-    "/admin/credentials/batch", batch(T, [T.vcs[2].vcId, T.vcs[3].vcId]), A.tokenTS,
-    "/admin/credentials/batch", batch(G, [G.vcs[2].vcId, G.vcs[3].vcId]), A.tokenGO);
+    "/admin/credentials/batch", batch(T, [T.b.vcIds[2], T.b.vcIds[3]]), A.tokenTS,
+    "/admin/credentials/batch", batch(G, [G.b.vcIds[2], G.b.vcIds[3]]), A.tokenGO);
   const cnt = (r) => `${r.data?.data?.changed?.length}/${r.data?.data?.skipped?.length}/${r.data?.data?.stale?.length}`;
   valueCheck("Lô: đổi 1, bỏ qua 1, cũ 0 ở cả hai", cnt(bT) === "1/1/0" && cnt(bG) === "1/1/0", `TS=${cnt(bT)} GO=${cnt(bG)}`);
   await both("POST /admin/credentials/batch — vai trò issuer → 403", "POST",
-    "/admin/credentials/batch", batch(T, [T.vcs[1].vcId]), T.iss.tokenTS,
-    "/admin/credentials/batch", batch(G, [G.vcs[1].vcId]), G.iss.tokenGO);
-  // Issuer cha: offline không biết quan hệ uỷ quyền → từ chối thẳng, không đoán.
+    "/admin/credentials/batch", batch(T, [T.b.vcIds[0]]), T.iss.tokenTS,
+    "/admin/credentials/batch", batch(G, [G.b.vcIds[0]]), G.iss.tokenGO);
   await both("POST /issuer/review/batch — offline không có quan hệ uỷ quyền → 403", "POST",
-    "/issuer/review/batch", batch(T, [T.vcs[1].vcId]), T.iss.tokenTS,
-    "/issuer/review/batch", batch(G, [G.vcs[1].vcId]), G.iss.tokenGO);
+    "/issuer/review/batch", batch(T, [T.b.vcIds[0]]), T.iss.tokenTS,
+    "/issuer/review/batch", batch(G, [G.b.vcIds[0]]), G.iss.tokenGO);
   await both("GET /issuer/review/{addr}/credentials — offline → 403", "GET",
     `/issuer/review/${T.iss.address}/credentials`, null, T.iss.tokenTS,
     `/issuer/review/${G.iss.address}/credentials`, null, G.iss.tokenGO);
 
-  // --- C3: cấp lại ---
-  const re = (S, holderActor, vcType = 1, by = S.iss) =>
-    vcBody(holderActor, vcType, { "vnu:replaces": S.vcs[0].vcId }, [S === T ? TS : GO, by, S === T ? "tokenTS" : "tokenGO"]);
-  const reT = await re(T, T.h1), reG = await re(G, G.h1);
+  // --- Vong 51 (P-2): thu hoi CA LO (admin_revoke_root) + truong `batch` cua GET /admin/credentials/{vcId} ---
+  // Moi ben dung lo cua rieng minh (bai hoc 7). Offline: bo qua xac minh giao dich, batch.revoked luon false.
+  const bTS = await call(TS, "GET", `/admin/credentials/${enc(T.b.vcIds[0])}`, null, A.tokenTS);
+  const bGO = await call(GO, "GET", `/admin/credentials/${enc(G.b.vcIds[0])}`, null, A.tokenGO);
+  compare("GET /admin/credentials/{vcId} — có trường batch {root,count,revoked,revokedAt}", bTS, bGO);
+  valueCheck("batch: root = gốc của lô, count = 4, revoked=false, revokedAt=null ở cả hai",
+    [[bTS, T], [bGO, G]].every(([r, S]) => r.data?.data?.batch?.root === S.b.root && r.data.data.batch.count === 4
+      && r.data.data.batch.revoked === false && r.data.data.batch.revokedAt === null),
+    `TS=${JSON.stringify(bTS.data?.data?.batch)} GO=${JSON.stringify(bGO.data?.data?.batch)}`);
+  const rr = (S, over = {}) => ({ reason: "Gian lan lo", txHash: fakeTx, ...over });
+  for (const [name, root, mk, tokOf] of [
+    ["gốc sai định dạng → 400", () => "0x1234", (S) => rr(S), (S) => A],
+    ["gốc không có trong CSDL → 404", () => hex(new Uint8Array(32).fill(9)), (S) => rr(S), (S) => A],
+    ["kèm trường lạ → 400", (S) => S.b.root, (S) => rr(S, { thua: 1 }), (S) => A],
+    ["lý do > 64 byte → 400", (S) => S.b.root, (S) => rr(S, { reason: "x".repeat(65) }), (S) => A],
+    ["lý do 1 ký tự → 400", (S) => S.b.root, (S) => rr(S, { reason: "x" }), (S) => A],
+    ["thiếu txHash → 400", (S) => S.b.root, (S) => ({ reason: "Gian lan lo" }), (S) => A],
+    ["vai trò holder → 403", (S) => S.b.root, (S) => rr(S), (S) => holder],
+    ["issuer → 403", (S) => S.b.root, (S) => rr(S), (S) => S.iss],
+  ]) {
+    const tk = (S, R) => (S === T ? R.tokenTS : R.tokenGO);
+    await both(`POST /admin/batches/{root}/revoke — ${name}`, "POST",
+      `/admin/batches/${root(T)}/revoke`, mk(T), tk(T, tokOf(T)), `/admin/batches/${root(G)}/revoke`, mk(G), tk(G, tokOf(G)));
+  }
+  const [rvT, rvG] = await both("POST /admin/batches/{root}/revoke — admin, lô có thật (offline) → 200", "POST",
+    `/admin/batches/${T.b.root}/revoke`, rr(T), A.tokenTS, `/admin/batches/${G.b.root}/revoke`, rr(G), A.tokenGO);
+  valueCheck("thu hồi lô: {root, revoked:true, count:4} ở cả hai",
+    [[rvT, T], [rvG, G]].every(([r, S]) => r.data?.data?.root === S.b.root && r.data.data.revoked === true && r.data.data.count === 4),
+    `TS=${JSON.stringify(rvT.data?.data)} GO=${JSON.stringify(rvG.data?.data)}`);
+
+  // --- GET /status/{issuer}/{purpose}: so SAU GIAI NEN ---
+  // Luc nay: VC[2], VC[3] thu hoi; VC[0], VC[1] con hoat dong; khong VC nao dang ngung.
+  for (const purpose of ["revocation", "suspension"]) {
+    const [sT, sG] = [await call(TS, "GET", `/status/${T.iss.address}/${purpose}`), await call(GO, "GET", `/status/${G.iss.address}/${purpose}`)];
+    compare(`GET /status/{issuer}/${purpose} — hình dạng tài liệu`, wrapDoc(sT), wrapDoc(sG));
+    const bt = bitsOf(sT.data), bg = bitsOf(sG.data);
+    const want = (S) => (purpose === "revocation" ? [false, false, true, true] : [false, false, false, false]).map((v, i) => [S.b.indices[i], v]);
+    const okBits = bt?.length === 16384 && bg?.length === 16384
+      && want(T).every(([i, v]) => bitAt(bt, i) === v) && want(G).every(([i, v]) => bitAt(bg, i) === v)
+      && [...bt].reduce((n, x) => n + x.toString(2).replace(/0/g, "").length, 0) === (purpose === "revocation" ? 2 : 0)
+      && [...bg].reduce((n, x) => n + x.toString(2).replace(/0/g, "").length, 0) === (purpose === "revocation" ? 2 : 0);
+    valueCheck(`/status ${purpose}: giải nén 16384 byte, đúng bit của từng văn bằng ở cả hai`, okBits, `TS len=${bt?.length} GO len=${bg?.length}`);
+    valueCheck(`/status ${purpose}: issuer của tài liệu đúng DID, vnu:chainAnchor.source = db-index ở cả hai`,
+      sT.data?.issuer === T.iss.did && sG.data?.issuer === G.iss.did
+      && sT.data?.["vnu:chainAnchor"]?.source === "db-index" && sG.data?.["vnu:chainAnchor"]?.source === "db-index",
+      `TS=${sT.data?.["vnu:chainAnchor"]?.source} GO=${sG.data?.["vnu:chainAnchor"]?.source}`);
+  }
+  compare("GET /status/{issuer}/foo → 400", wrapDoc(await call(TS, "GET", `/status/${T.iss.address}/foo`)), wrapDoc(await call(GO, "GET", `/status/${T.iss.address}/foo`)));
+  compare("GET /status/khong-phai-dia-chi/revocation → 400", wrapDoc(await call(TS, "GET", "/status/khong-phai/revocation")), wrapDoc(await call(GO, "GET", "/status/khong-phai/revocation")));
+  compare("GET /status/{issuer chưa cấp gì}/revocation", wrapDoc(await call(TS, "GET", `/status/${"0x" + "5".repeat(64)}/revocation`)), wrapDoc(await call(GO, "GET", `/status/${"0x" + "5".repeat(64)}/revocation`)));
+
+  // --- Chia se + xac minh 7 buoc tren lo moi ---
+  const share = async (S) => {
+    const doc = S.b.docs[0];
+    const vp = plainVp(S.h1.did, [doc]);
+    // GD3 (C4): than chia se mang `blob`, khong con ghim IPFS.
+    const pres = await S.call_("POST", "/holder/presentations", {
+      vpId: `urn:uuid:${crypto.randomUUID()}`, blob: fakeShareBlob(),
+      vpHash: sha3v(vp), proofValue: S.h1.sign(canon(vp)),
+    }, S.h1[S.tok]);
+    return { vp, pres, token: pres.data?.data?.share?.token };
+  };
+  const shT = await share(T), shG = await share(G);
+  compare("POST /holder/presentations — VC còn hiệu lực → 201", shT.pres, shG.pres);
+  const [vT, vG] = await both("POST /verify/share/{token} — 7 bước", "POST", `/verify/share/${shT.token}`, { vp: shT.vp }, null,
+    `/verify/share/${shG.token}`, { vp: shG.vp }, null);
+  const passVec = (r) => JSON.stringify((r.data?.data?.checks ?? []).map((c) => [c.name, c.passed, c.advisory]));
+  valueCheck("Xác minh: cùng 7 bước, cùng kết quả từng bước, overallValid=true ở cả hai",
+    passVec(vT) === passVec(vG) && vT.data?.data?.overallValid === true && vG.data?.data?.overallValid === true && vT.data.data.checks.length === 7,
+    `TS=${vT.data?.data?.overallValid}/${vT.data?.data?.checks?.length} GO=${vG.data?.data?.overallValid}/${vG.data?.data?.checks?.length}`);
+  const forge = (S, sh) => { const x = structuredClone(sh.vp); x.verifiableCredential[0].credentialSubject.degree = "Tien si"; return x; };
+  const [fT, fG] = await both("POST /verify/share/{token} — bản trình bày bị sửa", "POST", `/verify/share/${shT.token}`, { vp: forge(T, shT) }, null,
+    `/verify/share/${shG.token}`, { vp: forge(G, shG) }, null);
+  valueCheck("Bản bị sửa: cả hai báo KHÔNG hợp lệ, cùng các bước đỏ",
+    passVec(fT) === passVec(fG) && fT.data?.data?.overallValid === false && fG.data?.data?.overallValid === false,
+    `TS=${fT.data?.data?.overallValid} GO=${fG.data?.data?.overallValid}`);
+  // Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D4): máy chủ không còn biết VC nào của ai nên bỏ phép "VC đã thu hồi → 400" khi TẠO
+  // VP; thu hồi vẫn bị bắt ở bước 5 lúc XÁC MINH (kiểm bên dưới). Phép thay: bước 5b (người nhận ≠ holder của VP).
+  const revDoc = (S) => S.b.docs[3];
+  const vpRev = (S) => plainVp(S.h1.did, [revDoc(S)]);
+  const shRev = async (S) => (await S.call_("POST", "/holder/presentations", {
+    vpId: `urn:uuid:${crypto.randomUUID()}`, blob: fakeShareBlob(), vpHash: sha3v(vpRev(S)), proofValue: S.h1.sign(canon(vpRev(S))),
+  }, S.h1[S.tok]));
+  const [rvPT, rvPG] = [await shRev(T), await shRev(G)];
+  compare("POST /holder/presentations — VC đã thu hồi vẫn tạo được VP (201), không biết vcId", rvPT, rvPG);
+  const [rvT2, rvG2] = await both("POST /verify/share/{token} — VC đã thu hồi", "POST", `/verify/share/${rvPT.data?.data?.share?.token}`, { vp: vpRev(T) }, null,
+    `/verify/share/${rvPG.data?.data?.share?.token}`, { vp: vpRev(G) }, null);
+  valueCheck("Xác minh VC đã thu hồi: overallValid=false, cùng các bước đỏ ở cả hai",
+    passVec(rvT2) === passVec(rvG2) && rvT2.data?.data?.overallValid === false && rvG2.data?.data?.overallValid === false,
+    `TS=${rvT2.data?.data?.overallValid} GO=${rvG2.data?.data?.overallValid}`);
+  // 5b: VP của h2 chứa VC cấp cho h1 (credentialSubject.id = h1.did ≠ holder của VP = h2.did).
+  const vpMis = (S) => plainVp(S.h2.did, [S.b.docs[0]]);
+  const shMis = (S) => S.call_("POST", "/holder/presentations", {
+    vpId: `urn:uuid:${crypto.randomUUID()}`, blob: fakeShareBlob(), vpHash: sha3v(vpMis(S)), proofValue: S.h2.sign(canon(vpMis(S))),
+  }, S.h2[S.tok]);
+  const [mpT, mpG] = [await shMis(T), await shMis(G)];
+  compare("POST /holder/presentations — holder khác đem VC của người khác trình bày → 201 (máy chủ không biết)", mpT, mpG);
+  const [mvT0, mvG0] = await both("POST /verify/share/{token} — 5b: credentialSubject.id không khớp holder của VP", "POST",
+    `/verify/share/${mpT.data?.data?.share?.token}`, { vp: vpMis(T) }, null, `/verify/share/${mpG.data?.data?.share?.token}`, { vp: vpMis(G) }, null);
+  const s7 = (r) => (r.data?.data?.checks ?? []).find((c) => c.name === "Nội dung văn bằng khớp bản neo trên chuỗi");
+  valueCheck("5b: overallValid=false, bước 7 đỏ với thông điệp 'credentialSubject.id không khớp người nhận đã ghi' ở cả hai",
+    [mvT0, mvG0].every((r) => r.data?.data?.overallValid === false && s7(r)?.passed === false && /credentialSubject\.id không khớp người nhận đã ghi/.test(s7(r)?.detail ?? "")),
+    `TS=${s7(mvT0)?.detail} GO=${s7(mvG0)?.detail}`);
+
+  // 59.2: thong diep loi phai GIONG nhau (compare() chi so ma + hinh dang). Phong bi: exactKeys -> role -> kid theo role -> kid trung -> kich thuoc.
+  const sameMsg = (name, st, re, a, b) => valueCheck(name,
+    a.status === st && b.status === st && re.test(a.data?.error ?? "") && re.test(b.data?.error ?? "") && a.data?.error === b.data?.error,
+    `TS=${a.status} ${a.data?.error} | GO=${b.status} ${b.data?.error}`);
+  const chk = (S, mut) => S.call_("POST", "/issuer/credentials/check", noTx(S, mut), S.iss[S.tok]);
+  // Dac ta doi o GD5 (DESIGN_HOLDER_CUSTODY E1): /check khong con 400 cho loi phong bi ma tra 200 {ok:false, problems:[{index,vcId,message}]};
+  // message van la DUNG thong diep cua tuyen cap that (nen van phai giong het nhau o hai backend).
+  // Tien de cua ca nay: lo S.b DA DUOC CAP o buoc tren, nen kiem kho (gom MOI loi, dung E1) tra them cac loi "da duoc ghi nhan"
+  // (vcId / goc / chi so). Do khong phai loi phong bi nen loai ra truoc khi dem; ky vong that: dung MOT loi phong bi, o muc 0, dung thong diep.
+  const isDup = (m) => /đã được ghi nhận|đã được cấp cho một văn bằng khác/.test(m ?? "");
+  const envProbs = (r) => (r.data?.data?.problems ?? []).filter((p) => !isDup(p.message));
+  const sameProb = (name, re, a, b) => valueCheck(name,
+    [a, b].every((r) => r.status === 200 && r.data?.data?.ok === false && envProbs(r).length === 1
+      && envProbs(r)[0].index === 0 && re.test(envProbs(r)[0].message ?? "") && r.data.data.problems[0].message === envProbs(r)[0].message)
+      && envProbs(a)[0]?.message === envProbs(b)[0]?.message,
+    `TS=${a.status} ${JSON.stringify(a.data?.data ?? a.data)?.slice(0, 200)} | GO=${b.status} ${JSON.stringify(b.data?.data ?? b.data)?.slice(0, 200)}`);
+  sameProb("59.2/E1 phong bi: kid muc holder la dia chi -> cung 200 {ok:false} + problems[0].message 'kid phải là địa chỉ hoặc nhãn hộp thư'",
+    /^Phong bì không hợp lệ: kid phải là địa chỉ hoặc nhãn hộp thư$/,
+    await chk(T, (x) => { x.items[0].envelope.recipients[0].kid = T.h1.address; }),
+    await chk(G, (x) => { x.items[0].envelope.recipients[0].kid = G.h1.address; }));
+  sameProb("59.2/E1 phong bi: role sai -> cung 200 {ok:false} + problems[0].message 'role phải là holder hoặc issuer'",
+    /^Phong bì không hợp lệ: role phải là holder hoặc issuer$/,
+    await chk(T, (x) => { x.items[0].envelope.recipients[0].role = "verifier"; }),
+    await chk(G, (x) => { x.items[0].envelope.recipients[0].role = "verifier"; }));
+  // Dac ta doi 59.2 (tran 20 VC thay cho vcIds): VP khong co 1..20 van bang -> 400 + thong diep tran, o /verify/share/:token va /record.
+  const VP_MSG = "Bản trình bày phải có từ 1 đến 20 văn bằng";
+  const vpShape = (S, vcs) => ({ ...plainVp(S.h1.did, [S.b.docs[0]]), verifiableCredential: vcs });
+  const vpCases = [
+    ["0 văn bằng", (S) => []],
+    ["21 văn bằng", (S) => Array.from({ length: 21 }, () => S.b.docs[0])],
+    ["verifiableCredential không phải mảng", (S) => S.b.docs[0]],
+  ];
+  for (const [label, mk] of vpCases) {
+    for (const route of ["", "/record"]) {
+      const [a, b] = [
+        await call(TS, "POST", `/verify/share/${shT.token}${route}`, { vp: vpShape(T, mk(T)) }, route ? A.tokenTS : null),
+        await call(GO, "POST", `/verify/share/${shG.token}${route}`, { vp: vpShape(G, mk(G)) }, route ? A.tokenGO : null)];
+      compare(`59.2 POST /verify/share/{token}${route} — VP ${label} → 400`, a, b);
+      sameMsg(`59.2 POST /verify/share/{token}${route} — VP ${label}: cùng thông điệp trần`, 400,
+        new RegExp(`^${VP_MSG}$`), a, b);
+    }
+  }
+
+  { // khoi rieng: ten bien khong dung voi doan sau
+  // --- Chia se co han (GD3, DESIGN_HOLDER_CUSTODY C4): blob thay ipfsCid ---
+  const blobSent = fakeShareBlob();
+  const shBody = (S, extra = {}) => {
+    const doc = S.b.docs[0]; const vp = plainVp(S.h1.did, [doc]);
+    return { vpId: `urn:uuid:${crypto.randomUUID()}`, blob: blobSent,
+      vpHash: sha3v(vp), proofValue: S.h1.sign(canon(vp)), ...extra };
+  };
+  const mkSh = (S) => S.call_("POST", "/holder/presentations", shBody(S), S.h1[S.tok]);
+  const [cT, cG] = [await mkSh(T), await mkSh(G)];
+  compare("C4 POST /holder/presentations kèm blob → 201", cT, cG);
+  const [gT, gG] = [await T.call_("GET", `/verify/share/${cT.data?.data?.share?.token}`), await G.call_("GET", `/verify/share/${cG.data?.data?.share?.token}`)];
+  compare("C4 GET /verify/share/{token} → 200, trả blob", gT, gG);
+  valueCheck("C4 GET share trả ĐÚNG blob đã gửi và không còn ipfsCid ở cả hai",
+    canon(gT.data?.data?.blob) === canon(blobSent) && canon(gG.data?.data?.blob) === canon(blobSent)
+      && !("ipfsCid" in (gT.data?.data ?? {})) && !("ipfsCid" in (gG.data?.data ?? {})),
+    `TS=${gT.status} ${JSON.stringify(gT.data?.data?.blob)?.slice(0,50)} GO=${gG.status} ${JSON.stringify(gG.data?.data?.blob)?.slice(0,50)}`);
+  const c4oldT = await T.call_("POST", "/holder/presentations", shBody(T, { ipfsCid: "bafkrei" + "a".repeat(52) }), T.h1[T.tok]);
+  const c4oldG = await G.call_("POST", "/holder/presentations", shBody(G, { ipfsCid: "bafkrei" + "a".repeat(52) }), G.h1[G.tok]);
+  compare("C4 POST /holder/presentations kèm ipfsCid (trường lạ) → 400", c4oldT, c4oldG);
+  const dT = await T.call_("DELETE", `/holder/shares/${cT.data?.data?.share?.token}`, null, T.h1[T.tok]);
+  const dG = await G.call_("DELETE", `/holder/shares/${cG.data?.data?.share?.token}`, null, G.h1[G.tok]);
+  compare("C4 DELETE /holder/shares/{token} → 200", dT, dG);
+  compare("C4 GET /verify/share/{token} sau thu hồi → 410",
+    await T.call_("GET", `/verify/share/${cT.data?.data?.share?.token}`), await G.call_("GET", `/verify/share/${cG.data?.data?.share?.token}`));
+  }
+
+  // --- Cap lai (C3): 1 giao dich nguyen tu ---
+  const reBody = async (S, holderActor, { vcType = 1, by = S, txHash = fakeTx } = {}) => {
+    const who = { ...by.iss, token: by.iss[S.tok] }; // token cua `by` tren DUNG backend dang goi (S)
+    const idx = await freeIndices(S.call_, who, 1);
+    const b = buildBatch(S.base, who, holderActor, idx, { vcType, fields: { "vnu:replaces": S.b.vcIds[0] } });
+    return { body: { txHash, root: b.root, vcType, item: b.items[0] }, b };
+  };
+  const reCheck = (r) => { const x = structuredClone(r.body); delete x.txHash; return x; };
+  const rT = await reBody(T, T.h1), rG = await reBody(G, G.h1);
+  await both("POST /issuer/credentials/{vcId}/reissue/check — hợp lệ → 200", "POST",
+    `/issuer/credentials/${enc(vcT[0])}/reissue/check`, reCheck(rT), T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[0])}/reissue/check`, reCheck(rG), G.iss.tokenGO);
+  const r2T = await reBody(T, T.h1, { vcType: 2 }), r2G = await reBody(G, G.h1, { vcType: 2 });
   await both("POST /issuer/credentials/{vcId}/reissue — khác loại → 400", "POST",
-    `/issuer/credentials/${enc(T.vcs[0].vcId)}/reissue`, await re(T, T.h1, 2), T.iss.tokenTS,
-    `/issuer/credentials/${enc(G.vcs[0].vcId)}/reissue`, await re(G, G.h1, 2), G.iss.tokenGO);
-  await both("POST /issuer/credentials/{vcId}/reissue — sang ví mới khi ví cũ còn DID → 409", "POST",
-    `/issuer/credentials/${enc(T.vcs[0].vcId)}/reissue`, await re(T, T.h2), T.iss.tokenTS,
-    `/issuer/credentials/${enc(G.vcs[0].vcId)}/reissue`, await re(G, G.h2), G.iss.tokenGO);
+    `/issuer/credentials/${enc(vcT[0])}/reissue`, r2T.body, T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[0])}/reissue`, r2G.body, G.iss.tokenGO);
+  // Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D4): phép "cấp lại sang ví mới khi ví cũ còn DID → 409" đã BỎ khỏi máy chủ
+  // (máy chủ không còn biết ví cũ); chuyển sang trình duyệt issuer (hasActiveDid ví cũ), nên không còn phép đối chiếu ở đây.
+  // Than phai HOP LE cho chinh issuer sap goi (phong bi + chu ky cua ho), neu khong se bi chan 400 truoc buoc quyen.
+  const xT = await reBody(T, T.h1, { by: G }), xG = await reBody(G, G.h1, { by: T });
   await both("POST /issuer/credentials/{vcId}/reissue — issuer khác → 403", "POST",
-    `/issuer/credentials/${enc(T.vcs[0].vcId)}/reissue`, await re(T, T.h1, 1, G.iss), G.iss.tokenTS,
-    `/issuer/credentials/${enc(G.vcs[0].vcId)}/reissue`, await re(G, G.h1, 1, T.iss), T.iss.tokenGO);
+    `/issuer/credentials/${enc(vcT[0])}/reissue`, xT.body, G.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[0])}/reissue`, xG.body, T.iss.tokenGO);
+  const deadT = await reBody(T, T.h1), deadG = await reBody(G, G.h1);
   await both("POST /issuer/credentials/{vcId}/reissue — VC đã thu hồi → 409", "POST",
-    `/issuer/credentials/${enc(T.vcs[3].vcId)}/reissue`, await re(T, T.h1), T.iss.tokenTS,
-    `/issuer/credentials/${enc(G.vcs[3].vcId)}/reissue`, await re(G, G.h1), G.iss.tokenGO);
+    `/issuer/credentials/${enc(vcT[3])}/reissue`, deadT.body, T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[3])}/reissue`, deadG.body, G.iss.tokenGO);
+  await both("POST /issuer/credentials/{vcId}/reissue — kèm trường lạ → 400", "POST",
+    `/issuer/credentials/${enc(vcT[0])}/reissue`, { ...rT.body, thua: 1 }, T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[0])}/reissue`, { ...rG.body, thua: 1 }, G.iss.tokenGO);
   await both("POST /issuer/credentials/{vcId}/reissue — cùng holder → 201", "POST",
-    `/issuer/credentials/${enc(T.vcs[0].vcId)}/reissue`, reT, T.iss.tokenTS,
-    `/issuer/credentials/${enc(G.vcs[0].vcId)}/reissue`, reG, G.iss.tokenGO);
-  const oldT = (await call(TS, "GET", `/admin/credentials/${enc(T.vcs[0].vcId)}`, null, A.tokenTS)).data?.data;
-  const oldG = (await call(GO, "GET", `/admin/credentials/${enc(G.vcs[0].vcId)}`, null, A.tokenGO)).data?.data;
+    `/issuer/credentials/${enc(vcT[0])}/reissue`, rT.body, T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[0])}/reissue`, rG.body, G.iss.tokenGO);
+  const oldT = (await call(TS, "GET", `/admin/credentials/${enc(vcT[0])}`, null, A.tokenTS)).data?.data;
+  const oldG = (await call(GO, "GET", `/admin/credentials/${enc(vcG[0])}`, null, A.tokenGO)).data?.data;
   const st = (o, n) => `${o?.status}/${o?.status_reason}/${o?.replaced_by_vc_id === n}`;
   valueCheck("Cấp lại: VC cũ revoked/replaced/trỏ đúng VC mới ở cả hai",
-    st(oldT, reT.vcId) === "revoked/replaced/true" && st(oldG, reG.vcId) === "revoked/replaced/true",
-    `TS=${st(oldT, reT.vcId)} GO=${st(oldG, reG.vcId)}`);
+    st(oldT, rT.b.vcIds[0]) === "revoked/replaced/true" && st(oldG, rG.b.vcIds[0]) === "revoked/replaced/true",
+    `TS=${st(oldT, rT.b.vcIds[0])} GO=${st(oldG, rG.b.vcIds[0])}`);
+  const newT = (await call(TS, "GET", `/admin/credentials/${enc(rT.b.vcIds[0])}`, null, A.tokenTS)).data?.data;
+  const newG = (await call(GO, "GET", `/admin/credentials/${enc(rG.b.vcIds[0])}`, null, A.tokenGO)).data?.data;
+  valueCheck("Cấp lại: VC mới active, replaces_vc_id trỏ VC cũ ở cả hai",
+    newT?.status === "active" && newT?.replaces_vc_id === vcT[0] && newG?.status === "active" && newG?.replaces_vc_id === vcG[0],
+    `TS=${newT?.status}/${newT?.replaces_vc_id === vcT[0]} GO=${newG?.status}/${newG?.replaces_vc_id === vcG[0]}`);
   await both("POST /issuer/credentials/{vcId}/reissue — cấp lại lần hai → 409", "POST",
-    `/issuer/credentials/${enc(T.vcs[0].vcId)}/reissue`, await re(T, T.h1), T.iss.tokenTS,
-    `/issuer/credentials/${enc(G.vcs[0].vcId)}/reissue`, await re(G, G.h1), G.iss.tokenGO);
+    `/issuer/credentials/${enc(vcT[0])}/reissue`, (await reBody(T, T.h1)).body, T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[0])}/reissue`, (await reBody(G, G.h1)).body, G.iss.tokenGO);
+  // Tuyen noi lien ket cua goi v1 (/replacement) da bo: hai ben phai cung 404.
+  await both("POST /admin/credentials/{vcId}/replacement — tuyến v1 đã bỏ → 404", "POST",
+    `/admin/credentials/${enc(vcT[2])}/replacement`, { newVcId: vcT[1], txHash: fakeTx }, A.tokenTS,
+    `/admin/credentials/${enc(vcG[2])}/replacement`, { newVcId: vcG[1], txHash: fakeTx }, A.tokenGO);
 
-  // --- P4.2: chuyển ví ---
+  // --- 5b tu cap + held = 0 (GD4, D2/D4) ---
+  const roleOf = (S, tok) => call(S === T ? TS : GO, "GET", `/admin/authority/role/${S.iss.address}`, null, tok);
+  const [roT, roG] = [await roleOf(T, A.tokenTS), await roleOf(G, A.tokenGO)];
+  compare("GET /admin/authority/role/{addr}", roT, roG);
+  valueCheck("liveCredentials.held = 0 ở cả hai (GĐ4: máy chủ không biết người giữ)", roT.data?.data?.liveCredentials?.held === 0 && roG.data?.data?.liveCredentials?.held === 0,
+    `TS=${JSON.stringify(roT.data?.data?.liveCredentials)} GO=${JSON.stringify(roG.data?.data?.liveCredentials)}`);
+
+  // --- Tra cuu cong khai + so lieu ---
+  await both("GET /lookup — mã VC", "GET", `/lookup?q=${enc(vcT[1])}`, null, null, `/lookup?q=${enc(vcG[1])}`, null, null);
+  await both("GET /lookup — mã VC đã thu hồi", "GET", `/lookup?q=${enc(vcT[3])}`, null, null, `/lookup?q=${enc(vcG[3])}`, null, null);
+  const lkT = (await call(TS, "GET", `/lookup?q=${enc(vcT[3])}`)).data?.data, lkG = (await call(GO, "GET", `/lookup?q=${enc(vcG[3])}`)).data?.data;
+  valueCheck("/lookup mã VC: trạng thái revoked ở cả hai", lkT?.result?.status === "revoked" && lkG?.result?.status === "revoked", `TS=${lkT?.result?.status} GO=${lkG?.result?.status}`);
+  const stT = await call(TS, "GET", "/stats"), stG = await call(GO, "GET", "/stats");
+  compare("GET /stats sau khi cấp lô", stT, stG);
+  valueCheck("/stats: credentials/batches là số, nguồn db-index ở cả hai",
+    [stT, stG].every((r) => typeof r.data?.data?.credentials === "number" && typeof r.data?.data?.batches === "number"
+      && r.data.data.credentialsSource === "db-index" && r.data.data.batchesSource === "db-index"),
+    `TS=${stT.data?.data?.credentials}/${stT.data?.data?.batches} GO=${stG.data?.data?.credentials}/${stG.data?.data?.batches}`);
+  await both("GET /issuer/stats", "GET", "/issuer/stats", null, T.iss.tokenTS, "/issuer/stats", null, G.iss.tokenGO);
+
+  // --- P4.2: chuyen vi ---
   const mig = (S, extra = {}) => ({ oldAddress: S.h1.address, newAddress: S.h2.address, note: "Doi chieu CCCD", ...extra });
   await both("POST /admin/identity-migrations — ví cũ còn DID → 409", "POST",
     "/admin/identity-migrations", mig(T), A.tokenTS, "/admin/identity-migrations", mig(G), A.tokenGO);
@@ -675,35 +1057,23 @@ if (!live) {
     `/admin/identity-migrations/${T.h1.address}`, null, A.tokenTS, `/admin/identity-migrations/${G.h1.address}`, null, A.tokenGO);
   await both("GET /issuer/holders/{addr}/migration — issuer đã cấp", "GET",
     `/issuer/holders/${T.h1.address}/migration`, null, T.iss.tokenTS, `/issuer/holders/${G.h1.address}/migration`, null, G.iss.tokenGO);
-  await both("GET /issuer/holders/{addr}/migration — issuer chưa từng cấp → 403", "GET",
+  // Đặc tả đổi ở GĐ4 (D4): không còn chặn theo "đã cấp cho ví đó" (máy chủ không biết); chỉ cần issuer đang hoạt động
+  // trên chuỗi, và mỗi lần tra ghi audit `holder.migration.lookup`.
+  await both("GET /issuer/holders/{addr}/migration — issuer khác (đang hoạt động) → cùng kết quả ở cả hai", "GET",
     `/issuer/holders/${T.h1.address}/migration`, null, G.iss.tokenTS, `/issuer/holders/${G.h1.address}/migration`, null, T.iss.tokenGO);
+  await both("GET /issuer/holders/{addr}/migration — vai trò holder → 403", "GET",
+    `/issuer/holders/${T.h1.address}/migration`, null, holder.tokenTS, `/issuer/holders/${G.h1.address}/migration`, null, holder.tokenGO);
+  const auditHas = async (base, tok, target) => ((await call(base, "GET", "/admin/audit?limit=100", null, tok)).data?.data ?? [])
+    .some((r) => r.action === "holder.migration.lookup" && r.target === target);
+  valueCheck("Tra liên kết chuyển ví ghi audit holder.migration.lookup ở cả hai",
+    await auditHas(TS, A.tokenTS, T.h1.address) && await auditHas(GO, A.tokenGO, G.h1.address), "xem /admin/audit");
+  // Cap lai sang vi moi khi vi cu da khoa: dieu kien doi holder (D4) duoc thoa → 201.
+  const mvT = await reBody(T, T.h2), mvG = await reBody(G, G.h2);
   await both("POST /issuer/credentials/{vcId}/reissue — sang ví mới sau khi khoá DID cũ → 201", "POST",
-    `/issuer/credentials/${enc(T.vcs[1].vcId)}/reissue`, await re(T, T.h2), T.iss.tokenTS,
-    `/issuer/credentials/${enc(G.vcs[1].vcId)}/reissue`, await re(G, G.h2), G.iss.tokenGO);
+    `/issuer/credentials/${enc(vcT[1])}/reissue`, mvT.body, T.iss.tokenTS,
+    `/issuer/credentials/${enc(vcG[1])}/reissue`, mvG.body, G.iss.tokenGO);
 
-  // --- C3: admin nối liên kết (issuer gốc mất quyền: issuer khác cấp mới) ---
-  const newT = await vcBody(T.h2, 1, {}, [TS, G.iss, "tokenTS"]), newG = await vcBody(G.h2, 1, {}, [GO, T.iss, "tokenGO"]);
-  await call(TS, "POST", "/issuer/credentials", newT, G.iss.tokenTS);
-  await call(GO, "POST", "/issuer/credentials", newG, T.iss.tokenGO);
-  const link = (n, extra = {}) => ({ newVcId: n.vcId, txHash: fakeTx, ...extra });
-  await both("POST /admin/credentials/{vcId}/replacement — tự nối chính nó → 400", "POST",
-    `/admin/credentials/${enc(T.vcs[2].vcId)}/replacement`, link(T.vcs[2]), A.tokenTS,
-    `/admin/credentials/${enc(G.vcs[2].vcId)}/replacement`, link(G.vcs[2]), A.tokenGO);
-  await both("POST /admin/credentials/{vcId}/replacement — kèm trường lạ → 400", "POST",
-    `/admin/credentials/${enc(T.vcs[2].vcId)}/replacement`, link(newT, { thua: 1 }), A.tokenTS,
-    `/admin/credentials/${enc(G.vcs[2].vcId)}/replacement`, link(newG, { thua: 1 }), A.tokenGO);
-  await both("POST /admin/credentials/{vcId}/replacement — VC đã thu hồi → nối được", "POST",
-    `/admin/credentials/${enc(T.vcs[2].vcId)}/replacement`, link(newT), A.tokenTS,
-    `/admin/credentials/${enc(G.vcs[2].vcId)}/replacement`, link(newG), A.tokenGO);
-  const keptT = (await call(TS, "GET", `/admin/credentials/${enc(T.vcs[2].vcId)}`, null, A.tokenTS)).data?.data?.status_reason;
-  const keptG = (await call(GO, "GET", `/admin/credentials/${enc(G.vcs[2].vcId)}`, null, A.tokenGO)).data?.data?.status_reason;
-  valueCheck("Nối liên kết giữ lý do thu hồi cũ ở cả hai", keptT === "Xem xet sau thu hoi" && keptG === "Xem xet sau thu hoi",
-    `TS=${keptT} GO=${keptG}`);
-  await both("POST /admin/credentials/{vcId}/replacement — nối lần hai → 409", "POST",
-    `/admin/credentials/${enc(T.vcs[2].vcId)}/replacement`, link(newT), A.tokenTS,
-    `/admin/credentials/${enc(G.vcs[2].vcId)}/replacement`, link(newG), A.tokenGO);
-
-  // --- P4.1: tự khoá DID ---
+  // --- P4.1: tu khoa DID ---
   const self = (status, extra = {}) => ({ status, txHash: fakeTx, ...extra });
   await both("POST /did/self-status — trạng thái lạ → 400", "POST",
     "/did/self-status", self("revoked"), T.h2.tokenTS, "/did/self-status", self("revoked"), G.h2.tokenGO);
@@ -717,8 +1087,138 @@ if (!live) {
     "/did/self-status", self("active"), T.h2.tokenTS, "/did/self-status", self("active"), G.h2.tokenGO);
   await both("POST /did/self-status — chưa có DID → 404", "POST",
     "/did/self-status", self("suspended"), holder.tokenTS, "/did/self-status", self("suspended"), holder.tokenGO);
+
+  // --- GD5 / E3: chuoi bam audit_log phai GIONG HET o hai backend (bat bien #5: tuan tu hoa tat dinh + SHA3-256) ---
+  // Ghi XEN KE: TS, Go, TS, Go, TS (moi hanh dong sinh mot hang audit `holder.migration.lookup`); hang sau noi vao row_hash cua hang truoc,
+  // nen neu hai backend bam khac nhau thi chuoi gay ngay o cho doi backend. Roi verify o CA HAI -> ok:true, cung checked.
+  // Loi SQL (vd. cot prev_hash chua co) khong duoc lam sap ca bo doi chieu: tra chuoi rong de cac phep kiem bao LECH dung cho.
+  const dbq = (q) => { try { return execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust",
+    "-d", process.env.DB_NAME ?? "vnu_trust_test", "-v", "ON_ERROR_STOP=1", "-Atc", q], { stdio: ["ignore", "pipe", "pipe"] }).toString().trim(); }
+    catch (e) { console.log("    (SQL loi: " + String(e.stderr ?? e.message).trim().split("\n")[0] + ")"); return ""; } };
+  if ((process.env.DB_NAME ?? "vnu_trust_test") === "vnu_trust") throw new Error("tu choi doi CSDL dev");
+  // Hanh dong lap lai duoc va LUON sinh audit: issuer tra lien ket chuyen vi (`holder.migration.lookup`, D4) -- /did/save
+  // khong dung duoc vi lan ghi thu hai cho cung DID tra 409.
+  const lookup = (base, S, tok) => call(base, "GET", `/issuer/holders/${S.h1.address}/migration`, null, S.iss[tok]);
+  const markId = Number(dbq("SELECT coalesce(max(id),0) FROM audit_log"));
+  const interleave = [];
+  for (const [base, S, tok] of [[TS, T, "tokenTS"], [GO, G, "tokenGO"], [TS, T, "tokenTS"], [GO, G, "tokenGO"], [TS, T, "tokenTS"]]) {
+    interleave.push((await lookup(base, S, tok)).status);
+  }
+  valueCheck("GD5 E3: 5 lần tra liên kết chuyển ví (ghi audit) xen kẽ TS/Go/TS/Go/TS đều 200 (tiền đề của phép đối chiếu băm)", interleave.every((s) => s === 200), `status=${interleave}`);
+  const chainRows = dbq(`SELECT id||'|'||coalesce(prev_hash,'NULL')||'|'||coalesce(row_hash,'NULL') FROM audit_log WHERE id > ${markId} ORDER BY id`).split("\n").filter(Boolean).map((l) => l.split("|"));
+  valueCheck("GD5 E3: các hàng xen kẽ có row_hash 0x+64hex và prev_hash(n) == row_hash(n-1) dù do hai backend ghi",
+    chainRows.length >= 5 && chainRows.every(([, p, r]) => /^0x[0-9a-f]{64}$/.test(p) && /^0x[0-9a-f]{64}$/.test(r)) && chainRows.slice(1).every((x, i) => x[1] === chainRows[i][2]),
+    `so hang=${chainRows.length}`);
+  const [avT, avG] = await both("GET /admin/audit/verify — sau khi ghi xen kẽ", "GET", "/admin/audit/verify", null, A.tokenTS, "/admin/audit/verify", null, A.tokenGO);
+  valueCheck("GD5 E3: verify ở TS và ở Go cùng ok:true, brokenAt:null, cùng checked (hai backend băm giống hệt)",
+    [avT, avG].every((r) => r.status === 200 && r.data?.data?.ok === true && r.data.data.brokenAt === null)
+      && avT.data?.data?.checked === avG.data?.data?.checked && avT.data.data.checked >= chainRows.length,
+    `TS=${JSON.stringify(avT.data?.data ?? avT.data)} GO=${JSON.stringify(avG.data?.data ?? avG.data)}`);
+  await both("GET /admin/audit/verify — vai trò holder → 403", "GET", "/admin/audit/verify", null, holder.tokenTS, "/admin/audit/verify", null, holder.tokenGO);
+  await both("GET /admin/reconcile (offline) → 409 cùng mã ở cả hai", "GET", "/admin/reconcile", null, A.tokenTS, "/admin/reconcile", null, A.tokenGO);
+  const [rcT, rcG] = [await call(TS, "GET", "/admin/reconcile", null, A.tokenTS), await call(GO, "GET", "/admin/reconcile", null, A.tokenGO)];
+  valueCheck("GD5 E2: offline reconcile -> 409 + cùng thông điệp 'Đối soát cần chế độ on-chain' ở cả hai",
+    [rcT, rcG].every((r) => r.status === 409 && /Đối soát cần chế độ on-chain/.test(r.data?.error ?? "")) && rcT.data?.error === rcG.data?.error,
+    `TS=${rcT.status} ${rcT.data?.error} | GO=${rcG.status} ${rcG.data?.error}`);
 } else {
   console.log("  (bỏ qua: mục L ghi thật nên chỉ chạy ở chế độ VERIFY_ONCHAIN=false)");
+}
+
+console.log("\n=== M. DESIGN_ROLE_UNIFY (30/11/2026): mot kieu dang ky (S1), nhan / email (H2), quyen tuyen (S3) ===");
+// Cac ca duoi day kiem GIA TRI tuyet doi (khong chi TS == Go): tren ma truoc khi thong nhat vai tro, ca hai ben cung
+// sai o nhieu ca nen "KHOP" don thuan se danh lua. Moi ben dung tai khoan RIENG (bai hoc #7).
+{
+  const newKey = () => { const priv = ed25519.utils.randomPrivateKey(), pub = ed25519.getPublicKey(priv);
+    return { priv, pub, address: hex(sha3_256(new Uint8Array([...pub, 0x00]))) }; };
+  const msgOf = (r) => (typeof r.data === "object" ? r.data?.error : r.data) ?? "";
+  // want: ma mong doi; re: mau thong diep (bat buoc khi 400, de dung dung BUOC dang kiem -- bai hoc #2)
+  const expectBoth = async (name, mk, want, re) => {
+    const out = [];
+    for (const base of [TS, GO]) { const k = newKey(); out.push(await call(base, "POST", "/entities/register", mk(k))); }
+    const ok = out.every((r) => r.status === want && (!re || re.test(msgOf(r))));
+    rows.push({ name, ok });
+    console.log(`  ${ok ? "KHỚP" : "LỆCH"}  ${name}  → mong ${want}${re ? " " + re : ""}; TS=${out[0].status} "${msgOf(out[0]).slice(0, 80)}" | GO=${out[1].status} "${msgOf(out[1]).slice(0, 80)}"`);
+    return out;
+  };
+  const base0 = (k) => ({ address: k.address, publicKeyHex: hex(k.pub), did: `did:vnu:${k.address}`, label: "Tai khoan doi chieu" });
+  const DIDMSG = /DID phải đúng dạng did:vnu:/;
+
+  // S1 -- dang ky
+  const [s1T, s1G] = await expectBoth("S1 đăng ký không role, DID did:vnu:<địa chỉ> → 201", base0, 201);
+  valueCheck("S1 hai backend trả vai trò holder và cùng hình dạng", s1T.data?.data?.role === "holder" && s1G.data?.data?.role === "holder" && shape(s1T.data?.data) === shape(s1G.data?.data), `TS=${s1T.data?.data?.role} GO=${s1G.data?.data?.role}`);
+  await expectBoth("S1 DID có đoạn giữa did:vnu:holder:<địa chỉ> → 400 DID phải đúng dạng", (k) => ({ ...base0(k), did: `did:vnu:holder:${k.address}` }), 400, DIDMSG);
+  await expectBoth("S1 gửi trường role (hợp lệ cũ) → 400 trường lạ", (k) => ({ ...base0(k), role: "holder" }), 400, /unknown field "role"|Unrecognized key.*role/i);
+  await expectBoth("S1 gửi role admin kèm DID mới → 400 trường lạ", (k) => ({ ...base0(k), role: "admin" }), 400, /unknown field "role"|Unrecognized key.*role/i);
+  await expectBoth("S1 DID chữ hoa → 400 DID", (k) => ({ ...base0(k), did: `did:vnu:0x${k.address.slice(2).toUpperCase()}` }), 400, /DID/i);
+  await expectBoth("S1 DID địa chỉ khác → 400 DID phải đúng dạng", (k) => ({ ...base0(k), did: `did:vnu:${newKey().address}` }), 400, DIDMSG);
+  await expectBoth("S1 DID địa chỉ ngắn → 400 DID", (k) => ({ ...base0(k), did: `did:vnu:0x${k.address.slice(3)}` }), 400, /DID/i); // bỏ 1 chữ số đầu => luôn ngắn hơn (replace(/^0+/) chỉ ngắn khi địa chỉ có số 0 đầu: ca không tất định)
+  await expectBoth("S1 không còn ca cấm root: gửi role root → 400 trường lạ (không phải ca cấm riêng)", (k) => ({ ...base0(k), role: "root", did: `did:vnu:${k.address}` }), 400, /unknown field "role"|Unrecognized key.*role/i);
+  // Dang ky trung dia chi / DID van la 409
+  { const k = newKey(); const a = await call(TS, "POST", "/entities/register", base0(k)); const b = await call(GO, "POST", "/entities/register", base0(k));
+    valueCheck("S1 đăng ký lại cùng địa chỉ (TS rồi GO) → 201 rồi 409 cùng thông điệp", a.status === 201 && b.status === 409 && /đã được đăng ký/.test(msgOf(b)), `TS=${a.status} GO=${b.status} "${msgOf(b)}"`); }
+
+  // H2 -- nhan va email (dang ky kieu moi; moi ben dung tai khoan rieng).
+  const labelCase = async (name, label, want, re, extra = {}) => {
+    const out = [];
+    for (const base of [TS, GO]) {
+      const k = newKey();
+      out.push(await call(base, "POST", "/entities/register", { ...base0(k), label, ...extra }));
+    }
+    const ok = out.every((r) => r.status === want && (!re || re.test(msgOf(r))));
+    rows.push({ name, ok });
+    console.log(`  ${ok ? "KHỚP" : "LỆCH"}  ${name}  → mong ${want}${re ? " " + re : ""}; TS=${out[0].status} "${msgOf(out[0]).slice(0, 70)}" | GO=${out[1].status} "${msgOf(out[1]).slice(0, 70)}"`);
+  };
+  await labelCase("H2 nhãn ' a' (trim còn 1 ký tự) → 400 label", " a", 400, /label/i);
+  await labelCase("H2 nhãn 1 ký tự có dấu 'á' (2 byte, 1 ký tự) → 400 label", "á", 400, /label/i);
+  await labelCase("H2 nhãn 'ab' → 201", "ab", 201);
+  await labelCase("H2 nhãn '  ab  ' (trim còn 2) → 201", "  ab  ", 201);
+  await labelCase("H2 nhãn 120 ký tự 'á' (240 byte) → 201 (đếm ký tự, không đếm byte)", "á".repeat(120), 201);
+  await labelCase("H2 nhãn 121 ký tự 'a' → 400 label", "a".repeat(121), 400, /label/i);
+  await labelCase("H2 email sai định dạng → 400 email", "Co email sai", 400, /email/i, { email: "khong-phai-email" });
+  await labelCase("H2 email hợp lệ → 201", "Co email dung", 201, null, { email: "nguoi.dung@vnu.edu.vn" });
+
+  // S3 -- quyen tuyen. Offline: vai tro lay tu CSDL, nen gieo vai tro bang SQL vao CSDL KIEM THU (khong bao gio vnu_trust).
+  if (live) console.log("  (bỏ qua S3: gieo vai trò bằng SQL chỉ có nghĩa ở chế độ offline; online vai trò lấy từ chuỗi)");
+  else {
+    const seeded = async (role, label) => {
+      const k = newKey();
+      const r = await call(TS, "POST", "/entities/register", { ...base0(k), label });
+      if (r.status !== 201) throw new Error(`đăng ký ${role} lỗi: ${JSON.stringify(r.data)}`);
+      if (role !== "holder") seedRole(k.address, role);
+      const lg = async (base) => { const ch = await call(base, "POST", "/auth/challenge", { address: k.address });
+        const vf = await call(base, "POST", "/auth/verify", { address: k.address, nonce: ch.data.data.nonce, signature: hex(ed25519.sign(new TextEncoder().encode(ch.data.data.message), k.priv)) });
+        return vf.data?.data?.token; };
+      return { role, tokenTS: await lg(TS), tokenGO: await lg(GO) };
+    };
+    const who = {};
+    for (const role of ["holder", "issuer", "admin", "root"]) who[role] = await seeded(role, `Tai khoan S3 ${role}`);
+    const want200 = async (name, method, path, body, w) => {
+      const a = await call(TS, method, path, body, w.tokenTS), b = await call(GO, method, path, body, w.tokenGO);
+      const ok = a.status === 200 && b.status === 200 && shape(a.data?.data) === shape(b.data?.data);
+      rows.push({ name, ok });
+      console.log(`  ${ok ? "KHỚP" : "LỆCH"}  ${name}  → mong 200; TS=${a.status} "${msgOf(a).slice(0, 60)}" | GO=${b.status} "${msgOf(b).slice(0, 60)}"`);
+    };
+    for (const role of ["issuer", "admin", "root"]) {
+      await want200(`S3 ${role} gọi GET /holder/shares → 200`, "GET", "/holder/shares", null, who[role]);
+      await want200(`S3 ${role} gọi GET /holder/presentations → 200`, "GET", "/holder/presentations", null, who[role]);
+    }
+    await want200("S3 holder gọi GET /holder/shares → 200 (không đổi)", "GET", "/holder/shares", null, who.holder);
+    await want200("S3 holder gọi GET /verify/history → 200", "GET", "/verify/history", null, who.holder);
+    await want200("S3 issuer gọi GET /verify/history → 200", "GET", "/verify/history", null, who.issuer);
+    await want200("S3 admin gọi GET /verify/history → 200 (không đổi)", "GET", "/verify/history", null, who.admin);
+    { const a = await call(TS, "POST", "/verify/share/khong-ton-tai-gi-ca/record", { vp: { id: "x" } }, who.holder.tokenTS);
+      const b = await call(GO, "POST", "/verify/share/khong-ton-tai-gi-ca/record", { vp: { id: "x" } }, who.holder.tokenGO);
+      const ok = a.status !== 403 && b.status !== 403 && a.status === b.status;
+      rows.push({ name: "S3 holder gọi POST /verify/share/{token}/record → không bị 403 vì vai trò, cùng mã ở hai backend", ok });
+      console.log(`  ${ok ? "KHỚP" : "LỆCH"}  S3 holder POST /verify/share/{token}/record  → không 403; TS=${a.status} "${msgOf(a).slice(0, 60)}" | GO=${b.status} "${msgOf(b).slice(0, 60)}"`); }
+    // Nguoc lai: tuyen admin van chan holder va issuer (S3 "con lai giu nguyen")
+    for (const role of ["holder", "issuer"]) {
+      const a = await call(TS, "GET", "/admin/audit", null, who[role].tokenTS), b = await call(GO, "GET", "/admin/audit", null, who[role].tokenGO);
+      const ok = a.status === 403 && b.status === 403;
+      rows.push({ name: `S3 ${role} vẫn bị chặn ở GET /admin/audit → 403`, ok });
+      console.log(`  ${ok ? "KHỚP" : "LỆCH"}  S3 ${role} vẫn bị chặn ở /admin/audit  → TS=${a.status} GO=${b.status}`);
+    }
+  }
 }
 
 const failed = rows.filter((r) => !r.ok);

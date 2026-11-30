@@ -5,7 +5,7 @@ của ĐHQGHN trên Movement testnet.
 
 | Mục | Giá trị |
 |---|---|
-| Gói đang dùng | `0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3` |
+| Gói v1 (cũ, chỉ tham chiếu; gói đang dùng là v2 ở `../chain.env`) | `0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3` |
 | Root | chính địa chỉ publish (xem [Ai là root](#ai-là-root)) |
 | Fullnode | `https://testnet.movementnetwork.xyz/v1` · chain id **250** |
 | Nguồn sự thật cho địa chỉ | `../chain.env` — README này chỉ để tham khảo |
@@ -58,13 +58,24 @@ Muốn làm bất cứ việc gì cũng phải có **DID đang hoạt động**.
 2. Mọi vai trò trừ root chỉ dùng được khi DID của địa chỉ đang ACTIVE.
 3. Sub-issuer chỉ hợp lệ khi **bản ghi** issuer đã cấp nó còn hợp lệ. Cha bị tạm
    ngưng, thu hồi, hết hạn, hoặc được cấp lại thành bản ghi mới thì con mất quyền.
-4. `admin_revoke_did` thu hồi luôn vai trò của địa chỉ đó; đăng ký DID mới không
-   làm vai trò sống lại.
+4. `admin_revoke_did` thu hồi luôn vai trò của địa chỉ đó (M-01), và **DID đã thu
+   hồi là vĩnh viễn**: địa chỉ đó không đăng ký DID lại được (C1, `E_DID_PERMANENTLY_REVOKED`
+   2013 — thay F-05). Người bị thu hồi lập ví mới và đi đường cấp lại (C3).
 5. Cấp lại sau thu hồi tạo bản ghi mới (`version + 1`), bản ghi cũ giữ làm vết.
 6. Issuer tự tạm ngưng / thu hồi VC **của mình** khi DID còn ACTIVE và vai trò chưa
    bị tạm ngưng / thu hồi. Hết hạn uỷ quyền vẫn thu hồi được.
 7. Mỗi VC mang **đúng một** bit loại văn bằng. Hết hạn được tính lúc đọc và lấn cả
    trạng thái tạm ngưng; chỉ REVOKED đứng trên nó.
+8. Thu hồi issuer **không** làm VC đã cấp mất hiệu lực. Cấp trên xem xét theo lô (C2):
+   admin/root với mọi VC (`admin_suspend_vcs`, `admin_revoke_vcs`), issuer cha với VC
+   của sub-issuer **hiện hành** của mình (`delegator_*_vcs`; cha bị cấp lại thành bản
+   ghi mới thì mất quyền xem xét). Lô 1–100 id tăng dần nghiêm ngặt; lỗi phân quyền
+   abort cả lô, còn mục không chuyển được thì **bỏ qua** và ghi vào `VCBatchProcessedEvent.skipped`.
+9. Cấp lại (C3): `reissue_vc` = cấp mới + thu hồi VC cũ (lý do `replaced`) + ghi liên
+   kết, trong một giao dịch; chỉ issuer gốc hoặc issuer cha, chỉ với VC đang ghi ACTIVE
+   (kể cả hết hạn), cùng loại. Đổi holder chỉ khi DID holder cũ không còn ACTIVE.
+   VC đang tạm ngưng / đã thu hồi chỉ admin nối được (`admin_link_replacement`; giữ
+   nguyên lý do thu hồi cũ). Mỗi VC bị thay tối đa một lần, mỗi VC thay cho tối đa một VC.
 
 ## Loại văn bằng (`vc_type_mask`)
 
@@ -83,6 +94,9 @@ là **đúng một** bit và bit đó nằm trong mask của issuer.
 Chuỗi DID: `did:vnu:` + phần giữa tuỳ ý + địa chỉ chủ (`0x` + 64 hex thường), tối đa 128 byte.
 
 ## Kiểm thử
+
+Kiểm thử đột biến cho các rào của bản C1–C3 (chạy **tuần tự** — máy 3 GB RAM):
+`python3 scripts/mutation.py` (25/25 bị bắt ngày 13/11/2026).
 
 ```bash
 aptos move test --skip-fetch-latest-git-deps      # aptos 7.x
@@ -140,7 +154,7 @@ Gói publish vào **tài khoản**, chính sách `compatible`. Nâng cấp tức
 **cùng địa chỉ, cùng profile**:
 
 ```bash
-cd <thư mục chứa .movement/config.yaml của tài khoản publish>
+cd ~/.vnu-trust-deployer   # chứa .movement/config.yaml của deployer, NGOÀI mọi repo (M-09)
 movement move publish --package-dir ~/KLTN/vnu-trust/contracts --profile <profile> \
   --named-addresses vnu=<CONTRACT_ADDRESS>,root_admin=0x0 \
   --included-artifacts none --skip-fetch-latest-git-deps
@@ -158,6 +172,12 @@ source map. Bytecode vẫn công khai và dịch ngược được; mã nguồn 
   Bản nâng cấp 13/11/2026 thêm `DelegationRegistry`; ngay sau khi nâng cấp phải gọi
   `authority::init_delegation_registry` bằng tài khoản publish. Trước khi gọi, mọi
   luồng chạy bình thường trừ việc cấp sub-issuer qua uỷ quyền.
+  Bản nâng cấp kế tiếp (C1–C3) thêm `ReplacementRegistry`; ngay sau khi nâng cấp phải gọi
+  `vc_registry::init_replacement_registry` bằng tài khoản publish. Trước khi gọi,
+  `reissue_vc` / `admin_link_replacement` abort `E_NOT_INITIALIZED` (4007), còn
+  `get_replacement` trả `(false, 0)`.
+- Mô phỏng trước khi publish: `build-publish-payload` rồi `node scripts/simulate-upgrade.mjs <payload.json>`
+  (chữ ký toàn 0 + khoá công khai đọc từ lịch sử giao dịch; không cần và không đọc khoá riêng).
 - Muốn đặt lại root, hoặc đổi bố cục storage, thì phải publish ở **địa chỉ mới**. Dữ liệu ở địa chỉ cũ bị bỏ lại.
 
 ## Gas
@@ -175,9 +195,9 @@ Mã nằm trong `vm_status` dưới dạng hex, ví dụ `0x3e9` = 1001.
 | Nhóm | Mã | Hay gặp |
 |---|---|---|
 | Authority | 1001–1021 | 1001 không phải root · 1010 không phải admin đang hoạt động · 1012 hết hạn uỷ quyền · 1013 loại văn bằng vượt quyền · 1016 xung đột vai trò · 1018 đích được bảo vệ · 1019 issuer cha không còn hợp lệ · 1020 mask / loại văn bằng sai · 1021 đề cử root sai |
-| Identity | 2001–2012 | 2003 DID không hoạt động · 2007 địa chỉ đã có DID · 2008 CID sai · 2011 chuỗi DID không gắn với địa chỉ · 2012 chủ tự khoá |
-| Credential | 3001–3010 | 3004 đã thu hồi · 3005 đã hết hạn · 3009 VC đã tồn tại · 3010 tự cấp cho mình |
-| Utils | 4001–4006 | 4001 hash không đủ 32 byte · 4005 kết quả quá lớn, dùng `*_paginated` · 4006 đã khởi tạo |
+| Identity | 2001–2013 | 2003 DID không hoạt động · 2007 địa chỉ đã có DID · 2008 CID sai · 2011 chuỗi DID không gắn với địa chỉ · 2012 chủ tự khoá · 2013 DID đã thu hồi vĩnh viễn (C1) |
+| Credential | 3001–3016 | 3004 đã thu hồi · 3005 đã hết hạn · 3009 VC đã tồn tại · 3010 tự cấp cho mình · 3011 lô sai · 3012 đã bị thay · 3013 holder cũ còn hoạt động · 3014 không phải issuer gốc/cha · 3015 VC thay thế không hợp lệ · 3016 không phải VC của sub-issuer |
+| Utils | 4001–4007 | 4001 hash không đủ 32 byte · 4005 kết quả quá lớn, dùng `*_paginated` · 4006 đã khởi tạo · 4007 chưa khởi tạo (chạy `init_*`) |
 
 Danh sách đầy đủ ở `sources/utils/errors.move`.
 

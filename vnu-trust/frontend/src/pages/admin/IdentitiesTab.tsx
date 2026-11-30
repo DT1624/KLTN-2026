@@ -22,7 +22,7 @@ export interface RoleSnapshot {
   } | null;
   appRole: string | null;
   appLabel: string | null;
-  liveCredentials: { issued: number; held: number };
+  liveCredentials: { issued: number; held?: number | null };
   source: string;
 }
 
@@ -88,7 +88,9 @@ function CheckAddressCard() {
 
             <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3 pt-1">
               <Row label="Văn bằng đã cấp (còn hiệu lực)">{result.liveCredentials?.issued ?? 0}</Row>
-              <Row label="Văn bằng đang giữ (còn hiệu lực)">{result.liveCredentials?.held ?? 0}</Row>
+              {result.liveCredentials?.held != null && (
+                <Row label="Văn bằng đang giữ (còn hiệu lực)">{result.liveCredentials.held}</Row>
+              )}
               {result.role && (
                 <>
                   <Row label="Loại được phép cấp">{maskLabel(result.role.vcTypeMask)}</Row>
@@ -221,7 +223,7 @@ function ResolveDidCard() {
         onSubmit={(e) => { e.preventDefault(); resolve.mutate(); }}>
         <div className="flex-1">
           <Field label="DID" value={did} onChange={setDid} mono required
-            placeholder="did:vnu:holder:0x…" />
+            placeholder="did:vnu:0x…" />
         </div>
         <button className="btn-secondary sm:w-36" type="submit" disabled={resolve.isPending}>
           {resolve.isPending ? "Đang tra…" : "Tra cứu"}

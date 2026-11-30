@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Credential } from "../../lib/api";
 import { useChainTx } from "../../hooks/useChain";
-import { ENTRY, bytesArg, u64Arg } from "../../lib/chain";
+import { ENTRY, bytesArg, hashArg, u64Arg, reasonProblem, reasonBytes, REASON_MAX_BYTES, explorerTxUrl } from "../../lib/chain";
 import { Section, Alert, Mono, Field, Row, StatusBadge } from "../../components/ui";
 import TxProgress, { SignSheet } from "../../components/ChainTx";
 import Rosette from "../../components/Rosette";
@@ -12,9 +12,9 @@ import ReviewPanel from "../../components/ReviewPanel";
  * Cưỡng chế đổi trạng thái văn bằng — dùng khi có gian lận hoặc quyết định hành chính.
  *
  * Phải tra văn bằng ra trước khi thao tác, vì hàm trên chuỗi
- * (`admin_revoke_vc`, `admin_reinstate_vc`) nhận **số hiệu u64** do hợp đồng
- * cấp chứ không nhận chuỗi `urn:uuid:…`. Giao diện tự đọc số đó từ bản ghi;
- * bắt người dùng gõ tay thì gõ nhầm một chữ số là thu hồi nhầm bằng người khác.
+ * (`status_list::revoke` / `suspend` / `reinstate`) nhận **địa chỉ đơn vị cấp** và
+ * **chỉ số bit u64** chứ không nhận chuỗi `urn:uuid:…`. Giao diện tự đọc hai giá trị đó
+ * từ bản ghi; bắt người dùng gõ tay thì gõ nhầm một chữ số là thu hồi nhầm bằng người khác.
  */
 export default function CredentialsTab() {
   const qc = useQueryClient();
@@ -23,31 +23,38 @@ export default function CredentialsTab() {
   const [reason, setReason] = useState("");
   const [vc, setVc] = useState<Credential | null>(null);
   const [err, setErr] = useState("");
+  const [confirmRoot, setConfirmRoot] = useState("");
 
   const find = useMutation({
     mutationFn: () => api.get<Credential>(`/admin/credentials/${encodeURIComponent(vcId.trim())}`),
-    onSuccess: (d) => { setVc(d); setErr(""); tx.reset(); },
+    onSuccess: (d) => { setVc(d); setErr(""); tx.reset(); setConfirmRoot(""); },
     onError: (e) => { setErr((e as Error).message); setVc(null); },
   });
 
-  const onChainId = vc?.on_chain_vc_id ?? null;
-  // Số hiệu trên chuỗi BẮT ĐẦU TỪ 0 — văn bằng đầu tiên của gói có id 0. Điều
-  // kiện cũ `> 0` (từ thời giao diện ghi cứng onChainVcId = 0) chặn nhầm nó.
-  const canSign = onChainId !== null;
+  const statusIndex = vc?.status_index ?? null;
+  // Chỉ số BẮT ĐẦU TỪ 0 — kiểm `!== null`, không kiểm truthy.
+  const canSign = statusIndex !== null;
+  const reasonErr = reasonProblem(reason);
+  // M-2: nút bám trạng thái HIỆU LỰC (đọc từ chuỗi); backend cũ không có `effective` thì dùng `status`.
+  const st = vc ? (vc.effective?.status ?? vc.status) : null;
+  const unknown = st === "unknown";
 
-  const FN = { revoke: ENTRY.adminRevokeVc, suspend: ENTRY.adminSuspendVc, reinstate: ENTRY.adminReinstateVc };
+  // Gói v2: admin dùng cùng ba hàm status_list với đơn vị cấp; hợp đồng phân quyền theo người ký.
+  const FN = { revoke: ENTRY.statusRevoke, suspend: ENTRY.statusSuspend, reinstate: ENTRY.statusReinstate };
   const OK_TITLE = {
     revoke: "Đã thu hồi văn bằng",
     suspend: "Đã tạm ngưng văn bằng",
     reinstate: "Đã kích hoạt lại văn bằng",
+    batch: "Đã thu hồi cả lô văn bằng",
   };
-  const [lastKind, setLastKind] = useState<keyof typeof FN>("revoke");
+  const [lastKind, setLastKind] = useState<keyof typeof FN | "batch">("revoke");
   const act = (kind: keyof typeof FN) => {
-    if (!vc || !canSign) return;
+    if (!vc || !canSign || reasonErr) return;
     setLastKind(kind);
     void tx.run({
       fn: FN[kind],
-      args: [u64Arg(onChainId!), bytesArg(reason.trim())],
+      // Danh sách trạng thái là của đơn vị ĐÃ CẤP văn bằng (không phải của admin ký).
+      args: [vc.issuer_address, [u64Arg(statusIndex!)], bytesArg(reason.trim())],
       index: async (out) => {
         const r = await api.post(
           `/admin/credentials/${encodeURIComponent(vc.vc_id)}/${kind}`,
@@ -61,10 +68,37 @@ export default function CredentialsTab() {
     });
   };
 
+  // Thu hồi cả lô (admin_revoke_root): dùng khi lộ khoá đơn vị cấp. Không hoàn tác được.
+  const root = vc?.merkle_root ?? null;
+  const rootKey = root ? root.replace(/^0x/i, "").slice(0, 8).toLowerCase() : "";
+  const rootConfirmed = !!root && confirmRoot.trim().replace(/^0x/i, "").toLowerCase() === rootKey;
+  // Trạng thái lô do backend đọc từ chuỗi; `revoked === null` là không đọc được, không phải chưa thu hồi.
+  const batch = vc?.batch ?? null;
+  const rootDone = batch?.revoked === true;
+  const rootUnknown = !batch || batch.revoked === null;
+  const revokeBatch = () => {
+    if (!vc || !root || reasonErr || !rootConfirmed || reason.trim().length < 2) return;
+    setLastKind("batch");
+    void tx.run({
+      fn: ENTRY.adminRevokeRoot,
+      args: [hashArg(root), bytesArg(reason.trim())],
+      index: async (out) => {
+        const r = await api.post<{ root: string; revoked: boolean; count?: number }>(
+          `/admin/batches/${encodeURIComponent(root)}/revoke`,
+          { reason: reason.trim(), txHash: out.hash },
+        );
+        setReason("");
+        setConfirmRoot("");
+        find.mutate(); // tra lại để `batch` cập nhật
+        qc.invalidateQueries({ queryKey: ["admin"] });
+        return r;
+      },
+    });
+  };
+
   return (
     <div className="space-y-6">
       <ReviewPanel mode="admin" />
-      <LinkReplacementCard />
       <Section title="Tra văn bằng" description="Nhập mã văn bằng để xem trạng thái và thao tác.">
         <form className="flex flex-col sm:flex-row gap-3 sm:items-end"
           onSubmit={(e) => { e.preventDefault(); find.mutate(); }}>
@@ -86,31 +120,43 @@ export default function CredentialsTab() {
               <div className="min-w-0 space-y-1">
                 <h3 className="text-base font-semibold">Văn bằng</h3>
                 <Mono value={vc.vc_id} />
-                <div><StatusBadge status={vc.status} /></div>
+                <div><StatusBadge status={st ?? vc.status} /></div>
               </div>
             </div>
             <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3">
-              <Row label="Số hiệu trên chuỗi">
+              <Row label="Chỉ số trạng thái">
                 {canSign
-                  ? <span className="hex">{onChainId}</span>
+                  ? <span className="hex">{statusIndex}</span>
                   : "Không có"}
               </Row>
               <Row label="Đơn vị cấp"><Mono value={vc.issuer_did} /></Row>
-              <Row label="Người học"><Mono value={vc.holder_did} /></Row>
               <Row label="Ngày cấp">{new Date(vc.issued_at).toLocaleString("vi-VN")}</Row>
               <Row label="Hạn dùng">
                 {vc.expires_at ? new Date(vc.expires_at).toLocaleString("vi-VN") : "Vĩnh viễn"}
               </Row>
-              <Row label="Mã giao dịch cấp"><Mono value={vc.tx_hash} /></Row>
+              <Row label="Gốc Merkle">{vc.merkle_root ? <Mono value={vc.merkle_root} /> : "Không có"}</Row>
+              <Row label="Giao dịch neo gốc">
+                {vc.anchor_tx_hash
+                  ? <a className="link hex break-all" href={explorerTxUrl(vc.anchor_tx_hash)} target="_blank" rel="noreferrer">{vc.anchor_tx_hash}</a>
+                  : "Không có"}
+              </Row>
               {vc.replaces_vc_id && <Row label="Thay cho văn bằng"><Mono value={vc.replaces_vc_id} /></Row>}
               {vc.replaced_by_vc_id && <Row label="Đã được thay bằng"><Mono value={vc.replaced_by_vc_id} /></Row>}
-              <Row label="Mã nội dung (CID)"><Mono value={vc.ipfs_cid} /></Row>
             </dl>
 
+            {unknown && (
+              <div className="mt-4">
+                <Alert tone="warn" title="Không đọc được trạng thái trên chuỗi">
+                  Không đọc được danh sách trạng thái trên chuỗi lúc này, nên trạng thái hiển thị là không rõ chứ
+                  không phải còn hiệu lực. Các nút thu hồi, tạm ngưng, kích hoạt lại bị vô hiệu cho đến khi đọc lại
+                  được — bấm "Tra văn bằng" để thử lại.
+                </Alert>
+              </div>
+            )}
             {!canSign && (
               <div className="mt-4">
                 <Alert tone="warn" title="Không thao tác được trên chuỗi">
-                  Văn bằng này chưa có số hiệu trên chuỗi (được cấp ở chế độ thử), nên không thao tác
+                  Văn bằng này không có chỉ số trạng thái (thuộc gói hợp đồng cũ), nên không thao tác
                   trên chuỗi được.
                 </Alert>
               </div>
@@ -119,17 +165,19 @@ export default function CredentialsTab() {
 
           <SignSheet tx={tx} className="mt-4">
             <div className="space-y-4">
-              <Field label="Lý do (bắt buộc, ghi vào nhật ký kiểm toán)" value={reason}
-                onChange={setReason} placeholder="Phát hiện sai sót hồ sơ" />
+              <Field label="Lý do (bắt buộc, ghi lên chuỗi và vào nhật ký kiểm toán, tối đa 64 byte)" value={reason}
+                onChange={setReason} placeholder="Phát hiện sai sót hồ sơ"
+                hint={`${reasonBytes(reason)} / ${REASON_MAX_BYTES} byte`} />
+              {reasonErr && reason.trim().length >= 2 && <Alert tone="warn" title="Lý do quá dài">{reasonErr}</Alert>}
               <div className="flex flex-wrap gap-3">
                 <button className="btn-danger" type="button"
-                  disabled={!canSign || reason.trim().length < 2 || tx.busy || vc.status === "revoked"}
+                  disabled={!canSign || !!reasonErr || tx.busy || unknown || st === "revoked"}
                   onClick={() => act("revoke")}>Ký và thu hồi</button>
                 <button className="btn-secondary" type="button"
-                  disabled={!canSign || reason.trim().length < 2 || tx.busy || vc.status !== "active"}
+                  disabled={!canSign || !!reasonErr || tx.busy || st !== "active"}
                   onClick={() => act("suspend")}>Ký và tạm ngưng</button>
                 <button className="btn-primary" type="button"
-                  disabled={!canSign || reason.trim().length < 2 || tx.busy || vc.status !== "suspended"}
+                  disabled={!canSign || !!reasonErr || tx.busy || st !== "suspended"}
                   onClick={() => act("reinstate")}>Ký và kích hoạt lại</button>
               </div>
               <p className="text-sm text-muted max-w-prose">
@@ -137,6 +185,44 @@ export default function CredentialsTab() {
                 Tạm ngưng chỉ áp dụng cho văn bằng đang hiệu lực, và chỉ quản trị viên kích hoạt lại
                 được. Văn bằng đã hết hạn chỉ còn thu hồi được.
               </p>
+              {root && (
+                <div className="border-t border-rule pt-4 space-y-3">
+                  <h4 className="text-base font-semibold">Thu hồi cả lô</h4>
+                  <Row label="Gốc Merkle"><Mono value={root} /></Row>
+                  <p className="text-sm text-muted max-w-prose">
+                    {batch
+                      ? `Lô này có ${batch.count} văn bằng.`
+                      : "Áp dụng cho toàn bộ văn bằng neo cùng gốc này."}
+                  </p>
+                  {rootDone ? (
+                    <Alert tone="warn" title="Gốc này đã bị thu hồi">
+                      {batch?.revokedAt
+                        ? `Gốc này đã bị thu hồi lúc ${new Date(batch.revokedAt * 1000).toLocaleString("vi-VN")}. `
+                        : "Gốc này đã bị thu hồi. "}
+                      Mọi văn bằng neo cùng gốc này đều báo đã thu hồi.
+                    </Alert>
+                  ) : (
+                    <>
+                      {rootUnknown && (
+                        <Alert tone="warn" title="Không đọc được trạng thái lô">
+                          Không đọc được trạng thái lô trên chuỗi lúc này, nên chưa thể thu hồi cả lô. Bấm
+                          "Tra văn bằng" để thử lại.
+                        </Alert>
+                      )}
+                      <Alert tone="bad" title="Không hoàn tác được">
+                        Dùng khi khoá đơn vị cấp bị lộ. Mọi văn bằng trong lô, kể cả văn bằng thật, sẽ báo đã
+                        thu hồi vĩnh viễn; muốn dùng lại phải cấp lại. Lý do ở ô phía trên cũng được ghi
+                        lên chuỗi.
+                      </Alert>
+                      <Field label={`Gõ lại 8 ký tự đầu của gốc (${rootKey}) để xác nhận`} value={confirmRoot}
+                        onChange={setConfirmRoot} mono placeholder={rootKey} />
+                      <button className="btn-danger" type="button"
+                        disabled={tx.busy || !!reasonErr || reason.trim().length < 2 || !rootConfirmed || rootUnknown}
+                        onClick={revokeBatch}>Ký và thu hồi cả lô</button>
+                    </>
+                  )}
+                </div>
+              )}
               <TxProgress tx={tx} okTitle={OK_TITLE[lastKind]} />
             </div>
           </SignSheet>
@@ -147,82 +233,3 @@ export default function CredentialsTab() {
   );
 }
 
-/**
- * Nối liên kết thay thế (admin_link_replacement, C3) khi đơn vị cấp văn bằng cũ
- * đã mất quyền: một đơn vị khác cấp văn bằng mới bằng issue_vc, admin nối hai bản
- * ghi. Văn bằng cũ bị thu hồi với lý do "replaced" nếu chưa thu hồi; đã thu hồi
- * (vd. vì gian lận) thì giữ nguyên lý do cũ — đúng như hợp đồng.
- */
-function LinkReplacementCard() {
-  const qc = useQueryClient();
-  const tx = useChainTx();
-  const [oldId, setOldId] = useState("");
-  const [newId, setNewId] = useState("");
-  const [pair, setPair] = useState<[Credential, Credential] | null>(null);
-  const [err, setErr] = useState("");
-
-  const load = useMutation({
-    mutationFn: () => Promise.all([
-      api.get<Credential>(`/admin/credentials/${encodeURIComponent(oldId.trim())}`),
-      api.get<Credential>(`/admin/credentials/${encodeURIComponent(newId.trim())}`),
-    ]),
-    onSuccess: (d) => { setPair(d); setErr(""); tx.reset(); },
-    onError: (e) => { setErr((e as Error).message); setPair(null); },
-  });
-
-  const [o, n] = pair ?? [null, null];
-  const problem = !o || !n ? ""
-    : o.on_chain_vc_id == null || n.on_chain_vc_id == null ? "Có văn bằng chưa có số hiệu trên chuỗi"
-      : n.on_chain_vc_id <= o.on_chain_vc_id ? "Văn bằng thay thế phải được cấp sau văn bằng cũ"
-        : n.vc_type !== o.vc_type ? "Hai văn bằng khác loại"
-          : n.status !== "active" ? "Văn bằng thay thế không còn hiệu lực"
-            : o.replaced_by_vc_id ? "Văn bằng cũ đã có bản thay thế"
-              : n.replaces_vc_id ? "Văn bằng mới đã thay cho văn bằng khác" : "";
-
-  const link = () => {
-    if (!o || !n || problem) return;
-    void tx.run({
-      fn: ENTRY.adminLinkReplacement,
-      args: [u64Arg(o.on_chain_vc_id!), u64Arg(n.on_chain_vc_id!)],
-      index: async (out) => {
-        const r = await api.post(`/admin/credentials/${encodeURIComponent(o.vc_id)}/replacement`,
-          { newVcId: n.vc_id, txHash: out.hash });
-        load.mutate();
-        qc.invalidateQueries({ queryKey: ["admin"] });
-        return r;
-      },
-    });
-  };
-
-  return (
-    <Section title="Nối văn bằng thay thế"
-      description="Dùng khi đơn vị cấp văn bằng cũ đã mất quyền và một đơn vị khác đã cấp văn bằng mới.">
-      <form className="grid sm:grid-cols-[1fr_1fr_auto] gap-3 items-end"
-        onSubmit={(e) => { e.preventDefault(); load.mutate(); }}>
-        <Field label="Văn bằng cũ" value={oldId} onChange={setOldId} mono required placeholder="urn:uuid:…" />
-        <Field label="Văn bằng mới" value={newId} onChange={setNewId} mono required placeholder="urn:uuid:…" />
-        <button className="btn-secondary" type="submit" disabled={load.isPending}>Kiểm tra</button>
-      </form>
-      {err && <div className="mt-4" role="status" aria-live="polite"><Alert tone="bad" title="Không tìm thấy">{err}</Alert></div>}
-      {o && n && (
-        <SignSheet tx={tx} className="mt-5">
-          <div className="space-y-3">
-            <p>
-              Văn bằng số <span className="hex">{o.on_chain_vc_id}</span> được thay bằng văn bằng số{" "}
-              <span className="hex">{n.on_chain_vc_id}</span>.
-            </p>
-            <p className="text-muted">
-              {o.holder_address === n.holder_address
-                ? "Người học giữ nguyên ví."
-                : "Người học đổi sang ví mới (DID của ví cũ phải đã bị khoá hoặc thu hồi)."}
-            </p>
-            {problem
-              ? <Alert tone="warn" title="Không nối được">{problem}</Alert>
-              : <button className="btn-primary" type="button" disabled={tx.busy} onClick={link}>Ký và nối văn bằng thay thế</button>}
-            <TxProgress tx={tx} okTitle="Đã nối văn bằng thay thế" />
-          </div>
-        </SignSheet>
-      )}
-    </Section>
-  );
-}

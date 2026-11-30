@@ -1,0 +1,325 @@
+/**
+ * XÁC MINH TRONG TRÌNH DUYỆT, KHÔNG CẦN MÁY CHỦ
+ * (docs/DESIGN_HOLDER_CUSTODY.md, Phụ lục C, mục C1-C2).
+ *
+ * Người xác minh nhận một `SharePayload` (đã giải mã bằng khoá trong `#k=`) rồi tự kiểm:
+ * chữ ký, cây Merkle, rồi hỏi thẳng chuỗi. `passed: null` nghĩa là chuỗi không trả lời —
+ * KHÔNG BAO GIỜ được coi là đạt (bài học #6).
+ *
+ * Phần `verifyPayload` không đụng `import.meta.env`, để chạy được dưới tsx (Node). Tầng
+ * chuỗi (`chain.ts`) chỉ được nạp động bên trong `chainViews()`.
+ */
+import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, verifySignature } from "./wallet";
+import { leafOf, verifyProof } from "./merkle";
+
+export interface SharePayload {
+  v: 2;
+  vp: Record<string, unknown>;
+  holderProof: string;
+  holderPublicKeyHex: string;
+  evidence: Array<{
+    vcId: string;
+    issuerAddress: string;
+    issuerPublicKeyHex: string;
+    vcType: number;
+    statusIndex: number;
+    merkleRoot: string;
+    merkleProof: string[];
+    proofValue: string;
+  }>;
+}
+
+export interface ChainViews {
+  getRoot(root: string): Promise<{ exists: boolean; issuer: string; vcType: number; revoked: boolean } | null>;
+  getStatus(issuer: string, index: number): Promise<{ used: boolean; revoked: boolean; suspended: boolean } | null>;
+  hasActiveDid(address: string): Promise<boolean | null>;
+  isActiveIssuer(address: string): Promise<boolean | null>;
+}
+
+export type CheckGroup = "integrity" | "issuer" | "validity";
+export interface ClientCheck {
+  group: CheckGroup;
+  name: string;
+  passed: boolean | null;
+  detail: string;
+  advisory?: boolean;
+  vcId?: string;
+}
+export interface ClientReport {
+  overallValid: boolean | null;
+  checks: ClientCheck[];
+}
+
+// Tên loại VC theo bit vcType (khớp constants.move). Chép từ vcBuild.ts (vcKindOf + TYPE_NAME):
+// không import vcBuild vì nó kéo theo backend.ts/import.meta.env.
+const typeNameOf = (vcType: number): string =>
+  vcType === 8 ? "VNUTranscriptCredential" : vcType === 16 ? "VNUMicroCredential" : "VNUDegreeCredential";
+
+/** Địa chỉ chuẩn hoá: thường, có 0x, đủ 64 hex. */
+const normAddr = (a: unknown): string => {
+  if (typeof a !== "string") return "";
+  const h = a.toLowerCase().replace(/^0x/, "");
+  return "0x" + h.padStart(64, "0");
+};
+
+/** Địa chỉ ở đuôi một DID `did:vnu:<addr>` hoặc dạng cũ `did:vnu:<role>:<addr>`; không đúng dạng thì chuỗi rỗng. */
+const didAddress = (did: unknown): string =>
+  typeof did === "string" && did.includes(":") ? normAddr(did.slice(did.lastIndexOf(":") + 1)) : "";
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+
+const triState = (v: boolean | null, ok: string, bad: string, unknown: string): { passed: boolean | null; detail: string } =>
+  v === null ? { passed: null, detail: unknown } : v ? { passed: true, detail: ok } : { passed: false, detail: bad };
+
+export async function verifyPayload(p: SharePayload, views: ChainViews, now: number = Date.now()): Promise<ClientReport> {
+  const checks: ClientCheck[] = [];
+  const add = (
+    group: CheckGroup,
+    name: string,
+    passed: boolean | null,
+    detail: string,
+    extra?: { advisory?: boolean; vcId?: string },
+  ) => {
+    checks.push({ group, name, passed, detail, ...(extra ?? {}) });
+  };
+
+  // Gọi view an toàn: ném lỗi cũng coi là null (chuỗi không trả lời).
+  const rootCache = new Map<string, Promise<Awaited<ReturnType<ChainViews["getRoot"]>>>>();
+  const didCache = new Map<string, Promise<boolean | null>>();
+  const issuerCache = new Map<string, Promise<boolean | null>>();
+  const safe = <T>(f: () => Promise<T | null>): Promise<T | null> => f().catch(() => null);
+  const getRoot = (r: string) => {
+    let v = rootCache.get(r);
+    if (!v) rootCache.set(r, (v = safe(() => views.getRoot(r))));
+    return v;
+  };
+  const hasDid = (a: string) => {
+    let v = didCache.get(a);
+    if (!v) didCache.set(a, (v = safe(() => views.hasActiveDid(a))));
+    return v;
+  };
+  const isIssuer = (a: string) => {
+    let v = issuerCache.get(a);
+    if (!v) issuerCache.set(a, (v = safe(() => views.isActiveIssuer(a))));
+    return v;
+  };
+
+  const vp = isObj(p?.vp) ? p.vp : {};
+  const holderDid = typeof vp.holder === "string" ? vp.holder : "";
+  const holderAddr = didAddress(holderDid);
+  const vcs: unknown[] = Array.isArray(vp.verifiableCredential) ? vp.verifiableCredential : [];
+  const evs: unknown[] = Array.isArray(p?.evidence) ? p.evidence : [];
+
+  // ---------- người giữ văn bằng ----------
+  let holderSigOk = false;
+  try {
+    holderSigOk = verifySignature(p.holderPublicKeyHex, canonicalize(p.vp), p.holderProof);
+  } catch {
+    holderSigOk = false;
+  }
+  add("integrity", "Chữ ký của người giữ văn bằng", holderSigOk,
+    holderSigOk ? "Bản trình bày đúng là do chủ khoá công khai ký, chưa bị sửa." : "Chữ ký người giữ văn bằng không khớp nội dung bản trình bày.");
+
+  let holderKeyAddr = "";
+  try {
+    holderKeyAddr = normAddr(addressFromPublicKeyHex(p.holderPublicKeyHex));
+  } catch {
+    holderKeyAddr = "";
+  }
+  const holderKeyOk = holderKeyAddr !== "" && holderKeyAddr === holderAddr;
+  add("integrity", "Khoá người giữ khớp DID", holderKeyOk,
+    holderKeyOk ? "Địa chỉ dẫn từ khoá công khai trùng địa chỉ trong DID người giữ." : "Khoá công khai không sinh ra địa chỉ trong DID người giữ văn bằng.");
+
+  add("integrity", "Có ít nhất một văn bằng", vcs.length > 0,
+    vcs.length > 0 ? `Bản trình bày có ${vcs.length} văn bằng.` : "Bản trình bày không chứa văn bằng nào.");
+  const countOk = evs.length === vcs.length;
+  add("integrity", "Bằng chứng đủ cho mọi văn bằng", countOk,
+    countOk ? "Mỗi văn bằng có đúng một mục bằng chứng." : `Có ${vcs.length} văn bằng nhưng ${evs.length} mục bằng chứng.`);
+
+  // DID người giữ còn hoạt động (một lần cho cả bản trình bày)
+  if (holderAddr) {
+    const t = triState(await hasDid(holderAddr), "DID người giữ đang hoạt động trên chuỗi.",
+      "DID người giữ văn bằng không còn hoạt động trên chuỗi.", "Không đọc được chuỗi để kiểm DID người giữ.");
+    add("validity", "DID người giữ còn hoạt động", t.passed, t.detail);
+  } else {
+    add("validity", "DID người giữ còn hoạt động", false, "Không rút được địa chỉ từ DID người giữ văn bằng.");
+  }
+
+  // ---------- từng văn bằng ----------
+  for (let i = 0; i < vcs.length; i++) {
+    const vc = vcs[i];
+    const ev = evs[i];
+    if (!isObj(vc) || !isObj(ev)) {
+      add("integrity", "Cấu trúc văn bằng và bằng chứng", false, `Văn bằng thứ ${i + 1} hoặc bằng chứng của nó sai cấu trúc.`);
+      continue;
+    }
+    const vcId = typeof vc.id === "string" ? vc.id : `#${i + 1}`;
+    const ex = { vcId };
+    const e = ev as unknown as SharePayload["evidence"][number];
+
+    // integrity
+    const idOk = e.vcId === vc.id && typeof vc.id === "string";
+    add("integrity", "Bằng chứng đúng văn bằng", idOk,
+      idOk ? "Mã văn bằng trùng mã trong bằng chứng." : "Mã văn bằng không trùng mã trong bằng chứng.", ex);
+    let merkleOk = false;
+    try {
+      merkleOk = verifyProof(leafOf(sha3_256Hex(vc)), e.merkleProof, e.merkleRoot);
+    } catch {
+      merkleOk = false;
+    }
+    add("integrity", "Văn bằng nằm trong gốc Merkle", merkleOk,
+      merkleOk ? "Nội dung văn bằng khớp gốc Merkle đã neo." : "Nội dung văn bằng không dẫn tới gốc Merkle trong bằng chứng (văn bằng hoặc bằng chứng đã bị sửa).", ex);
+
+    // issuer
+    const issuerAddr = normAddr(e.issuerAddress);
+    const sigOk = (() => {
+      try {
+        return verifySignature(e.issuerPublicKeyHex, canonicalize(vc), e.proofValue);
+      } catch {
+        return false;
+      }
+    })();
+    add("issuer", "Chữ ký của đơn vị cấp", sigOk,
+      sigOk ? "Chữ ký đơn vị cấp đúng với nội dung văn bằng." : "Chữ ký đơn vị cấp không khớp nội dung văn bằng.", ex);
+
+    let keyAddr = "";
+    try {
+      keyAddr = normAddr(addressFromPublicKeyHex(e.issuerPublicKeyHex));
+    } catch {
+      keyAddr = "";
+    }
+    const vcIssuerAddr = didAddress(vc.issuer);
+    const issuerAddrOk = keyAddr !== "" && keyAddr === issuerAddr && issuerAddr === vcIssuerAddr;
+    add("issuer", "Khoá đơn vị cấp khớp địa chỉ", issuerAddrOk,
+      issuerAddrOk ? "Khoá công khai, địa chỉ trong bằng chứng và DID đơn vị cấp trùng nhau."
+        : "Khoá công khai của đơn vị cấp không khớp địa chỉ trong bằng chứng hoặc DID đơn vị cấp trong văn bằng.", ex);
+
+    const root = await getRoot(e.merkleRoot);
+    if (root === null) {
+      const d = "Không đọc được chuỗi để kiểm gốc Merkle.";
+      add("issuer", "Gốc Merkle có trên chuỗi", null, d, ex);
+      add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", null, d, ex);
+      add("issuer", "Loại văn bằng khớp loại đã neo", null, d, ex);
+    } else if (!root.exists) {
+      add("issuer", "Gốc Merkle có trên chuỗi", false, "Gốc Merkle không có trên chuỗi: văn bằng chưa từng được neo.", ex);
+      add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", false, "Không kiểm được vì gốc Merkle không có trên chuỗi.", ex);
+      add("issuer", "Loại văn bằng khớp loại đã neo", false, "Không kiểm được vì gốc Merkle không có trên chuỗi.", ex);
+    } else {
+      add("issuer", "Gốc Merkle có trên chuỗi", true, "Gốc Merkle đã được neo trên chuỗi.", ex);
+      const who = normAddr(root.issuer) === issuerAddr;
+      add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", who,
+        who ? "Người neo gốc trên chuỗi chính là đơn vị cấp ghi trong văn bằng." : "Gốc Merkle trên chuỗi do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.", ex);
+      const types = Array.isArray(vc.type) ? vc.type : [];
+      const kindOk = types.includes(typeNameOf(Number(root.vcType)));
+      add("issuer", "Loại văn bằng khớp loại đã neo", kindOk,
+        kindOk ? "Loại văn bằng khớp loại đã khai khi neo." : "Loại văn bằng trong nội dung khác loại đã khai khi neo gốc.", ex);
+    }
+
+    if (issuerAddr) {
+      const t = triState(await hasDid(issuerAddr), "DID đơn vị cấp đang hoạt động trên chuỗi.",
+        "DID đơn vị cấp không còn hoạt động trên chuỗi.", "Không đọc được chuỗi để kiểm DID đơn vị cấp.");
+      add("issuer", "DID đơn vị cấp còn hoạt động", t.passed, t.detail, ex);
+      const a = triState(await isIssuer(issuerAddr), "Đơn vị cấp vẫn đang được cấp trên tin cậy.",
+        "Đơn vị cấp đã bị tạm ngưng hoặc thu hồi quyền; văn bằng thật đã cấp trước đó vẫn có thể còn hiệu lực, cần cấp trên xem xét.",
+        "Không đọc được chuỗi để kiểm quyền đơn vị cấp.");
+      add("issuer", "Đơn vị cấp còn được tin cậy", a.passed, a.detail, { advisory: true, vcId });
+    } else {
+      add("issuer", "DID đơn vị cấp còn hoạt động", false, "Không rút được địa chỉ đơn vị cấp.", ex);
+    }
+
+    // validity
+    if (root === null) {
+      add("validity", "Gốc Merkle chưa bị thu hồi", null, "Không đọc được chuỗi để kiểm gốc Merkle.", ex);
+    } else {
+      add("validity", "Gốc Merkle chưa bị thu hồi", root.exists ? !root.revoked : false,
+        !root.exists ? "Gốc Merkle không có trên chuỗi." : root.revoked ? "Gốc Merkle đã bị thu hồi: cả lô văn bằng mất hiệu lực." : "Gốc Merkle chưa bị thu hồi.", ex);
+    }
+
+    const st = await safe(() => views.getStatus(issuerAddr, Number(e.statusIndex)));
+    if (st === null) {
+      const d = "Không đọc được chuỗi để kiểm trạng thái văn bằng.";
+      add("validity", "Chỉ số trạng thái đã được cấp", null, d, ex);
+      add("validity", "Văn bằng chưa bị thu hồi", null, d, ex);
+      add("validity", "Văn bằng không bị tạm ngưng", null, d, ex);
+    } else {
+      add("validity", "Chỉ số trạng thái đã được cấp", st.used,
+        st.used ? "Chỉ số trạng thái đã được đơn vị cấp sử dụng." : "Chỉ số trạng thái chưa từng được cấp trên chuỗi.", ex);
+      add("validity", "Văn bằng chưa bị thu hồi", !st.revoked,
+        st.revoked ? "Văn bằng đã bị thu hồi." : "Văn bằng chưa bị thu hồi.", ex);
+      add("validity", "Văn bằng không bị tạm ngưng", !st.suspended,
+        st.suspended ? "Văn bằng đang bị tạm ngưng." : "Văn bằng không bị tạm ngưng.", ex);
+    }
+
+    const cs = Array.isArray(vc.credentialStatus) ? vc.credentialStatus : [];
+    const idxOk = cs.length > 0 && cs.every((s) => isObj(s) && Number(s.statusListIndex) === Number(e.statusIndex));
+    add("validity", "Chỉ số trạng thái khớp bằng chứng", idxOk,
+      idxOk ? "Mọi chỉ số trạng thái trong văn bằng trùng chỉ số trong bằng chứng." : "Chỉ số trạng thái ghi trong văn bằng khác chỉ số trong bằng chứng, hoặc văn bằng không có thông tin trạng thái.", ex);
+
+    const from = typeof vc.validFrom === "string" ? Date.parse(vc.validFrom) : NaN;
+    const fromOk = !Number.isNaN(from) && from <= now;
+    add("validity", "Văn bằng đã có hiệu lực", fromOk,
+      fromOk ? "Đã tới ngày bắt đầu hiệu lực." : "Chưa tới ngày bắt đầu hiệu lực (hoặc ngày không hợp lệ).", ex);
+    if (vc.validUntil !== undefined) {
+      const until = typeof vc.validUntil === "string" ? Date.parse(vc.validUntil) : NaN;
+      const untilOk = !Number.isNaN(until) && now < until;
+      add("validity", "Văn bằng chưa hết hạn", untilOk,
+        untilOk ? "Văn bằng còn trong thời hạn." : "Văn bằng đã hết hạn (hoặc ngày hết hạn không hợp lệ).", ex);
+    }
+
+    const subj = isObj(vc.credentialSubject) ? vc.credentialSubject.id : undefined;
+    const subjOk = typeof subj === "string" && subj === holderDid && subj !== vc.issuer;
+    add("validity", "Văn bằng cấp cho đúng người giữ", subjOk,
+      subjOk ? "Chủ thể văn bằng chính là người trình bày và khác đơn vị cấp." : "Chủ thể văn bằng không phải người trình bày, hoặc trùng với đơn vị cấp.", ex);
+  }
+
+  const core = checks.filter((c) => !c.advisory);
+  const overallValid: boolean | null = core.some((c) => c.passed === false)
+    ? false
+    : core.some((c) => c.passed === null)
+      ? null
+      : true;
+  return { overallValid, checks };
+}
+
+const toU = (x: unknown): number => Number(x);
+
+/** Bọc `view()` của chain.ts. Không cấu hình chuỗi hoặc lỗi mạng ⇒ null, không ném. */
+export function chainViews(): ChainViews {
+  const call = async (pick: "getRoot" | "getStatus" | "hasActiveDid" | "isActiveIssuer", args: unknown[]): Promise<unknown[] | null> => {
+    try {
+      const c = await import("./chain");
+      if (!c.chainConfigured()) return null;
+      const r = await c.view<unknown[]>(c.VIEW[pick], args);
+      return Array.isArray(r) ? r : null;
+    } catch {
+      return null;
+    }
+  };
+  const hashArgOf = async (hex: string) => (await import("./chain")).hashArg(hex);
+  return {
+    async getRoot(root) {
+      let arg: string;
+      try {
+        arg = await hashArgOf(root);
+      } catch {
+        return null;
+      }
+      const r = await call("getRoot", [arg]);
+      if (!r || r.length < 6) return null;
+      return { exists: r[0] === true, issuer: String(r[1]), vcType: toU(r[2]), revoked: r[5] === true };
+    },
+    async getStatus(issuer, index) {
+      const r = await call("getStatus", [issuer, String(index)]);
+      if (!r || r.length < 3) return null;
+      return { used: r[0] === true, revoked: r[1] === true, suspended: r[2] === true };
+    },
+    async hasActiveDid(address) {
+      const r = await call("hasActiveDid", [address]);
+      return r && typeof r[0] === "boolean" ? r[0] : null;
+    },
+    async isActiveIssuer(address) {
+      const r = await call("isActiveIssuer", [address]);
+      return r && typeof r[0] === "boolean" ? r[0] : null;
+    },
+  };
+}

@@ -24,7 +24,6 @@ export const ENTRY_PARAMS: Record<string, MoveParam[]> = {
   "did_registry::update_did_document": ["bytes", "bytes", "u64"],
   "did_registry::suspend_own_did": [],
   "did_registry::reactivate_own_did": [],
-  "did_registry::deactivate_did": [],
   "authority::propose_root": ["address"],
   "authority::accept_root": [],
   "authority::cancel_root_transfer": [],
@@ -37,19 +36,13 @@ export const ENTRY_PARAMS: Record<string, MoveParam[]> = {
   "authority::admin_suspend_did": ["address", "bytes"],
   "authority::admin_reactivate_did": ["address", "bytes"],
   "authority::admin_revoke_did": ["address", "bytes"],
-  "vc_registry::issue_vc": ["address", "u64", "bytes", "bytes", "bytes", "u64"],
-  "vc_registry::suspend_vc": ["u64", "bytes"],
-  "vc_registry::revoke_vc": ["u64", "bytes"],
-  "vc_registry::admin_suspend_vc": ["u64", "bytes"],
-  "vc_registry::admin_reinstate_vc": ["u64", "bytes"],
-  "vc_registry::admin_revoke_vc": ["u64", "bytes"],
-  // Nâng cấp 13/11: C2 (theo lô) và C3 (cấp lại).
-  "vc_registry::admin_suspend_vcs": ["u64s", "bytes"],
-  "vc_registry::admin_revoke_vcs": ["u64s", "bytes"],
-  "vc_registry::delegator_suspend_vcs": ["u64s", "bytes"],
-  "vc_registry::delegator_revoke_vcs": ["u64s", "bytes"],
-  "vc_registry::reissue_vc": ["u64", "address", "u64", "bytes", "bytes", "bytes", "u64"],
-  "vc_registry::admin_link_replacement": ["u64", "u64"],
+  // Gói v2: neo gốc Merkle (cả lô / cấp lại) và đổi trạng thái theo chỉ số.
+  "vc_anchor::anchor_batch": ["bytes", "u64", "u64s"],
+  "vc_anchor::reissue": ["bytes", "u64", "u64", "address", "u64"],
+  "vc_anchor::admin_revoke_root": ["bytes", "bytes"],
+  "status_list::revoke": ["address", "u64s", "bytes"],
+  "status_list::suspend": ["address", "u64s", "bytes"],
+  "status_list::reinstate": ["address", "u64s", "bytes"],
 };
 
 /** Hex nghiêm ngặt: độ dài chẵn, chỉ ký tự hex — không lặng lẽ biến ký tự lạ thành 0. */

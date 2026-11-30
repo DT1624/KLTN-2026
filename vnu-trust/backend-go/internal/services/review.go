@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/vnu-trust/backend-go/internal/db"
+	"github.com/vnu-trust/backend-go/internal/httpx"
 )
 
 // Nâng cấp hợp đồng 13/11/2026 — phần lưu trữ của C2 (xử lý theo lô), C3 (cấp
@@ -17,9 +18,9 @@ import (
 // ReasonReplaced là lý do hợp đồng ghi vào VC cũ khi nó bị thay (REASON_REPLACED).
 const ReasonReplaced = "replaced"
 
-// VCsByIssuerAddress liệt kê VC do một issuer cấp, theo số hiệu on-chain tăng dần.
+// VCsByIssuerAddress liệt kê VC do một issuer cấp, theo chỉ số trạng thái tăng dần.
 func (s *Store) VCsByIssuerAddress(ctx context.Context, address string) ([]db.Credential, error) {
-	return s.listVCsOrdered(ctx, "issuer_address = $1", "on_chain_vc_id NULLS LAST, issued_at", address)
+	return s.listVCsOrdered(ctx, "issuer_address = $1", "status_index NULLS LAST, issued_at", address)
 }
 
 // VCsByIDs trả các VC có vc_id trong danh sách (thứ tự không xác định).
@@ -36,61 +37,27 @@ func (s *Store) SetVCsStatus(ctx context.Context, ids []string, status, reason, 
 }
 
 // ReissueVC chèn VC mới (thay cho oldVCID) và thu hồi VC cũ trong MỘT giao dịch CSDL.
-func (s *Store) ReissueVC(ctx context.Context, in SaveVCInput, oldVCID string) (*db.Credential, error) {
+// Trùng khoá (vc_id, chỉ số, gốc) → 409.
+func (s *Store) ReissueVC(ctx context.Context, in SaveVCBatchInput, oldVCID string) (*db.Credential, error) {
 	var out *db.Credential
 	err := pgx.BeginFunc(ctx, s.DB.Pool, func(tx pgx.Tx) error {
-		in.ReplacesVCID = &oldVCID
-		c, err := saveVC(ctx, tx, in)
+		c, err := insertVC(ctx, tx, in, in.Items[0], &oldVCID)
 		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx,
 			`UPDATE credentials SET status = 'revoked', status_reason = $2, status_tx_hash = $3,
 			        replaced_by_vc_id = $4, updated_at = now()
-			  WHERE vc_id = $1`, oldVCID, ReasonReplaced, in.TxHash, in.VCID); err != nil {
+			  WHERE vc_id = $1`, oldVCID, ReasonReplaced, in.TxHash, in.Items[0].VCID); err != nil {
 			return err
 		}
 		out = c
 		return nil
 	})
-	return out, err
-}
-
-// LinkReplacement ghi liên kết cũ → mới do admin nối. Lý do thu hồi cũ (nếu VC cũ
-// đã bị thu hồi từ trước) được giữ nguyên, giống hợp đồng.
-func (s *Store) LinkReplacement(ctx context.Context, oldVCID, newVCID, txHash string) (old, repl *db.Credential, err error) {
-	err = pgx.BeginFunc(ctx, s.DB.Pool, func(tx pgx.Tx) error {
-		o, err := scanVC(tx.QueryRow(ctx,
-			`UPDATE credentials
-			    SET status_reason = CASE WHEN status = 'revoked' THEN status_reason ELSE $2 END,
-			        status_tx_hash = CASE WHEN status = 'revoked' THEN status_tx_hash ELSE $3 END,
-			        status = 'revoked', replaced_by_vc_id = $4, updated_at = now()
-			  WHERE vc_id = $1 RETURNING `+vcCols, oldVCID, ReasonReplaced, txHash, newVCID))
-		if err != nil {
-			return err
-		}
-		n, err := scanVC(tx.QueryRow(ctx,
-			`UPDATE credentials SET replaces_vc_id = $2, updated_at = now() WHERE vc_id = $1 RETURNING `+vcCols,
-			newVCID, oldVCID))
-		if err != nil {
-			return err
-		}
-		old, repl = o, n
-		return nil
-	})
-	return old, repl, err
-}
-
-// IssuedToHolder: issuer đã từng cấp VC cho ví này chưa.
-func (s *Store) IssuedToHolder(ctx context.Context, issuer, holder string) (bool, error) {
-	var one int
-	err := s.DB.Pool.QueryRow(ctx,
-		`SELECT 1 FROM credentials WHERE issuer_address = $1 AND holder_address = $2 LIMIT 1`,
-		issuer, holder).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+	if err != nil && isUniqueViolation(err) {
+		return nil, httpx.Conflict(errVCDuplicate)
 	}
-	return err == nil, err
+	return out, err
 }
 
 // Migration là một liên kết ví cũ → ví mới do admin ghi nhận (P4.2).

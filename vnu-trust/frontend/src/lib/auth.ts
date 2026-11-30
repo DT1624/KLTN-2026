@@ -1,4 +1,4 @@
-import { api, session, type Role } from "./api";
+import { api, ApiError, session, type Entity, type Role } from "./api";
 import { signMessage, type UnlockedWallet } from "./wallet";
 
 /**
@@ -16,11 +16,35 @@ export function challengeMessage(address: string, nonce: string): string {
 /** Hình dạng nonce hai backend phát ra: uuid + "." + 32 hex. */
 const NONCE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[0-9a-f]{32}$/;
 
-export async function login(wallet: UnlockedWallet): Promise<{ token: string; role: Role }> {
-  const { nonce, message } = await api.post<{ nonce: string; message: string; expiresAt: string }>(
-    "/auth/challenge",
-    { address: wallet.address },
-  );
+/** Địa chỉ ví chưa ghi danh trên máy chủ (401 "chưa đăng ký") — giao diện chuyển sang bước đăng ký. */
+export class NotRegisteredError extends Error {
+  constructor(message = "Tài khoản chưa đăng ký trong hệ thống") {
+    super(message);
+    this.name = "NotRegisteredError";
+  }
+}
+
+const isNotRegistered = (e: unknown) =>
+  e instanceof ApiError && e.status === 401 && /chưa đăng ký/i.test(e.message);
+
+export interface LoginResult {
+  token: string;
+  role: Role;
+  entity: { role: Role; did: string; address?: string; label?: string | null };
+}
+
+export async function login(wallet: UnlockedWallet): Promise<LoginResult> {
+  let challenge: { nonce: string; message: string; expiresAt: string };
+  try {
+    challenge = await api.post<{ nonce: string; message: string; expiresAt: string }>(
+      "/auth/challenge",
+      { address: wallet.address },
+    );
+  } catch (e) {
+    if (isNotRegistered(e)) throw new NotRegisteredError((e as Error).message);
+    throw e;
+  }
+  const { nonce, message } = challenge;
   // Ví TỰ dựng chuỗi cần ký, không ký nguyên văn thứ máy chủ gửi về (W-02).
   // Ký mù chuỗi của máy chủ thì máy chủ bị chiếm có thể đưa một bản trình bày
   // (VP) hay văn bằng bất kỳ vào ô "message" — chữ ký đăng nhập dùng chung khoá
@@ -30,24 +54,51 @@ export async function login(wallet: UnlockedWallet): Promise<{ token: string; ro
     throw new Error("Máy chủ yêu cầu ký một chuỗi không phải thông điệp đăng nhập — đã từ chối ký");
   }
   const signature = signMessage(wallet, expected);
-  const res = await api.post<{ token: string; entity: { role: Role } }>("/auth/verify", {
-    address: wallet.address,
-    nonce,
-    signature,
-  });
+  let res: { token: string; entity: LoginResult["entity"] };
+  try {
+    res = await api.post<{ token: string; entity: LoginResult["entity"] }>("/auth/verify", {
+      address: wallet.address,
+      nonce,
+      signature,
+    });
+  } catch (e) {
+    if (isNotRegistered(e)) throw new NotRegisteredError((e as Error).message);
+    throw e;
+  }
   session.set(res.token);
-  return { token: res.token, role: res.entity.role };
+  return { token: res.token, role: res.entity.role, entity: res.entity };
 }
 
+/** Đăng ký tài khoản (luôn là holder; vai trò thật do chuỗi quyết định khi đăng nhập). Không gửi `role`. */
 export async function registerEntity(wallet: UnlockedWallet, email?: string): Promise<void> {
   await api.post("/entities/register", {
     address: wallet.address,
     publicKeyHex: wallet.publicKeyHex,
     did: wallet.did,
-    role: wallet.role,
     label: wallet.label,
     ...(email ? { email } : {}),
   });
+}
+
+/** Tra hồ sơ công khai theo địa chỉ; chưa ghi danh (404) thì trả null. */
+export async function lookupEntity(address: string): Promise<Entity | null> {
+  try {
+    return await api.get<Entity>(`/entities/by-address/${address}`);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** Đã ghi danh thì thôi, chưa thì đăng ký (holder). Trả true nếu vừa đăng ký. */
+export async function ensureRegistered(
+  wallet: UnlockedWallet,
+  opts: { label?: string; email?: string } = {},
+): Promise<boolean> {
+  if (await lookupEntity(wallet.address)) return false;
+  const w = opts.label !== undefined ? { ...wallet, label: opts.label } : wallet;
+  await registerEntity(w, opts.email);
+  return true;
 }
 
 export const logout = () => session.clear();

@@ -1,25 +1,24 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
-import { createWallet, importWallet, restoreFromMnemonic, previewFromMnemonic,
-  exportKeystore, importKeystoreFile, deleteKeystore,
+import { buildWallet, buildImported, persistWallet, restoreFromMnemonic, previewFromMnemonic,
+  unlockWallet, listKeystores, exportKeystore, importKeystoreFile, deleteKeystore,
   checkPassphraseStrength, type Role, type UnlockedWallet } from "../lib/wallet";
 import { isValidMnemonic, normalizeMnemonic } from "../lib/mnemonic";
 import MnemonicPanel from "../components/MnemonicPanel";
 import { TabBar, TabPanel, type TabDef } from "../components/Tabs";
 import { markBackup } from "../lib/backup";
-import { api } from "../lib/api";
-import { registerEntity } from "../lib/auth";
-import { ApiError } from "../lib/api";
-import { Card, Alert, Mono, Spinner, Empty, roleLabel } from "../components/ui";
+import type { Entity } from "../lib/api";
+import { registerEntity, lookupEntity, ensureRegistered, NotRegisteredError } from "../lib/auth";
+import { Card, Alert, Mono, Spinner, Empty, Req, roleLabel } from "../components/ui";
 
-const ROLES: { value: Role; desc: string }[] = [
-  { value: "holder", desc: "Nhận, lưu giữ và chia sẻ văn bằng của mình" },
-  { value: "issuer", desc: "Chỉ chọn khi địa chỉ đã được quản trị viên phê duyệt trên chuỗi" },
-  { value: "verifier", desc: "Kiểm tra tính xác thực của văn bằng" },
-  { value: "admin", desc: "Chỉ chọn khi địa chỉ đã được quản trị gốc cấp quyền trên chuỗi" },
-];
+/** Trang làm việc theo vai trò đã đồng bộ từ máy chủ. */
+const homeFor = (role: Role) =>
+  role === "issuer" ? "/issuer" : role === "admin" || role === "root" ? "/admin" : "/holder";
+
+/** Tên hiển thị mặc định khi người dùng để trống: `Tài khoản 0x1234…abcd`. */
+const defaultLabel = (address: string) => `Tài khoản ${address.slice(0, 6)}…${address.slice(-4)}`;
 
 const WALLET_TABS: TabDef[] = [
   { id: "unlock", label: "Mở ví" },
@@ -32,6 +31,15 @@ export default function WalletPage() {
   const { keystores, loading, unlock, adopt, refreshKeystores, wallet } = useWallet();
   const [tab, setTab] = useState<"unlock" | "create" | "import">("unlock");
   const nav = useNavigate();
+  // Sau khi một luồng đăng nhập xong: chờ ví (đã đồng bộ vai trò) vào context rồi chuyển trang.
+  const [arrived, setArrived] = useState(false);
+  useEffect(() => {
+    if (arrived && wallet) nav(homeFor(wallet.role), { replace: true });
+  }, [arrived, wallet, nav]);
+  const finish = async (w: UnlockedWallet) => {
+    await adopt(w);
+    setArrived(true);
+  };
 
   if (loading) return <Spinner label="Đang đọc ví trong trình duyệt…" />;
 
@@ -42,7 +50,7 @@ export default function WalletPage() {
         <Alert tone="ok" title="Ví đang mở">
           Bạn đang đăng nhập với tên <strong>{wallet.label}</strong>.
         </Alert>
-        <button className="btn-primary" onClick={() => nav(`/${wallet.role}`)}>
+        <button className="btn-primary" onClick={() => nav(homeFor(wallet.role))}>
           Vào khu vực làm việc
         </button>
       </div>
@@ -63,26 +71,28 @@ export default function WalletPage() {
       <TabPanel id={tab}>
         <div className="sheet p-5 sm:p-6">
           {tab === "unlock" && (
-            <UnlockPanel keystores={keystores} onUnlock={unlock} onDeleted={refreshKeystores}
+            <UnlockPanel keystores={keystores} onUnlock={unlock} onAdopt={finish} onDeleted={refreshKeystores}
               onEmpty={() => setTab("create")} />
           )}
-          {tab === "create" && <CreatePanel onDone={adopt} />}
-          {tab === "import" && <ImportPanel onDone={adopt} onRestored={refreshKeystores} />}
+          {tab === "create" && <CreatePanel onDone={finish} />}
+          {tab === "import" && <ImportPanel onDone={finish} onRestored={refreshKeystores} />}
         </div>
       </TabPanel>
     </div>
   );
 }
 
-function UnlockPanel({ keystores, onUnlock, onDeleted, onEmpty }: {
+function UnlockPanel({ keystores, onUnlock, onAdopt, onDeleted, onEmpty }: {
   keystores: Awaited<ReturnType<typeof import("../lib/wallet").listKeystores>>;
   onUnlock: (a: string, p: string) => Promise<unknown>;
+  onAdopt: (w: UnlockedWallet) => Promise<void>;
   onDeleted: () => Promise<void>;
   onEmpty: () => void;
 }) {
   const [selected, setSelected] = useState(keystores[0]?.address ?? "");
   const [pass, setPass] = useState("");
   const [err, setErr] = useState("");
+  const [notReg, setNotReg] = useState(false);
   const [busy, setBusy] = useState(false);
   const nav = useNavigate();
   const uid = useId();
@@ -100,15 +110,14 @@ function UnlockPanel({ keystores, onUnlock, onDeleted, onEmpty }: {
       className="space-y-4"
       onSubmit={async (e) => {
         e.preventDefault();
-        setErr(""); setBusy(true);
+        setErr(""); setNotReg(false); setBusy(true);
         try {
           const w = await onUnlock(selected, pass);
           setPass("");
-          nav(`/${(w as { role: Role }).role}`);
+          nav(homeFor((w as { role: Role }).role));
         } catch (e2) {
-          setErr(e2 instanceof ApiError && e2.status === 401
-            ? "Ví hợp lệ nhưng chưa có tài khoản trên máy chủ. Khôi phục bằng 12 từ ở tab Khôi phục ví để đăng ký lại."
-            : (e2 as Error).message);
+          if (e2 instanceof NotRegisteredError) setNotReg(true);
+          else setErr((e2 as Error).message);
         } finally { setBusy(false); }
       }}
     >
@@ -123,11 +132,30 @@ function UnlockPanel({ keystores, onUnlock, onDeleted, onEmpty }: {
         </select>
       </div>
       <div>
-        <label className="label" htmlFor={`${uid}-pw`}>Mật khẩu ví</label>
+        <label className="label" htmlFor={`${uid}-pw`}>Mật khẩu ví <Req /></label>
         <input id={`${uid}-pw`} type="password" className="input" value={pass} autoComplete="current-password"
-          onChange={(e) => setPass(e.target.value)} placeholder="Mật khẩu bạn đặt khi tạo ví" />
+          onChange={(e) => setPass(e.target.value)} placeholder="Mật khẩu bạn đặt khi tạo ví" required />
       </div>
       {err && <Alert tone="bad">{err}</Alert>}
+      {notReg && (
+        <Alert tone="warn" title="Ví hợp lệ nhưng chưa có tài khoản trên máy chủ này">
+          <p>Địa chỉ ví này chưa được ghi danh. Đăng ký để tiếp tục; không cần tạo ví mới.</p>
+          <button type="button" className="btn-primary mt-3" disabled={busy || !pass}
+            onClick={async () => {
+              setErr(""); setBusy(true);
+              try {
+                const w = await unlockWallet(selected, pass);
+                await ensureRegistered(w);
+                await onAdopt(w);
+                setPass(""); setNotReg(false);
+              } catch (e2) {
+                setErr((e2 as Error).message);
+              } finally { setBusy(false); }
+            }}>
+            {busy ? "Đang đăng ký…" : "Đăng ký tài khoản trên máy chủ này"}
+          </button>
+        </Alert>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <button className="btn-primary" disabled={busy || !pass}>
           {busy ? "Đang mở…" : "Mở ví"}
@@ -169,20 +197,19 @@ function StrengthNote({ strength }: { strength: { ok: boolean; message: string }
 }
 
 function CreatePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> }) {
-  const [role, setRole] = useState<Role>("holder");
   const [label, setLabel] = useState("");
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [pass2, setPass2] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const nav = useNavigate();
   const [created, setCreated] = useState<UnlockedWallet | null>(null);
+  const [doneErr, setDoneErr] = useState("");
   const uid = useId();
 
   const strength = pass ? checkPassphraseStrength(pass) : null;
 
-  // Ví đã tạo xong nhưng chưa cho vào hệ thống: bắt chép 12 từ trước đã.
+  // Ví đã đăng ký và ghi xong nhưng chưa cho vào hệ thống: bắt chép 12 từ trước đã.
   if (created?.mnemonic) {
     return (
       <Card title="Cụm từ khôi phục của bạn"
@@ -191,9 +218,11 @@ function CreatePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
           mnemonic={created.mnemonic}
           onConfirmed={() => {
             markBackup(created.address, "mnemonicAt"); // P4.3: đã chép và nhập lại đúng 12 từ
-            void onDone(created).then(() => nav(`/${created.role}`));
+            setDoneErr("");
+            onDone(created).catch((e2) => setDoneErr((e2 as Error).message));
           }}
         />
+        {doneErr && <div className="mt-4"><Alert tone="bad">{doneErr}</Alert></div>}
       </Card>
     );
   }
@@ -207,8 +236,10 @@ function CreatePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
         if (pass !== pass2) return setErr("Hai ô mật khẩu không khớp");
         setBusy(true);
         try {
-          const w = await createWallet({ passphrase: pass, role, label: label.trim() });
+          // Dựng trong bộ nhớ → đăng ký → mới ghi IndexedDB: đăng ký lỗi thì không để keystore mồ côi.
+          const w = await buildWallet({ passphrase: pass, label: label.trim() });
           await registerEntity(w, email.trim() || undefined);
+          await persistWallet(w, pass);
           // Chưa đăng nhập vội — hiện 12 từ và bắt xác nhận đã chép trước.
           setCreated(w);
         } catch (e2) {
@@ -216,27 +247,16 @@ function CreatePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
         } finally { setBusy(false); }
       }}
     >
-      <fieldset>
-        <legend className="label">Vai trò</legend>
-        <div className="mt-1 grid gap-2">
-          {ROLES.map((r) => (
-            <label key={r.value}
-              className={`flex gap-3 items-start rounded-sheet border p-3 cursor-pointer ${
-                role === r.value ? "border-primary ring-1 ring-primary bg-primary-soft/40" : "border-rule"
-              }`}>
-              <input type="radio" name="role" className="mt-1.5" checked={role === r.value}
-                onChange={() => setRole(r.value)} />
-              <span>
-                <span className="block font-semibold">{roleLabel(r.value)}</span>
-                <span className="block text-sm text-muted mt-0.5">{r.desc}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <div className="rounded-sheet border border-primary ring-1 ring-primary bg-primary-soft/40 p-3">
+        <span className="block font-semibold">Tài khoản</span>
+        <span className="block text-sm text-muted mt-0.5">
+          Nhận, lưu giữ, chia sẻ và xác minh văn bằng. Sau này tài khoản có thể được cấp quyền đơn vị
+          cấp bằng hoặc quản trị trên chuỗi.
+        </span>
+      </div>
 
       <div>
-        <label className="label" htmlFor={`${uid}-lb`}>Tên hiển thị</label>
+        <label className="label" htmlFor={`${uid}-lb`}>Tên hiển thị <Req /></label>
         <input id={`${uid}-lb`} className="input" value={label} onChange={(e) => setLabel(e.target.value)}
           placeholder="Nguyễn Văn A, hoặc Trường ĐH Công nghệ" required minLength={2} />
       </div>
@@ -249,13 +269,13 @@ function CreatePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
 
       <div className="grid sm:grid-cols-2 gap-3">
         <div>
-          <label className="label" htmlFor={`${uid}-p1`}>Mật khẩu ví</label>
+          <label className="label" htmlFor={`${uid}-p1`}>Mật khẩu ví <Req /></label>
           <input id={`${uid}-p1`} type="password" className="input" value={pass} autoComplete="new-password"
             onChange={(e) => setPass(e.target.value)} required />
           <StrengthNote strength={strength} />
         </div>
         <div>
-          <label className="label" htmlFor={`${uid}-p2`}>Nhập lại mật khẩu</label>
+          <label className="label" htmlFor={`${uid}-p2`}>Nhập lại mật khẩu <Req /></label>
           <input id={`${uid}-p2`} type="password" className="input" value={pass2} autoComplete="new-password"
             onChange={(e) => setPass2(e.target.value)} required />
         </div>
@@ -283,9 +303,10 @@ function ImportPanel({ onDone, onRestored }: {
 }) {
   const [mode, setMode] = useState<"phrase" | "file" | "key">("phrase");
   const [privKey, setPrivKey] = useState("");
-  const [role, setRole] = useState<Role>("holder");
   const [label, setLabel] = useState("");
+  const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const uid = useId();
@@ -340,17 +361,30 @@ function ImportPanel({ onDone, onRestored }: {
       ) : (
         <form className="space-y-4"
           onSubmit={async (e) => {
-            e.preventDefault(); setErr("");
+            e.preventDefault(); setErr(""); setBusy(true);
             try {
-              const w = await importWallet(privKey, pass, role, label.trim());
+              // Dựng trong bộ nhớ → tra/đăng ký máy chủ → mới ghi IndexedDB (lỗi thì không để keystore).
+              let w = await buildImported(privKey, pass, "");
+              w = { ...w, label: label.trim() || defaultLabel(w.address) };
+              if ((await listKeystores()).some((k) => k.address === w.address)) {
+                throw new Error("Ví này đã có sẵn trong trình duyệt");
+              }
+              const found = await lookupEntity(w.address);
+              if (found) {
+                w = { ...w, did: found.did || w.did, label: found.label || w.label };
+              } else {
+                await registerEntity(w, email.trim() || undefined);
+              }
+              await persistWallet(w, pass);
               await onDone(w);
             } catch (e2) { setErr((e2 as Error).message); }
+            finally { setBusy(false); }
           }}>
           <Alert tone="warn" title="Chỉ nhập khoá riêng trên thiết bị bạn tin tưởng">
             Khoá riêng cho phép ký thay bạn. Không dán khoá này ở máy công cộng.
           </Alert>
           <div>
-            <label className="label" htmlFor={`${uid}-pk`}>Khoá riêng Ed25519</label>
+            <label className="label" htmlFor={`${uid}-pk`}>Khoá riêng Ed25519 <Req /></label>
             {/* type="password" + tắt tự điền: khoá riêng không vào lịch sử biểu mẫu,
                 không bị kiểm chính tả gửi đi, không hiện rõ khi chia sẻ màn hình (W-10). */}
             <input id={`${uid}-pk`} className="input hex" type="password" autoComplete="off" spellCheck={false}
@@ -359,23 +393,26 @@ function ImportPanel({ onDone, onRestored }: {
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
-              <label className="label" htmlFor={`${uid}-rl`}>Vai trò</label>
-              <select id={`${uid}-rl`} className="input" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                {ROLES.map((r) => <option key={r.value} value={r.value}>{roleLabel(r.value)}</option>)}
-              </select>
+              <label className="label" htmlFor={`${uid}-lb2`}>Tên hiển thị (không bắt buộc)</label>
+              <input id={`${uid}-lb2`} className="input" value={label} onChange={(e) => setLabel(e.target.value)}
+                minLength={2} placeholder="Để trống: Tài khoản 0x1234…abcd" />
             </div>
             <div>
-              <label className="label" htmlFor={`${uid}-lb2`}>Tên hiển thị</label>
-              <input id={`${uid}-lb2`} className="input" value={label} onChange={(e) => setLabel(e.target.value)} required />
+              <label className="label" htmlFor={`${uid}-em2`}>Email (không bắt buộc)</label>
+              <input id={`${uid}-em2`} type="email" className="input" value={email}
+                onChange={(e) => setEmail(e.target.value)} placeholder="a@vnu.edu.vn" />
             </div>
           </div>
+          <p className="text-sm text-muted">
+            Địa chỉ đã có tài khoản trên máy chủ thì dùng hồ sơ sẵn có; chưa có thì tự đăng ký tài khoản mới.
+          </p>
           <div>
-            <label className="label" htmlFor={`${uid}-np`}>Mật khẩu mới cho ví</label>
+            <label className="label" htmlFor={`${uid}-np`}>Mật khẩu mới cho ví <Req /></label>
             <input id={`${uid}-np`} type="password" className="input" value={pass} autoComplete="new-password"
               onChange={(e) => setPass(e.target.value)} required />
           </div>
           {err && <Alert tone="bad">{err}</Alert>}
-          <button className="btn-primary">Khôi phục ví</button>
+          <button className="btn-primary" disabled={busy}>{busy ? "Đang khôi phục…" : "Khôi phục ví"}</button>
         </form>
       )}
     </div>
@@ -395,11 +432,10 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
   const [pass, setPass] = useState("");
   const [pass2, setPass2] = useState("");
   // Tuyến công khai không trả tên hiển thị (P-05) — chỉ vai trò và DID.
-  const [found, setFound] = useState<{ address: string; did: string; role: Role; label: string | null } | null>(null);
+  const [found, setFound] = useState<Entity | null>(null);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const nav = useNavigate();
   const uid = useId();
 
   const words = normalizeMnemonic(phrase).split(" ").filter(Boolean);
@@ -410,15 +446,8 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
     setErr(""); setBusy(true); setChecked(false); setFound(null);
     try {
       const { address } = previewFromMnemonic(phrase);
-      try {
-        const e = await api.get<{ address: string; did: string; role: Role; label: string | null }>(
-          `/entities/by-address/${address}`,
-        );
-        setFound(e);
-      } catch {
-        // Chưa ghi danh trên máy chủ này — vẫn khôi phục được ví, chỉ là chưa có hồ sơ.
-        setFound(null);
-      }
+      // 404 ⇒ null: chưa ghi danh, bước khôi phục sẽ đăng ký tài khoản mới. Lỗi khác thì báo.
+      setFound(await lookupEntity(address));
       setChecked(true);
     } catch (e) {
       setErr((e as Error).message);
@@ -436,7 +465,7 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
       </Alert>
 
       <div>
-        <label className="label" htmlFor={`${uid}-phrase`}>Cụm từ khôi phục (12 từ, cách nhau bởi dấu cách)</label>
+        <label className="label" htmlFor={`${uid}-phrase`}>Cụm từ khôi phục (12 từ, cách nhau bởi dấu cách) <Req /></label>
         <textarea
           id={`${uid}-phrase`}
           className="input min-h-[90px]"
@@ -462,13 +491,12 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
       ) : (
         <>
           {found ? (
-            <Alert tone="ok" title={`Tìm thấy tài khoản ${roleLabel(found.role)} đã ghi danh`}>
-              Địa chỉ <Mono value={found.address} />
+            <Alert tone="ok" title="Tìm thấy tài khoản đã ghi danh">
+              Địa chỉ <Mono value={found.address} /> ({roleLabel(found.role)})
             </Alert>
           ) : (
-            <Alert tone="warn" title="Cụm từ hợp lệ nhưng chưa có hồ sơ trên máy chủ">
-              Có thể bạn chưa đăng ký, hoặc đang trỏ vào một máy chủ khác. Ví vẫn khôi phục
-              được, nhưng cần đăng ký lại hồ sơ sau khi vào.
+            <Alert tone="info" title="Cụm từ hợp lệ, địa chỉ này chưa có tài khoản trên máy chủ">
+              Khi bạn khôi phục, hệ thống sẽ đăng ký tài khoản cho địa chỉ này rồi đăng nhập.
             </Alert>
           )}
 
@@ -482,16 +510,15 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
               try {
                 const w = await restoreFromMnemonic(
                   phrase, pass,
-                  found?.role ?? "holder",
-                  found?.label ?? "Ví khôi phục",
-                  undefined,
+                  found?.label || defaultLabel(previewFromMnemonic(phrase).address),
                   found?.did,
                 );
                 // Khôi phục được bằng 12 từ nghĩa là người dùng đang giữ chúng (P4.3).
                 markBackup(w.address, "mnemonicAt");
                 markBackup(w.address, "checkedAt");
+                // Chưa ghi danh thì đăng ký (holder) rồi mới đăng nhập.
+                if (!found) await ensureRegistered(w);
                 await onDone(w);
-                nav(`/${w.role}`);
               } catch (e2) {
                 setErr((e2 as Error).message);
               } finally {
@@ -505,13 +532,13 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
             </p>
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label className="label" htmlFor={`${uid}-rp1`}>Mật khẩu cho máy này</label>
+                <label className="label" htmlFor={`${uid}-rp1`}>Mật khẩu cho máy này <Req /></label>
                 <input id={`${uid}-rp1`} type="password" className="input" value={pass}
                   autoComplete="new-password" onChange={(e) => setPass(e.target.value)} required />
                 <StrengthNote strength={strength} />
               </div>
               <div>
-                <label className="label" htmlFor={`${uid}-rp2`}>Nhập lại mật khẩu</label>
+                <label className="label" htmlFor={`${uid}-rp2`}>Nhập lại mật khẩu <Req /></label>
                 <input id={`${uid}-rp2`} type="password" className="input" value={pass2}
                   autoComplete="new-password" onChange={(e) => setPass2(e.target.value)} required />
               </div>

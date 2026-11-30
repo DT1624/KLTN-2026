@@ -80,17 +80,24 @@ export interface Entity {
   created_at: string;
 }
 
+export type EffectiveStatus = VcStatus | "unknown";
+
 export interface Credential {
   vc_id: string;
-  on_chain_vc_id: number | null;
   issuer_did: string;
   issuer_address: string;
-  holder_did: string;
-  holder_address: string;
   vc_type: number;
-  ipfs_cid: string;
   content_hash: string;
-  /** P3: KHÔNG còn vc_json — nội dung nằm trong phong bì mã hoá tại ipfs_cid (lib/vcStore.ts). */
+  proof_value: string;
+  /**
+   * Gói v2: KHÔNG còn on_chain_vc_id / ipfs_cid / vc_id_hash. Chuỗi chỉ biết gốc Merkle
+   * của lô và chỉ số bit trong danh sách trạng thái của đơn vị cấp; nội dung nằm trong
+   * phong bì mã hoá lấy qua `/…/credentials/:vcId/envelope` (lib/vcStore.ts).
+   */
+  status_index: number | null;
+  merkle_root: string | null;
+  merkle_proof: string[] | null;
+  anchor_tx_hash: string | null;
   status: VcStatus;
   status_reason: string | null;
   issued_at: string;
@@ -99,22 +106,50 @@ export interface Credential {
   /** C3: văn bằng này thay cho / được thay bằng văn bằng nào (vc_id). */
   replaces_vc_id?: string | null;
   replaced_by_vc_id?: string | null;
-  effective?: { status: VcStatus; source: "chain" | "db-index" | "db"; drift: boolean };
+  /** `unknown` = không đọc được trạng thái trên chuỗi (không bao giờ coi là còn hiệu lực). */
+  effective?: { status: EffectiveStatus; source: "chain" | "db-index" | "db"; drift: boolean };
+  /**
+   * Chỉ có ở GET /admin/credentials/:vcId. `revoked: null` = không đọc được chuỗi (KHÔNG phải
+   * chưa thu hồi); `revokedAt` là giây Unix.
+   */
+  batch?: { root: string; count: number; revoked: boolean | null; revokedAt: number | null } | null;
 }
 
 export interface Presentation {
   vp_id: string;
   holder_did: string;
   verifier_did: string | null;
-  vc_ids: string[];
-  ipfs_cid: string;
+  ipfs_cid?: string | null;
   created_at: string;
 }
+
+/** Hộp thư mù (GĐ4): các tuyến /inbox/* không cần đăng nhập. */
+export interface InboxScanItem { seq: number; epk: string; tag: string }
+export interface InboxScanResponse { items: InboxScanItem[]; next: number | string | null }
+export interface InboxMetaResponse {
+  vcId: string; issuerAddress: string; issuerDid: string; vcType: number; issuedAt: string; expiresAt: string | null;
+  statusIndex: number | null; merkleRoot: string | null; merkleProof: string[];
+  contentHash: string; proofValue: string; anchorTxHash: string | null;
+}
+
+/** POST /issuer/credentials/check: 200 kèm MỌI lỗi của lô (lỗi hình dạng/cấp lô vẫn 400). */
+export interface BatchProblem { index: number | null; vcId: string | null; message: string }
+export interface BatchCheckResponse { ok: boolean; problems: BatchProblem[] }
+
+/** GET /admin/reconcile (409 khi không ở chế độ on-chain). */
+export interface ReconcileResponse {
+  checked: number;
+  drift: Array<{ vcId: string; db: string; chain: string }>;
+  unreadable: string[];
+}
+
+/** GET /admin/audit/verify. */
+export interface AuditVerifyResponse { ok: boolean; checked: number; legacy: number; brokenAt: number | null }
 
 export interface ShareToken {
   token: string;
   vp_id: string;
-  ipfs_cid: string;
+  ipfs_cid?: string | null;
   expires_at: string;
   revoked_at: string | null;
   view_count: number;

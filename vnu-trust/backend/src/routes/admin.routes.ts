@@ -2,7 +2,10 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole, requireOnChainRole } from "../middleware/auth.js";
 import { listByRole } from "../services/entity.service.js";
-import { requireByVcId, changeStatus, systemAnalytics } from "../services/vc.service.js";
+import {
+  requireByVcId, changeStatus, systemAnalytics, withEffective, reconcileWithChain,
+} from "../services/vc.service.js";
+import { verifyAuditChain } from "../services/audit.service.js";
 import { requireByAddress } from "../services/entity.service.js";
 import { sendOk, param } from "../utils/http.js";
 import { query } from "../db/pool.js";
@@ -10,13 +13,16 @@ import { authorityStats, getRootAdmin, isActiveAdmin, isActiveIssuer } from "../
 import * as authority from "../services/authority.service.js";
 import * as review from "../services/review.service.js";
 import { zBatchBody } from "./issuer.routes.js";
-import { zAddress, zTxHash, zPagination } from "../utils/validate.js";
+import { zAddress, zHash32, zTxHash, zPagination, zStatusReason } from "../utils/validate.js";
 
 /** Thân yêu cầu chung của mọi thao tác quản trị quyền: lý do + mã giao dịch. */
 const zReasonTx = z.object({
   reason: z.string().trim().min(2).max(500),
   txHash: zTxHash,
 });
+
+/** Thân đổi trạng thái một VC: lý do ghi lên chuỗi (status_list) nên ≤ 64 byte. */
+const zStatusBody = z.object({ reason: zStatusReason, txHash: zTxHash }).strict();
 
 const router = Router();
 // V1 (13/11/2026): MỌI tuyến admin đối chiếu quyền trên chuỗi, không riêng tuyến
@@ -112,14 +118,27 @@ router.get("/check/:address", async (req, res, next) => {
 /**
  * Một văn bằng theo mã, cho màn hình quản trị.
  *
- * Admin cần **số hiệu on-chain** (`on_chain_vc_id`) để ký được
- * `admin_revoke_vc` / `admin_reinstate_vc` — hàm trên chuỗi nhận u64 chứ không
- * nhận chuỗi `urn:uuid:…`. Trước đây giao diện bắt gõ tay con số đó; gõ nhầm
- * một chữ số là thu hồi nhầm bằng của người khác.
+ * Admin cần **địa chỉ issuer + chỉ số trạng thái** (`issuer_address`, `status_index`)
+ * để ký được `status_list::revoke|suspend|reinstate` — hàm trên chuỗi nhận địa chỉ và
+ * chỉ số chứ không nhận chuỗi `urn:uuid:…`. Trước đây giao diện bắt gõ tay con số đó;
+ * gõ nhầm một chữ số là thu hồi nhầm bằng của người khác.
  */
 router.get("/credentials/:vcId", async (req, res, next) => {
   try {
-    sendOk(res, await requireByVcId(param(req.params, "vcId")));
+    const row = (await withEffective([await requireByVcId(param(req.params, "vcId"))]))[0]!;
+    sendOk(res, { ...row, batch: await review.batchInfoOf(row) });
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** Admin thu hồi CẢ LÔ văn bằng (vc_anchor::admin_revoke_root). */
+router.post("/batches/:root/revoke", async (req, res, next) => {
+  try {
+    const root = zHash32.parse(param(req.params, "root"));
+    const { reason, txHash } = zStatusBody.parse(req.body);
+    const actor = await requireByAddress(req.user!.address);
+    sendOk(res, await review.adminRevokeRoot(actor, root, reason, txHash));
   } catch (e) {
     next(e);
   }
@@ -128,10 +147,7 @@ router.get("/credentials/:vcId", async (req, res, next) => {
 /** Admin cưỡng chế thu hồi một VC (gian lận, quyết định hành chính). */
 router.post("/credentials/:vcId/revoke", async (req, res, next) => {
   try {
-    const { reason, txHash } = z
-      .object({ reason: z.string().trim().min(2).max(500), txHash: zTxHash })
-      .strict()
-      .parse(req.body);
+    const { reason, txHash } = zStatusBody.parse(req.body);
     const vcId = param(req.params, "vcId");
     const actor = await requireByAddress(req.user!.address);
     sendOk(res, await changeStatus(vcId, actor, "revoked", reason, txHash));
@@ -140,10 +156,10 @@ router.post("/credentials/:vcId/revoke", async (req, res, next) => {
   }
 });
 
-/** Admin tạm ngưng VC của bất kỳ issuer nào (admin_suspend_vc). */
+/** Admin tạm ngưng VC của bất kỳ issuer nào (status_list::suspend). */
 router.post("/credentials/:vcId/suspend", async (req, res, next) => {
   try {
-    const { reason, txHash } = zReasonTx.strict().parse(req.body);
+    const { reason, txHash } = zStatusBody.parse(req.body);
     const actor = await requireByAddress(req.user!.address);
     sendOk(res, await changeStatus(param(req.params, "vcId"), actor, "suspended", reason, txHash));
   } catch (e) {
@@ -176,32 +192,18 @@ router.post("/dids/:address/status", async (req, res, next) => {
 /** Mọi VC do một issuer cấp — để xem xét sau khi issuer bị thu hồi. */
 router.get("/issuers/:address/credentials", async (req, res, next) => {
   try {
-    sendOk(res, await review.listIssuedBy(zAddress.parse(param(req.params, "address"))));
+    sendOk(res, await withEffective(await review.listIssuedBy(zAddress.parse(param(req.params, "address")))));
   } catch (e) {
     next(e);
   }
 });
 
-/** admin_suspend_vcs / admin_revoke_vcs. */
+/** status_list::revoke / suspend theo lô — mọi VC trong lô phải cùng một issuer. */
 router.post("/credentials/batch", async (req, res, next) => {
   try {
     const { action, vcIds, reason, txHash } = zBatchBody.parse(req.body);
     const actor = await requireByAddress(req.user!.address);
     sendOk(res, await review.batchChangeStatus(actor, "admin", action, vcIds, reason, txHash));
-  } catch (e) {
-    next(e);
-  }
-});
-
-/** admin_link_replacement: issuer gốc đã mất quyền, issuer khác cấp mới, admin nối. */
-router.post("/credentials/:vcId/replacement", async (req, res, next) => {
-  try {
-    const { newVcId, txHash } = z
-      .object({ newVcId: z.string().trim().min(8).max(200), txHash: zTxHash })
-      .strict()
-      .parse(req.body);
-    const actor = await requireByAddress(req.user!.address);
-    sendOk(res, await review.linkReplacement(actor, param(req.params, "vcId"), newVcId, txHash));
   } catch (e) {
     next(e);
   }
@@ -229,13 +231,10 @@ router.get("/identity-migrations/:address", async (req, res, next) => {
   }
 });
 
-/** Admin kích hoạt lại VC đang tạm ngưng. */
+/** Admin kích hoạt lại VC đang tạm ngưng (status_list::reinstate). */
 router.post("/credentials/:vcId/reinstate", async (req, res, next) => {
   try {
-    const { reason, txHash } = z
-      .object({ reason: z.string().trim().min(2).max(500), txHash: zTxHash })
-      .strict()
-      .parse(req.body);
+    const { reason, txHash } = zStatusBody.parse(req.body);
     const actor = await requireByAddress(req.user!.address);
     sendOk(res, await changeStatus(param(req.params, "vcId"), actor, "active", reason, txHash));
   } catch (e) {
@@ -349,6 +348,24 @@ router.post("/authority/root/cancel", async (req, res, next) => {
       .parse(req.body);
     const actor = await requireByAddress(req.user!.address);
     sendOk(res, await authority.cancelRootTransfer(actor, txHash));
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** E3: duyệt chuỗi băm của audit_log; `brokenAt` = id hàng đầu tiên lệch (hoặc null). */
+router.get("/audit/verify", async (_req, res, next) => {
+  try {
+    sendOk(res, await verifyAuditChain());
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** E2: đối soát chỉ mục ↔ chuỗi, chỉ đọc. Offline ⇒ 409. */
+router.get("/reconcile", async (_req, res, next) => {
+  try {
+    sendOk(res, await reconcileWithChain());
   } catch (e) {
     next(e);
   }

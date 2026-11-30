@@ -121,7 +121,7 @@ func (s *IPFS) PinJSON(ctx context.Context, content any, name string) (*PinResul
 		"pinataOptions":  map[string]any{"cidVersion": 1},
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		"https://api.pinata.cloud/pinning/pinJSONToIPFS", bytes.NewReader(body))
+		s.cfg.PinataAPIURL+"/pinning/pinJSONToIPFS", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +144,9 @@ func (s *IPFS) PinJSON(ctx context.Context, content any, name string) (*PinResul
 	}
 	if err := json.Unmarshal(out, &pr); err != nil {
 		return nil, httpx.Upstream("Phản hồi Pinata không đọc được")
+	}
+	if _, err := httpx.CID(pr.IpfsHash, "IpfsHash"); err != nil {
+		return nil, httpx.Upstream("Pinata trả CID không hợp lệ")
 	}
 	return &PinResult{CID: pr.IpfsHash, URL: s.cfg.IPFSGateway + "/" + pr.IpfsHash, Size: pr.PinSize}, nil
 }
@@ -180,6 +183,21 @@ func (s *IPFS) FetchJSON(ctx context.Context, cid string) (any, error) {
 		s.mock[cid] = body
 		s.mu.Unlock()
 		return body, nil
+	}
+
+	// Chế độ pinata: thử bảng ipfs_objects trước để DID ghi lúc còn mock vẫn đọc được.
+	if s.pool != nil {
+		var stored []byte
+		if err := s.pool.QueryRow(ctx,
+			`SELECT content FROM ipfs_objects WHERE cid = $1`, cid).Scan(&stored); err == nil {
+			var hit any
+			if err := json.Unmarshal(stored, &hit); err == nil {
+				s.mu.Lock()
+				s.cache[cid] = cacheEntry{at: time.Now(), body: hit}
+				s.mu.Unlock()
+				return hit, nil
+			}
+		}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.IPFSGateway+"/"+cid, nil)

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { registerEntity, getByAddress } from "../services/entity.service.js";
 import { sendOk, param } from "../utils/http.js";
 import { notFound } from "../utils/errors.js";
-import { zAddress, zPublicKey, zDid, zRole } from "../utils/validate.js";
+import { zAddress, zPublicKey, zDid } from "../utils/validate.js";
 
 /**
  * Lưu ý về `.strict()` dùng ở mọi schema thân yêu cầu trong thư mục này:
@@ -22,8 +22,11 @@ router.post("/register", async (req, res, next) => {
         address: zAddress,
         publicKeyHex: zPublicKey,
         did: zDid,
-        role: zRole,
-        label: z.string().trim().min(2).max(120),
+        // Đếm theo ký tự (code point), không theo UTF-16 hay byte — Go đếm rune.
+        label: z.string().trim().refine((s) => {
+          const n = [...s].length;
+          return n >= 2 && n <= 120;
+        }, "label phải dài 2 đến 120 ký tự"),
         email: z.string().email().optional(),
       })
       .strict()

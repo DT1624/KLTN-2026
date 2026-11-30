@@ -56,7 +56,7 @@ const wallets = Array.from({ length: 4 }, () => {
   const priv = ed25519.utils.randomPrivateKey(); const pub = ed25519.getPublicKey(priv);
   return { priv, pubHex: hex(pub), address: hex(sha3_256(new Uint8Array([...pub, 0x00]))), version: 1 };
 });
-for (const w of wallets) w.did = `did:vnu:holder:${w.address}`;
+for (const w of wallets) w.did = `did:vnu:${w.address}`;
 
 let faucetCalls = 0, txCount = 0;
 const raw = [];

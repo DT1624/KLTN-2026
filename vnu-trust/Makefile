@@ -4,7 +4,7 @@ SH := ./scripts
 NPM_CACHE ?= /tmp/vnu-trust-npm-cache
 
 .PHONY: help install build up up-ts up-go down restart status \
-        db db-shell test test-quick bench bench-report clean clean-all sync-env deploy-contract chain-probe
+        db db-shell test test-quick bench bench-report clean clean-all sync-env deploy-check deploy-simulate deploy-contract deploy-upgrade chain-probe
 
 help: ## Danh sách lệnh
 	@grep -hE '^[a-z%-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-15s\033[0m %s\n", $$1, $$2}'
@@ -70,5 +70,14 @@ sync-env: ## Đẩy chain.env sang ba tệp .env
 chain-probe: ## Mô phỏng giao dịch với fullnode thật (không ghi lên chuỗi)
 	node frontend/scripts/chain-probe.mjs
 
-deploy-contract: ## Publish lại hợp đồng (hỏi xác nhận, tạo hiện vật công khai)
-	@$(SH)/deploy.sh
+deploy-check: ## Kiểm điều kiện publish contracts-v2 (không gửi gì)
+	@$(SH)/deploy.sh check
+
+deploy-simulate: ## Mô phỏng cục bộ publish contracts-v2 (không gửi gì)
+	@$(SH)/deploy.sh simulate publish
+
+deploy-contract: ## Publish contracts-v2 thành object mới (hỏi xác nhận, tạo hiện vật công khai)
+	@$(SH)/deploy.sh publish
+
+deploy-upgrade: ## Nâng cấp object hiện tại (CONTRACT_ADDRESS) (hỏi xác nhận)
+	@$(SH)/deploy.sh upgrade

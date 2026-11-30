@@ -31,14 +31,9 @@ type DIDDocument struct {
 type Credential struct {
 	ID            string     `json:"id"`
 	VCID          string     `json:"vc_id"`
-	OnChainVCID   *int64     `json:"on_chain_vc_id"`
 	IssuerDID     string     `json:"issuer_did"`
 	IssuerAddress string     `json:"issuer_address"`
-	HolderDID     string     `json:"holder_did"`
-	HolderAddress string     `json:"holder_address"`
 	VCType        int        `json:"vc_type"`
-	IPFSCid       string     `json:"ipfs_cid"`
-	VCIDHash      string     `json:"vc_id_hash"`
 	ContentHash   string     `json:"content_hash"`
 	ProofValue    string     `json:"proof_value"`
 	Status        string     `json:"status"`
@@ -52,6 +47,12 @@ type Credential struct {
 	// C3: vc_id của văn bằng mà văn bằng này thay thế / văn bằng thay cho nó.
 	ReplacesVCID   *string `json:"replaces_vc_id"`
 	ReplacedByVCID *string `json:"replaced_by_vc_id"`
+	// Gói v2: chỉ số trong danh sách trạng thái của issuer, gốc + bằng chứng Merkle của lô,
+	// giao dịch neo. Cột on_chain_vc_id / ipfs_cid / vc_id_hash của gói v1 KHÔNG còn ra API.
+	StatusIndex  *int     `json:"status_index"`
+	MerkleRoot   *string  `json:"merkle_root"`
+	MerkleProof  []string `json:"merkle_proof"`
+	AnchorTxHash *string  `json:"anchor_tx_hash"`
 }
 
 type Presentation struct {
@@ -59,8 +60,7 @@ type Presentation struct {
 	VPID        string    `json:"vp_id"`
 	HolderDID   string    `json:"holder_did"`
 	VerifierDID *string   `json:"verifier_did"`
-	VCIDs       []string  `json:"vc_ids"`
-	IPFSCid     string    `json:"ipfs_cid"`
+	IPFSCid     *string   `json:"ipfs_cid"`
 	VPHash      string    `json:"vp_hash"`
 	ProofValue  string    `json:"proof_value"`
 	Challenge   *string   `json:"challenge"`
@@ -71,7 +71,7 @@ type ShareToken struct {
 	Token     string     `json:"token"`
 	VPID      string     `json:"vp_id"`
 	HolderDID string     `json:"holder_did"`
-	IPFSCid   string     `json:"ipfs_cid"`
+	IPFSCid   *string    `json:"ipfs_cid"`
 	ExpiresAt time.Time  `json:"expires_at"`
 	RevokedAt *time.Time `json:"revoked_at"`
 	ViewCount int        `json:"view_count"`

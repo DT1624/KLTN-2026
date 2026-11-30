@@ -24,6 +24,10 @@ type API struct {
 	// Đệm cho /stats, dựng lười ở lần gọi đầu để New() giữ nguyên chữ ký.
 	statsOnce sync.Once
 	stats     *ttlCache[map[string]any]
+
+	// Đệm 5 giây cho GET /status/{issuer}/{purpose}, dựng lười như stats.
+	statusOnce sync.Once
+	statusDocs *keyedCache
 }
 
 func New(cfg *config.Config, st *services.Store, cc *chain.Client, ip *services.IPFS) *API {
@@ -89,19 +93,34 @@ func (a *API) computeStats(ctx context.Context) (map[string]any, error) {
 	// Trả null (không phải chuỗi rỗng) khi chưa đọc được root admin, để khớp
 	// đúng backend TypeScript — đây là loại lệch mà bộ parity từng bắt được.
 	var rootAdmin any
-	if s := a.Chain.GetRootAdmin(ctx); s != "" {
+	s, err := a.Chain.GetRootAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s != "" {
 		rootAdmin = s
 	}
 
+	// Gói v2: chuỗi không đếm văn bằng toàn cục. credentials là số văn bằng trong CHỈ MỤC
+	// (luôn "db-index"); batches là số gốc Merkle đã neo (root_count; offline đếm chỉ mục).
+	credentials := a.Store.CredentialCount(ctx)
+	batches, err := a.Chain.RootCount(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	return map[string]any{
-		"admins":        admins,
-		"issuers":       issuers,
-		"dids":          a.Chain.TotalDIDs(ctx),
-		"credentials":   a.Chain.TotalVCs(ctx),
-		"chainId":       chainID,
-		"ledgerVersion": ledgerVersion,
-		"rootAdmin":     rootAdmin,
-		"contract":      a.Cfg.ContractAddress,
+		"admins":            admins,
+		"issuers":           issuers,
+		"dids":              a.Chain.TotalDIDs(ctx),
+		"credentials":       credentials,
+		"credentialsSource": "db-index",
+		"batches":           batches,
+		"batchesSource":     a.chainSource(),
+		"chainId":           chainID,
+		"ledgerVersion":     ledgerVersion,
+		"rootAdmin":         rootAdmin,
+		"contract":          a.Cfg.ContractAddress,
 	}, nil
 }
 
@@ -110,7 +129,8 @@ const maxPinBytes = 256 << 10
 
 // PinIPFS ghim JSON lên IPFS. Cần đăng nhập để không bị lạm dụng làm kho lưu trữ.
 // GetIPFS: đọc nội dung đã ghim theo CID — như một gateway IPFS. Từ P3, thứ nằm ở
-// đây là DID Document (công khai), phong bì văn bằng và bản trình bày ĐÃ MÃ HOÁ.
+// đây là DID Document (công khai). C4: phong bì văn bằng và bản trình bày đã mã hoá
+// KHÔNG được phát lại (404); blob chia sẻ lấy qua GET /verify/share/{token}.
 func (a *API) GetIPFS(w http.ResponseWriter, r *http.Request) error {
 	cid, err := httpx.CID(r.PathValue("cid"), "cid")
 	if err != nil {

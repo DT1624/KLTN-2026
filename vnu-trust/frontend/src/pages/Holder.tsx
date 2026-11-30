@@ -1,16 +1,55 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
-import { api, type Credential, type ShareToken } from "../lib/api";
+import { api, type Credential, type EffectiveStatus, type ShareToken } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
 import { canonicalize, signMessage, sha3_256Hex } from "../lib/wallet";
-import { openCredential, sealPresentation, type OpenedCredential } from "../lib/vcStore";
-import { maskLabel } from "../lib/constants";
+import { openRecord, sealPresentation, type OpenedCredential } from "../lib/vcStore";
+import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
+import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
+import { markBackup } from "../lib/backup";
+import { chainViews, type ChainViews, type SharePayload } from "../lib/verify";
+import { credentialTitle } from "../lib/vcBuild";
+import { explorerTxUrl } from "../lib/chain";
 import { Section, Ledger, StatusBadge, Alert, Spinner, Empty, Mono, Badge } from "../components/ui";
 import { SplitPane } from "../components/Tabs";
 import Rosette from "../components/Rosette";
+
+/** Hộp thư được kiểm lại mỗi 5 phút khi trang đang mở. */
+const SYNC_EVERY_MS = 5 * 60_000;
+
+/** Máy chủ từ chối bản trình bày quá 20 văn bằng. */
+const MAX_SHARE_VCS = 20;
+
+/** Bản ghi trong két → dạng Credential để dùng lại giao diện danh sách; trạng thái do chuỗi quyết định. */
+function credentialOfRecord(r: VaultRecord, st: EffectiveStatus): Credential {
+  const m = r.meta;
+  return {
+    vc_id: r.vcId, issuer_did: m.issuerDid, issuer_address: m.issuerAddress,
+    vc_type: m.vcType, content_hash: m.contentHash, proof_value: m.proofValue, status_index: m.statusIndex,
+    merkle_root: m.merkleRoot, merkle_proof: m.merkleProof, anchor_tx_hash: m.anchorTxHash,
+    status: "active", status_reason: null, issued_at: m.issuedAt, expires_at: m.expiresAt,
+    tx_hash: m.anchorTxHash ?? "",
+    effective: { status: st, source: "chain", drift: false },
+  };
+}
+
+/**
+ * Trạng thái hiệu lực của một văn bằng trong két, hỏi thẳng chuỗi (getRoot + getStatus).
+ * Chuỗi không trả lời (null) ⇒ "unknown", không bao giờ coi là còn hiệu lực.
+ */
+async function statusOfMeta(m: VaultMeta, views: ChainViews): Promise<EffectiveStatus> {
+  if (!m.merkleRoot || m.statusIndex == null) return "unknown";
+  const [root, bit] = await Promise.all([views.getRoot(m.merkleRoot), views.getStatus(m.issuerAddress, m.statusIndex)]);
+  if (!root || !bit) return "unknown";
+  if (!root.exists || root.revoked || bit.revoked) return "revoked";
+  if (!bit.used) return "unknown";
+  if (bit.suspended) return "suspended";
+  if (m.expiresAt && new Date(m.expiresAt).getTime() <= Date.now()) return "expired";
+  return "active";
+}
 
 export default function Holder() {
   useTitle("Văn bằng của tôi");
@@ -21,46 +60,204 @@ export default function Holder() {
   const [qr, setQr] = useState<{ url: string; link: string; expiresAt: string } | null>(null);
   const [err, setErr] = useState("");
 
-  const creds = useQuery({
-    queryKey: ["holder", "credentials"],
-    queryFn: () => api.get<Credential[]>("/holder/credentials"),
-  });
   const shares = useQuery({
     queryKey: ["holder", "shares"],
     queryFn: () => api.get<ShareToken[]>("/holder/shares"),
   });
-  // P3: máy chủ chỉ giữ siêu dữ liệu; trình duyệt giải mã từng phong bì bằng khoá riêng
-  // đang mở trong ví rồi TỰ KIỂM với hash neo trên chuỗi.
-  const ids = (creds.data ?? []).map((c) => c.vc_id).join(",");
+
+  // GĐ4: danh sách văn bằng CHỈ đến từ két trên thiết bị. Máy chủ không biết văn bằng nào của ai;
+  // văn bằng mới về qua hộp thư mù (syncInbox) rồi mới vào két.
+  const vault = useMemo(() => (wallet ? openVault(wallet) : null), [wallet]);
+  const local = useQuery({
+    queryKey: ["vault", "holder", wallet?.address],
+    queryFn: () => vault!.list("holder"),
+    enabled: !!vault, retry: false,
+  });
+  const records = local.data ?? [];
+
+  // Mỗi bản ghi được giải mã và tự kiểm với hash neo + bằng chứng Merkle.
+  const ids = records.map((r) => r.vcId).join(",");
   const opened = useQuery({
     queryKey: ["holder", "opened", ids, wallet?.address],
     queryFn: async () => {
       const out = new Map<string, OpenedCredential | { error: string }>();
-      await Promise.all((creds.data ?? []).map(async (c) => {
-        try { out.set(c.vc_id, await openCredential(c, wallet!)); }
-        catch (e) { out.set(c.vc_id, { error: (e as Error).message }); }
+      await Promise.all(records.map(async (r) => {
+        try { out.set(r.vcId, await openRecord(r, wallet!)); }
+        catch (e) { out.set(r.vcId, { error: (e as Error).message }); }
       }));
       return out;
     },
-    enabled: !!wallet && !!creds.data?.length, staleTime: Infinity,
+    enabled: !!wallet && records.length > 0, staleTime: Infinity,
   });
   const plainOf = (id: string) => {
     const o = opened.data?.get(id);
     return o && "plain" in o && o.problems.length === 0 ? o.plain : null;
   };
 
+  // Trạng thái hiệu lực: hỏi chuỗi. Không đọc được ⇒ "Không kiểm được".
+  const statuses = useQuery({
+    queryKey: ["holder", "status", ids],
+    queryFn: async () => {
+      const views = chainViews();
+      const out = new Map<string, EffectiveStatus>();
+      await Promise.all(records.map(async (r) => {
+        try { out.set(r.vcId, await statusOfMeta(r.meta, views)); }
+        catch { out.set(r.vcId, "unknown"); }
+      }));
+      return out;
+    },
+    enabled: records.length > 0, staleTime: 30_000,
+  });
+  const statusOf = (id: string): EffectiveStatus => statuses.data?.get(id) ?? "unknown";
+
+  // ---------- Hộp thư + công tắc giữ hộ ----------
+  const [escrow, setEscrowOn] = useState(() => (wallet ? getEscrow(wallet.address) : false));
+  useEffect(() => { if (wallet) setEscrowOn(getEscrow(wallet.address)); }, [wallet]);
+  const escrowRef = useRef(escrow);
+  escrowRef.current = escrow;
+  const syncing = useRef(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<{ tone: "ok" | "warn" | "bad"; text: string } | null>(null);
+  const [vaultMsg, setVaultMsg] = useState<{ tone: "bad" | "warn" | "ok"; text: string } | null>(null);
+
+  const sync = async () => {
+    if (!vault || !wallet || syncing.current) return;
+    syncing.current = true;
+    setSyncBusy(true);
+    try {
+      const r = await syncInbox(wallet, vault, { keep: escrowRef.current });
+      if (r.received > 0) {
+        void qc.invalidateQueries({ queryKey: ["vault"] });
+        window.dispatchEvent(new Event("vnu-vault"));
+      }
+      if (r.failed.length) {
+        setSyncMsg({
+          tone: "warn",
+          text: `Nhận ${r.received} văn bằng mới, ${r.failed.length} mục chưa xử lý được (sẽ thử lại ở lần sau): `
+            + r.failed.slice(0, 3).map((f) => f.reason).join("; "),
+        });
+      } else {
+        setSyncMsg({ tone: "ok", text: r.received ? `Đã nhận ${r.received} văn bằng mới vào két.` : "Hộp thư không có văn bằng mới." });
+      }
+    } catch (e) {
+      setSyncMsg({ tone: "bad", text: `Không kiểm tra được hộp thư: ${(e as Error).message}` });
+    } finally {
+      syncing.current = false;
+      setSyncBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!vault) return;
+    void sync();
+    const t = setInterval(() => { void sync(); }, SYNC_EVERY_MS);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vault]);
+
+  const toggleEscrow = async (on: boolean) => {
+    if (!wallet || !vault) return;
+    setEscrow(wallet.address, on);
+    setEscrowOn(on);
+    try {
+      const r = await reackAll(wallet, vault, on);
+      setSyncMsg(r.failed.length
+        ? { tone: "warn", text: `Đã cập nhật ${r.acked} văn bằng, ${r.failed.length} chưa cập nhật được: ${r.failed.slice(0, 3).map((f) => f.reason).join("; ")}` }
+        : { tone: "ok", text: on
+          ? `Máy chủ sẽ giữ hộ bản mã của ${r.acked} văn bằng.`
+          : `Máy chủ sẽ xoá bản mã của ${r.acked} văn bằng sau thời hạn lưu tạm; bản trên thiết bị này không đổi.` });
+    } catch (e) {
+      setSyncMsg({ tone: "bad", text: `Chưa cập nhật được chế độ giữ hộ: ${(e as Error).message}` });
+    }
+  };
+
+  const downloadVault = async () => {
+    if (!vault || !wallet) return;
+    try {
+      const file = await vault.exportBackup();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = `vnu-trust-van-bang-${wallet.address.slice(0, 10)}.vnuvault`;
+      a.click(); URL.revokeObjectURL(url);
+      markBackup(wallet.address, "vaultAt");
+      setVaultMsg({ tone: "ok", text: "Đã tải tệp sao lưu văn bằng. Hãy cất tệp này ở nơi an toàn." });
+    } catch (e) {
+      setVaultMsg({ tone: "bad", text: `Không tạo được tệp sao lưu: ${(e as Error).message}` });
+    }
+  };
+  const importVault = async (f: File | undefined) => {
+    if (!vault || !f) return;
+    try {
+      const file = JSON.parse(await f.text()) as VaultBackupFile;
+      const r = await vault.importBackup(file);
+      void qc.invalidateQueries({ queryKey: ["vault"] });
+      window.dispatchEvent(new Event("vnu-vault"));
+      const why = r.rejected.map((x) => `${x.vcId}: ${x.reason}`).join("; ");
+      setVaultMsg({
+        tone: r.rejected.length ? "warn" : "ok",
+        text: `Đã nhập ${r.imported} văn bằng, từ chối ${r.rejected.length}.${why ? ` Lý do: ${why}` : ""}`,
+      });
+    } catch (e) {
+      setVaultMsg({ tone: "bad", text: `Không nhập được tệp: ${(e as Error).message}` });
+    }
+  };
+  const vaultSection = (
+    <Section title="Két văn bằng trên thiết bị"
+      description="Bản mã của văn bằng đã kiểm được cất ngay trên máy này, chỉ ví của bạn mở được.">
+      <p className="text-sm">
+        {local.isError ? "Thiết bị không cho lưu két." : `${local.data?.length ?? 0} văn bằng trong két.`}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-secondary" disabled={!vault} onClick={() => { void downloadVault(); }}>
+          Tải tệp sao lưu văn bằng
+        </button>
+        <label className="btn-secondary cursor-pointer">
+          Nhập tệp sao lưu
+          <input type="file" accept=".vnuvault,application/json" className="sr-only"
+            onChange={(e) => { void importVault(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+      </div>
+      {vaultMsg && <div className="mt-3" role="status"><Alert tone={vaultMsg.tone}>{vaultMsg.text}</Alert></div>}
+    </Section>
+  );
+
+  const inboxSection = (
+    <Section title="Hộp thư nhận văn bằng"
+      description="Máy chủ không biết văn bằng nào của ai. Trình duyệt của bạn tự tìm văn bằng gửi cho ví này, kiểm tra rồi cất vào két.">
+      <label className="flex items-start gap-3">
+        <input type="checkbox" className="w-5 h-5 mt-0.5" checked={escrow} disabled={!vault}
+          onChange={(e) => { void toggleEscrow(e.target.checked); }} />
+        <span>
+          <span className="font-semibold">Cho máy chủ giữ hộ bản mã (dự phòng mất máy)</span>
+          <span className="block text-sm text-muted max-w-prose">
+            Tắt (mặc định): máy chủ xoá bản mã sau thời hạn lưu tạm kể từ khi bạn nhận, nên bản trên thiết bị này
+            (và tệp sao lưu) là bản duy nhất. Bật: máy chủ giữ bản mã để bạn nhận lại khi đổi máy.
+            Máy chủ chỉ giữ bản mã, không đọc được nội dung.
+          </span>
+        </span>
+      </label>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-secondary" disabled={!vault || syncBusy} onClick={() => { void sync(); }}>
+          {syncBusy ? "Đang kiểm tra hộp thư…" : "Kiểm tra hộp thư ngay"}
+        </button>
+        <span className="text-sm text-muted">Tự kiểm tra lại mỗi 5 phút khi trang đang mở.</span>
+      </div>
+      {syncMsg && <div className="mt-3" role="status"><Alert tone={syncMsg.tone}>{syncMsg.text}</Alert></div>}
+    </Section>
+  );
+
   const share = useMutation({
     mutationFn: async () => {
       if (!wallet) throw new Error("Ví chưa mở");
-      const selected = (creds.data ?? []).filter((c) => picked.includes(c.vc_id));
+      if (picked.length > MAX_SHARE_VCS) throw new Error(`Mỗi lần chia sẻ tối đa ${MAX_SHARE_VCS} văn bằng`);
+      const selected = records.filter((r) => picked.includes(r.vcId));
 
       const vp = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
         type: ["VerifiablePresentation"],
         holder: wallet.did,
-        verifiableCredential: selected.map((c) => {
-          const plain = plainOf(c.vc_id);
-          if (!plain) throw new Error(`Chưa giải mã được (hoặc văn bằng lỗi): ${c.vc_id}`);
+        verifiableCredential: selected.map((r) => {
+          const plain = plainOf(r.vcId);
+          if (!plain) throw new Error(`Chưa giải mã được (hoặc văn bằng lỗi): ${r.vcId}`);
           return plain;
         }),
         created: new Date().toISOString(),
@@ -69,16 +266,44 @@ export default function Holder() {
       // Ký ngay trong trình duyệt — khoá riêng không rời khỏi máy.
       const proofValue = signMessage(wallet, canonicalize(vp));
       const vpHash = sha3_256Hex(vp);
-      // P3: chỉ ghim bản trình bày ĐÃ MÃ HOÁ; khoá nằm trong fragment liên kết, máy chủ không nhận.
-      const { cid, key } = await sealPresentation(vp);
+
+      // Khoá công khai của từng đơn vị cấp, để người xác minh tự kiểm chữ ký trong trình duyệt.
+      // Không cần tin máy chủ: verify.ts kiểm khoá này phải dẫn ra đúng địa chỉ đơn vị cấp.
+      const issuerKeys = new Map<string, string>();
+      for (const addr of new Set(selected.map((r) => r.meta.issuerAddress))) {
+        const e = await api.get<{ public_key_hex: string }>(`/entities/by-address/${addr}`);
+        issuerKeys.set(addr, e.public_key_hex);
+      }
+      // Bằng chứng lấy từ két trên thiết bị, không phải từ máy chủ.
+      const payload: SharePayload = {
+        v: 2,
+        vp,
+        holderProof: proofValue,
+        holderPublicKeyHex: wallet.publicKeyHex,
+        evidence: selected.map((r) => {
+          const plain = plainOf(r.vcId);
+          const m = r.meta;
+          return {
+            vcId: typeof plain?.id === "string" ? plain.id : r.vcId,
+            issuerAddress: m.issuerAddress,
+            issuerPublicKeyHex: issuerKeys.get(m.issuerAddress) ?? "",
+            vcType: m.vcType,
+            statusIndex: m.statusIndex ?? -1,
+            merkleRoot: m.merkleRoot ?? "",
+            merkleProof: m.merkleProof ?? [],
+            proofValue: m.proofValue,
+          };
+        }),
+      };
+      // Chỉ gửi bản ĐÃ MÃ HOÁ; khoá nằm trong fragment liên kết, máy chủ không nhận.
+      const { blob, key } = await sealPresentation(payload);
 
       const res = await api.post<{ vp: unknown; share: { token: string; expiresAt: string } }>(
         "/holder/presentations",
         {
           vpId: `urn:uuid:${crypto.randomUUID()}`,
           verifierDid: null,
-          vcIds: picked,
-          ipfsCid: cid,
+          blob,
           vpHash,
           proofValue,
           challenge: null,
@@ -103,17 +328,22 @@ export default function Holder() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["holder", "shares"] }),
   });
 
-  if (creds.isLoading) return <Spinner label="Đang tải văn bằng của bạn…" />;
-  if (creds.isError) {
+  if (local.isLoading) return <Spinner label="Đang mở két văn bằng trên thiết bị…" />;
+  if (local.isError) {
     return (
-      <Alert tone="bad" title="Không tải được văn bằng">
-        <p>{creds.error instanceof Error ? creds.error.message : String(creds.error)}</p>
-        <button type="button" className="btn-secondary mt-3" onClick={() => { void creds.refetch(); }}>Thử lại</button>
-      </Alert>
+      <div className="space-y-6">
+        <Alert tone="bad" title="Thiết bị không cho lưu két">
+          <p>{local.error instanceof Error ? local.error.message : String(local.error)}</p>
+          <p className="mt-2">Văn bằng của bạn chỉ lưu trên thiết bị, nên cần cho phép trình duyệt lưu dữ liệu (không dùng chế độ riêng tư).</p>
+          <button type="button" className="btn-secondary mt-3" onClick={() => { void local.refetch(); }}>Thử lại</button>
+        </Alert>
+        {inboxSection}
+      </div>
     );
   }
+  const list: Credential[] = records.map((r) => credentialOfRecord(r, statusOf(r.vcId)));
 
-  const active = (creds.data ?? []).filter((c) => (c.effective?.status ?? c.status) === "active");
+  const active = list.filter((c) => (c.effective?.status ?? c.status) === "active");
 
   const openShares = (shares.data ?? []).filter(
     (s) => !s.revoked_at && new Date(s.expires_at).getTime() > Date.now(),
@@ -142,7 +372,10 @@ export default function Holder() {
               <option value={604800}>7 ngày</option>
             </select>
           </div>
-          <button className="btn-primary" disabled={share.isPending} onClick={() => share.mutate()}>
+          {picked.length > MAX_SHARE_VCS && (
+            <Alert tone="bad">Mỗi lần chia sẻ tối đa {MAX_SHARE_VCS} văn bằng</Alert>
+          )}
+          <button className="btn-primary" disabled={share.isPending || picked.length > MAX_SHARE_VCS} onClick={() => share.mutate()}>
             {share.isPending ? "Đang tạo…" : "Tạo liên kết chia sẻ"}
           </button>
         </div>
@@ -157,6 +390,7 @@ export default function Holder() {
           <p className="text-sm text-muted">
             Hết hạn lúc <strong>{new Date(qr.expiresAt).toLocaleString("vi-VN")}</strong>.
             Người nhận mở liên kết sẽ thấy đúng các hoa văn này khi xác minh.
+            Thu hồi hoặc hết hạn thì nội dung bị xoá khỏi máy chủ.
           </p>
           <Mono value={qr.link} truncate={false} />
           <button className="btn-secondary" onClick={() => navigator.clipboard?.writeText(qr.link)}>
@@ -172,26 +406,26 @@ export default function Holder() {
       <header>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Văn bằng của tôi</h1>
         <p className="text-muted mt-2 max-w-prose">
-          {creds.data?.length ?? 0} văn bằng, {active.length} còn hiệu lực.
+          {list.length} văn bằng trên thiết bị này, {active.length} còn hiệu lực.
         </p>
       </header>
 
-      {(creds.data?.length ?? 0) > 0 && (
+      {list.length > 0 && (
         <Ledger items={[
           { label: "Còn hiệu lực", value: active.length },
-          { label: "Tổng văn bằng", value: creds.data?.length ?? 0 },
+          { label: "Tổng văn bằng", value: list.length },
           ...(shares.data ? [{ label: "Liên kết đang mở", value: openShares }] : []),
         ]} />
       )}
 
-      {creds.data?.length === 0 ? (
-        <Empty title="Chưa có văn bằng nào"
-          hint="Khi đơn vị đào tạo cấp văn bằng cho DID của bạn, văn bằng sẽ hiện ở đây."
+      {list.length === 0 ? (
+        <Empty title="Chưa có văn bằng nào trên thiết bị này"
+          hint="Khi đơn vị đào tạo cấp văn bằng cho DID của bạn, văn bằng sẽ về qua hộp thư và hiện ở đây. Đổi máy thì nhập tệp sao lưu ở phần Két bên dưới."
           action={<Link to="/account" className="btn-secondary">Xem DID của tôi</Link>} />
       ) : (
         <SplitPane side={side}>
           <div className="space-y-5">
-            {(creds.data ?? []).map((c) => {
+            {list.map((c) => {
               const st = c.effective?.status ?? c.status;
               const o = opened.data?.get(c.vc_id);
               // Chỉ trình bày được văn bằng đang hiệu lực, đã giải mã và khớp bản neo.
@@ -214,8 +448,7 @@ export default function Holder() {
 
                     <div className="min-w-0 space-y-2">
                       <h3 className="text-base font-semibold">
-                        {String((plainOf(c.vc_id)?.credentialSubject as Record<string, unknown> | undefined)?.["vnu:degreeName"]
-                          ?? maskLabel(c.vc_type))}
+                        {credentialTitle(plainOf(c.vc_id), c.vc_type)}
                       </h3>
                       <p className="text-sm text-muted break-words">
                         Đơn vị cấp <Mono value={c.issuer_did} />
@@ -225,14 +458,15 @@ export default function Holder() {
                         {c.expires_at && `, hết hạn ngày ${new Date(c.expires_at).toLocaleDateString("vi-VN")}`}
                       </p>
                       <div><StatusBadge status={st} /></div>
-                      {!selectable && (
+                      {st === "unknown" && (
+                        <p className="text-sm text-muted">
+                          {statuses.isFetching && !statuses.data
+                            ? "Đang kiểm tra trạng thái trên chuỗi…"
+                            : "Không kiểm được trạng thái trên chuỗi lúc này (không phải là còn hiệu lực). Thử tải lại sau."}
+                        </p>
+                      )}
+                      {!selectable && st !== "unknown" && (
                         <p className="text-sm text-muted">Chưa chia sẻ được khi văn bằng chưa còn hiệu lực</p>
-                      )}
-                      {c.replaces_vc_id && (
-                        <p className="text-sm">Văn bằng này thay cho <Mono value={c.replaces_vc_id} /></p>
-                      )}
-                      {c.replaced_by_vc_id && (
-                        <p className="text-sm">Đã được thay bằng <Mono value={c.replaced_by_vc_id} /></p>
                       )}
                     </div>
 
@@ -249,24 +483,25 @@ export default function Holder() {
                       {o.problems.join("; ")}. Hãy liên hệ đơn vị cấp bằng.
                     </Alert></div>
                   )}
-                  {c.effective?.drift && (
-                    <div className="mt-4">
-                      <Alert tone="warn" title="Lệch trạng thái">
-                        Trạng thái trên chuỗi khác với dữ liệu ứng dụng. Giá trị hiển thị lấy theo chuỗi.
-                      </Alert>
-                    </div>
-                  )}
 
                   <details className="mt-4 border-t border-rule pt-3">
                     <summary className="cursor-pointer text-sm font-semibold">Chi tiết kỹ thuật</summary>
                     <dl className="mt-3 space-y-2 text-sm">
                       <div className="flex flex-wrap gap-x-3 gap-y-1">
-                        <dt className="label shrink-0">Mã nội dung (CID)</dt>
-                        <dd className="min-w-0"><Mono value={c.ipfs_cid} /></dd>
+                        <dt className="label shrink-0">Chỉ số trạng thái</dt>
+                        <dd className="min-w-0 hex">{c.status_index ?? "không có"}</dd>
                       </div>
                       <div className="flex flex-wrap gap-x-3 gap-y-1">
-                        <dt className="label shrink-0">Mã giao dịch</dt>
-                        <dd className="min-w-0"><Mono value={c.tx_hash} /></dd>
+                        <dt className="label shrink-0">Gốc Merkle</dt>
+                        <dd className="min-w-0">{c.merkle_root ? <Mono value={c.merkle_root} /> : "không có"}</dd>
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1">
+                        <dt className="label shrink-0">Giao dịch neo gốc</dt>
+                        <dd className="min-w-0">
+                          {c.anchor_tx_hash
+                            ? <a className="link hex break-all" href={explorerTxUrl(c.anchor_tx_hash)} target="_blank" rel="noreferrer">{c.anchor_tx_hash}</a>
+                            : "không có"}
+                        </dd>
                       </div>
                     </dl>
                   </details>
@@ -311,6 +546,9 @@ export default function Holder() {
           </div>
         </SplitPane>
       )}
+
+      {inboxSection}
+      {vaultSection}
     </div>
   );
 }

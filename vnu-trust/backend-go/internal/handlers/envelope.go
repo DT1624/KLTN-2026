@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"encoding/base64"
 	"regexp"
 	"sort"
@@ -17,11 +16,14 @@ import (
 // định dạng, gắn với đúng văn bằng, đúng holder + issuer là người nhận, KHÔNG mang
 // trường lạ. Phải giống hệt backend TypeScript (services/envelope.service.ts).
 
-var reB64 = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+var (
+	reB64      = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+	reInboxKid = regexp.MustCompile(`^0x[0-9a-f]{32}$`)
+)
 
 const (
 	maxEnvelopeCT = 64 * 1024
-	maxShareCT    = 1024 * 1024
+	maxShareCT    = 256 * 1024
 )
 
 func b64len(v any, field string) (int, error) {
@@ -54,23 +56,15 @@ func exactKeys(o any, keys []string, what string) (map[string]any, error) {
 	return m, nil
 }
 
-func (a *API) loadPinned(ctx context.Context, cid, what string) (any, error) {
-	v, err := a.IPFS.FetchJSON(ctx, cid)
-	if err != nil {
-		return nil, httpx.BadRequest("Không đọc được %s tại CID %s", what, cid)
-	}
-	return v, nil
-}
-
 func isOne(v any) bool { f, ok := v.(float64); return ok && f == 1 }
 
-// assertEnvelope: phong bì văn bằng tại cid gắn với vcIDHash, người nhận đúng là holder + issuer.
-func (a *API) assertEnvelope(ctx context.Context, cid, vcIDHash, holder, issuer string) error {
-	raw, err := a.loadPinned(ctx, cid, "phong bì văn bằng")
-	if err != nil {
-		return err
-	}
-	env, err := exactKeys(raw, []string{"v", "alg", "aad", "iv", "ct", "recipients"}, "phong bì")
+// assertEnvelope (gói v2): phong bì văn bằng nằm THẲNG trong thân yêu cầu cấp (lưu ở bảng
+// vc_envelopes, không còn ở IPFS), gắn với vcIDHash = "0x" + SHA3-256(vcId UTF-8 thô) do MÁY
+// CHỦ tính từ vcId (không nhận từ client). GĐ4 (D2): mục holder mang kid = THẺ HỘP THƯ
+// (^0x[0-9a-f]{32}$) phải bằng inboxTag của thân; mục issuer mang kid = địa chỉ issuer. Máy
+// chủ không còn biết địa chỉ người nhận.
+func assertEnvelope(doc any, vcIDHash, issuer, inboxTag string) error {
+	env, err := exactKeys(doc, []string{"v", "alg", "aad", "iv", "ct", "recipients"}, "phong bì")
 	if err != nil {
 		return err
 	}
@@ -94,7 +88,6 @@ func (a *API) assertEnvelope(ctx context.Context, cid, vcIDHash, holder, issuer 
 	if !ok || len(recipients) < 2 || len(recipients) > 4 {
 		return httpx.BadRequest("Phong bì không hợp lệ: cần 2..4 người nhận")
 	}
-	holderAddr, _ := chain.NormalizeAddress(holder)
 	issuerAddr, _ := chain.NormalizeAddress(issuer)
 	kids := map[string]bool{}
 	holders, issuers := 0, 0
@@ -103,19 +96,26 @@ func (a *API) assertEnvelope(ctx context.Context, cid, vcIDHash, holder, issuer 
 		if err != nil {
 			return err
 		}
+		role := r["role"]
+		if role != "holder" && role != "issuer" {
+			return httpx.BadRequest("Phong bì không hợp lệ: role phải là holder hoặc issuer")
+		}
 		s, _ := r["kid"].(string)
-		kid, kerr := chain.NormalizeAddress(s)
-		if kerr != nil {
-			return httpx.BadRequest("Phong bì không hợp lệ: kid phải là địa chỉ")
+		kid := s
+		if role == "holder" {
+			if !reInboxKid.MatchString(s) {
+				return httpx.BadRequest("Phong bì không hợp lệ: kid phải là địa chỉ hoặc nhãn hộp thư")
+			}
+		} else {
+			var kerr error
+			if kid, kerr = chain.NormalizeAddress(s); kerr != nil {
+				return httpx.BadRequest("Phong bì không hợp lệ: kid phải là địa chỉ hoặc nhãn hộp thư")
+			}
 		}
 		if kids[kid] {
 			return httpx.BadRequest("Phong bì không hợp lệ: người nhận trùng lặp")
 		}
 		kids[kid] = true
-		role := r["role"]
-		if role != "holder" && role != "issuer" {
-			return httpx.BadRequest("Phong bì không hợp lệ: role phải là holder hoặc issuer")
-		}
 		// Ngắt sớm theo đúng thứ tự epk → iv → wk như biểu thức `||` bên TypeScript,
 		// để cùng một phong bì sai cho cùng một thông điệp lỗi (bài học #8).
 		for _, f := range []struct {
@@ -130,7 +130,7 @@ func (a *API) assertEnvelope(ctx context.Context, cid, vcIDHash, holder, issuer 
 				return httpx.BadRequest("Phong bì không hợp lệ: khoá bọc sai kích thước")
 			}
 		}
-		if role == "holder" && kid == holderAddr {
+		if role == "holder" && kid == inboxTag {
 			holders++
 		}
 		if role == "issuer" && kid == issuerAddr {
@@ -146,12 +146,9 @@ func (a *API) assertEnvelope(ctx context.Context, cid, vcIDHash, holder, issuer 
 	return nil
 }
 
-// assertShareBlob: bản trình bày đã mã hoá tại cid (khoá nằm trong fragment liên kết).
-func (a *API) assertShareBlob(ctx context.Context, cid string) error {
-	raw, err := a.loadPinned(ctx, cid, "bản trình bày đã mã hoá")
-	if err != nil {
-		return err
-	}
+// assertShareBlob: bản trình bày đã mã hoá (C4: nằm trong thân yêu cầu và bảng share_blobs,
+// không còn ở IPFS; khoá nằm trong fragment liên kết).
+func assertShareBlob(raw any) error {
 	blob, err := exactKeys(raw, []string{"v", "alg", "iv", "ct"}, "bản trình bày")
 	if err != nil {
 		return err
@@ -172,9 +169,9 @@ func (a *API) assertShareBlob(ctx context.Context, cid string) error {
 	return nil
 }
 
-// isPublicPinned: tuyến công khai GET /api/ipfs/{cid} chỉ phục vụ DID Document, phong
-// bì văn bằng và bản trình bày đã mã hoá — JSON khác (vd. văn bằng dạng rõ một client
-// cẩu thả ghim) không được phát lại công khai. Giống bản TypeScript.
+// isPublicPinned: tuyến công khai GET /api/ipfs/{cid} chỉ phục vụ DID Document. Phong bì
+// văn bằng và bản trình bày đã mã hoá KHÔNG được phát lại nữa (C4), JSON khác (vd. văn
+// bằng dạng rõ một client cẩu thả ghim) cũng không. Giống bản TypeScript.
 func isPublicPinned(v any) bool {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -186,7 +183,7 @@ func isPublicPinned(v any) bool {
 	}
 	sort.Strings(keys)
 	if j := strings.Join(keys, ","); j == "aad,alg,ct,iv,recipients,v" || j == "alg,ct,iv,v" {
-		return true
+		return false
 	}
 	id, _ := m["id"].(string)
 	_, hasCtx := m["@context"]

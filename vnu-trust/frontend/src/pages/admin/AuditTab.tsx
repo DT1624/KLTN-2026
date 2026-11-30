@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../../lib/api";
+import { api, type AuditVerifyResponse, type ReconcileResponse } from "../../lib/api";
 import { AUDIT_GROUPS, auditMeta, type AuditGroup } from "../../lib/constants";
 import { Section, Badge, Mono, Spinner, Empty, Alert, Row } from "../../components/ui";
 import { IconChevronLeft, IconChevronRight } from "../../components/icons";
@@ -16,6 +16,92 @@ interface AuditRow {
 }
 
 const PAGE = 50;
+
+/** Kiểm chuỗi băm nhật ký và đối soát chỉ mục CSDL với chuỗi (Phụ lục E2, E3). */
+function IntegrityChecks() {
+  const [verify, setVerify] = useState<{ busy: boolean; res?: AuditVerifyResponse; err?: string }>({ busy: false });
+  const [recon, setRecon] = useState<{ busy: boolean; res?: ReconcileResponse; err?: string }>({ busy: false });
+
+  const runVerify = async () => {
+    setVerify({ busy: true });
+    try {
+      setVerify({ busy: false, res: await api.get<AuditVerifyResponse>("/admin/audit/verify") });
+    } catch (e) {
+      setVerify({ busy: false, err: (e as Error).message });
+    }
+  };
+  const runRecon = async () => {
+    setRecon({ busy: true });
+    try {
+      setRecon({ busy: false, res: await api.get<ReconcileResponse>("/admin/reconcile") });
+    } catch (e) {
+      setRecon({ busy: false, err: (e as Error).message });
+    }
+  };
+
+  return (
+    <Section title="Kiểm tra toàn vẹn">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn-secondary" disabled={verify.busy} onClick={() => void runVerify()}>
+          {verify.busy ? "Đang kiểm…" : "Kiểm chuỗi băm nhật ký"}
+        </button>
+        <button type="button" className="btn-secondary" disabled={recon.busy} onClick={() => void runRecon()}>
+          {recon.busy ? "Đang đối soát…" : "Đối soát với chuỗi"}
+        </button>
+      </div>
+
+      <div className="mt-4 space-y-3" aria-live="polite">
+        {verify.err && <Alert tone="bad" title="Không kiểm được nhật ký">{verify.err}</Alert>}
+        {verify.res && (verify.res.ok ? (
+          <Alert tone="ok" title="Nguyên vẹn">
+            Đã kiểm {verify.res.checked} hàng ({verify.res.legacy} hàng cũ chưa có băm).
+          </Alert>
+        ) : (
+          <Alert tone="bad" title="Nhật ký bị can thiệp">
+            Nhật ký bị sửa hoặc xoá từ hàng #{verify.res.brokenAt ?? "?"}.
+          </Alert>
+        ))}
+
+        {recon.err && <Alert tone="warn" title="Không đối soát được">{recon.err}</Alert>}
+        {recon.res && (
+          <>
+            {!recon.res.drift.length && !recon.res.unreadable.length && (
+              <Alert tone="ok" title="Chỉ mục khớp chuỗi">
+                Chỉ mục khớp chuỗi (đã kiểm {recon.res.checked} văn bằng).
+              </Alert>
+            )}
+            {!!recon.res.drift.length && (
+              <Alert tone="bad" title={`${recon.res.drift.length} văn bằng lệch giữa CSDL và chuỗi`}>
+                <div className="overflow-x-auto mt-2">
+                  <table className="table">
+                    <thead><tr><th>Văn bằng</th><th>CSDL</th><th>Chuỗi</th></tr></thead>
+                    <tbody>
+                      {recon.res.drift.map((d) => (
+                        <tr key={d.vcId}>
+                          <td><Mono value={d.vcId} /></td>
+                          <td>{d.db}</td>
+                          <td>{d.chain}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Alert>
+            )}
+            {!!recon.res.unreadable.length && (
+              <Alert tone="warn" title={`${recon.res.unreadable.length} văn bằng không đọc được trên chuỗi`}>
+                Đã kiểm {recon.res.checked} văn bằng; các mã sau chưa đối soát được, thử lại sau.
+                <ul className="mt-2 space-y-1">
+                  {recon.res.unreadable.map((id) => <li key={id}><Mono value={id} /></li>)}
+                </ul>
+              </Alert>
+            )}
+          </>
+        )}
+      </div>
+    </Section>
+  );
+}
 
 /**
  * Nhật ký & truy vết.
@@ -66,6 +152,8 @@ export default function AuditTab() {
               Lọc trên {rows.length} bản ghi của trang hiện tại.
             </p>
           </div>
+
+          <IntegrityChecks />
 
           <Section title="Chi tiết">
             {!selected ? (

@@ -10,7 +10,7 @@ export interface PinResult {
   size: number;
 }
 
-const PINATA_PIN = "https://api.pinata.cloud/pinning/pinJSONToIPFS";
+const PINATA_CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{58,})$/;
 
 /** Đệm nội dung theo CID. Nội dung định địa chỉ theo hash nên không bao giờ cũ, chỉ cần chặn kích thước. */
 const cache = new Map<string, unknown>();
@@ -27,7 +27,7 @@ async function pinToPinata(json: unknown, name: string): Promise<PinResult> {
     pinataOptions: { cidVersion: 1 },
   });
 
-  const res = await fetch(PINATA_PIN, {
+  const res = await fetch(`${cfg.PINATA_API_URL.replace(/\/+$/, "")}/pinning/pinJSONToIPFS`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -38,9 +38,17 @@ async function pinToPinata(json: unknown, name: string): Promise<PinResult> {
   });
 
   const text = await res.text();
-  if (!res.ok) throw upstream(`Pinata trả ${res.status}`, text.slice(0, 300));
+  if (!res.ok) throw upstream(`Pinata trả ${res.status}: ${text}`, text.slice(0, 300));
 
-  const data = JSON.parse(text) as { IpfsHash: string; PinSize: number };
+  let data: { IpfsHash: string; PinSize: number };
+  try {
+    data = JSON.parse(text) as { IpfsHash: string; PinSize: number };
+  } catch {
+    throw upstream("Phản hồi Pinata không đọc được");
+  }
+  if (typeof data?.IpfsHash !== "string" || !PINATA_CID.test(data.IpfsHash.trim())) {
+    throw upstream("Pinata trả CID không hợp lệ");
+  }
   return {
     cid: data.IpfsHash,
     url: `${cfg.IPFS_GATEWAY}/${data.IpfsHash}`,
@@ -115,9 +123,32 @@ export async function fetchJSON(cid: string): Promise<unknown> {
     return row.content;
   }
 
+  if (cfg.IPFS_PROVIDER === "pinata") {
+    // Thử bảng ipfs_objects trước để DID ghi lúc còn mock vẫn đọc được.
+    try {
+      const row = await queryOne<{ content: unknown }>(
+        "SELECT content FROM ipfs_objects WHERE cid = $1",
+        [cid],
+      );
+      if (row) {
+        remember(cid, row.content);
+        return row.content;
+      }
+    } catch (err) {
+      // Giống backend Go: lỗi CSDL thì rơi xuống gateway, không ném.
+      logger.error({ err, cid }, "Không đọc được ipfs_objects, dùng gateway");
+    }
+  }
+
   const res = await fetch(`${cfg.IPFS_GATEWAY}/${cid}`, { signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw upstream(`Gateway IPFS trả ${res.status} cho CID ${cid}`);
-  const body = (await res.json()) as unknown;
+  const raw = await res.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(raw) as unknown;
+  } catch {
+    throw upstream(`Nội dung CID ${cid} không phải JSON hợp lệ`);
+  }
   remember(cid, body);
   return body;
 }

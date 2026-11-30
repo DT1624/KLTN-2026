@@ -12,6 +12,8 @@ import { sha512 } from "@noble/hashes/sha512";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { ed25519 } from "@noble/curves/ed25519";
 import { webcrypto as crypto } from "node:crypto";
+import { guardBases } from "../../backend/scripts/lib-guard.mjs";
+guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE ?? "http://localhost:4000/api";
 const results = [];
@@ -105,10 +107,10 @@ const privA = privFromMnemonic(mnemonic);
 const pubA = ed25519.getPublicKey(privA);
 const address = addressOf(pubA);
 const role = "holder";
-const did = `did:vnu:${role}:${address}`;
+const did = `did:vnu:${address}`; // DESIGN_ROLE_UNIFY S1
 
 await deviceA.saveWallet(privA, "MatKhauMayA#2026", { did, role, label: "Nguyễn Văn A" });
-const reg = await call("POST", "/entities/register", { address, publicKeyHex: hex(pubA), did, role, label: "Nguyễn Văn A" });
+const reg = await call("POST", "/entities/register", { address, publicKeyHex: hex(pubA), did, label: "Nguyễn Văn A" });
 check("Ghi danh hồ sơ công khai lên máy chủ", reg.status === 201);
 
 const loginA = await login(address, await deviceA.unlock(address, "MatKhauMayA#2026"));

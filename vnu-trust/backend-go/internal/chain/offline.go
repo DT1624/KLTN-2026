@@ -2,10 +2,12 @@ package chain
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -114,65 +116,134 @@ func (o *offlineDB) resolveDIDByOwner(ctx context.Context, address string) *OnCh
 		 WHERE e.address = $1`, addr)
 }
 
-func (o *offlineDB) vcStatus(ctx context.Context, id int64) string {
-	o.warnOnce()
-	var s string
-	if o.pool.QueryRow(ctx, `SELECT status FROM credentials WHERE on_chain_vc_id = $1`, id).
-		Scan(&s) != nil {
-		return ""
-	}
-	return s
-}
+// ---------- Gói v2: gốc Merkle và danh sách trạng thái theo CHỈ MỤC CSDL ----------
+// Tương đương view của vc_anchor / status_list, dựng từ bảng credentials (issuer_address +
+// status_index / merkle_root). Không trả "true" vô điều kiện: chỉ số không có hàng nào thì
+// used=false; gốc không có hàng nào thì không tồn tại. Chỉ mục KHÔNG mô hình hoá việc admin
+// thu hồi cả gốc (admin_revoke_root) nên revoked luôn false ở đây. Khớp
+// backend/src/chain/offline.ts.
 
-func (o *offlineDB) vcRecords(ctx context.Context, ids []int64) map[int64]VCLite {
+func (o *offlineDB) root(ctx context.Context, root string) *OnChainRoot {
 	o.warnOnce()
-	out := map[int64]VCLite{}
 	rows, err := o.pool.Query(ctx,
-		`SELECT on_chain_vc_id, status, content_hash FROM credentials WHERE on_chain_vc_id = ANY($1)`, ids)
+		`SELECT issuer_address, vc_type, count(*), floor(extract(epoch FROM min(created_at)))::bigint
+		   FROM credentials WHERE merkle_root = $1 GROUP BY issuer_address, vc_type`,
+		strings.ToLower(root))
 	if err != nil {
-		return out
+		return nil
 	}
 	defer rows.Close()
+	var out []OnChainRoot
 	for rows.Next() {
-		var id int64
-		var st, h string
-		if rows.Scan(&id, &st, &h) == nil {
-			out[id] = VCLite{Status: st, ContentHash: strings.ToLower(h)}
+		var r OnChainRoot
+		if rows.Scan(&r.Issuer, &r.VCType, &r.Count, &r.AnchoredAt) != nil {
+			return nil
+		}
+		out = append(out, r)
+	}
+	if rows.Err() != nil || len(out) != 1 {
+		return nil
+	}
+	return &out[0]
+}
+
+func (o *offlineDB) rootCount(ctx context.Context) (int, error) {
+	o.warnOnce()
+	var n int
+	if err := o.pool.QueryRow(ctx,
+		`SELECT count(DISTINCT merkle_root) FROM credentials WHERE merkle_root IS NOT NULL`).Scan(&n); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func (o *offlineDB) status(ctx context.Context, issuer string, index int) *OnChainStatus {
+	o.warnOnce()
+	addr, err := NormalizeAddress(issuer)
+	if err != nil {
+		return nil
+	}
+	var st string
+	err = o.pool.QueryRow(ctx,
+		`SELECT status::text FROM credentials WHERE issuer_address = $1 AND status_index = $2`,
+		addr, index).Scan(&st)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Không có hàng nào: chỉ số chưa dùng.
+		return &OnChainStatus{}
+	}
+	if err != nil {
+		// Lỗi truy vấn KHÔNG phải "chưa dùng": nil = không đọc được (người gọi không coi là used=false).
+		return nil
+	}
+	return &OnChainStatus{Used: true, Revoked: st == "revoked", Suspended: st == "suspended"}
+}
+
+// statusList dựng bitstring từ chỉ mục: bit i = văn bằng có status_index i đang thu hồi / tạm ngưng.
+func (o *offlineDB) statusList(ctx context.Context, issuer string, purpose int) []byte {
+	o.warnOnce()
+	addr, err := NormalizeAddress(issuer)
+	if err != nil {
+		return nil
+	}
+	var rows pgx.Rows
+	if purpose == PurposeUsed {
+		// purpose 2 = bitstring "đã dùng": mọi chỉ số đã cấp, bất kể trạng thái.
+		rows, err = o.pool.Query(ctx,
+			`SELECT status_index FROM credentials WHERE issuer_address = $1 AND status_index IS NOT NULL`, addr)
+	} else {
+		want := "suspended"
+		if purpose == PurposeRevoke {
+			want = "revoked"
+		}
+		rows, err = o.pool.Query(ctx,
+			`SELECT status_index FROM credentials
+			  WHERE issuer_address = $1 AND status_index IS NOT NULL AND status::text = $2`, addr, want)
+	}
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	bits := make([]byte, StatusListBytes)
+	for rows.Next() {
+		var i int
+		if rows.Scan(&i) != nil {
+			return nil
+		}
+		if i >= 0 && i < StatusListSize {
+			bits[i>>3] |= 0x80 >> (uint(i) & 7)
 		}
 	}
-	return out
+	if rows.Err() != nil {
+		return nil
+	}
+	return bits
 }
 
-func (o *offlineDB) replacement(ctx context.Context, id int64) (int64, bool) {
+// listMeta là số liệu danh sách theo chỉ mục. Version ở đây là xấp xỉ: used + revoked +
+// suspended (chuỗi tăng version mỗi giao dịch, chỉ mục không biết ranh giới giao dịch).
+func (o *offlineDB) listMeta(ctx context.Context, issuer string) *OnChainListMeta {
 	o.warnOnce()
-	var n *int64
-	if o.pool.QueryRow(ctx,
-		`SELECT n.on_chain_vc_id FROM credentials o
-		   JOIN credentials n ON n.vc_id = o.replaced_by_vc_id
-		  WHERE o.on_chain_vc_id = $1`, id).Scan(&n) != nil || n == nil {
-		return 0, false
+	addr, err := NormalizeAddress(issuer)
+	if err != nil {
+		return nil
 	}
-	return *n, true
+	var m OnChainListMeta
+	err = o.pool.QueryRow(ctx,
+		`SELECT count(*),
+		        count(*) FILTER (WHERE status = 'revoked'),
+		        count(*) FILTER (WHERE status = 'suspended'),
+		        COALESCE(floor(extract(epoch FROM max(updated_at)))::bigint, 0)
+		   FROM credentials WHERE issuer_address = $1 AND status_index IS NOT NULL`, addr).
+		Scan(&m.Used, &m.Revoked, &m.Suspended, &m.UpdatedAt)
+	if err != nil {
+		return nil
+	}
+	m.Exists = m.Used > 0
+	m.Version = m.Used + m.Revoked + m.Suspended
+	return &m
 }
 
-func (o *offlineDB) vcIntegrity(ctx context.Context, id int64, hash string) bool {
-	o.warnOnce()
-	var stored string
-	if o.pool.QueryRow(ctx, `SELECT content_hash FROM credentials WHERE on_chain_vc_id = $1`, id).
-		Scan(&stored) != nil {
-		return false
-	}
-	norm := func(h string) string {
-		h = strings.ToLower(strings.TrimSpace(h))
-		if !strings.HasPrefix(h, "0x") {
-			h = "0x" + h
-		}
-		return h
-	}
-	return norm(stored) == norm(hash)
-}
-
-type offlineCounts struct{ admins, issuers, dids, vcs int }
+type offlineCounts struct{ admins, issuers, dids int }
 
 func (o *offlineDB) counts(ctx context.Context) offlineCounts {
 	o.warnOnce()
@@ -180,9 +251,8 @@ func (o *offlineDB) counts(ctx context.Context) offlineCounts {
 	_ = o.pool.QueryRow(ctx, `SELECT
 		  (SELECT count(*) FROM entities WHERE role IN ('admin','root')),
 		  (SELECT count(*) FROM entities WHERE role = 'issuer'),
-		  (SELECT count(*) FROM did_documents),
-		  (SELECT count(*) FROM credentials)`).
-		Scan(&c.admins, &c.issuers, &c.dids, &c.vcs)
+		  (SELECT count(*) FROM did_documents)`).
+		Scan(&c.admins, &c.issuers, &c.dids)
 	return c
 }
 
@@ -198,17 +268,15 @@ func (o *offlineDB) roleInfo(ctx context.Context, address string) *OnChainRole {
 	return &OnChainRole{Status: "active"}
 }
 
-func (o *offlineDB) liveCounts(ctx context.Context, issuer, holder string) (issued, held int) {
+// liveIssued đếm VC đang ACTIVE của issuer theo chỉ mục (tạm ngưng không tính).
+func (o *offlineDB) liveIssued(ctx context.Context, issuer string) int {
 	o.warnOnce()
-	ia, err1 := NormalizeAddress(issuer)
-	ha, err2 := NormalizeAddress(holder)
-	if err1 != nil || err2 != nil {
-		return 0, 0
+	addr, err := NormalizeAddress(issuer)
+	if err != nil {
+		return 0
 	}
-	// Khớp bộ đếm "sống" của contract: chỉ VC đang ACTIVE (tạm ngưng không tính).
-	_ = o.pool.QueryRow(ctx, `SELECT
-		  (SELECT count(*) FROM credentials WHERE issuer_address = $1 AND status = 'active'),
-		  (SELECT count(*) FROM credentials WHERE holder_address = $2 AND status = 'active')`,
-		ia, ha).Scan(&issued, &held)
-	return
+	var n int
+	_ = o.pool.QueryRow(ctx,
+		`SELECT count(*) FROM credentials WHERE issuer_address = $1 AND status = 'active'`, addr).Scan(&n)
+	return n
 }

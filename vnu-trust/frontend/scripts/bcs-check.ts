@@ -13,7 +13,7 @@ import { ENTRY_PARAMS, signingMessage, hexToBytes, type EntryTx } from "../src/l
 
 const ROOT = new URL("../../", import.meta.url);
 const env = readFileSync(new URL("chain.env", ROOT), "utf8");
-const CONTRACT = env.match(/^CONTRACT_ADDRESS=(\S+)/m)![1];
+const CONTRACT = process.env.CONTRACT_ADDRESS || env.match(/^CONTRACT_ADDRESS=(\S+)/m)![1]; // ghi de de thu goi o dia chi khac
 const FULLNODE = env.match(/^CHAIN_FULLNODE=(\S+)/m)![1].replace(/\/$/, "");
 const CHAIN_ID = Number(env.match(/^CHAIN_ID=(\d+)/m)![1]);
 const rows: { name: string; ok: boolean }[] = [];
@@ -24,7 +24,7 @@ const check = (name: string, ok: boolean, detail = "") => {
 const hex = (b: Uint8Array) => "0x" + Buffer.from(b).toString("hex");
 
 console.log("\n=== Bảng kiểu tham số ↔ mã Move ===");
-const srcDir = new URL("contracts/sources/", ROOT);
+const srcDir = new URL("contracts-v2/sources/", ROOT);
 const fromMove: Record<string, string[]> = {};
 for (const f of readdirSync(srcDir).filter((x) => x.endsWith(".move"))) {
   const src = readFileSync(new URL(f, srcDir), "utf8");
@@ -46,18 +46,18 @@ if (process.argv.includes("--live")) {
   console.log("\n=== Đối chiếu từng byte với encode_submission của fullnode thật (không gửi giao dịch) ===");
   const sender = CONTRACT; // địa chỉ công khai, chỉ dùng để dựng thông điệp
   const h32 = "0x" + "ab".repeat(32);
-  const cid = "0x" + Buffer.from("bafkreiabcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqr").toString("hex");
+  const cid = "0x" + Buffer.from("bafkreiabcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqr").toString("hex"); // register_did van nhan cid
   const cases: [string, unknown[]][] = [
     ["did_registry::register_did", ["0x" + Buffer.from(`did:vnu:holder:${sender}`).toString("hex"), cid, h32]],
-    ["vc_registry::issue_vc", ["0x1", "4", h32, cid, h32, "1893456000"]],
     ["authority::approve_issuer", ["0x00000000000000000000000000000000000000000000000000000000000abc", "63", "0x", "0x", "0"]],
-    ["vc_registry::revoke_vc", ["18446744073709551615", "0x" + Buffer.from("Lý do có dấu").toString("hex")]],
     ["authority::accept_root", []],
-    // Nâng cấp 13/11: vector<u64> (C2) và reissue_vc / admin_link_replacement (C3).
-    ["vc_registry::admin_revoke_vcs", [["0", "7", "18446744073709551615"], "0x" + Buffer.from("xem xét").toString("hex")]],
-    ["vc_registry::delegator_suspend_vcs", [["3"], "0x"]],
-    ["vc_registry::reissue_vc", ["12", "0x1", "1", h32, cid, h32, "0"]],
-    ["vc_registry::admin_link_replacement", ["1", "2"]],
+    // Goi v2 (contracts-v2): vector<u64> chi so + goc Merkle 32 byte. CHI chay duoc khi goi v2 DA publish
+    // (fullnode can tim module de ma hoa); truoc do encode_submission tra loi loi -> FAIL la dung.
+    ["vc_anchor::anchor_batch", [h32, "4", ["0", "7", "131071"]]],
+    ["vc_anchor::reissue", [h32, "4", "9", "0x00000000000000000000000000000000000000000000000000000000000abc", "18446744073709551615"]],
+    ["status_list::revoke", ["0x00000000000000000000000000000000000000000000000000000000000abc", ["3"], "0x" + Buffer.from("Lý do có dấu").toString("hex")]],
+    ["status_list::suspend", [sender, ["0", "1"], "0x"]],
+    ["status_list::reinstate", [sender, ["5"], "0x" + Buffer.from("xem xét").toString("hex")]],
   ];
   for (const [fn, args] of cases) {
     const tx: EntryTx = {

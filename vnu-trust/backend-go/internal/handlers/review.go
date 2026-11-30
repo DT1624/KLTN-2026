@@ -2,32 +2,40 @@ package handlers
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/db"
 	"github.com/vnu-trust/backend-go/internal/httpx"
+	"github.com/vnu-trust/backend-go/internal/merkle"
 	"github.com/vnu-trust/backend-go/internal/middleware"
 	"github.com/vnu-trust/backend-go/internal/services"
 )
 
-// Nâng cấp hợp đồng 13/11/2026 — C2 (xử lý theo lô), C3 (cấp lại có liên kết),
-// P4.1 (tự khoá DID), P4.2 (chuyển ví khi mất khoá). Mọi handler ở đây phải
-// giống hệt backend TypeScript (backend/src/services/review.service.ts): cùng
-// thứ tự kiểm, cùng mã lỗi.
-
-const maxBatch = 100
+// Xem xét văn bằng theo lô (C2), cấp lại (C3) và chuyển ví (P4.2), ở gói v2:
+//   - C2: admin xử lý mọi VC; issuer cha xử lý VC của sub-issuer của mình. Một lô thuộc
+//     đúng MỘT danh sách trạng thái (một issuer) vì status_list::revoke/suspend nhận một
+//     địa chỉ issuer. Thu hồi issuer không làm VC mất hiệu lực.
+//   - C3: cấp lại là một giao dịch nguyên tử vc_anchor::reissue (neo gốc mới + thu hồi chỉ
+//     số cũ lý do "replaced"). Chuỗi KHÔNG lưu liên kết cũ → mới; liên kết nằm ở CSDL.
+//   - P4.2: ghi liên kết ví cũ → ví mới khi holder mất khoá (chỉ ở CSDL).
+//
+// Mọi handler ở đây phải giống hệt backend TypeScript (backend/src/services/review.service.ts):
+// cùng thứ tự kiểm, cùng mã lỗi.
 
 // BatchResult giống hệt bản TypeScript.
 type BatchResult struct {
+	// Đã đổi trạng thái trên chuỗi và đã ghi chỉ mục.
 	Changed []string `json:"changed"`
+	// Hợp đồng bỏ qua (đã ở trạng thái đích, đã thu hồi, hoặc đang không active khi tạm ngưng).
 	Skipped []string `json:"skipped"`
-	Stale   []string `json:"stale"`
+	// Đã đổi trên chuỗi nhưng trạng thái HIỆN TẠI đã khác (có thao tác khác chen vào) — không ghi.
+	Stale []string `json:"stale"`
 }
 
 type batchBody struct {
@@ -45,18 +53,23 @@ func parseBatchBody(r *http.Request) (*batchBody, string, error) {
 	if b.Action != "suspend" && b.Action != "revoke" {
 		return nil, "", httpx.BadRequest("action: phải là suspend hoặc revoke")
 	}
-	if len(b.VCIDs) < 1 || len(b.VCIDs) > maxBatch {
-		return nil, "", httpx.BadRequest("vcIds: cần 1..%d văn bằng", maxBatch)
+	if len(b.VCIDs) < 1 || len(b.VCIDs) > chain.MaxBatchItems {
+		return nil, "", httpx.BadRequest("vcIds: cần 1..%d văn bằng", chain.MaxBatchItems)
 	}
-	for _, id := range b.VCIDs {
-		if n := len(strings.TrimSpace(id)); n < 8 || n > 200 {
+	ids := make([]string, len(b.VCIDs))
+	for i, id := range b.VCIDs {
+		id = strings.TrimSpace(id)
+		if n := utf8.RuneCountInString(id); n < 8 || n > 200 {
 			return nil, "", httpx.BadRequest("vcIds: mỗi mã phải dài 8..200 ký tự")
 		}
+		ids[i] = id
 	}
-	b.Reason = strings.TrimSpace(b.Reason)
-	if len(b.Reason) < 2 || len(b.Reason) > 500 {
-		return nil, "", httpx.BadRequest("reason: lý do phải dài 2..500 ký tự")
+	b.VCIDs = ids
+	reason, err := parseReason(b.Reason)
+	if err != nil {
+		return nil, "", err
 	}
+	b.Reason = reason
 	txHash, err := httpx.TxHash(b.TxHash, "txHash")
 	if err != nil {
 		return nil, "", err
@@ -64,7 +77,7 @@ func parseBatchBody(r *http.Request) (*batchBody, string, error) {
 	return &b, txHash, nil
 }
 
-// canApply là luật bỏ qua của hợp đồng (vc_registry::batch_can_apply), dùng khi offline.
+// canApply là luật bỏ qua của hợp đồng (status_list::can_apply), áp lên chỉ mục khi offline.
 func canApply(vc *db.Credential, target string) bool {
 	if vc.Status == "revoked" {
 		return false
@@ -72,28 +85,75 @@ func canApply(vc *db.Credential, target string) bool {
 	if target == "revoked" {
 		return true
 	}
-	expired := vc.ExpiresAt != nil && !vc.ExpiresAt.After(time.Now())
-	return vc.Status == "active" && !expired
+	return vc.Status == "active"
 }
 
-func (a *API) batchFunction(parent bool, action string) string {
-	switch {
-	case !parent && action == "revoke":
-		return a.Chain.EntryAdminRevokeVCs()
-	case !parent:
-		return a.Chain.EntryAdminSuspendVCs()
-	case action == "revoke":
-		return a.Chain.EntryDelegatorRevokeVCs()
-	default:
-		return a.Chain.EntryDelegatorSuspendVCs()
+// chainStateOf là trạng thái của một chỉ số theo cặp bitstring (thu hồi, tạm ngưng); nil =
+// không đọc được.
+func chainStateOf(rev, sus []byte, idx int) string {
+	if rev == nil || sus == nil {
+		return "không đọc được"
 	}
+	if merkle.BitAt(rev, idx) {
+		return "revoked"
+	}
+	if merkle.BitAt(sus, idx) {
+		return "suspended"
+	}
+	return "active"
 }
 
-// batchChange: hình dạng lô → VC tồn tại → số hiệu on-chain → quyền (issuer cha)
-// → giao dịch → sự kiện của chính giao dịch → trạng thái hiện tại → ghi.
+// anyToInt đọc số nguyên từ trường sự kiện (u8/u64: fullnode trả số hoặc chuỗi thập phân).
+func anyToInt(v any) (int64, bool) {
+	switch t := v.(type) {
+	case float64:
+		return int64(t), true
+	case string:
+		n, err := strconv.ParseInt(t, 10, 64)
+		return n, err == nil
+	}
+	return 0, false
+}
+
+// batchChangedIndices: tập chỉ số đã đổi theo StatusChangedEvent của CHÍNH giao dịch — không
+// tin danh sách client gửi. Sự kiện phải thuộc đúng danh sách issuer và đúng hành động.
+func (a *API) batchChangedIndices(tx *chain.Transaction, issuerAddr, action string) (map[int]bool, error) {
+	ev := chain.FindEvent(tx, a.Chain.Module("status_list")+"::StatusChangedEvent")
+	list, ok := ev["changed"].([]any)
+	if ev == nil || !ok {
+		return nil, httpx.BadRequest("Giao dịch không phát StatusChangedEvent")
+	}
+	want := int64(chain.ActionSuspend)
+	if action == "revoke" {
+		want = chain.ActionRevoke
+	}
+	got, gotOK := anyToInt(ev["action"])
+	evIssuer, err := chain.NormalizeAddress(evString(ev, "issuer"))
+	if err != nil || evIssuer != issuerAddr || !gotOK || got != want {
+		return nil, httpx.BadRequest("StatusChangedEvent không khớp danh sách issuer hoặc hành động của giao dịch")
+	}
+	out := make(map[int]bool, len(list))
+	for _, v := range list {
+		if n, ok := anyToInt(v); ok {
+			out[int(n)] = true
+		}
+	}
+	return out, nil
+}
+
+// batchChange ghi chỉ mục sau một giao dịch xử lý theo lô. Thứ tự (rẻ trước, đắt sau; mã lỗi):
+// hình dạng lô 1..256, không trùng (400) → VC tồn tại (404) → cùng một issuer (400) → có chỉ
+// số trạng thái (400) → quyền issuer cha (403) → giao dịch status_list::revoke|suspend(issuer,
+// indices tăng dần, reason) → sự kiện StatusChangedEvent của CHÍNH giao dịch (400) → trạng
+// thái hiện tại trên chuỗi (409 nếu cả lô đã cũ) → ghi.
 func (a *API) batchChange(parent bool) httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		b, txHash, err := parseBatchBody(r)
+		if err != nil {
+			return err
+		}
+		ctx := r.Context()
+		actor, err := a.Store.RequireEntity(ctx, middleware.ClaimsFrom(ctx).Address)
 		if err != nil {
 			return err
 		}
@@ -103,11 +163,6 @@ func (a *API) batchChange(parent bool) httpx.Handler {
 				return httpx.BadRequest("vcIds: có mã văn bằng trùng lặp")
 			}
 			seen[id] = true
-		}
-		ctx := r.Context()
-		actor, err := a.Store.RequireEntity(ctx, middleware.ClaimsFrom(ctx).Address)
-		if err != nil {
-			return err
 		}
 		rows, err := a.Store.VCsByIDs(ctx, b.VCIDs)
 		if err != nil {
@@ -124,66 +179,74 @@ func (a *API) batchChange(parent bool) httpx.Handler {
 				}
 			}
 		}
-		missingOnChain := false
+		// Danh sách trạng thái là của MỘT issuer: hàm entry nhận một địa chỉ issuer.
+		issuerAddr := rows[0].IssuerAddress
 		for _, row := range rows {
-			if row.OnChainVCID == nil {
-				missingOnChain = true
+			if row.IssuerAddress != issuerAddr {
+				return httpx.BadRequest("Tất cả văn bằng trong lô phải do cùng một đơn vị cấp")
 			}
 		}
-		if !a.Chain.Offline() && missingOnChain {
-			return httpx.BadRequest("Có VC chưa có số hiệu on-chain — không đối chiếu được giao dịch")
+		for _, row := range rows {
+			if row.StatusIndex == nil {
+				return httpx.BadRequest("Có VC thuộc gói cũ, không có chỉ số trạng thái — không đối chiếu được giao dịch")
+			}
 		}
 		if parent {
-			for _, row := range rows {
-				if a.Chain.GetDelegator(ctx, row.IssuerAddress) != actor.Address {
-					return httpx.Forbidden("VC %s không do sub-issuer của bạn cấp", row.VCID)
-				}
+			delegator, err := a.Chain.GetDelegator(ctx, issuerAddr)
+			if err != nil {
+				return err
+			}
+			if delegator != actor.Address {
+				return httpx.Forbidden("Các VC này không do sub-issuer của bạn cấp")
 			}
 		}
 
-		// Hợp đồng đòi id TĂNG DẦN NGHIÊM NGẶT; giao diện sắp xếp giống hệt.
-		sort.SliceStable(rows, func(i, j int) bool { return onChainOrZero(&rows[i]) < onChainOrZero(&rows[j]) })
+		// Hợp đồng đòi chỉ số TĂNG DẦN NGHIÊM NGẶT; giao diện sắp xếp giống hệt.
+		sort.SliceStable(rows, func(i, j int) bool { return *rows[i].StatusIndex < *rows[j].StatusIndex })
 		target := map[string]string{"suspend": "suspended", "revoke": "revoked"}[b.Action]
-		var args []chain.Arg
-		if !missingOnChain {
-			ids := make([]int64, len(rows))
-			for i := range rows {
-				ids[i] = *rows[i].OnChainVCID
-			}
-			args = []chain.Arg{chain.ArgU64s(ids), chain.ArgBytes(chain.UTF8ToHex(b.Reason))}
+		fn := a.Chain.EntryStatusSuspend()
+		if b.Action == "revoke" {
+			fn = a.Chain.EntryStatusRevoke()
 		}
-		tx, err := a.Chain.VerifyTransactionArgs(ctx, txHash, a.batchFunction(parent, b.Action), actor.Address, args)
+		indices := make([]int64, len(rows))
+		for i := range rows {
+			indices[i] = int64(*rows[i].StatusIndex)
+		}
+		tx, err := a.Chain.VerifyTransactionArgs(ctx, txHash, fn, actor.Address, []chain.Arg{
+			chain.ArgAddress(issuerAddr), chain.ArgU64s(indices), chain.ArgBytes(chain.UTF8ToHex(b.Reason)),
+		})
 		if err != nil {
 			return err
 		}
 
-		var changedOnChain map[int64]bool
+		var changedIdx map[int]bool
+		var rev, sus []byte
 		if !a.Chain.Offline() {
-			ev := chain.FindEvent(tx, a.Chain.Module("vc_registry")+"::VCBatchProcessedEvent")
-			list, ok := ev["changed"].([]any)
-			if ev == nil || !ok {
-				return httpx.BadRequest("Giao dịch không phát VCBatchProcessedEvent")
+			if changedIdx, err = a.batchChangedIndices(tx, issuerAddr, b.Action); err != nil {
+				return err
 			}
-			changedOnChain = map[int64]bool{}
-			for _, v := range list {
-				if n, err := strconv.ParseInt(fmt.Sprint(v), 10, 64); err == nil {
-					changedOnChain[n] = true
-				}
-			}
+			// Trạng thái hiện tại trên chuỗi: MỘT cặp view cho cả lô (không phải một view mỗi VC).
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() { defer wg.Done(); rev = a.Chain.GetStatusList(ctx, issuerAddr, chain.PurposeRevoke) }()
+			go func() { defer wg.Done(); sus = a.Chain.GetStatusList(ctx, issuerAddr, chain.PurposeSuspend) }()
+			wg.Wait()
 		}
 		res := BatchResult{Changed: []string{}, Skipped: []string{}, Stale: []string{}}
 		for i := range rows {
 			row := &rows[i]
+			idx := *row.StatusIndex
 			changed := canApply(row, target)
-			if changedOnChain != nil {
-				changed = changedOnChain[*row.OnChainVCID]
+			if changedIdx != nil {
+				changed = changedIdx[idx]
 			}
 			if !changed {
 				res.Skipped = append(res.Skipped, row.VCID)
 				continue
 			}
-			// Chống phát lại (quyết định #19), áp từng VC.
-			if !a.Chain.Offline() && a.Chain.VCStatus(ctx, *row.OnChainVCID) != target {
+			// Chống phát lại (quyết định #19), áp từng VC: giao dịch có thật nhưng có thể
+			// đã cũ, hoặc có thao tác khác chen vào giữa lúc lên chuỗi và lúc ghi chỉ mục.
+			if !a.Chain.Offline() && chainStateOf(rev, sus, idx) != target {
 				res.Stale = append(res.Stale, row.VCID)
 				continue
 			}
@@ -212,19 +275,77 @@ func (a *API) batchChange(parent bool) httpx.Handler {
 	}
 }
 
-func onChainOrZero(c *db.Credential) int64 {
-	if c.OnChainVCID == nil {
-		return 0
-	}
-	return *c.OnChainVCID
-}
-
-// AdminBatch: admin_suspend_vcs / admin_revoke_vcs.
+// AdminBatch: status_list::revoke / suspend theo lô — mọi VC trong lô phải cùng một issuer.
 func (a *API) AdminBatch(w http.ResponseWriter, r *http.Request) error {
 	return a.batchChange(false)(w, r)
 }
 
-// ParentBatch: delegator_suspend_vcs / delegator_revoke_vcs.
+// AdminRevokeRoot: admin thu hồi CẢ LÔ (vc_anchor::admin_revoke_root). Thứ tự (mã lỗi): gốc trên
+// đường dẫn (400) → thân {reason, txHash} (400) → actor → gốc có trong CSDL (404) → giao dịch
+// (hàm, người gửi, đối số) → sự kiện RootRevokedEvent khớp gốc (400) → V2: trên chuỗi gốc phải
+// đã thu hồi (409) → audit vc.revoke_root. Không đổi status từng hàng: hiệu lực của VC đã đọc
+// get_root. Giống adminRevokeRoot bên TypeScript (review.service.ts).
+func (a *API) AdminRevokeRoot(w http.ResponseWriter, r *http.Request) error {
+	root, err := httpx.Hash32(r.PathValue("root"), "root")
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Reason string `json:"reason"`
+		TxHash string `json:"txHash"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		return err
+	}
+	reason, err := parseReason(body.Reason)
+	if err != nil {
+		return err
+	}
+	txHash, err := httpx.TxHash(body.TxHash, "txHash")
+	if err != nil {
+		return err
+	}
+	actor, err := a.actor(r)
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	count, err := a.Store.CountByMerkleRoot(ctx, root)
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return httpx.NotFound("Không tìm thấy lô văn bằng")
+	}
+	tx, err := a.Chain.VerifyTransactionArgs(ctx, txHash, a.Chain.EntryAdminRevokeRoot(), actor.Address, []chain.Arg{
+		chain.ArgBytes(root), chain.ArgBytes(chain.UTF8ToHex(reason)),
+	})
+	if err != nil {
+		return err
+	}
+	if !a.Chain.Offline() {
+		ev := chain.FindEvent(tx, a.Chain.Module("vc_anchor")+"::RootRevokedEvent")
+		if ev == nil {
+			return httpx.BadRequest("Giao dịch không phát RootRevokedEvent")
+		}
+		if strings.ToLower(evString(ev, "root")) != root {
+			return httpx.BadRequest("Gốc Merkle không khớp sự kiện trên chuỗi")
+		}
+		onChain, err := a.Chain.GetRootStrict(ctx, root)
+		if err != nil {
+			return err
+		}
+		if onChain == nil || !onChain.Revoked {
+			return httpx.Conflict("Trên chuỗi gốc này chưa bị thu hồi — giao dịch đã cũ")
+		}
+	}
+	a.Store.Audit(ctx, actor.Address, services.AuditVCRevokeRoot, &root,
+		map[string]any{"reason": reason, "txHash": txHash, "count": count})
+	httpx.OK(w, http.StatusOK, map[string]any{"root": root, "revoked": true, "count": count})
+	return nil
+}
+
+// ParentBatch: issuer cha xử lý VC của sub-issuer (cùng hàm entry; hợp đồng tự phân quyền).
 func (a *API) ParentBatch(w http.ResponseWriter, r *http.Request) error {
 	return a.batchChange(true)(w, r)
 }
@@ -239,7 +360,7 @@ func (a *API) AdminIssuerCredentials(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, http.StatusOK, rows)
+	httpx.OK(w, http.StatusOK, a.withEffective(r.Context(), rows))
 	return nil
 }
 
@@ -254,185 +375,150 @@ func (a *API) ParentReviewCredentials(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	if a.Chain.GetDelegator(ctx, addr) != actor.Address {
+	delegator, err := a.Chain.GetDelegator(ctx, addr)
+	if err != nil {
+		return err
+	}
+	if delegator != actor.Address {
 		return httpx.Forbidden("Địa chỉ này không phải sub-issuer do bạn cấp")
 	}
 	rows, err := a.Store.VCsByIssuerAddress(ctx, addr)
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, http.StatusOK, rows)
+	httpx.OK(w, http.StatusOK, a.withEffective(ctx, rows))
 	return nil
 }
 
-// assertLinkedOnChain: chống phát lại cho C3 — chuỗi phải đang ghi đúng liên kết.
-func (a *API) assertLinkedOnChain(ctx context.Context, oldID, newID int64) error {
-	linked, ok := a.Chain.VCReplacement(ctx, oldID)
-	if !ok || linked != newID {
-		got := "không có"
-		if ok {
-			got = strconv.FormatInt(linked, 10)
-		}
-		return httpx.Conflict("Trên chuỗi văn bằng cũ đang được thay bằng \"%s\", không phải %d", got, newID)
+// checkReissue: mọi phép kiểm của tuyến cấp lại TRƯỚC bước xác minh giao dịch (H-1: tuyến kiểm
+// khô dùng chung với tuyến thật, không ghi gì). Trả VC cũ và cờ "người gọi là issuer gốc".
+// Giống checkReissue bên TypeScript (review.service.ts).
+func (a *API) checkReissue(ctx context.Context, oldID string, issuer *db.Entity, in *issueInput) (*db.Credential, bool, error) {
+	if err := a.assertItemsOffChain(ctx, issuer.Address, in.root, in.items); err != nil {
+		return nil, false, err
 	}
+	old, err := a.Store.RequireVC(ctx, oldID)
+	if err != nil {
+		return nil, false, err
+	}
+	isOwner := old.IssuerAddress == issuer.Address
+	if !isOwner {
+		delegator, err := a.Chain.GetDelegator(ctx, old.IssuerAddress)
+		if err != nil {
+			return nil, false, err
+		}
+		if delegator != issuer.Address {
+			return nil, false, httpx.Forbidden("Chỉ issuer đã cấp văn bằng cũ (hoặc issuer cha của họ) mới cấp lại được")
+		}
+	}
+	// Văn bằng đang tạm ngưng / đã thu hồi thì không tự cấp lại được — nếu không, issuer
+	// "làm mềm" được quyết định của admin (hợp đồng: 3004 / 3027).
+	if old.Status == "revoked" {
+		return nil, false, httpx.Conflict("Văn bằng cũ đã bị thu hồi — không cấp lại được")
+	}
+	if old.Status != "active" {
+		return nil, false, httpx.Conflict("Chỉ cấp lại được văn bằng đang hoạt động (kể cả đã hết hạn)")
+	}
+	if old.ReplacedByVCID != nil && *old.ReplacedByVCID != "" {
+		return nil, false, httpx.Conflict("Văn bằng cũ đã có bản thay thế")
+	}
+	if in.vcType != old.VCType {
+		return nil, false, httpx.BadRequest("Văn bằng thay thế phải cùng loại với văn bằng cũ")
+	}
+	// GĐ4 (D4): kiểm "ví cũ còn DID ACTIVE" đã chuyển sang trình duyệt issuer (két issuer giữ người nhận cũ).
+	if old.StatusIndex == nil {
+		return nil, false, httpx.BadRequest("Văn bằng cũ thuộc gói cũ, không có chỉ số trạng thái — không đối chiếu được giao dịch")
+	}
+	return old, isOwner, nil
+}
+
+// CheckReissueCredential: kiểm khô tuyến cấp lại (H-1) — mọi phép kiểm trước bước xác minh giao
+// dịch, không ghi gì. 200 {ok:true}.
+func (a *API) CheckReissueCredential(w http.ResponseWriter, r *http.Request) error {
+	oldID := r.PathValue("vcId")
+	in, err := parseReissueCheckBody(r)
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	issuer, err := a.Store.RequireEntity(ctx, middleware.ClaimsFrom(ctx).Address)
+	if err != nil {
+		return err
+	}
+	if _, _, err := a.checkReissue(ctx, oldID, issuer, in); err != nil {
+		return err
+	}
+	httpx.OK(w, http.StatusOK, map[string]any{"ok": true})
 	return nil
 }
 
-// ReissueCredential (reissue_vc). Thứ tự: phép kiểm rẻ của cấp mới → VC cũ → quyền
-// → VC cũ đang hoạt động → chưa bị thay → cùng loại → holder cũ (nếu đổi ví)
-// → giao dịch → sự kiện → trạng thái chuỗi → ghi hai bản ghi trong một giao dịch CSDL.
+// ReissueCredential: cấp lại văn bằng (vc_anchor::reissue: neo gốc mới + thu hồi chỉ số cũ,
+// một giao dịch). Thứ tự (mã lỗi): thân → kiểm ngoài chuỗi của văn bằng mới (400/409) → VC
+// cũ tồn tại (404) → quyền: issuer gốc hoặc issuer cha (403) → VC cũ đang ACTIVE trong CSDL,
+// chưa có bản thay (409) → cùng loại (400) → VC cũ có chỉ số (400) → giao dịch → sự kiện VCBatchAnchoredEvent +
+// VCReissuedEvent (400) → hỏi lại chuỗi: gốc tồn tại (409) và chỉ số cũ ĐÃ thu hồi (409) →
+// ghi cả hai bản ghi trong một giao dịch CSDL. 201 trả bản ghi VC mới.
 func (a *API) ReissueCredential(w http.ResponseWriter, r *http.Request) error {
 	oldID := r.PathValue("vcId")
-	in, err := parseIssueBody(r)
+	in, err := parseReissueBody(r)
 	if err != nil {
 		return err
 	}
 	ctx := r.Context()
 	claims := middleware.ClaimsFrom(ctx)
-	if err := a.assertIssueInput(ctx, in, claims.Address); err != nil {
-		return err
-	}
-	old, err := a.Store.RequireVC(ctx, oldID)
-	if err != nil {
-		return err
-	}
-	isOwner := old.IssuerAddress == claims.Address
-	if !isOwner && a.Chain.GetDelegator(ctx, old.IssuerAddress) != claims.Address {
-		return httpx.Forbidden("Chỉ issuer đã cấp văn bằng cũ (hoặc issuer cha của họ) mới cấp lại được")
-	}
-	if old.Status == "revoked" {
-		return httpx.Conflict("Văn bằng cũ đã bị thu hồi — chỉ admin nối liên kết được")
-	}
-	if old.Status != "active" {
-		return httpx.Conflict("Chỉ cấp lại được văn bằng đang hoạt động (kể cả đã hết hạn)")
-	}
-	if old.ReplacedByVCID != nil {
-		return httpx.Conflict("Văn bằng cũ đã có bản thay thế")
-	}
-	if in.vcType != old.VCType {
-		return httpx.BadRequest("Văn bằng thay thế phải cùng loại với văn bằng cũ")
-	}
-	if in.holderAddr != old.HolderAddress && a.Chain.HasActiveDID(ctx, old.HolderAddress) {
-		return httpx.Conflict("Holder cũ vẫn có DID hoạt động — admin phải khoá/thu hồi DID cũ trước khi cấp sang ví mới")
-	}
-	if !a.Chain.Offline() && old.OnChainVCID == nil {
-		return httpx.BadRequest("Văn bằng cũ chưa có số hiệu on-chain — không đối chiếu được giao dịch")
-	}
 	issuer, err := a.Store.RequireEntity(ctx, claims.Address)
 	if err != nil {
 		return err
 	}
-	oldArg := chain.Arg{}
-	if old.OnChainVCID != nil {
-		oldArg = chain.ArgU64(*old.OnChainVCID)
-	}
-	tx, err := a.Chain.VerifyTransactionArgs(ctx, in.txHash, a.Chain.EntryReissueVC(), issuer.Address,
-		append([]chain.Arg{oldArg}, a.issueArgs(in)...))
+	item := in.items[0]
+	old, isOwner, err := a.checkReissue(ctx, oldID, issuer, in)
 	if err != nil {
 		return err
 	}
-	if err := a.assertIssuedEvent(tx, in); err != nil {
+
+	tx, err := a.Chain.VerifyTransactionArgs(ctx, in.txHash, a.Chain.EntryReissue(), issuer.Address, []chain.Arg{
+		chain.ArgBytes(in.root),
+		chain.ArgU64(int64(in.vcType)),
+		chain.ArgU64(int64(item.statusIndex)),
+		chain.ArgAddress(old.IssuerAddress),
+		chain.ArgU64(int64(*old.StatusIndex)),
+	})
+	if err != nil {
+		return err
+	}
+	if err := a.assertAnchoredEvent(tx, in.root, issuer.Address); err != nil {
 		return err
 	}
 	if !a.Chain.Offline() {
-		ev := chain.FindEvent(tx, a.Chain.Module("vc_registry")+"::VCReplacedEvent")
-		if ev == nil || fmt.Sprint(ev["old_id"]) != strconv.FormatInt(*old.OnChainVCID, 10) ||
-			fmt.Sprint(ev["new_id"]) != strconv.FormatInt(in.body.OnChainVCID, 10) {
-			return httpx.BadRequest("Giao dịch không phát VCReplacedEvent khớp văn bằng cũ và mới")
+		ev := chain.FindEvent(tx, a.Chain.Module("vc_anchor")+"::VCReissuedEvent")
+		evIssuer, ierr := chain.NormalizeAddress(evString(ev, "issuer"))
+		evOld, oerr := chain.NormalizeAddress(evString(ev, "old_issuer"))
+		if ev == nil ||
+			strings.ToLower(evString(ev, "root")) != in.root ||
+			ierr != nil || evIssuer != issuer.Address ||
+			evString(ev, "new_index") != strconv.Itoa(item.statusIndex) ||
+			oerr != nil || evOld != old.IssuerAddress ||
+			evString(ev, "old_index") != strconv.Itoa(*old.StatusIndex) {
+			return httpx.BadRequest("Giao dịch không phát VCReissuedEvent khớp văn bằng cũ và mới")
 		}
-		if err := a.assertLinkedOnChain(ctx, *old.OnChainVCID, in.body.OnChainVCID); err != nil {
+		// Chống phát lại (quyết định #19): gốc mới phải còn nguyên và chỉ số cũ phải đang thu hồi.
+		if err := a.assertRootOnChain(ctx, in.root, issuer.Address, in.vcType, 1); err != nil {
 			return err
 		}
+		if st := a.Chain.GetStatus(ctx, old.IssuerAddress, *old.StatusIndex); st == nil || !st.Revoked {
+			return httpx.Conflict("Trên chuỗi chỉ số của văn bằng cũ chưa bị thu hồi — giao dịch cấp lại không có hiệu lực")
+		}
 	}
-	row, err := a.Store.ReissueVC(ctx, in.saveInput(issuer), old.VCID)
+
+	row, err := a.Store.ReissueVC(ctx, in.batchInput(issuer), old.VCID)
 	if err != nil {
 		return err
 	}
-	a.Store.Audit(ctx, issuer.Address, services.AuditVCReissue, &in.body.VCID, map[string]any{
-		"replaces": old.VCID, "holderDid": in.holderDID, "vcType": in.vcType, "txHash": in.txHash,
-		"byParent": !isOwner,
+	a.Store.Audit(ctx, issuer.Address, services.AuditVCReissue, &item.vcID, map[string]any{
+		"replaces": old.VCID, "vcType": in.vcType, "txHash": in.txHash,
+		"root": in.root, "statusIndex": item.statusIndex, "byParent": !isOwner,
 	})
 	httpx.OK(w, http.StatusCreated, row)
-	return nil
-}
-
-// AdminLinkReplacement (admin_link_replacement): issuer gốc đã mất quyền, issuer
-// khác cấp mới bằng issue_vc, admin nối liên kết.
-func (a *API) AdminLinkReplacement(w http.ResponseWriter, r *http.Request) error {
-	oldID := r.PathValue("vcId")
-	var body struct {
-		NewVCID string `json:"newVcId"`
-		TxHash  string `json:"txHash"`
-	}
-	if err := httpx.DecodeJSON(r, &body); err != nil {
-		return err
-	}
-	body.NewVCID = strings.TrimSpace(body.NewVCID)
-	if n := len(body.NewVCID); n < 8 || n > 200 {
-		return httpx.BadRequest("newVcId: phải dài 8..200 ký tự")
-	}
-	txHash, err := httpx.TxHash(body.TxHash, "txHash")
-	if err != nil {
-		return err
-	}
-	if oldID == body.NewVCID {
-		return httpx.BadRequest("Văn bằng không thể thay cho chính nó")
-	}
-	ctx := r.Context()
-	old, err := a.Store.RequireVC(ctx, oldID)
-	if err != nil {
-		return err
-	}
-	neu, err := a.Store.RequireVC(ctx, body.NewVCID)
-	if err != nil {
-		return err
-	}
-	if old.ReplacedByVCID != nil {
-		return httpx.Conflict("Văn bằng cũ đã có bản thay thế")
-	}
-	if neu.ReplacesVCID != nil {
-		return httpx.Conflict("Văn bằng mới đã thay cho một văn bằng khác")
-	}
-	if neu.VCType != old.VCType {
-		return httpx.BadRequest("Văn bằng thay thế phải cùng loại với văn bằng cũ")
-	}
-	if neu.Status != "active" {
-		return httpx.Conflict("Văn bằng thay thế phải đang hoạt động")
-	}
-	if !a.Chain.Offline() {
-		if old.OnChainVCID == nil || neu.OnChainVCID == nil {
-			return httpx.BadRequest("Có văn bằng chưa có số hiệu on-chain — không đối chiếu được giao dịch")
-		}
-		if *neu.OnChainVCID <= *old.OnChainVCID {
-			return httpx.BadRequest("Văn bằng thay thế phải được cấp sau văn bằng cũ")
-		}
-	}
-	if neu.HolderAddress != old.HolderAddress && a.Chain.HasActiveDID(ctx, old.HolderAddress) {
-		return httpx.Conflict("Holder cũ vẫn có DID hoạt động — khoá/thu hồi DID cũ trước khi nối sang ví mới")
-	}
-	actor, err := a.Store.RequireEntity(ctx, middleware.ClaimsFrom(ctx).Address)
-	if err != nil {
-		return err
-	}
-	var args []chain.Arg
-	if old.OnChainVCID != nil && neu.OnChainVCID != nil {
-		args = []chain.Arg{chain.ArgU64(*old.OnChainVCID), chain.ArgU64(*neu.OnChainVCID)}
-	}
-	if _, err := a.Chain.VerifyTransactionArgs(ctx, txHash, a.Chain.EntryAdminLinkReplacement(), actor.Address, args); err != nil {
-		return err
-	}
-	if !a.Chain.Offline() {
-		if err := a.assertLinkedOnChain(ctx, *old.OnChainVCID, *neu.OnChainVCID); err != nil {
-			return err
-		}
-	}
-	o, n, err := a.Store.LinkReplacement(ctx, old.VCID, neu.VCID, txHash)
-	if err != nil {
-		return err
-	}
-	a.Store.Audit(ctx, actor.Address, services.AuditVCLink, &old.VCID,
-		map[string]any{"replacement": neu.VCID, "txHash": txHash})
-	httpx.OK(w, http.StatusOK, map[string]any{"old": o, "replacement": n})
 	return nil
 }
 
@@ -482,10 +568,18 @@ func (a *API) AdminRecordMigration(w http.ResponseWriter, r *http.Request) error
 	} else if m != nil {
 		return httpx.Conflict("Ví cũ này đã được chuyển sang một ví khác")
 	}
-	if a.Chain.HasActiveDID(ctx, oldAddr) {
+	oldHasDID, err := a.Chain.HasActiveDID(ctx, oldAddr)
+	if err != nil {
+		return err
+	}
+	if oldHasDID {
 		return httpx.Conflict("Ví cũ vẫn có DID hoạt động — khoá hoặc thu hồi DID cũ trước")
 	}
-	if !a.Chain.HasActiveDID(ctx, newAddr) {
+	newHasDID, err := a.Chain.HasActiveDID(ctx, newAddr)
+	if err != nil {
+		return err
+	}
+	if !newHasDID {
 		return httpx.Conflict("Ví mới chưa có DID hoạt động")
 	}
 	actor, err := a.Store.RequireEntity(ctx, middleware.ClaimsFrom(ctx).Address)
@@ -519,20 +613,17 @@ func (a *API) AdminMigration(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// IssuerHolderMigration: chỉ issuer đã cấp văn bằng cho ví cũ mới xem được.
+// IssuerHolderMigration: chỉ issuer ĐANG HOẠT ĐỘNG xem được; mỗi lần tra ghi audit
+// holder.migration.lookup. GĐ4 (D4): máy chủ không còn biết "đã cấp cho ví đó" nên hết chặn theo đó.
 func (a *API) IssuerHolderMigration(w http.ResponseWriter, r *http.Request) error {
 	addr, err := httpx.Address(r.PathValue("address"), "address")
 	if err != nil {
 		return err
 	}
 	ctx := r.Context()
-	ok, err := a.Store.IssuedToHolder(ctx, middleware.ClaimsFrom(ctx).Address, addr)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return httpx.Forbidden("Bạn chưa cấp văn bằng nào cho ví này")
-	}
+	actor := middleware.ClaimsFrom(ctx).Address
+	// Vai issuer đã được onchain("issuer") đối chiếu trên chuỗi ở router.
+	a.Store.Audit(ctx, actor, services.AuditHolderMigrationLookup, &addr, nil)
 	m, err := a.Store.MigrationOf(ctx, addr)
 	if err != nil {
 		return err

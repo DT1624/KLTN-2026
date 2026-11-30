@@ -2,13 +2,13 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Credential } from "../lib/api";
 import { useChainTx } from "../hooks/useChain";
-import { ENTRY, bytesArg, u64Arg } from "../lib/chain";
+import { ENTRY, bytesArg, u64Arg, reasonProblem, reasonBytes, REASON_MAX_BYTES } from "../lib/chain";
 import { maskLabel } from "../lib/constants";
-import { Section, Alert, Mono, Field, StatusBadge, Spinner, Empty, Badge } from "./ui";
+import { Section, Alert, Field, StatusBadge, Spinner, Empty, Badge } from "./ui";
 import TxProgress, { SignSheet } from "./ChainTx";
 
-/** Trần mỗi lô — khớp MAX_BATCH trong vc_registry.move và hai backend. */
-const MAX_BATCH = 100;
+/** Trần mỗi lô — khớp MAX_BATCH trong status_list.move và hai backend. */
+const MAX_BATCH = 256;
 
 interface BatchResult { changed: string[]; skipped: string[]; stale: string[] }
 
@@ -17,11 +17,13 @@ interface BatchResult { changed: string[]; skipped: string[]; stale: string[] }
  *
  * Thu hồi một đơn vị cấp bằng KHÔNG làm văn bằng họ đã cấp mất hiệu lực — đó là
  * văn bằng thật của người học. Cấp trên mở danh sách, chọn những văn bằng cần
- * xử lý rồi ký MỘT giao dịch:
- *  - admin: `admin_suspend_vcs` / `admin_revoke_vcs`, với văn bằng của bất kỳ ai;
- *  - issuer cha: `delegator_*_vcs`, chỉ văn bằng do sub-issuer của mình cấp.
- * Hợp đồng bỏ qua mục đã ở trạng thái đích / đã thu hồi / hết hạn (khi tạm ngưng)
- * thay vì làm hỏng cả lô — kết quả báo rõ mục nào đổi, mục nào bị bỏ qua.
+ * xử lý rồi ký MỘT giao dịch `status_list::suspend` / `revoke` (gói v2) với địa chỉ đơn
+ * vị cấp và danh sách CHỈ SỐ bit tăng dần:
+ *  - admin: văn bằng của bất kỳ ai;
+ *  - issuer cha: chỉ văn bằng do sub-issuer của mình cấp.
+ * Hợp đồng tự phân quyền theo người ký. Một lô chỉ thuộc MỘT đơn vị cấp (danh sách trạng
+ * thái là của từng đơn vị). Mục đã ở trạng thái đích / đã thu hồi bị bỏ qua thay vì làm
+ * hỏng cả lô — kết quả báo rõ mục nào đổi, mục nào bị bỏ qua.
  */
 export default function ReviewPanel({ mode, issuers }: {
   mode: "admin" | "parent";
@@ -46,13 +48,17 @@ export default function ReviewPanel({ mode, issuers }: {
     enabled: /^0x[0-9a-fA-F]{64}$/.test(query),
   });
 
-  // Chỉ chọn được văn bằng có số hiệu on-chain và chưa thu hồi.
+  // Chỉ chọn được văn bằng có chỉ số trạng thái và chưa thu hồi.
   const selectable = useMemo(
-    () => (list.data ?? []).filter((c) => c.on_chain_vc_id != null && c.status !== "revoked"),
+    () => (list.data ?? []).filter((c) => c.status_index != null && (c.effective?.status ?? c.status) !== "revoked"),
     [list.data],
   );
   const chosen = selectable.filter((c) => picked.has(c.vc_id));
   const tooMany = chosen.length > MAX_BATCH;
+  // Giao diện chặn chọn lẫn: danh sách trạng thái là của từng đơn vị cấp.
+  const issuerSet = new Set(chosen.map((c) => c.issuer_address.toLowerCase()));
+  const mixed = issuerSet.size > 1;
+  const reasonErr = reasonProblem(reason);
 
   const toggle = (id: string) => setPicked((s) => {
     const n = new Set(s);
@@ -61,16 +67,15 @@ export default function ReviewPanel({ mode, issuers }: {
   });
 
   const act = (action: "suspend" | "revoke") => {
-    // Hợp đồng đòi id TĂNG DẦN NGHIÊM NGẶT; backend đối chiếu đúng thứ tự này.
-    const rows = [...chosen].sort((a, b) => (a.on_chain_vc_id ?? 0) - (b.on_chain_vc_id ?? 0));
-    const fn = mode === "admin"
-      ? (action === "revoke" ? ENTRY.adminRevokeVcs : ENTRY.adminSuspendVcs)
-      : (action === "revoke" ? ENTRY.delegatorRevokeVcs : ENTRY.delegatorSuspendVcs);
+    // Hợp đồng đòi chỉ số TĂNG DẦN NGHIÊM NGẶT; backend đối chiếu đúng thứ tự này.
+    const rows = [...chosen].sort((a, b) => (a.status_index ?? 0) - (b.status_index ?? 0));
+    if (!rows.length || mixed || reasonProblem(reason)) return;
+    const fn = action === "revoke" ? ENTRY.statusRevoke : ENTRY.statusSuspend;
     setResult(null);
     setLast({ action, n: rows.length });
     void tx.run({
       fn,
-      args: [rows.map((r) => u64Arg(r.on_chain_vc_id!)), bytesArg(reason.trim())],
+      args: [rows[0]!.issuer_address, rows.map((r) => u64Arg(r.status_index!)), bytesArg(reason.trim())],
       index: async (out) => {
         const r = await api.post<BatchResult>(mode === "admin" ? "/admin/credentials/batch" : "/issuer/review/batch", {
           action, vcIds: rows.map((x) => x.vc_id), reason: reason.trim(), txHash: out.hash,
@@ -128,22 +133,21 @@ export default function ReviewPanel({ mode, issuers }: {
           <div className="overflow-x-auto max-h-96">
             <table className="table">
               <thead>
-                <tr><th></th><th>Số hiệu</th><th>Loại</th><th>Người sở hữu</th><th>Ngày cấp</th><th>Trạng thái</th></tr>
+                <tr><th></th><th>Chỉ số</th><th>Loại</th><th>Ngày cấp</th><th>Trạng thái</th></tr>
               </thead>
               <tbody>
                 {list.data.map((c) => {
-                  const can = c.on_chain_vc_id != null && c.status !== "revoked";
+                  const can = c.status_index != null && (c.effective?.status ?? c.status) !== "revoked";
                   return (
                     <tr key={c.vc_id}>
                       <td>
                         <input type="checkbox" className="w-5 h-5" disabled={!can} checked={picked.has(c.vc_id)} onChange={() => toggle(c.vc_id)}
-                          aria-label={`Chọn văn bằng ${c.on_chain_vc_id ?? c.vc_id}`} />
+                          aria-label={`Chọn văn bằng chỉ số ${c.status_index ?? c.vc_id}`} />
                       </td>
-                      <td className="hex">{c.on_chain_vc_id ?? "không có"}</td>
+                      <td className="hex">{c.status_index ?? "không có"}</td>
                       <td>{maskLabel(c.vc_type)}</td>
-                      <td><Mono value={c.holder_did} /></td>
                       <td>{new Date(c.issued_at).toLocaleDateString("vi-VN")}</td>
-                      <td className="space-x-1"><StatusBadge status={c.status} />
+                      <td className="space-x-1"><StatusBadge status={c.effective?.status ?? c.status} />
                         {c.replaced_by_vc_id && <Badge tone="muted">đã thay</Badge>}</td>
                     </tr>
                   );
@@ -153,16 +157,19 @@ export default function ReviewPanel({ mode, issuers }: {
           </div>
 
           {tooMany && <Alert tone="warn" title="Quá nhiều văn bằng">Mỗi giao dịch xử lý tối đa {MAX_BATCH} văn bằng, hãy chia lô.</Alert>}
+          {mixed && <Alert tone="warn" title="Chọn lẫn nhiều đơn vị cấp">Mỗi giao dịch chỉ xử lý văn bằng của MỘT đơn vị cấp. Bỏ bớt cho đến khi còn một đơn vị.</Alert>}
           <SignSheet tx={tx}>
             <div className="space-y-4">
-              <Field label="Lý do (ghi lên chuỗi và vào nhật ký kiểm toán)" value={reason} onChange={setReason}
-                placeholder="Xem xét sau khi thu hồi quyền cấp bằng của đơn vị" />
+              <Field label="Lý do (ghi lên chuỗi và vào nhật ký kiểm toán, tối đa 64 byte)" value={reason} onChange={setReason}
+                placeholder="Xem xét sau khi thu hồi quyền cấp bằng của đơn vị"
+                hint={`${reasonBytes(reason)} / ${REASON_MAX_BYTES} byte`} />
+              {reasonErr && reason.trim().length >= 2 && <Alert tone="warn" title="Lý do quá dài">{reasonErr}</Alert>}
               <div className="flex flex-wrap gap-3">
                 <button className="btn-secondary" type="button"
-                  disabled={!chosen.length || tooMany || reason.trim().length < 2 || tx.busy}
+                  disabled={!chosen.length || tooMany || mixed || !!reasonErr || tx.busy}
                   onClick={() => act("suspend")}>Ký và tạm ngưng {chosen.length || ""} văn bằng</button>
                 <button className="btn-danger" type="button"
-                  disabled={!chosen.length || tooMany || reason.trim().length < 2 || tx.busy}
+                  disabled={!chosen.length || tooMany || mixed || !!reasonErr || tx.busy}
                   onClick={() => act("revoke")}>Ký và thu hồi {chosen.length || ""} văn bằng</button>
               </div>
               <TxProgress tx={tx} okTitle={last

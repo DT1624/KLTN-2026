@@ -70,8 +70,6 @@ CREATE TABLE IF NOT EXISTS credentials (
   on_chain_vc_id   BIGINT,
   issuer_did       TEXT        NOT NULL,
   issuer_address   TEXT        NOT NULL,
-  holder_did       TEXT        NOT NULL,
-  holder_address   TEXT        NOT NULL,
   vc_type          INTEGER     NOT NULL,
   ipfs_cid         TEXT        NOT NULL,
   vc_id_hash       TEXT        NOT NULL,
@@ -86,7 +84,6 @@ CREATE TABLE IF NOT EXISTS credentials (
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_vc_holder ON credentials(holder_did, status);
 CREATE INDEX IF NOT EXISTS idx_vc_issuer ON credentials(issuer_did, status);
 
 -- ---------- Bản trình bày khả kiểm (VP) ----------
@@ -95,7 +92,6 @@ CREATE TABLE IF NOT EXISTS presentations (
   vp_id         TEXT        NOT NULL UNIQUE,
   holder_did    TEXT        NOT NULL,
   verifier_did  TEXT,
-  vc_ids        TEXT[]      NOT NULL,
   ipfs_cid      TEXT        NOT NULL,
   vp_hash       TEXT        NOT NULL,
   proof_value   TEXT        NOT NULL,
@@ -188,3 +184,72 @@ CREATE INDEX IF NOT EXISTS idx_migration_new ON identity_migrations(new_address)
 -- mã được trên thiết bị. Bỏ hẳn cột thay vì để trống: không còn chỗ nào để một đường
 -- mã tương lai lỡ ghi bản rõ vào.
 ALTER TABLE credentials DROP COLUMN IF EXISTS vc_json;
+
+-- ---------- Gói v2 (25/11/2026): neo gốc Merkle theo lô + danh sách trạng thái ----------
+-- Chuỗi không còn biết holder, CID hay hash từng văn bằng: chỉ có gốc Merkle của lô
+-- (vc_anchor) và bitstring thu hồi / tạm ngưng theo CHỈ SỐ (status_list). Chỉ mục
+-- này giữ phần còn lại: chỉ số của từng văn bằng trong danh sách của issuer, gốc và
+-- bằng chứng Merkle của nó. on_chain_vc_id / ipfs_cid / vc_id_hash thuộc gói v1: để
+-- NULL ở đường mới, cột giữ lại cho dữ liệu cũ.
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS status_index   INTEGER;
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS merkle_root    TEXT;
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS merkle_proof   JSONB;
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS anchor_tx_hash TEXT;
+ALTER TABLE credentials ALTER COLUMN on_chain_vc_id DROP NOT NULL;
+ALTER TABLE credentials ALTER COLUMN ipfs_cid       DROP NOT NULL;
+ALTER TABLE credentials ALTER COLUMN vc_id_hash     DROP NOT NULL;
+-- Mỗi chỉ số của một issuer chỉ cấp cho MỘT văn bằng (hợp đồng: E_INDEX_USED).
+CREATE UNIQUE INDEX IF NOT EXISTS uq_vc_issuer_status_index
+  ON credentials(issuer_address, status_index) WHERE status_index IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_vc_merkle_root ON credentials(merkle_root);
+
+-- Phong bì mã hoá của văn bằng: dữ liệu RIÊNG TƯ, không lên IPFS, không có trên chuỗi.
+-- Đọc qua tuyến có xác thực (chỉ holder / issuer của văn bằng); xoá được theo văn bằng.
+CREATE TABLE IF NOT EXISTS vc_envelopes (
+  vc_id       TEXT        PRIMARY KEY REFERENCES credentials(vc_id) ON DELETE CASCADE,
+  envelope    JSONB       NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Kho chia sẻ CÓ HẠN (docs/DESIGN_HOLDER_CUSTODY.md, Phụ lục C, mục C4): bản trình bày đã
+-- mã hoá ({v, alg, iv, ct}) nằm ở đây thay vì IPFS; bị XOÁ khi thu hồi / hết hạn / dọn định
+-- kỳ. ipfs_cid của presentations và share_tokens giữ lại cho dữ liệu cũ, để NULL ở đường mới.
+CREATE TABLE IF NOT EXISTS share_blobs (
+  token       TEXT        PRIMARY KEY REFERENCES share_tokens(token) ON DELETE CASCADE,
+  blob        JSONB       NOT NULL,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_share_blobs_expires ON share_blobs(expires_at);
+ALTER TABLE presentations ALTER COLUMN ipfs_cid DROP NOT NULL;
+ALTER TABLE share_tokens  ALTER COLUMN ipfs_cid DROP NOT NULL;
+
+-- ---------- Hop thu mu (docs/DESIGN_HOLDER_CUSTODY.md, Phu luc D, GD4) ----------
+-- CANH BAO: phan DROP COLUMN duoi day XOA VINH VIEN lien ket holder <-> van bang
+-- (credentials.holder_did / holder_address) va presentations.vc_ids. Chay len CSDL dev hoac
+-- Neon la mat du lieu do: PHAI HOI NGUOI DUNG truoc. CSDL moi khong bi anh huong (cac cot
+-- nay da bo khoi CREATE TABLE o tren, DROP ... IF EXISTS la no-op).
+-- Phong bi nhan dang theo inbox_tag (kid cua muc holder) thay vi dia chi/DID holder:
+--   seq         thu tu tang dan de ben quet "after=<seq>" (khong lo tag)
+--   ack_hash    SHA3-256 cua bi mat nhan (ackSecret, 32 byte tho) - 0x + 64 hex
+--   delivered_at / purge_after  vong doi sau khi holder xac nhan da nhan
+DROP INDEX IF EXISTS idx_vc_holder;
+DROP INDEX IF EXISTS idx_vc_holder_address;
+ALTER TABLE credentials   DROP COLUMN IF EXISTS holder_did;
+ALTER TABLE credentials   DROP COLUMN IF EXISTS holder_address;
+ALTER TABLE presentations DROP COLUMN IF EXISTS vc_ids;
+ALTER TABLE vc_envelopes ADD COLUMN IF NOT EXISTS seq          BIGSERIAL;
+ALTER TABLE vc_envelopes ADD COLUMN IF NOT EXISTS inbox_tag    TEXT;
+ALTER TABLE vc_envelopes ADD COLUMN IF NOT EXISTS ack_hash     TEXT;
+ALTER TABLE vc_envelopes ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ;
+ALTER TABLE vc_envelopes ADD COLUMN IF NOT EXISTS purge_after  TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_vc_envelopes_inbox_tag ON vc_envelopes(inbox_tag);
+CREATE INDEX IF NOT EXISTS idx_vc_envelopes_seq ON vc_envelopes(seq);
+CREATE INDEX IF NOT EXISTS idx_vc_envelopes_purge ON vc_envelopes(purge_after) WHERE purge_after IS NOT NULL;
+
+-- ---------- GD5 (Phu luc E, E3): chuoi bam nhat ky kiem toan ----------
+-- Hang cu (truoc GD5) de NULL va duoc dem la "legacy" khi kiem. Moi hang moi: prev_hash = row_hash
+-- cua hang co row_hash lien truoc; row_hash = SHA3-256 tuan tu hoa tat dinh (actor, action, target,
+-- detail, created_at ISO mili giay UTC, prev). Ghi tuan tu qua pg_advisory_xact_lock(727274).
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS prev_hash TEXT;
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS row_hash  TEXT;

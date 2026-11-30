@@ -89,7 +89,7 @@ func run() error {
 
 	// Dọn challenge hết hạn định kỳ để bảng không phình vô hạn.
 	go func() {
-		t := time.NewTicker(time.Hour)
+		t := time.NewTicker(time.Duration(cfg.PurgeIntervalSec) * time.Second)
 		defer t.Stop()
 		for {
 			select {
@@ -100,6 +100,18 @@ func run() error {
 					slog.Warn("dọn challenge lỗi", "err", err)
 				} else if n > 0 {
 					slog.Info("đã dọn challenge hết hạn", "số", n)
+				}
+				// C4: blob chia sẻ quá hạn bị xoá khỏi máy chủ.
+				if n, err := store.PurgeExpiredShareBlobs(ctx); err != nil {
+					slog.Warn("dọn blob chia sẻ lỗi", "err", err)
+				} else if n > 0 {
+					slog.Info("đã dọn blob chia sẻ hết hạn", "số", n)
+				}
+				// GĐ4 (D3): phong bì hộp thư quá hạn giữ hộ (purge_after < now()) bị xoá.
+				if n, err := store.PurgeExpiredEnvelopes(ctx); err != nil {
+					slog.Warn("dọn phong bì hộp thư lỗi", "err", err)
+				} else if n > 0 {
+					slog.Info("đã dọn phong bì hộp thư quá hạn", "số", n)
 				}
 			}
 		}

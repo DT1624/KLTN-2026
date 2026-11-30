@@ -3,6 +3,10 @@
 // Yêu cầu backend đang chạy ở API_BASE và Postgres đã có lược đồ.
 import { Account } from "@aptos-labs/ts-sdk";
 import { createHash, randomUUID } from "node:crypto";
+import { buildBatch, batchBody } from "./lib-v2.mjs";
+import { seedRole } from "./lib-seed.mjs";
+import { guardBases } from "./lib-guard.mjs";
+guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE ?? "http://localhost:4000/api";
 const results = [];
@@ -48,11 +52,13 @@ const fakeTx = () => "0x" + createHash("sha256").update(randomUUID()).digest("he
 async function makeActor(role, label) {
   const acct = Account.generate();
   const address = acct.accountAddress.toString();
-  const did = `did:vnu:${role}:${address}`;
+  const did = `did:vnu:${address}`;
   const reg = await call("POST", "/entities/register", {
-    address, publicKeyHex: acct.publicKey.toString(), did, role, label,
+    address, publicKeyHex: acct.publicKey.toString(), did, label,
   });
   if (reg.status !== 201) throw new Error(`đăng ký ${role} lỗi: ${JSON.stringify(reg.data)}`);
+  // DESIGN_ROLE_UNIFY: đăng ký luôn là holder; vai trò offline gieo vào CSDL test trước khi đăng nhập.
+  if (role !== "holder") seedRole(address, role);
 
   const ch = await call("POST", "/auth/challenge", { address });
   if (ch.status !== 200) throw new Error(`challenge lỗi: ${JSON.stringify(ch.data)}`);
@@ -115,38 +121,40 @@ const otherDid = await call("POST", "/did/save", {
 check("Không ghi được DID của người khác", otherDid.status === 400);
 
 console.log("\n=== C. Kiểm soát truy cập ===");
+// Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D3): /holder/credentials đã bỏ; phép 401 chuyển sang /holder/shares (vẫn cần JWT holder).
 const wrongRole = await call("GET", "/issuer/stats", null, holder.token);
 check("Holder gọi tuyến issuer → 403", wrongRole.status === 403);
-const noAuth = await call("GET", "/holder/credentials");
+const noAuth = await call("GET", "/holder/shares");
 check("Không có token → 401", noAuth.status === 401);
-const tampered = await call("GET", "/holder/credentials", null, holder.token.slice(0, -4) + "aaaa");
+const tampered = await call("GET", "/holder/shares", null, holder.token.slice(0, -4) + "aaaa");
 check("JWT bị sửa → 401", tampered.status === 401);
-const notIssuer = await call("POST", "/issuer/credentials", {
-  vcId: "urn:uuid:" + randomUUID(), onChainVcId: 0, holderDid: holder.did, holderAddress: holder.address,
-  vcType: 1, ipfsCid: cid, vcIdHash: sha3("x"), contentHash: sha3("y"), proofValue: "0".repeat(64),
-  issuedAt: new Date().toISOString(), expiresAt: null, txHash: fakeTx(),
-}, issuer.token);
+// Gói v2: than hop le cua POST /issuer/credentials (lo 1 van bang, goc Merkle that, chu ky that, phong bi dung
+// cau truc) -- de rao quyen la thu DUY NHAT co the chan yeu cau nay, khong phai schema.
+const issuerSigner = { address: issuer.address, did: issuer.did, sign: (m) => issuer.acct.sign(new TextEncoder().encode(m)).toString() };
+const v2batch = buildBatch(API, issuerSigner, holder, [5]);
+const notIssuer = await call("POST", "/issuer/credentials", batchBody(v2batch, fakeTx()), issuer.token);
 check(
   STRICT
     ? "Issuer chưa được cấp quyền on-chain → 403"
-    : "VERIFY_ONCHAIN=false: quyền issuer đọc từ CSDL nên KHÔNG bị chặn 403",
-  STRICT ? notIssuer.status === 403 : notIssuer.status !== 403,
+    : "VERIFY_ONCHAIN=false: quyền issuer đọc từ CSDL nên KHÔNG bị chặn 403 — thân hợp lệ được nhận (201)",
+  STRICT ? notIssuer.status === 403 : notIssuer.status === 201,
   String(notIssuer.data?.error).slice(0, 50));
 
 console.log("\n=== D. Kiểm tra dữ liệu đầu vào ===");
 const badAddr = await call("POST", "/entities/register", {
   address: "khong-phai-dia-chi", publicKeyHex: "0x" + "a".repeat(64),
-  did: "did:vnu:holder:0x1", role: "holder", label: "X",
+  did: "did:vnu:0x1", label: "X",
 });
 check("Địa chỉ ví sai định dạng bị chặn", badAddr.status === 400);
 const badRole = await call("POST", "/entities/register", {
   address: "0x" + "1".repeat(64), publicKeyHex: "0x" + "a".repeat(64),
-  did: "did:vnu:root:0x" + "1".repeat(64), role: "root", label: "X",
+  did: "did:vnu:0x" + "1".repeat(64), role: "root", label: "X",
 });
-check("Không cho tự đăng ký vai trò root", badRole.status === 400);
+// Đặc tả đổi (DESIGN_ROLE_UNIFY S1): không còn trường role; gửi role = trường lạ => 400 (không còn "cấm riêng root").
+check("Không cho tự khai role khi đăng ký (trường lạ -> 400)", badRole.status === 400);
 const mismatchDid = await call("POST", "/entities/register", {
   address: "0x" + "2".repeat(64), publicKeyHex: "0x" + "a".repeat(64),
-  did: "did:vnu:holder:0x" + "3".repeat(64), role: "holder", label: "X",
+  did: "did:vnu:0x" + "3".repeat(64), label: "X",
 });
 check("DID không bám theo địa chỉ ví bị chặn", mismatchDid.status === 400);
 const badCid = await call("POST", "/did/save", {

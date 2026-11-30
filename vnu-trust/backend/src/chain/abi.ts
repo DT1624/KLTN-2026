@@ -1,12 +1,15 @@
 import { cfg } from "../config/index.js";
 
-/** Địa chỉ package đã deploy. Cả 3 module nằm cùng một địa chỉ. */
+/** Địa chỉ package đã deploy. Cả bốn module nằm cùng một địa chỉ. */
 export const PKG = cfg.CONTRACT_ADDRESS;
 
 export const MODULE = {
   didRegistry: `${PKG}::did_registry`,
   authority: `${PKG}::authority`,
-  vcRegistry: `${PKG}::vc_registry`,
+  /** Gói v2: neo gốc Merkle theo lô (thay vc_registry). */
+  vcAnchor: `${PKG}::vc_anchor`,
+  /** Gói v2: bitstring thu hồi / tạm ngưng theo chỉ số. */
+  statusList: `${PKG}::status_list`,
 } as const;
 
 /**
@@ -17,8 +20,6 @@ export const MODULE = {
 export const ENTRY = {
   registerDid: `${MODULE.didRegistry}::register_did`,
   updateDidDocument: `${MODULE.didRegistry}::update_did_document`,
-  /** Bí danh cũ của suspend_own_did — giữ để không vỡ ví đã phát hành. */
-  deactivateDid: `${MODULE.didRegistry}::deactivate_did`,
   suspendOwnDid: `${MODULE.didRegistry}::suspend_own_did`,
   reactivateOwnDid: `${MODULE.didRegistry}::reactivate_own_did`,
 
@@ -40,20 +41,17 @@ export const ENTRY = {
   adminReactivateDid: `${MODULE.authority}::admin_reactivate_did`,
   adminRevokeDid: `${MODULE.authority}::admin_revoke_did`,
 
-  issueVc: `${MODULE.vcRegistry}::issue_vc`,
-  revokeVc: `${MODULE.vcRegistry}::revoke_vc`,
-  suspendVc: `${MODULE.vcRegistry}::suspend_vc`,
-  adminSuspendVc: `${MODULE.vcRegistry}::admin_suspend_vc`,
-  adminRevokeVc: `${MODULE.vcRegistry}::admin_revoke_vc`,
-  adminReinstateVc: `${MODULE.vcRegistry}::admin_reinstate_vc`,
-  // C2 (nâng cấp 13/11): xử lý theo lô — admin mọi VC, issuer cha VC của sub-issuer.
-  adminSuspendVcs: `${MODULE.vcRegistry}::admin_suspend_vcs`,
-  adminRevokeVcs: `${MODULE.vcRegistry}::admin_revoke_vcs`,
-  delegatorSuspendVcs: `${MODULE.vcRegistry}::delegator_suspend_vcs`,
-  delegatorRevokeVcs: `${MODULE.vcRegistry}::delegator_revoke_vcs`,
-  // C3: cấp lại có liên kết cũ → mới.
-  reissueVc: `${MODULE.vcRegistry}::reissue_vc`,
-  adminLinkReplacement: `${MODULE.vcRegistry}::admin_link_replacement`,
+  // Gói v2: cấp = neo MỘT gốc Merkle cho lô 1..256 văn bằng; cấp lại là một giao
+  // dịch nguyên tử (neo gốc mới + thu hồi chỉ số cũ).
+  anchorBatch: `${MODULE.vcAnchor}::anchor_batch`,
+  reissue: `${MODULE.vcAnchor}::reissue`,
+  // Admin thu hồi CẢ LÔ (gốc Merkle): (root: vector<u8>, reason: vector<u8>).
+  adminRevokeRoot: `${MODULE.vcAnchor}::admin_revoke_root`,
+  // Trạng thái theo chỉ số, lô 1..256: issuer / issuer cha / admin dùng chung ba hàm này
+  // (người được phép do hợp đồng quyết định); kích hoạt lại chỉ admin.
+  statusRevoke: `${MODULE.statusList}::revoke`,
+  statusSuspend: `${MODULE.statusList}::suspend`,
+  statusReinstate: `${MODULE.statusList}::reinstate`,
 } as const;
 
 export const VIEW = {
@@ -73,14 +71,15 @@ export const VIEW = {
   authorityStats: `${MODULE.authority}::stats`,
   getRolesPaginated: `${MODULE.authority}::get_roles_paginated`,
 
-  getVcStatus: `${MODULE.vcRegistry}::get_vc_status`,
-  getVcIdByHash: `${MODULE.vcRegistry}::get_vc_id_by_hash`,
-  verifyIntegrity: `${MODULE.vcRegistry}::verify_integrity`,
-  totalVcs: `${MODULE.vcRegistry}::total_vcs`,
-  getLiveCounts: `${MODULE.vcRegistry}::get_live_counts`,
-  getVcsPaginated: `${MODULE.vcRegistry}::get_vcs_paginated`,
-  /** (có bản thay thế?, id VC thay thế) cho một VC cũ — C3. */
-  getReplacement: `${MODULE.vcRegistry}::get_replacement`,
+  /** (exists, issuer, vc_type, count, anchored_at, revoked, revoked_at) của một gốc Merkle. */
+  getRoot: `${MODULE.vcAnchor}::get_root`,
+  rootCount: `${MODULE.vcAnchor}::root_count`,
+  /** Bitstring 16384 byte của một issuer; purpose 0 = thu hồi, 1 = tạm ngưng. */
+  getStatusList: `${MODULE.statusList}::get_status_list`,
+  /** (used, revoked, suspended) của một chỉ số. */
+  getStatus: `${MODULE.statusList}::get_status`,
+  /** (exists, used, revoked, suspended, version, updated_at). */
+  getListMeta: `${MODULE.statusList}::get_list_meta`,
 
   getDidsPaginated: `${MODULE.didRegistry}::get_dids_paginated`,
 } as const;
@@ -121,9 +120,11 @@ export const DID_STATUS: Record<number, "active" | "suspended" | "revoked"> = {
   3: "revoked",
 };
 
-export const VC_STATUS: Record<number, "active" | "suspended" | "expired" | "revoked"> = {
-  1: "active",
-  2: "suspended",
-  3: "expired",
-  4: "revoked",
-};
+/** Gói v2 — khớp status_list.move / vc_anchor.move. */
+export const STATUS_LIST_SIZE = 131072; // số chỉ số mỗi danh sách
+export const STATUS_LIST_BYTES = STATUS_LIST_SIZE / 8; // 16384 byte
+export const MAX_BATCH_ITEMS = 256; // số chỉ số tối đa mỗi lô (neo / thu hồi / tạm ngưng)
+export const MAX_MERKLE_PROOF = 20; // số anh em tối đa trong một bằng chứng
+/** purpose của get_status_list. */
+export const PURPOSE = { revocation: 0, suspension: 1 } as const;
+export type PurposeName = keyof typeof PURPOSE;

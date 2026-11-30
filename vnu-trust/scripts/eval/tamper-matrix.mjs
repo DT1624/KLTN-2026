@@ -11,6 +11,7 @@
  */
 import { ed25519 } from "@noble/curves/ed25519";
 import { sha3_256 } from "@noble/hashes/sha3";
+import { seedRole } from "../backend/scripts/lib-seed.mjs";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { writeFileSync, mkdirSync } from "node:fs";
@@ -51,9 +52,10 @@ async function actor(role, label) {
   const priv = ed25519.utils.randomPrivateKey();
   const pub = ed25519.getPublicKey(priv);
   const address = hex(sha3_256(new Uint8Array([...pub, 0x00])));
-  const did = `did:vnu:${role}:${address}`;
-  const reg = await call("POST", "/entities/register", { address, publicKeyHex: hex(pub), did, role, label });
+  const did = `did:vnu:${address}`; // DESIGN_ROLE_UNIFY S1: dang ky khong gui role, DID did:vnu:<dia chi>
+  const reg = await call("POST", "/entities/register", { address, publicKeyHex: hex(pub), did, label });
   if (reg.status !== 201) throw new Error(`đăng ký ${role}: ${JSON.stringify(reg.data)}`);
+  if (role !== "holder") seedRole(address, role, DB); // offline (CSDL eval): vai trò gieo vào CSDL, seedRole từ chối vnu_trust
   const ch = await call("POST", "/auth/challenge", { address });
   const vf = await call("POST", "/auth/verify", { address, nonce: ch.data.data.nonce, signature: hex(ed25519.sign(new TextEncoder().encode(ch.data.data.message), priv)) });
   if (vf.status !== 200) throw new Error(`đăng nhập ${role}: ${JSON.stringify(vf.data)}`);

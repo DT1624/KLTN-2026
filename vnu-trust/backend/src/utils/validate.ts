@@ -66,10 +66,20 @@ export const zRole = z.enum(["root", "admin", "issuer", "holder", "verifier"]);
  * Contract từ chối `vc_type` nhiều bit (`E_INVALID_VC_TYPE`), nên chặn ngay ở đây.
  * Khác với `vcTypeMask` của issuer — mask thì được nhiều bit (1..63).
  */
-export const zVcType = z.coerce
+export const zVcType = z
   .number()
   .int()
   .refine((v) => v >= 1 && v <= 32 && (v & (v - 1)) === 0, "vcType phải là đúng một loại văn bằng (1, 2, 4, 8, 16 hoặc 32)");
+
+/**
+ * Lý do đổi trạng thái VC. Gói v2 ghi nguyên văn lên chuỗi và hợp đồng từ chối quá
+ * 64 byte (E_REASON_TOO_LONG, 3024) — chặn sớm theo BYTE UTF-8, không theo ký tự.
+ */
+export const zStatusReason = z
+  .string()
+  .trim()
+  .min(2)
+  .refine((s) => Buffer.byteLength(s, "utf8") <= 64, "Lý do dài tối đa 64 byte (UTF-8)");
 
 export const zPagination = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),

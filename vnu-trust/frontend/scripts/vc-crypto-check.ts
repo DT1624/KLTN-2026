@@ -8,7 +8,7 @@
 import { ed25519, x25519, edwardsToMontgomeryPriv, edwardsToMontgomeryPub } from "@noble/curves/ed25519";
 import { sha3_256 } from "@noble/hashes/sha3";
 import {
-  encryptCredential, decryptCredential, checkCredential, encryptShare, decryptShare, envelopeAad,
+  encryptCredential, decryptCredential, checkCredential, encryptShare, decryptShare, envelopeAad, inboxTagOf,
   type VcEnvelope,
 } from "../src/lib/vcCrypto";
 import { sha3_256Hex, canonicalize } from "../src/lib/wallet";
@@ -64,9 +64,15 @@ console.log("\n=== Phong bì văn bằng ===");
 const issuer = wallet(), holder = wallet(), stranger = wallet();
 const vcId = `urn:uuid:${crypto.randomUUID()}`;
 const vcIdHash = vcIdHashOf(vcId);
+const STATUS_IDX = 4097; // chi so bit trong danh sach trang thai (goi v2)
 const vc = {
   "@context": ["https://www.w3.org/2018/credentials/v1"], id: vcId, type: ["VerifiableCredential"],
   issuer: `did:vnu:issuer:${issuer.address}`, issuanceDate: new Date().toISOString(),
+  credentialStatus: ["revocation", "suspension"].map((purpose) => ({
+    id: `https://vnu.example/api/status/${issuer.address}/${purpose}#${STATUS_IDX}`, type: "BitstringStatusListEntry",
+    statusPurpose: purpose, statusListIndex: String(STATUS_IDX),
+    statusListCredential: `https://vnu.example/api/status/${issuer.address}/${purpose}`,
+  })),
   credentialSubject: { id: `did:vnu:holder:${holder.address}`, "vnu:studentId": "22028334", "vnu:degreeName": "Cử nhân Công nghệ thông tin", "vnu:gpa": "3.42" },
 };
 const contentHash = sha3_256Hex(vc);
@@ -103,6 +109,50 @@ check("Văn bằng đúng → không có vấn đề nào", checkCredential(byHo
 const bad = { ...byHolder, credentialSubject: { ...(byHolder.credentialSubject as object), "vnu:gpa": "4.00" } };
 check("Issuer neo hash A nhưng gửi nội dung B → ví báo lệch hash", checkCredential(bad, exp).some((p) => p.includes("Hash")));
 check("Văn bằng cấp cho DID khác → ví báo", checkCredential(byHolder, { ...exp, holderDid: "did:vnu:holder:0x1" }).length > 0);
+
+// Gói v2: chỉ số bit nằm TRONG nội dung đã ký; ví đối chiếu với status_index mà máy chủ trả (statusIndex).
+const expV2 = { ...exp, statusIndex: STATUS_IDX };
+check("v2: statusIndex khớp mọi mục credentialStatus → không có vấn đề", checkCredential(byHolder, expV2, env).length === 0);
+const wrongIdx = checkCredential(byHolder, { ...expV2, statusIndex: STATUS_IDX + 1 });
+check("v2: máy chủ báo chỉ số khác (lệch 1) → ví báo đúng lỗi chỉ số trạng thái (không phải lỗi khác)",
+  wrongIdx.length === 1 && wrongIdx[0]!.includes("Chỉ số trạng thái"), wrongIdx.join(" | "));
+const { credentialStatus: _cs, ...noStatus } = byHolder;
+const missing = checkCredential(noStatus, expV2);
+check("v2: nội dung không có credentialStatus mà máy chủ có chỉ số → ví báo chỉ số trạng thái",
+  missing.some((p) => p.includes("Chỉ số trạng thái")), missing.join(" | "));
+const oneBad = { ...byHolder, credentialStatus: [(byHolder.credentialStatus as object[])[0], { ...(byHolder.credentialStatus as object[])[1], statusListIndex: "4098" }] };
+check("v2: một trong hai mục credentialStatus lệch chỉ số → ví báo",
+  checkCredential(oneBad, expV2).some((p) => p.includes("Chỉ số trạng thái")));
+check("v2: không truyền statusIndex (null) → không kiểm chỉ số (tương thích)",
+  !checkCredential(byHolder, { ...exp, statusIndex: null }).some((p) => p.includes("Chỉ số trạng thái")));
+const wrongAad = checkCredential(byHolder, { ...expV2, vcIdHash: vcIdHashOf("urn:uuid:khac") }, env);
+check("v2: phong bì có aad của văn bằng khác → ví báo 'không gắn với văn bằng này'",
+  wrongAad.some((p) => p.includes("không gắn với văn bằng")), wrongAad.join(" | "));
+
+console.log("\n=== Phong bì khớp bộ kiểm cấu trúc của backend (assertEnvelope) ===");
+{
+  let assertEnvelope: ((d: unknown, h: string, holder: string, issuer: string) => void) | null = null;
+  let why = "";
+  // Backend doc cau hinh luc nap module: dat gia tri gia (chi trong tien trinh nay, khong cham .env, khong noi mang/CSDL).
+  process.env.JWT_SECRET ??= "x".repeat(48);
+  process.env.CONTRACT_ADDRESS ??= "0x" + "1".repeat(64);
+  process.env.VERIFY_ONCHAIN ??= "false";
+  try { assertEnvelope = (await import("../../backend/src/services/envelope.service")).assertEnvelope; } catch (e) { why = String(e).slice(0, 120); }
+  check("nạp được backend/src/services/envelope.service", assertEnvelope !== null, why);
+  if (assertEnvelope) {
+    // aad = "vnu-vc:" + "0x" + sha3_256(vcId UTF-8 thô): tính ĐỘC LẬP bằng node:crypto, không qua hàm giao diện.
+    const { createHash } = await import("node:crypto");
+    const serverHash = "0x" + createHash("sha3-256").update(Buffer.from(vcId, "utf8")).digest("hex");
+    check("aad phong bì giao diện = 'vnu-vc:' + sha3_256(vcId thô) tính bằng node:crypto", env.aad === `vnu-vc:${serverHash}`);
+    // GD4 D1: chu ky assertEnvelope doi tu (doc, hash, holderAddr, issuerAddr) sang (doc, hash, issuer, inboxTag); kid holder la tag.
+    const accepts = (e: unknown, hh = serverHash) => { try { assertEnvelope!(e, hh, issuer.address, inboxTagOf(env, holder)!); return ""; } catch (x) { return String((x as Error).message); } };
+    check("backend chấp nhận phong bì do giao diện dựng", accepts(env) === "", accepts(env));
+    const bad = accepts(env, "0x" + "00".repeat(32));
+    check("backend từ chối khi vcIdHash do máy chủ tính khác aad (đúng lý do: aad)", bad.includes("aad"), bad);
+    const extra = accepts({ ...env, plain: "22028334" });
+    check("backend từ chối trường lạ cạnh bản mã (đúng lý do: chỉ được có các trường)", extra.includes("chỉ được có các trường"), extra);
+  }
+}
 
 console.log("\n=== Liên kết chia sẻ (#k=…) ===");
 const vp = { type: ["VerifiablePresentation"], holder: exp.holderDid, verifiableCredential: [byHolder] };

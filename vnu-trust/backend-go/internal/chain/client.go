@@ -6,60 +6,147 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"math/rand"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vnu-trust/backend-go/internal/config"
 	"github.com/vnu-trust/backend-go/internal/httpx"
 )
 
+const (
+	// maxConcurrentRPC giới hạn số yêu cầu đồng thời tới fullnode (mọi lời gọi qua rpc).
+	maxConcurrentRPC = 4
+	// maxAttempts là tổng số lần gọi (1 + 2 lần thử lại) cho yêu cầu đọc; khớp RETRY_MAX_ATTEMPTS bên TS.
+	maxAttempts = 3
+	// maxRetryAfter: Retry-After lớn hơn mức này bị chặn xuống mức này rồi vẫn thử lại.
+	maxRetryAfter = 2 * time.Second
+	// maxRetryWait: tổng thời gian chờ thêm tối đa cho mọi lần thử lại.
+	maxRetryWait = 3 * time.Second
+)
+
+// retryBackoff là thời gian chờ mặc định khi không có Retry-After.
+var retryBackoff = [2]time.Duration{300 * time.Millisecond, 900 * time.Millisecond}
+
+// isTransientNetErr: lỗi mạng tạm thời đáng thử lại (tương đương ECONNRESET/ETIMEDOUT/EAI_AGAIN bên TS).
+func isTransientNetErr(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if errors.Is(err, syscall.ECONNRESET) {
+		return true
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return dns.IsTemporary || dns.IsTimeout
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
 type Client struct {
 	cfg     *config.Config
 	http    *http.Client
 	offline *offlineDB
+	sem     chan struct{}
 }
 
 func New(cfg *config.Config) *Client {
-	return &Client{cfg: cfg, http: &http.Client{Timeout: 20 * time.Second}}
+	return &Client{
+		cfg:  cfg,
+		http: &http.Client{Timeout: 20 * time.Second},
+		sem:  make(chan struct{}, maxConcurrentRPC),
+	}
 }
 
 func (c *Client) Module(name string) string { return c.cfg.ContractAddress + "::" + name }
 
+// retryable: chỉ yêu cầu ĐỌC — GET, và POST /view. Không bao giờ thử lại ghi.
+func retryable(method, path string) bool {
+	return method == http.MethodGet || (method == http.MethodPost && path == "/view")
+}
+
 func (c *Client) rpc(ctx context.Context, method, path string, body any) ([]byte, error) {
-	var rdr io.Reader
+	var payload []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
 		}
-		rdr = bytes.NewReader(b)
+		payload = b
+	}
+	canRetry := retryable(method, path)
+	var waited time.Duration
+	for attempt := 0; ; attempt++ {
+		raw, status, retryAfter, transient, err := c.rpcOnce(ctx, method, path, payload)
+		if err == nil || !canRetry || attempt+1 >= maxAttempts || ctx.Err() != nil ||
+			!(transient || ((status == 429 || status == 503) && waited < maxRetryWait)) {
+			return raw, err
+		}
+		wait := retryBackoff[min(attempt, len(retryBackoff)-1)]
+		if retryAfter > 0 {
+			wait = min(retryAfter, maxRetryAfter)
+		}
+		wait += time.Duration(rand.Intn(100)) * time.Millisecond
+		wait = min(wait, maxRetryWait-waited)
+		waited += wait
+		slog.Warn("fullnode báo quá tải hoặc lỗi mạng tạm thời, thử lại", "status", status, "path", path, "attempt", attempt+1, "wait", wait)
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return raw, err
+		case <-t.C:
+		}
+	}
+}
+
+// rpcOnce thực hiện đúng một lần gọi, giữ semaphore chung trong lúc gọi. Trả thêm
+// mã trạng thái HTTP (0 nếu lỗi mạng), Retry-After (0 nếu không có) và cờ lỗi mạng tạm thời.
+func (c *Client) rpcOnce(ctx context.Context, method, path string, payload []byte) ([]byte, int, time.Duration, bool, error) {
+	select {
+	case c.sem <- struct{}{}:
+		defer func() { <-c.sem }()
+	case <-ctx.Done():
+		return nil, 0, 0, false, httpx.Upstream("Không gọi được fullnode: %v", ctx.Err())
+	}
+	var rdr io.Reader
+	if payload != nil {
+		rdr = bytes.NewReader(payload)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.cfg.ChainFullnode+path, rdr)
 	if err != nil {
-		return nil, err
+		return nil, 0, 0, false, err
 	}
-	if body != nil {
+	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, httpx.Upstream("Không gọi được fullnode: %v", err)
+		return nil, 0, 0, isTransientNetErr(err), httpx.Upstream("Không gọi được fullnode: %v", err)
 	}
 	defer res.Body.Close()
 
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil {
-		return nil, httpx.Upstream("Không đọc được phản hồi fullnode: %v", err)
+		return nil, res.StatusCode, 0, false, httpx.Upstream("Không đọc được phản hồi fullnode: %v", err)
 	}
 	if res.StatusCode >= 400 {
-		return raw, httpx.Upstream("Fullnode trả %d", res.StatusCode)
+		var ra time.Duration
+		if s, perr := strconv.Atoi(strings.TrimSpace(res.Header.Get("Retry-After"))); perr == nil && s > 0 {
+			ra = time.Duration(s) * time.Second
+		}
+		return raw, res.StatusCode, ra, false, httpx.Upstream("Fullnode trả %d", res.StatusCode)
 	}
-	return raw, nil
+	return raw, res.StatusCode, 0, false, nil
 }
 
 type viewReq struct {

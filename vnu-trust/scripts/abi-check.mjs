@@ -26,7 +26,7 @@ const check = (name, ok, detail = "") => {
 };
 
 // ---------- 1. Rút tên hàm từ mã nguồn Move ----------
-const moveDir = join(root, "contracts", "sources");
+const moveDir = join(root, "contracts-v2", "sources");
 const contract = { entry: new Map(), view: new Map() };
 
 for (const file of readdirSync(moveDir).filter((f) => f.endsWith(".move"))) {
@@ -134,13 +134,29 @@ check("Không backend nào còn gọi transfer_root",
 for (const fn of ["authority::propose_root", "authority::accept_root",
                   "authority::cancel_root_transfer", "authority::can_delegate",
                   "authority::get_pending_root", "did_registry::reactivate_own_did",
-                  "did_registry::suspend_own_did", "vc_registry::get_live_counts",
-                  // Nâng cấp 13/11/2026: C2 (theo lô), C3 (cấp lại) — xem contracts/README.md
-                  "vc_registry::admin_suspend_vcs", "vc_registry::admin_revoke_vcs",
-                  "vc_registry::delegator_suspend_vcs", "vc_registry::delegator_revoke_vcs",
-                  "vc_registry::reissue_vc", "vc_registry::admin_link_replacement",
-                  "vc_registry::init_replacement_registry", "vc_registry::get_replacement"]) {
+                  "did_registry::suspend_own_did",
+                  // Goi v2 (contracts-v2): neo goc Merkle + danh sach trang thai bitstring
+                  "vc_anchor::anchor_batch", "vc_anchor::reissue", "vc_anchor::admin_revoke_root",
+                  "vc_anchor::get_root", "vc_anchor::root_count",
+                  "status_list::revoke", "status_list::suspend", "status_list::reinstate",
+                  "status_list::get_status_list", "status_list::get_status", "status_list::get_list_meta"]) {
   check(`contract có ${fn}`, allContract.has(fn));
+}
+
+for (const old of ["vc_registry::issue_vc", "vc_registry::revoke_vc", "vc_registry::reissue_vc",
+                   "vc_registry::admin_revoke_vcs", "vc_registry::get_live_counts"]) {
+  check(`goi v2 khong con ${old}; khong backend/giao dien nao goi no`,
+    !allContract.has(old) && !tsNames.has(old) && !goNames.has(old) && !feNames.has(old));
+}
+// Moi ham v2 backend/giao dien thuc dung phai co mat o ca ba noi (entry: TS+Go+giao dien khi giao dien gui).
+for (const fn of ["vc_anchor::anchor_batch", "vc_anchor::reissue", "vc_anchor::admin_revoke_root", "status_list::revoke",
+                  "status_list::suspend", "status_list::reinstate"]) {
+  check(`${fn}: TS + Go + giao dien deu goi`, tsNames.has(fn) && goNames.has(fn) && feNames.has(fn),
+    `TS=${tsNames.has(fn)} Go=${goNames.has(fn)} FE=${feNames.has(fn)}`);
+}
+for (const fn of ["vc_anchor::get_root", "status_list::get_status_list", "status_list::get_status",
+                  "status_list::get_list_meta"]) {
+  check(`${fn}: TS + Go deu goi`, tsNames.has(fn) && goNames.has(fn), `TS=${tsNames.has(fn)} Go=${goNames.has(fn)}`);
 }
 
 const failed = rows.filter((r) => !r.ok);

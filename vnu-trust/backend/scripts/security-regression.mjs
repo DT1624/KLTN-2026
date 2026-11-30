@@ -4,7 +4,11 @@
 // phép "B8-…" là rào chắn trước đây không bộ kiểm thử nào bắt được khi bị phá.
 import { Account } from "@aptos-labs/ts-sdk";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { fakeEnvelope, fakeShareBlob } from "./lib-envelope.mjs";
+import { fakeShareBlob } from "./lib-envelope.mjs";
+import { issueBatch } from "./lib-v2.mjs";
+import { seedRole } from "./lib-seed.mjs";
+import { guardBases } from "./lib-guard.mjs";
+guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE ?? "http://localhost:4000/api";
 const results = [];
@@ -48,24 +52,26 @@ async function login(a, address = a.address) {
 }
 async function actor(role, label = "Kiểm thử bảo mật") {
   const a = newAccount();
-  const r = await call("POST", "/entities/register", { address: a.address, publicKeyHex: a.pub, did: `did:vnu:${role}:${a.address}`, role, label });
+  // DESIGN_ROLE_UNIFY S1: đăng ký luôn là holder, không gửi role, DID = did:vnu:<địa chỉ>. Vai trò offline gieo vào CSDL test.
+  const r = await call("POST", "/entities/register", { address: a.address, publicKeyHex: a.pub, did: `did:vnu:${a.address}`, label });
   if (r.status !== 201) throw new Error(`đăng ký ${role} lỗi ${r.status}: ${errOf(r)}`);
-  return { ...a, did: `did:vnu:${role}:${a.address}`, token: (await login(a)).token };
+  if (role !== "holder") seedRole(a.address, role);
+  return { ...a, did: `did:vnu:${a.address}`, token: (await login(a)).token };
 }
 
 console.log("\n=== S-01. Địa chỉ phải gắn với khoá công khai, và ở dạng chuẩn ===");
 {
   const victim = newAccount(), atk = newAccount();
-  const r = await call("POST", "/entities/register", { address: victim.address, publicKeyHex: atk.pub, did: `did:vnu:holder:${victim.address}`, role: "holder", label: "Kẻ mạo danh" });
+  const r = await call("POST", "/entities/register", { address: victim.address, publicKeyHex: atk.pub, did: `did:vnu:${victim.address}`, label: "Kẻ mạo danh" });
   check("S-01 đăng ký địa chỉ người khác bằng khoá của mình → 400", r.status === 400, `${r.status} ${errOf(r)}`);
   const short = "0x" + victim.address.slice(2).replace(/^0+/, "").slice(0, 63) ;
   const s = newAccount();
   const trimmed = "0x" + s.address.slice(3); // bỏ một chữ số đầu: dạng rút gọn hoặc địa chỉ khác
-  const r2 = await call("POST", "/entities/register", { address: trimmed, publicKeyHex: s.pub, did: `did:vnu:admin:${trimmed}`, role: "admin", label: "Rút gọn" });
-  check("S-01 địa chỉ rút gọn/không khớp khoá (vai trò admin) → 400", r2.status === 400, `${r2.status}`);
+  const r2 = await call("POST", "/entities/register", { address: trimmed, publicKeyHex: s.pub, did: `did:vnu:${trimmed}`, label: "Rút gọn" });
+  check("S-01 địa chỉ rút gọn/không khớp khoá → 400", r2.status === 400, `${r2.status}`);
   const up = newAccount();
   const upper = "0x" + up.address.slice(2).toUpperCase();
-  const r3 = await call("POST", "/entities/register", { address: upper, publicKeyHex: up.pub, did: `did:vnu:holder:${up.address}`, role: "holder", label: "Chữ hoa" });
+  const r3 = await call("POST", "/entities/register", { address: upper, publicKeyHex: up.pub, did: `did:vnu:${up.address}`, label: "Chữ hoa" });
   check("S-01 địa chỉ chữ hoa được chuẩn hoá về chữ thường → 201", r3.status === 201 && r3.data?.data?.address === up.address, `${r3.status} ${r3.data?.data?.address ?? errOf(r3)}`);
   void short;
 }
@@ -81,43 +87,47 @@ const admin = await actor("admin");
   const r = await call("POST", "/auth/verify", { address: other.address, nonce: ch.data.data.nonce, signature: sig });
   check("B8-T2 nonce của địa chỉ khác bị từ chối", r.status === 401, `${r.status}`);
 
-  const r2 = await call("POST", "/entities/register", { ...(() => { const a = newAccount(); return { address: a.address, publicKeyHex: a.pub }; })(), did: `did:vnu:holder:${holder.address}`, role: "holder", label: "DID người khác" });
+  const r2 = await call("POST", "/entities/register", { ...(() => { const a = newAccount(); return { address: a.address, publicKeyHex: a.pub }; })(), did: `did:vnu:${holder.address}`, label: "DID người khác" });
   check("B8-T12 DID không bám theo địa chỉ ví → 400", r2.status === 400, `${r2.status}`);
 }
 
-// P3: nội dung văn bằng chỉ nằm trong phong bì mã hoá trên IPFS; `envelope` cho phép
-// thử phong bì sai để kiểm rào cấu trúc của máy chủ.
-// Mỗi văn bằng một số hiệu on-chain riêng: offline tra trạng thái THEO số hiệu, dùng chung
-// số 0 thì văn bằng mới đọc nhầm trạng thái "suspended" của văn bằng ở phép B8-T5.
-let nextChainId = 7_000_000 + Math.floor(Math.random() * 1e6) * 10;
+// P3: nội dung văn bằng chỉ nằm trong phong bì mã hoá; `envelope` cho phép thử phong bì sai để kiểm rào
+// cấu trúc của máy chủ. Gói v2: mỗi lần cấp là một lô 1 văn bằng (gốc Merkle + chữ ký thật + chỉ số trạng
+// thái ngẫu nhiên do máy chủ gợi ý); `overrides` ghi đè trường cấp lô ở mức thân (vd. txHash, vcType).
 async function issue(by, to, extraSubject = {}, overrides = {}, envelope = null) {
-  const vcId = "urn:uuid:" + randomUUID();
-  const vcJson = { id: vcId, issuer: by.did, credentialSubject: { id: to.did, ...extraSubject } };
-  const env = envelope ? envelope(sha3(vcId)) : fakeEnvelope(sha3(vcId), to.address, by.address);
-  const pin = await call("POST", "/ipfs/pin", { json: env, name: "vc" }, by.token);
-  const body = {
-    vcId, onChainVcId: nextChainId++, holderDid: to.did, holderAddress: to.address, vcType: 1, ipfsCid: pin.data?.data?.cid ?? fakeCid(),
-    vcIdHash: sha3(vcId), contentHash: sha3(vcJson), proofValue: "z".repeat(32),
-    issuedAt: new Date().toISOString(), expiresAt: null, txHash: fakeTx(), ...overrides,
-  };
-  return { vcId, vcJson, r: await call("POST", "/issuer/credentials", body, by.token) };
+  by.sign ??= (m) => by.acct.sign(new TextEncoder().encode(m)).toString();
+  const { b, r } = await issueBatch(call, API, by, to, 1, {
+    fields: extraSubject,
+    mut: (body) => {
+      if (envelope) body.items[0].envelope = envelope(sha3(body.items[0].vcId), body.items[0].envelope);
+      Object.assign(body, overrides);
+    },
+  });
+  return { vcId: b.vcIds[0], vcJson: b.docs[0], seal: b.seals[0], r };
 }
 if (OFFLINE) {
   // ĐỔI ĐẶC TẢ (P3, 13/11/2026): phép cũ "B8-T10 hash nội dung VC sai → 400" khẳng định
   // máy chủ tính lại hash từ vcJson. Máy chủ không còn thấy bản rõ nên phép đó đã bỏ có
   // chủ ý; rào thay thế phía máy chủ là cấu trúc phong bì (hai phép dưới), phía ví là
   // checkCredential (frontend/scripts/vc-crypto-check.ts), phía xác minh là bước 7.
-  const { r: noIssuer } = await issue(issuer, holder, {}, {}, (h) => fakeEnvelope(h, holder.address, other.address));
+  const { r: noIssuer } = await issue(issuer, holder, {}, {}, (_h, env) => ({ ...env, recipients: [env.recipients[0], { ...env.recipients[1], kid: other.address }] }));
   check("B8-T10 (P3) phong bì không có issuer là người nhận → 400",
     noIssuer.status === 400 && errOf(noIssuer).includes("issuer không nằm"), `${noIssuer.status} ${errOf(noIssuer)}`);
-  const { r: stuffed } = await issue(issuer, holder, {}, {}, (h) => fakeEnvelope(h, holder.address, issuer.address,
-    { credentialSubject: { "vnu:studentId": "SV-NHET-KEM" } }));
+  const { r: stuffed } = await issue(issuer, holder, {}, {}, (_h, env) => ({ ...env, credentialSubject: { "vnu:studentId": "SV-NHET-KEM" } }));
   check("B8-T10b (P3) phong bì nhét kèm bản rõ (trường lạ) → 400",
     stuffed.status === 400 && errOf(stuffed).includes("chỉ được có các trường"), `${stuffed.status} ${errOf(stuffed)}`);
-  const { vcId, r } = await issue(issuer, holder);
+  const { vcId, seal, r } = await issue(issuer, holder);
   check("(chuẩn bị) cấp VC cho holder", r.status === 201, `${r.status} ${errOf(r)}`);
   const v = encodeURIComponent(vcId);
-  check("B8-T3 holder khác đọc VC → 403", (await call("GET", `/holder/credentials/${v}`, null, other.token)).status === 403);
+  // ĐẶC TẢ ĐỔI Ở GĐ4 (DESIGN_HOLDER_CUSTODY D3/D6): tuyến holder đọc VC theo tài khoản đã bỏ; hộp thư công khai,
+  // quyền đọc = biết thẻ (ngẫu nhiên 128 bit), quyền ack = biết ackSecret. B8-T3 thành hai phép bên dưới.
+  const wrongTag = "0x" + "ab".repeat(16);
+  const t3a = await call("GET", `/inbox/${wrongTag}`, null, other.token);
+  check("B8-T3a (GĐ4) thẻ hộp thư sai → 404 'Không tìm thấy hộp thư'", t3a.status === 404 && /Không tìm thấy hộp thư/.test(errOf(t3a)), `${t3a.status} ${errOf(t3a)}`);
+  const t3b = await call("POST", `/inbox/${seal.inboxTag}/ack`, { ackSecret: "0x" + "cd".repeat(32), keep: false }, other.token);
+  check("B8-T3b (GĐ4) ack sai bí mật → 403 'Bí mật xác nhận không đúng'", t3b.status === 403 && /Bí mật xác nhận không đúng/.test(errOf(t3b)), `${t3b.status} ${errOf(t3b)}`);
+  const t3c = await call("POST", `/inbox/${seal.inboxTag}/ack`, { ackSecret: seal.ackSecret, keep: false });
+  check("B8-T3c (GĐ4) ack đúng bí mật (không cần đăng nhập) → 200", t3c.status === 200, `${t3c.status} ${errOf(t3c)}`);
   check("B8-T11 issuer khác đọc VC → 403", (await call("GET", `/issuer/credentials/${v}`, null, issuer2.token)).status === 403);
   const t4 = await call("POST", `/issuer/credentials/${v}/suspend`, { reason: "không phải của tôi", txHash: fakeTx() }, issuer2.token);
   check("B8-T4 issuer khác tạm ngưng VC → 403", t4.status === 403, `${t4.status}`);
@@ -134,9 +144,9 @@ if (OFFLINE) {
     ["số thực", { gpa: 3.75, big: 1234567.5, tiny: 1e-7 }], ["khoá ngoài BMP", { "😀": 1, "！": 2 }]]) {
     const { vcId: id, vcJson, r: x } = await issue(issuer, holder, extra);
     const vp = { type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: [vcJson] };
-    const blob = await call("POST", "/ipfs/pin", { json: fakeShareBlob(), name: "vp" }, holder.token);
+    // GD3 (C4): than chia se mang `blob`, khong con ghim IPFS.
     const pres = await call("POST", "/holder/presentations", {
-      vpId: "urn:uuid:" + randomUUID(), vcIds: [id], ipfsCid: blob.data?.data?.cid,
+      vpId: "urn:uuid:" + randomUUID(), blob: fakeShareBlob(),
       vpHash: sha3(vp), proofValue: holder.acct.sign(new TextEncoder().encode(canonical(vp))).toString(),
     }, holder.token);
     const rep = (await call("POST", `/verify/share/${pres.data?.data?.share?.token}`, { vp })).data?.data;
@@ -175,7 +185,7 @@ console.log("\n=== L-xx. Đầu vào xấu trả 4xx, không 5xx ===");
   const huge = await call("POST", "/auth/challenge", null, null, JSON.stringify({ address: "0x" + "a".repeat(3 * 1024 * 1024) }));
   check("L-02 thân > 2MB → 413", huge.status === 413, `${huge.status}`);
   const a = newAccount();
-  const nul = await call("POST", "/entities/register", { address: a.address, publicKeyHex: a.pub, did: `did:vnu:holder:${a.address}`, role: "holder", label: "ab\u0000cd" });
+  const nul = await call("POST", "/entities/register", { address: a.address, publicKeyHex: a.pub, did: `did:vnu:${a.address}`, label: "ab\u0000cd" });
   check("L-03 null byte trong chuỗi → 400", nul.status === 400, `${nul.status}`);
   const st = await call("GET", `/issuer/credentials?status=khong-hop-le`, null, issuer.token);
   check("L-05 ?status không hợp lệ → 400 (cả hai bản)", st.status === 400, `${st.status}`);
@@ -200,6 +210,36 @@ console.log("\n=== L-01. JWT chỉ nhận HS256 ===");
     const r = await call("GET", "/auth/me", null, forged);
     check("L-01 token HS512 ký đúng khoá vẫn bị từ chối", r.status === 401, `${r.status}`);
     check("L-01 token HS256 hợp lệ vẫn dùng được", (await call("GET", "/auth/me", null, holder.token)).status === 200);
+  }
+}
+
+console.log("\n=== T-G. Đăng ký không tự lên admin/issuer/root được (DESIGN_ROLE_UNIFY S1/S2) ===");
+{
+  // Tiền đề (S1): thân không còn trường `role`; gửi role (kể cả admin/issuer/root) là 400 trường lạ.
+  // Trên mã cũ ca này ĐỎ vì đăng ký tự khai role admin ở chế độ offline thành công (201) — đúng lỗ hổng cần đóng.
+  for (const role of ["admin", "issuer", "root"]) {
+    const a = newAccount();
+    const r = await call("POST", "/entities/register", { address: a.address, publicKeyHex: a.pub, did: `did:vnu:${a.address}`, role, label: "Tu khai " + role });
+    check(`T-G đăng ký kèm role "${role}" → 400 trường lạ (không phải 201)`, r.status === 400 && /unknown field "role"|Unrecognized key.*role/i.test(errOf(r)), `${r.status} ${errOf(r)}`);
+  }
+  // Cũ vẫn dùng DID có đoạn giữa + role admin: cũng không được tạo ra tài khoản admin
+  {
+    const a = newAccount();
+    const r = await call("POST", "/entities/register", { address: a.address, publicKeyHex: a.pub, did: `did:vnu:admin:${a.address}`, role: "admin", label: "Tu khai admin cu" });
+    check("T-G đăng ký kiểu cũ (did:vnu:admin:… + role admin) → 400, không tạo tài khoản admin", r.status === 400, `${r.status} ${errOf(r)}`);
+    const l = await login(a);
+    check("T-G sau ca trên, địa chỉ đó KHÔNG đăng nhập được (chưa có tài khoản)", !l.token, `${l.status}`);
+  }
+  // Đăng ký đúng kiểu mới ⇒ holder; tuyến admin/issuer 403 vì VAI TRÒ
+  const a = newAccount();
+  const reg = await call("POST", "/entities/register", { address: a.address, publicKeyHex: a.pub, did: `did:vnu:${a.address}`, label: "Tai khoan thuong" });
+  check("T-G đăng ký không role → 201, role holder", reg.status === 201 && reg.data?.data?.role === "holder", `${reg.status} ${errOf(reg)} role=${reg.data?.data?.role}`);
+  const lg = await login(a);
+  const who = lg.token ? await call("GET", "/auth/me", null, lg.token) : null;
+  check("T-G đăng nhập ⇒ vai trò holder", lg.status === 200 && who?.data?.data?.entity?.role === "holder", `${lg.status} ${who?.data?.data?.entity?.role}`);
+  for (const [path, tag] of [["/admin/audit", "admin"], ["/admin/overview", "admin"], ["/issuer/stats", "issuer"]]) {
+    const r = lg.token ? await call("GET", path, null, lg.token) : { status: 0, data: "không có token (đăng ký/đăng nhập lỗi)" };
+    check(`T-G tài khoản mới gọi GET ${path} → 403 vì vai trò ${tag}`, r.status === 403 && /vai trò/i.test(errOf(r)), `${r.status} ${errOf(r)}`);
   }
 }
 

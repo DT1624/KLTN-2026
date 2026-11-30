@@ -1,102 +1,48 @@
 # VNU-Trust
 
-Hệ thống **danh tính tự chủ (SSI)** và **văn bằng khả kiểm** của ĐHQGHN, chạy trên
-Movement Network theo chuẩn W3C DID / Verifiable Credentials.
+Hệ thống **danh tính tự chủ (SSI)** và **văn bằng khả kiểm** của ĐHQGHN theo chuẩn W3C DID / Verifiable
+Credentials, chạy trên Movement testnet. Sản phẩm của khoá luận tốt nghiệp.
 
-```
-vnu-trust/
-├── contracts/     Move — 3 module: did_registry, authority, vc_registry
-├── backend/       TypeScript (Express + Postgres)   — cổng 4000
-├── backend-go/    Go (net/http + Postgres)          — cổng 4001
-├── frontend/      React + Vite + Tailwind           — cổng 5173
-├── db/schema.sql  Lược đồ CSDL DÙNG CHUNG cho cả hai backend
-├── chain.env      Nguồn duy nhất của địa chỉ hợp đồng và thông số chuỗi
-├── scripts/       dev.sh · test.sh · bench.sh · clean.sh · deploy.sh · sync-chain-env.sh
-├── docs/          API, rà soát hợp đồng
-├── deploy/        Triển khai lên host free (Render, Vercel, Neon) — xem deploy/README.md
-└── Makefile       `make` để xem mọi lệnh
-```
+## Kiến trúc
 
-Hai backend cài đặt **cùng một hợp đồng API** trên **cùng một lược đồ CSDL**, nên
-frontend trỏ vào cái nào cũng chạy được. Xem [docs/API.md](docs/API.md).
+| Lớp | Thành phần | Giữ gì |
+|---|---|---|
+| Neo niềm tin (chuỗi) | `contracts-v2/`: `did_registry`, `authority`, `vc_anchor`, `status_list` | Định danh, thẩm quyền, **gốc Merkle của từng lô** văn bằng, **dải bit trạng thái** (kiểu W3C Bitstring Status List). Không có người nhận, nội dung hay băm từng văn bằng |
+| Dịch vụ | `backend-go/` (chính, :4001), `backend/` TypeScript (:4000), Postgres | Chỉ mục, **hộp thư mù** (phong bì mã hoá theo thẻ, xoá sau khi nhận), kho chia sẻ có hạn, nhật ký chuỗi băm. Không giữ khoá, không đọc được nội dung, không biết người nhận |
+| Biên (trình duyệt) | `frontend/` React (:5173) | Ví phi lưu ký, **két văn bằng** mã hoá, tự ký giao dịch, **bộ xác minh** chạy ngay trên máy bên xác minh |
 
-## Chạy nhanh
+Hai backend cài đặt cùng một API trên cùng lược đồ `db/schema.sql`; khoá luận và bản triển khai dùng bản Go.
+`contracts/` là gói v1 cũ (mỗi văn bằng một bản ghi), chỉ giữ để tham chiếu.
+
+## Luồng chính
+
+1. Mọi thực thể tạo ví trong trình duyệt và tự ký `register_did`.
+2. Gốc/quản trị viên phê duyệt đơn vị cấp (phạm vi bằng mặt nạ bit, thời hạn, uỷ quyền tối đa hai cấp).
+3. Đơn vị cấp ký các văn bằng, dựng cây Merkle, ký `anchor_batch` (1–256 văn bằng một giao dịch), gửi phong bì
+   mã hoá cho người học + chính mình vào hộp thư.
+4. Ví người học quét hộp thư không cần đăng nhập, nhận ra phong bì của mình, tự kiểm, cất vào két.
+5. Người học chia sẻ bản trình bày mã hoá, khoá nằm trong `#k=` của liên kết; bản mã bị xoá khi hết hạn.
+6. Bên xác minh mở liên kết: trình duyệt tự kiểm chữ ký, bằng chứng Merkle, gốc và bit trạng thái với nút đầy đủ.
+
+## Chạy
 
 ```bash
-make install      # lần đầu: cài phụ thuộc
-make up           # Postgres + backend TS + backend Go + giao diện → http://localhost:5173
-make status       # cái gì đang chạy
-make down         # tắt (giữ dữ liệu)
-make test         # toàn bộ kiểm thử trên CSDL + cổng riêng, xong tự dọn
-make clean        # tắt hết, xoá log/tệp tạm/build (giữ dữ liệu, image Docker, node_modules)
+make install            # lần đầu
+make up                 # Postgres + hai backend + giao diện → http://localhost:5173
+make status | make down
+./scripts/test.sh       # toàn bộ kiểm thử, CSDL và cổng riêng, tự dọn → dòng cuối "TẤT CẢ ĐẠT"
 ```
 
-Lần đầu cần `backend/.env` và `backend-go/.env` (chép từ `.env.example`, điền
-`JWT_SECRET` ≥ 32 ký tự — **giống nhau ở hai bên** để token dùng chéo được).
-
-## Chọn backend nào?
-
-Không bắt buộc chạy cả hai. Giao diện có bộ chọn **TS / Go** ở thanh trên, đổi ngay
-lúc chạy (proxy `/api-ts` → 4000, `/api-go` → 4001); bên nào không chạy sẽ báo đỏ.
-
-| Tình huống | Dùng |
-|---|---|
-| Phát triển hằng ngày, sửa nghiệp vụ | **TS** (`make up-ts`) — tự nạp lại khi sửa mã, cùng ngôn ngữ với giao diện |
-| Triển khai thật / chịu tải | **Go** (`make up-go`) — một tệp nhị phân, ít phụ thuộc; đo được `/auth/me` nhanh hơn bản TS 2,4–3,2× |
-| Đối chiếu, kiểm thử tương đương | **cả hai** (`make up`) — `make test` chạy bộ parity giữa hai bên |
-
-Triển khai một backend duy nhất: đặt `VITE_API_BASE=/api` trong `frontend/.env` để
-ghim cứng và ẩn bộ chọn.
-
----
-
-## Nguyên tắc thiết kế
-
-**1. Blockchain là nguồn sự thật, CSDL chỉ là chỉ mục.**
-Mọi bản ghi tham chiếu on-chain đều phải kèm `tx_hash`, và backend **xác minh giao
-dịch đó với fullnode** trước khi ghi: có thật, thành công, đúng hàm entry, đúng người
-gửi. Backend cũ trong các repo trước nhận `txHash` nào thì ghi thẳng cái đó, nên
-client hoàn toàn có thể bịa một chuỗi hex và tạo ra văn bằng giả mà không hề có giao
-dịch nào trên chuỗi.
-
-**2. Khoá riêng không bao giờ rời khỏi trình duyệt.**
-Xem mục bên dưới.
-
-**3. Không tin dữ liệu client.**
-Hash do client khai đều được băm lại từ chính nội dung để đối chiếu. Quyền issuer
-được kiểm trực tiếp trên chuỗi chứ không chỉ dựa vào vai trò ghi trong JWT.
-
----
-
-## Mô hình bảo mật của ví người dùng
-
-Câu hỏi đặt ra là làm sao để người sở hữu văn bằng an toàn nhất. Lời giải ở đây là
-**ví phi lưu ký** — máy chủ không giữ khoá, nên có bị chiếm quyền cũng không ký thay
-người dùng được.
-
-| Lớp | Cách làm |
-|---|---|
-| Sinh khoá | Ed25519, sinh trong trình duyệt bằng `crypto.getRandomValues` |
-| Lưu trữ | Chỉ lưu **bản mã** trong IndexedDB của chính máy đó |
-| Mã hoá | AES-256-GCM; khoá dẫn xuất bằng PBKDF2-SHA256 **600.000 vòng** (khuyến nghị OWASP 2023), muối 16 byte riêng cho mỗi ví |
-| Toàn vẹn | AES-GCM có xác thực: sửa 1 byte bản mã là phát hiện được ngay |
-| Bộ nhớ | Khoá riêng dạng rõ chỉ tồn tại khi ví đang mở; tự khoá sau 15 phút không thao tác |
-| Đăng nhập | Thách thức – đáp ứng: máy chủ gửi nonce dùng một lần, trình duyệt ký, máy chủ kiểm bằng khoá công khai. **Không có mật khẩu nào truyền qua mạng** |
-| Phiên | JWT lưu trong `sessionStorage`, mất khi đóng tab |
-| Sao lưu | Xuất tệp keystore **vẫn ở dạng đã mã hoá**, an toàn để cất giữ ngoài |
-
-Đánh đổi phải chấp nhận: **mất mật khẩu là mất ví**, không có cơ chế đặt lại. Giao
-diện cảnh báo rõ điều này và nhắc tải bản sao lưu ngay khi tạo ví.
-
-Kiểm chứng: `cd frontend && node scripts/wallet-e2e.mjs` — 17 phép kiểm, trong đó có
-kiểm rằng **không gói tin nào gửi lên máy chủ chứa khoá riêng hoặc mật khẩu**.
-
----
+Lần đầu cần `backend-go/.env` (chép `.env.example`, `JWT_SECRET` ≥ 32 ký tự). Địa chỉ hợp đồng chỉ sửa ở
+`chain.env` rồi chạy `./scripts/sync-chain-env.sh`.
 
 ## Tài liệu
 
-- [docs/CONTRACT_AUDIT.md](docs/CONTRACT_AUDIT.md) — rà soát smart contract, 10 phát hiện
-  (đã sửa hết, mỗi cái có test chống quay lại).
-- [docs/API.md](docs/API.md) — hợp đồng API dùng chung cho hai backend.
-- [docs/TOMTAT.md](docs/TOMTAT.md) — tóm tắt những gì đã làm.
-- [docs/VNU-TRUST-CHECKLIST.md](docs/VNU-TRUST-CHECKLIST.md) — checklist hoàn thiện khoá luận.
+| Tệp | Nội dung |
+|---|---|
+| [contracts-v2/README.md](contracts-v2/README.md) | Hợp đồng v2: bất biến, mã lỗi, kiểm thử |
+| [docs/API.md](docs/API.md) | API của dịch vụ |
+| [docs/DESIGN_HOLDER_CUSTODY.md](docs/DESIGN_HOLDER_CUSTODY.md) | Thiết kế két, hộp thư mù, chia sẻ có hạn, xác minh trong trình duyệt |
+| [docs/CONTRACT_FLOWS.md](docs/CONTRACT_FLOWS.md) | Các luồng gọi hợp đồng |
+| [deploy/HUONG-DAN-TRIEN-KHAI-V2.md](deploy/HUONG-DAN-TRIEN-KHAI-V2.md) | Triển khai: GitHub, xuất bản hợp đồng, Neon, Render, Vercel |
+| [frontend/DESIGN.md](frontend/DESIGN.md) | Nhận diện giao diện |

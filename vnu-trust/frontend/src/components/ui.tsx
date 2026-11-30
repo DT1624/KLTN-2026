@@ -37,6 +37,7 @@ const STATUS_LABEL: Record<string, string> = {
   expired: "Hết hạn",
   revoked: "Đã thu hồi",
   pending: "Đang chờ",
+  unknown: "Không đọc được trạng thái",
 };
 
 export function statusLabel(s: string): string {
@@ -48,8 +49,8 @@ export function roleLabel(role: string): string {
     root: "Quản trị gốc",
     admin: "Quản trị viên",
     issuer: "Đơn vị cấp bằng",
-    holder: "Người học",
-    verifier: "Bên xác minh",
+    holder: "Tài khoản",
+    verifier: "Tài khoản",
   };
   return map[role] ?? role;
 }
@@ -218,6 +219,16 @@ export function Mono({ value, truncate = true }: { value: string; truncate?: boo
   );
 }
 
+/** Dấu * đỏ cho trường bắt buộc, kèm chữ cho trình đọc màn hình. */
+export function Req() {
+  return (
+    <>
+      <span className="text-son" aria-hidden="true">*</span>
+      <span className="sr-only"> (bắt buộc)</span>
+    </>
+  );
+}
+
 /**
  * Ô nhập có nhãn — dùng chung cho mọi biểu mẫu để nhãn, khoảng cách và
  * `htmlFor` luôn nhất quán, và để không ai phải chép lại bốn dòng JSX.
@@ -238,7 +249,7 @@ export function Field({ label, value, onChange, placeholder, required, mono, typ
   const hintId = hint ? id + "-hint" : undefined;
   return (
     <div>
-      <label className="label" htmlFor={id}>{label}</label>
+      <label className="label" htmlFor={id}>{label}{required && <> <Req /></>}</label>
       <input
         id={id}
         type={type}

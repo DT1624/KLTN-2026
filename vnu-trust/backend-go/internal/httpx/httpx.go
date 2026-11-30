@@ -116,5 +116,9 @@ func DecodeJSON(r *http.Request, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return BadRequest("Thân yêu cầu không đọc được: %v", err)
 	}
+	// Dữ liệu thừa sau giá trị JSON đầu (vd. `{..}{..}`) bị từ chối như express.json (400).
+	if _, err := dec.Token(); err != io.EOF {
+		return BadRequest("Thân yêu cầu không đọc được: dữ liệu thừa sau giá trị JSON")
+	}
 	return nil
 }

@@ -11,7 +11,7 @@ interface HistoryRow {
 }
 
 export default function Verifier() {
-  useTitle("Lịch sử xác minh");
+  useTitle("Lịch sử xác minh của tôi");
   const history = useQuery({
     queryKey: ["verifier", "history"],
     queryFn: () => api.get<HistoryRow[]>("/verify/history"),
@@ -24,7 +24,7 @@ export default function Verifier() {
     <div className="space-y-10">
       <header className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Lịch sử xác minh</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Lịch sử xác minh của tôi</h1>
           <p className="mt-2 text-muted max-w-prose">Các lần bạn đã kiểm tra văn bằng.</p>
         </div>
         <Link className="btn-primary" to="/verify">Xác minh văn bằng</Link>

@@ -22,3 +22,8 @@ frontend/.tmp-*.mjs
 # Sinh ra khi chạy công cụ kiểm thử (đo độ phủ Move, đột biến bằng Python)
 .coverage_map.mvcov
 __pycache__/
+
+# Token hosting và bản build v2 (30/11/2026)
+*hosting.env
+contracts-v2/build/
+.deploy-check-keydir/

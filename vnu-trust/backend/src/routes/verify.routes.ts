@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   openShareToken, verifyPresentation, saveVerification, verificationHistory,
 } from "../services/vp.service.js";
-import { requireAuth, requireRole } from "../middleware/auth.js";
+import { requireAuth } from "../middleware/auth.js";
 import { sendOk, param } from "../utils/http.js";
 
 const router = Router();
@@ -38,7 +38,7 @@ router.post("/share/:token", async (req, res, next) => {
 });
 
 /** Có đăng nhập: xác minh rồi lưu lại vào lịch sử của bên xác minh. */
-router.post("/share/:token/record", requireAuth, requireRole("verifier", "admin", "root"),
+router.post("/share/:token/record", requireAuth,
   async (req, res, next) => {
     try {
       const { vp } = zVerifyBody.parse(req.body);
@@ -50,7 +50,7 @@ router.post("/share/:token/record", requireAuth, requireRole("verifier", "admin"
     }
   });
 
-router.get("/history", requireAuth, requireRole("verifier", "admin", "root"),
+router.get("/history", requireAuth,
   async (req, res, next) => {
     try {
       const limit = z.coerce.number().int().min(1).max(200).default(50).parse(req.query.limit ?? 50);

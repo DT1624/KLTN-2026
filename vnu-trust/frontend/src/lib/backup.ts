@@ -11,7 +11,7 @@
  * Trạng thái là tiện ích THEO TỪNG MÁY nên để ở localStorage; mọi lần đọc/ghi đều bọc
  * try/catch (chế độ riêng tư, bộ nhớ bị chặn) và thiếu dữ liệu thì coi như chưa sao lưu.
  */
-export interface BackupState { mnemonicAt?: string; keystoreAt?: string; checkedAt?: string }
+export interface BackupState { mnemonicAt?: string; keystoreAt?: string; checkedAt?: string; vaultAt?: string }
 
 const KEY = (address: string) => `vnu-backup:${address.toLowerCase()}`;
 /** Sau bao lâu thì nhắc kiểm tra lại 12 từ. */
@@ -36,13 +36,17 @@ export function markBackup(address: string, field: keyof BackupState): void {
   }
 }
 
-export type BackupNeed = "none" | "check" | "backup";
+export type BackupNeed = "none" | "check" | "backup" | "vault";
 
-/** "backup": chưa có cách khôi phục nào; "check": lâu rồi chưa kiểm lại 12 từ. */
-export function backupNeed(address: string, now = Date.now()): BackupNeed {
+/**
+ * "backup": chưa có cách khôi phục nào; "check": lâu rồi chưa kiểm lại 12 từ;
+ * "vault": két có bản ghi mới hơn lần tải tệp sao lưu két gần nhất (`latestVaultAt` = storedAt mới nhất).
+ */
+export function backupNeed(address: string, now = Date.now(), latestVaultAt?: string | null): BackupNeed {
   const s = getBackup(address);
   if (!s.mnemonicAt && !s.keystoreAt) return "backup";
   const last = s.checkedAt ?? s.mnemonicAt;
   if (s.mnemonicAt && last && now - Date.parse(last) > CHECK_EVERY_DAYS * 86_400_000) return "check";
+  if (latestVaultAt && (!s.vaultAt || Date.parse(latestVaultAt) > Date.parse(s.vaultAt))) return "vault";
   return "none";
 }

@@ -72,11 +72,11 @@ export async function lookup(raw: string) {
           status: eff.status,
           statusSource: eff.source,
           issuerDid: vc.issuer_did,
-          holderDid: vc.holder_did,
           typeLabel: vcTypeLabel(vc.vc_type),
           issuedAt: vc.issued_at,
           expiresAt: vc.expires_at,
-          ipfsCid: vc.ipfs_cid,
+          merkleRoot: vc.merkle_root,
+          anchorTxHash: vc.anchor_tx_hash,
           txHash: vc.tx_hash,
         },
       };

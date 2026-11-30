@@ -46,7 +46,10 @@ func (a *API) assertRootAuthority(ctx context.Context, actor *db.Entity) error {
 		}
 		return nil
 	}
-	root := a.Chain.GetRootAdmin(ctx)
+	root, err := a.Chain.GetRootAdmin(ctx)
+	if err != nil {
+		return err
+	}
 	if root == "" {
 		return httpx.Forbidden("Chỉ root_admin trên chuỗi mới thực hiện được thao tác này")
 	}
@@ -143,13 +146,21 @@ func (a *API) AuthorityRoot(w http.ResponseWriter, r *http.Request) error {
 	// TypeScript — đây là loại lệch mà bộ parity từng bắt được.
 	var rootOut, pendingOut any
 	callerIsRoot, callerIsPending := false, false
-	if root := a.Chain.GetRootAdmin(ctx); root != "" {
+	root, err := a.Chain.GetRootAdmin(ctx)
+	if err != nil {
+		return err
+	}
+	if root != "" {
 		rootOut = root
 		if n, err := chain.NormalizeAddress(root); err == nil && n == caller {
 			callerIsRoot = true
 		}
 	}
-	if pending := a.Chain.PendingRoot(ctx); pending != "" {
+	pending, err := a.Chain.PendingRoot(ctx)
+	if err != nil {
+		return err
+	}
+	if pending != "" {
 		pendingOut = pending
 		callerIsPending = pending == caller
 	}
@@ -192,18 +203,32 @@ func (a *API) AuthorityRole(w http.ResponseWriter, r *http.Request) error {
 
 	// Cùng một địa chỉ ở cả hai vế: "đã cấp bao nhiêu" và "đang giữ bao nhiêu"
 	// trong một lượt gọi.
-	issued, held := a.Chain.LiveCounts(ctx, address, address)
+	// Gói v2: issued từ get_list_meta (offline: chỉ mục). GĐ4 (D2): máy chủ không còn biết ai
+	// giữ văn bằng nên held luôn 0 (giống TS; giao diện ẩn).
+	issued := a.Chain.LiveIssued(ctx, address)
 
+	isAdmin, err := a.Chain.IsActiveAdmin(ctx, address)
+	if err != nil {
+		return err
+	}
+	isIssuer, err := a.Chain.IsActiveIssuer(ctx, address)
+	if err != nil {
+		return err
+	}
+	canDelegate, err := a.Chain.CanDelegate(ctx, address)
+	if err != nil {
+		return err
+	}
 	httpx.OK(w, http.StatusOK, map[string]any{
 		"address":        address,
-		"isActiveAdmin":  a.Chain.IsActiveAdmin(ctx, address),
-		"isActiveIssuer": a.Chain.IsActiveIssuer(ctx, address),
-		"canDelegate":    a.Chain.CanDelegate(ctx, address),
+		"isActiveAdmin":  isAdmin,
+		"isActiveIssuer": isIssuer,
+		"canDelegate":    canDelegate,
 		"role":           role,
 		"appRole":        appRole,
 		"appLabel":       appLabel,
 		// Số văn bằng còn hiệu lực — cận trên, vì bộ đếm on-chain không trừ VC hết hạn.
-		"liveCredentials": map[string]any{"issued": issued, "held": held},
+		"liveCredentials": map[string]any{"issued": issued, "held": 0},
 		"source":          a.chainSource(),
 	})
 	return nil
@@ -559,7 +584,11 @@ func (a *API) AuthorityAcceptRoot(w http.ResponseWriter, r *http.Request) error 
 		if a.Chain.Offline() {
 			return nil
 		}
-		root, err1 := chain.NormalizeAddress(a.Chain.GetRootAdmin(r.Context()))
+		rootRaw, err := a.Chain.GetRootAdmin(r.Context())
+		if err != nil {
+			return err
+		}
+		root, err1 := chain.NormalizeAddress(rootRaw)
 		me, err2 := chain.NormalizeAddress(actor.Address)
 		if err1 != nil || err2 != nil || root != me {
 			return httpx.Forbidden("Trên chuỗi, tài khoản này hiện không phải root_admin — giao dịch accept_root đã cũ")

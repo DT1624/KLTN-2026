@@ -1,7 +1,6 @@
-import { view, viewOrNull, normalizeAddress } from "./client.js";
-import { VIEW, DID_STATUS, VC_STATUS, ROLE_STATUS, NO_PENDING_ROOT } from "./abi.js";
+import { view, viewOrNull, viewStrict, normalizeAddress } from "./client.js";
+import { VIEW, DID_STATUS, ROLE_STATUS, NO_PENDING_ROOT, STATUS_LIST_BYTES } from "./abi.js";
 import * as offline from "./offline.js";
-import { mapLimit } from "../utils/ttl-cache.js";
 
 /**
  * Fullnode nhận tham số `vector<u8>` dưới dạng CHUỖI HEX, không phải mảng số.
@@ -57,92 +56,139 @@ export async function resolveDidByOwner(address: string): Promise<OnChainDid | n
 
 export async function hasActiveDid(address: string): Promise<boolean> {
   if (offline.OFFLINE) return offline.hasDidOffline(address);
-  const r = await viewOrNull<[boolean]>(VIEW.hasActiveDid, [normalizeAddress(address)]);
+  const r = await viewStrict<[boolean]>(VIEW.hasActiveDid, [normalizeAddress(address)]);
   return r?.[0] === true;
 }
 
+// Các hàm kiểm quyền dưới đây (hasActiveDid, isActiveAdmin, isActiveIssuer, getRootAdmin,
+// canDelegate, getPendingRoot, getDelegator) dùng viewStrict: chuỗi trả false khác với
+// không đọc được — lỗi fullnode ném 502 chứ không thành false/null.
 export async function isActiveAdmin(address: string): Promise<boolean> {
   if (offline.OFFLINE) return offline.isAdminOffline(address);
-  const r = await viewOrNull<[boolean]>(VIEW.isActiveAdmin, [normalizeAddress(address)]);
+  const r = await viewStrict<[boolean]>(VIEW.isActiveAdmin, [normalizeAddress(address)]);
   return r?.[0] === true;
 }
 
 export async function isActiveIssuer(address: string): Promise<boolean> {
   if (offline.OFFLINE) return offline.isIssuerOffline(address);
-  const r = await viewOrNull<[boolean]>(VIEW.isActiveIssuer, [normalizeAddress(address)]);
+  const r = await viewStrict<[boolean]>(VIEW.isActiveIssuer, [normalizeAddress(address)]);
   return r?.[0] === true;
 }
 
 export async function getRootAdmin(): Promise<string | null> {
   if (offline.OFFLINE) return offline.rootFromDb();
-  const r = await viewOrNull<[string]>(VIEW.getRootAdmin, []);
+  const r = await viewStrict<[string]>(VIEW.getRootAdmin, []);
   return r?.[0] ?? null;
 }
 
-export async function getVcStatusOnChain(onChainVcId: number) {
-  if (offline.OFFLINE) return offline.vcStatusOffline(onChainVcId);
-  const r = await viewOrNull<[number]>(VIEW.getVcStatus, [String(onChainVcId)]);
-  return r ? (VC_STATUS[Number(r[0])] ?? null) : null;
-}
+// ---------- Gói v2: neo gốc Merkle (vc_anchor) và danh sách trạng thái (status_list) ----------
 
-export interface OnChainVcLite {
-  status: "active" | "suspended" | "expired" | "revoked";
-  /** "" khi chỉ đọc được trạng thái (đường dự phòng từng VC) — khi đó hỏi verify_integrity riêng. */
-  contentHash: string;
-}
-
-/**
- * Trạng thái hiệu lực + content_hash của NHIỀU VC trong MỘT lần gọi view (P5, 13/11):
- * `get_vcs_paginated(min, span)` khi các id nằm trong một khoảng ≤ 200. Bản ghi trả về
- * đã mang trạng thái hiệu lực (có tính hết hạn) và content_hash, nên thay được cả
- * `get_vc_status` lẫn `verify_integrity` (cùng ngữ nghĩa: ACTIVE và hash khớp). Khoảng
- * rộng hơn hoặc view lỗi thì quay về gọi từng VC. Khớp backend Go (registry.go VCRecords).
- */
-export async function vcRecordsOnChain(ids: number[]): Promise<Map<number, OnChainVcLite>> {
-  const uniq = [...new Set(ids)].sort((a, b) => a - b);
-  const out = new Map<number, OnChainVcLite>();
-  if (uniq.length === 0) return out;
-  if (offline.OFFLINE) return offline.vcRecordsOffline(uniq);
-  const span = uniq[uniq.length - 1]! - uniq[0]! + 1;
-  if (span <= 200) {
-    const r = await viewOrNull<[Array<{ id: string; status: number; content_hash: string }>]>(
-      VIEW.getVcsPaginated, [String(uniq[0]), String(span)],
-    );
-    if (r && Array.isArray(r[0])) {
-      const want = new Set(uniq);
-      for (const rec of r[0]) {
-        const id = Number(rec.id);
-        const status = VC_STATUS[Number(rec.status)];
-        if (want.has(id) && status) out.set(id, { status, contentHash: String(rec.content_hash).toLowerCase() });
-      }
-      return out;
-    }
-  }
-  await mapLimit(uniq, 8, async (id) => {
-    const status = await getVcStatusOnChain(id);
-    if (status) out.set(id, { status, contentHash: "" });
-  });
-  return out;
+export interface OnChainRoot {
+  issuer: string;
+  vcType: number;
+  count: number;
+  anchoredAt: number;
+  revoked: boolean;
+  revokedAt: number;
 }
 
 /**
- * Số hiệu on-chain của VC thay thế cho `onChainVcId` (C3), hoặc null nếu chưa bị
- * thay. Nguồn sự thật là ReplacementRegistry; offline đọc chỉ mục CSDL.
+ * Bản ghi của một gốc Merkle, hoặc null nếu gốc chưa neo (hoặc view lỗi — người gọi
+ * coi cả hai là "chưa có", không bao giờ coi là hợp lệ). `root`: 0x + 64 hex.
  */
-export async function getReplacementOnChain(onChainVcId: number): Promise<number | null> {
-  if (offline.OFFLINE) return offline.replacementOffline(onChainVcId);
-  const r = await viewOrNull<[boolean, string]>(VIEW.getReplacement, [String(onChainVcId)]);
-  return r?.[0] === true ? Number(r[1]) : null;
+export async function getRoot(root: string): Promise<OnChainRoot | null> {
+  if (offline.OFFLINE) return offline.rootOffline(root);
+  const r = await viewOrNull<unknown[]>(VIEW.getRoot, [root]);
+  if (!Array.isArray(r) || r.length < 7 || r[0] !== true) return null;
+  return {
+    issuer: normalizeAddress(String(r[1])),
+    vcType: Number(r[2]),
+    count: Number(r[3]),
+    anchoredAt: Number(r[4]),
+    revoked: r[5] === true,
+    revokedAt: Number(r[6]),
+  };
 }
 
-/** Đối chiếu hash nội dung VC lưu trên chuỗi với hash tính lại từ nội dung thật. */
-export async function verifyVcIntegrity(onChainVcId: number, claimedHash: string): Promise<boolean> {
-  if (offline.OFFLINE) return offline.vcIntegrityOffline(onChainVcId, claimedHash);
-  const r = await viewOrNull<[boolean]>(VIEW.verifyIntegrity, [
-    String(onChainVcId),
-    claimedHash.startsWith("0x") ? claimedHash : "0x" + claimedHash,
-  ]);
-  return r?.[0] === true;
+/**
+ * Như getRoot nhưng PHÂN BIỆT "chưa neo" (null) với "không đọc được" (ném 502): dùng khi
+ * quyết định ghi (V2) hoặc báo trạng thái lô, nơi null không được hiểu là "chưa thu hồi".
+ */
+export async function getRootStrict(root: string): Promise<OnChainRoot | null> {
+  if (offline.OFFLINE) return offline.rootOffline(root);
+  const r = await viewStrict<unknown[]>(VIEW.getRoot, [root], "Không đọc được gốc Merkle trên chuỗi, thử lại sau");
+  if (!Array.isArray(r) || r.length < 7 || r[0] !== true) return null;
+  return {
+    issuer: normalizeAddress(String(r[1])),
+    vcType: Number(r[2]),
+    count: Number(r[3]),
+    anchoredAt: Number(r[4]),
+    revoked: r[5] === true,
+    revokedAt: Number(r[6]),
+  };
+}
+
+/** Số gốc đã neo: chuỗi `root_count`; offline đếm các gốc khác nhau trong chỉ mục. */
+export async function anchoredBatches(): Promise<number> {
+  if (offline.OFFLINE) return offline.rootCountOffline();
+  const r = await view<[string]>(VIEW.rootCount, []);
+  return Number(r[0]);
+}
+
+export interface OnChainStatus {
+  used: boolean;
+  revoked: boolean;
+  suspended: boolean;
+}
+
+/** (đã cấp, thu hồi, tạm ngưng) của một chỉ số; null khi không đọc được. */
+export async function getStatus(issuer: string, index: number): Promise<OnChainStatus | null> {
+  if (offline.OFFLINE) return offline.getStatusOffline(issuer, index);
+  const r = await viewOrNull<unknown[]>(VIEW.getStatus, [normalizeAddress(issuer), String(index)]);
+  if (!Array.isArray(r) || r.length < 3) return null;
+  return { used: r[0] === true, revoked: r[1] === true, suspended: r[2] === true };
+}
+
+/** "0x…" (view trả vector<u8>) → byte. */
+function hexToBytes(hex: string): Uint8Array {
+  return new Uint8Array(Buffer.from(hex.replace(/^0x/i, ""), "hex"));
+}
+
+/**
+ * Bitstring thu hồi (purpose 0), tạm ngưng (1) hoặc "đã dùng" (2) của một issuer — đúng
+ * STATUS_LIST_BYTES byte, thứ tự bit theo BSL (xem utils/merkle.ts bitAt). Trả null khi
+ * không đọc được hoặc độ dài sai: người gọi KHÔNG được coi null là "không bị thu hồi".
+ * Issuer chưa có danh sách → toàn 0.
+ */
+export async function getStatusList(issuer: string, purpose: 0 | 1 | 2): Promise<Uint8Array | null> {
+  if (offline.OFFLINE) return offline.getStatusListOffline(issuer, purpose);
+  const r = await viewOrNull<[string]>(VIEW.getStatusList, [normalizeAddress(issuer), purpose]);
+  if (!r || typeof r[0] !== "string") return null;
+  const bits = hexToBytes(r[0]);
+  return bits.length === STATUS_LIST_BYTES ? bits : null;
+}
+
+export interface OnChainListMeta {
+  exists: boolean;
+  used: number;
+  revoked: number;
+  suspended: number;
+  version: number;
+  updatedAt: number;
+}
+
+export async function getListMeta(issuer: string): Promise<OnChainListMeta | null> {
+  if (offline.OFFLINE) return offline.listMetaOffline(issuer);
+  const r = await viewOrNull<unknown[]>(VIEW.getListMeta, [normalizeAddress(issuer)]);
+  if (!Array.isArray(r) || r.length < 6) return null;
+  return {
+    exists: r[0] === true,
+    used: Number(r[1]),
+    revoked: Number(r[2]),
+    suspended: Number(r[3]),
+    version: Number(r[4]),
+    updatedAt: Number(r[5]),
+  };
 }
 
 export async function authorityStats(): Promise<{ admins: number; issuers: number }> {
@@ -160,16 +206,19 @@ export async function totalDids(): Promise<number> {
   return Number(r[0]);
 }
 
-export async function totalVcs(): Promise<number> {
-  if (offline.OFFLINE) return (await offline.countsOffline()).vcs;
-  const r = await view<[string]>(VIEW.totalVcs, []);
-  return Number(r[0]);
+/**
+ * Số văn bằng trong chỉ mục CSDL. Gói v2 không lưu số văn bằng toàn cục trên chuỗi
+ * (chỉ gốc Merkle và bộ đếm theo issuer) nên đây LUÔN là số của chỉ mục, không phải
+ * số trên chuỗi — người gọi phải ghi nguồn là "db-index".
+ */
+export async function indexedCredentials(): Promise<number> {
+  return offline.indexedCredentialCount();
 }
 
 /** Địa chỉ này có được phép cấp quyền cho issuer khác không (F-02)? */
 export async function canDelegate(address: string): Promise<boolean> {
   if (offline.OFFLINE) return offline.canDelegateOffline(address);
-  const r = await viewOrNull<[boolean]>(VIEW.canDelegate, [normalizeAddress(address)]);
+  const r = await viewStrict<[boolean]>(VIEW.canDelegate,[normalizeAddress(address)]);
   return r?.[0] === true;
 }
 
@@ -179,7 +228,7 @@ export async function canDelegate(address: string): Promise<boolean> {
  */
 export async function getPendingRoot(): Promise<string | null> {
   if (offline.OFFLINE) return null;
-  const r = await viewOrNull<[string]>(VIEW.getPendingRoot, []);
+  const r = await viewStrict<[string]>(VIEW.getPendingRoot, []);
   if (!r?.[0]) return null;
   const addr = normalizeAddress(r[0]);
   return addr === NO_PENDING_ROOT ? null : addr;
@@ -222,21 +271,22 @@ export async function getRoleInfo(address: string): Promise<OnChainRole | null> 
  */
 export async function getDelegator(issuer: string): Promise<string | null> {
   if (offline.OFFLINE) return null;
-  const r = await viewOrNull<[string]>(VIEW.getDelegator, [normalizeAddress(issuer)]);
+  const r = await viewStrict<[string]>(VIEW.getDelegator,[normalizeAddress(issuer)]);
   if (!r?.[0]) return null;
   const addr = normalizeAddress(r[0]);
   return addr === NO_PENDING_ROOT ? null : addr;
 }
 
-/** Số VC đang còn hiệu lực (đã trừ phần bị thu hồi) — F-11e. */
+/**
+ * Số VC còn hiệu lực. `issued` (đã cấp trừ đã thu hồi — cận trên, vì bộ đếm không
+ * trừ phần đang tạm ngưng) đọc từ `get_list_meta` của issuer; `held` LUÔN từ chỉ mục
+ * CSDL vì chuỗi không biết ai giữ văn bằng (gói v2).
+ */
 export async function liveCounts(
   issuer: string,
   holder: string,
 ): Promise<{ issued: number; held: number }> {
   if (offline.OFFLINE) return offline.liveCountsOffline(issuer, holder);
-  const r = await viewOrNull<[string, string]>(VIEW.getLiveCounts, [
-    normalizeAddress(issuer),
-    normalizeAddress(holder),
-  ]);
-  return { issued: Number(r?.[0] ?? 0), held: Number(r?.[1] ?? 0) };
+  const [meta, held] = await Promise.all([getListMeta(issuer), offline.heldCountFromDb(holder)]);
+  return { issued: meta && meta.exists ? Math.max(0, meta.used - meta.revoked) : 0, held };
 }

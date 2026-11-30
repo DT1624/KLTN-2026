@@ -48,6 +48,13 @@ const schema = z.object({
   IPFS_PROVIDER: z.enum(["pinata", "mock"]).default("mock"),
   PINATA_JWT: z.string().optional(),
   IPFS_GATEWAY: z.string().default("https://ipfs.io/ipfs"),
+  /** Chỉ để test (giả Pinata); mặc định API thật. */
+  PINATA_API_URL: z.string().default("https://api.pinata.cloud"),
+
+  /** Số ngày giữ phong bì hộp thư sau khi holder xác nhận đã nhận (keep=false). */
+  INBOX_RETENTION_DAYS: z.coerce.number().int().min(1).default(30),
+  /** Chu kỳ ticker dọn nền (challenge, blob chia sẻ, phong bì hộp thư), tính bằng giây. */
+  PURGE_INTERVAL_SEC: z.coerce.number().int().min(1).default(3600),
 
   DID_METHOD: z.string().default("did:vnu"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),

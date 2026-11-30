@@ -91,7 +91,11 @@ for (let i = 0; i < 50; i++) {
 ts.sort((a, b) => a - b);
 const p50 = ts[24], p95 = ts[47];
 console.log(`  perf: p50=${p50.toFixed(2)} ms p95=${p95.toFixed(2)} ms max=${ts[49].toFixed(2)} ms`);
-check("rosettePaths(seed,1) moi lan < 200 ms", ts[49] < 200, `max=${ts[49].toFixed(2)} ms`);
+// 59.7: ca nay DO HIEU NANG, khong do dung/sai. Truoc day cong max(50 lan) < 200 ms: khi chay cuoi test.sh (may tai nang,
+// 3 GB RAM) mot nhip GC/JIT don le vuot nguong -> do 12/13 tren test.sh nhung 13/13 khi chay rieng. Do thuc te khi may roi
+// (5 lan, 50 mau): p50 3.6-5.4 ms, p95 31-53 ms, max 44-126 ms. Cong moi: p50 < 50 ms (gap ~10 lan p50 do duoc) va p95 < 200 ms
+// -> van bat hoi quy lon (thuat toan cham ~10 lan), khong nga vi mot dinh don le. Khong noi long them.
+check("rosettePaths(seed,1): p50 < 50 ms va p95 < 200 ms", p50 < 50 && p95 < 200, `p50=${p50.toFixed(2)} p95=${p95.toFixed(2)} max=${ts[49].toFixed(2)} ms`);
 
 console.log(`\nHoa van doi chieu: ${pass}/${pass + fail} dat`);
 process.exit(fail ? 1 : 0);

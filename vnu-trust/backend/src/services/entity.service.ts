@@ -1,8 +1,8 @@
 import { query, queryOne } from "../db/pool.js";
-import { conflict, notFound, badRequest, forbidden } from "../utils/errors.js";
+import { conflict, notFound, badRequest } from "../utils/errors.js";
 import { cfg } from "../config/index.js";
 import { hasActiveDid, isActiveAdmin, isActiveIssuer, canDelegate } from "../chain/registry.js";
-import { OFFLINE } from "../chain/offline.js";
+import { resolveRole } from "./role.service.js";
 import type { EntityRow, Role } from "../types/index.js";
 import { createHash } from "node:crypto";
 
@@ -16,21 +16,15 @@ export interface RegisterEntityInput {
   address: string;
   publicKeyHex: string;
   did: string;
-  role: Role;
   label: string;
   email?: string;
 }
 
 /**
- * Đăng ký thực thể — chỉ là ghi danh phía ứng dụng, quyền thật nằm trên chuỗi.
- * Ở chế độ nghiêm ngặt, vai trò admin/issuer phải được chuỗi công nhận trước:
- * nếu không, ai cũng tự khai admin để đọc văn bằng và nhật ký của người khác.
+ * Đăng ký thực thể — chỉ là ghi danh phía ứng dụng (luôn vai trò holder); quyền thật
+ * nằm trên chuỗi và được suy ra lúc đăng nhập (resolveRole, DESIGN_ROLE_UNIFY S2).
  */
 export async function registerEntity(input: RegisterEntityInput): Promise<EntityRow> {
-  if (input.role === "root") {
-    throw badRequest("Không thể tự đăng ký vai trò root — root do contract quy định lúc publish");
-  }
-
   // Địa chỉ phải là địa chỉ của CHÍNH khoá công khai được khai (S-01). Thiếu
   // bước này thì ai cũng ghi danh được địa chỉ của người khác — kể cả admin hay
   // root trên chuỗi chưa ghi danh — bằng khoá của mình, rồi ký challenge mà đăng nhập.
@@ -39,9 +33,8 @@ export async function registerEntity(input: RegisterEntityInput): Promise<Entity
   }
 
   // DID phải bám theo địa chỉ ví để không thể mạo danh DID của người khác.
-  const expectedPrefix = `${cfg.DID_METHOD}:${input.role}:`;
-  if (!input.did.startsWith(expectedPrefix) || !input.did.endsWith(input.address)) {
-    throw badRequest(`DID phải có dạng ${expectedPrefix}<địa chỉ ví>`);
+  if (input.did !== `${cfg.DID_METHOD}:${input.address}`) {
+    throw badRequest(`DID phải đúng dạng ${cfg.DID_METHOD}:<địa chỉ ví>`);
   }
 
   const existing = await queryOne<EntityRow>(
@@ -56,22 +49,10 @@ export async function registerEntity(input: RegisterEntityInput): Promise<Entity
     );
   }
 
-  if (!OFFLINE && (input.role === "admin" || input.role === "issuer")) {
-    const ok = input.role === "admin"
-      ? await isActiveAdmin(input.address)
-      : await isActiveIssuer(input.address);
-    if (!ok) {
-      throw forbidden(
-        `Địa chỉ này chưa được cấp quyền ${input.role} trên chuỗi — hãy đăng ký với vai trò holder, ` +
-          "vai trò sẽ tự nâng khi được cấp quyền",
-      );
-    }
-  }
-
   const row = await queryOne<EntityRow>(
     `INSERT INTO entities (address, public_key_hex, did, role, label, email)
      VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-    [input.address, input.publicKeyHex, input.did, input.role, input.label, input.email ?? null],
+    [input.address, input.publicKeyHex, input.did, "holder", input.label, input.email ?? null],
   );
   if (!row) throw new Error("Chèn entity thất bại");
   return row;
@@ -104,7 +85,7 @@ export async function listByRole(role: Role, limit = 50, offset = 0): Promise<En
  * lệch nhau (ví dụ đã đăng ký ở app nhưng chưa register_did on-chain).
  */
 export async function getLiveStatus(address: string) {
-  const entity = await requireByAddress(address);
+  const entity = await resolveRole(await requireByAddress(address));
   const [didOnChain, admin, issuer, delegate] = await Promise.all([
     hasActiveDid(address),
     isActiveAdmin(address),

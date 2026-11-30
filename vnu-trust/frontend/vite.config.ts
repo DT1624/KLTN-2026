@@ -5,12 +5,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    // Hai đường proxy riêng để giao diện đổi backend ngay lúc chạy mà không
-    // phải build lại. Đường dẫn API phía sau hoàn toàn giống nhau.
+    // Chỉ dùng backend Go: /api-go chuyển sang cổng 4001.
     proxy: {
-      "/api-ts": { target: "http://localhost:4000", changeOrigin: true, rewrite: (p) => p.replace(/^\/api-ts/, "/api") },
       "/api-go": { target: "http://localhost:4001", changeOrigin: true, rewrite: (p) => p.replace(/^\/api-go/, "/api") },
-      "/api":    { target: "http://localhost:4000", changeOrigin: true },
     },
   },
   build: {

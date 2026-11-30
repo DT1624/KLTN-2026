@@ -6,17 +6,8 @@ import { CHAIN } from "../lib/chain";
 import { roleLabel } from "./ui";
 import { IconClose, IconLock, IconMenu } from "./icons";
 import Rosette from "./Rosette";
-import BackendSwitch from "./BackendSwitch";
 import OfflineModeBanner from "./OfflineModeBanner";
 import BackupBanner from "./BackupBanner";
-
-const NAV: Record<string, { to: string; label: string }[]> = {
-  holder: [{ to: "/holder", label: "Văn bằng của tôi" }],
-  issuer: [{ to: "/issuer", label: "Cấp văn bằng" }],
-  verifier: [{ to: "/verifier", label: "Lịch sử xác minh" }],
-  admin: [{ to: "/admin", label: "Quản trị" }],
-  root: [{ to: "/admin", label: "Quản trị" }],
-};
 
 /** Đếm ngược dạng m:ss. */
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -41,7 +32,12 @@ export default function Layout() {
     { to: "/verify", label: "Xác minh văn bằng", end: false },
     ...(wallet
       ? [
-          ...(NAV[wallet.role] ?? []).map((l) => ({ ...l, end: false })),
+          { to: "/holder", label: "Văn bằng của tôi", end: false },
+          { to: "/verifier", label: "Lịch sử xác minh", end: false },
+          ...(wallet.role === "issuer" ? [{ to: "/issuer", label: "Đơn vị cấp bằng", end: false }] : []),
+          ...(wallet.role === "admin" || wallet.role === "root"
+            ? [{ to: "/admin", label: "Quản trị", end: false }]
+            : []),
           ...(root.data?.callerIsRoot ? [{ to: "/root", label: "Quản trị gốc", end: false }] : []),
           { to: "/account", label: "Tài khoản", end: false },
         ]
@@ -52,8 +48,8 @@ export default function Layout() {
   const byTo = (tos: string[]) => links.filter((l) => tos.includes(l.to));
   const groups: { name: string; items: Item[] }[] = [
     { name: "Chung", items: byTo(["/", "/verify"]) },
-    { name: "Của tôi", items: byTo(["/holder", "/account"]) },
-    { name: "Nhà trường", items: byTo(["/issuer", "/verifier", "/admin", "/root"]) },
+    { name: "Của tôi", items: byTo(["/holder", "/verifier", "/account"]) },
+    { name: "Nhà trường", items: byTo(["/issuer", "/admin", "/root"]) },
   ].filter((g) => g.items.length > 0);
 
   // Đóng menu khi đổi trang.
@@ -156,7 +152,6 @@ export default function Layout() {
               <IconLock />Khoá ví
             </button>
           </div>
-          <BackendSwitch />
         </div>
       )}
     </>
@@ -255,9 +250,6 @@ export default function Layout() {
                 Mở ví
               </Link>
             </nav>
-            <div className="mx-auto max-w-6xl px-4 sm:px-6 py-4 flex flex-wrap items-center gap-x-4 gap-y-3">
-              <BackendSwitch />
-            </div>
           </div>
         )}
       </header>
@@ -271,9 +263,8 @@ export default function Layout() {
       </main>
 
       <footer className="bg-sheet border-t border-rule text-sm text-muted">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-6 flex flex-wrap gap-x-6 gap-y-3 items-center justify-between">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-6">
           <span>{footerText}</span>
-          <BackendSwitch />
         </div>
       </footer>
     </div>

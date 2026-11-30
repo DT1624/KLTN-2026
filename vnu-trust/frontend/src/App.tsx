@@ -20,9 +20,9 @@ export default function App() {
         <Route path="account" element={<Protected><Account /></Protected>} />
         <Route path="verify" element={<Verify />} />
         <Route path="verify/:token" element={<Verify />} />
-        <Route path="holder" element={<Protected roles={["holder"]}><Holder /></Protected>} />
+        <Route path="holder" element={<Protected><Holder /></Protected>} />
         <Route path="issuer" element={<Protected roles={["issuer"]}><Issuer /></Protected>} />
-        <Route path="verifier" element={<Protected roles={["verifier", "admin", "root"]}><Verifier /></Protected>} />
+        <Route path="verifier" element={<Protected><Verifier /></Protected>} />
         <Route path="admin" element={<Protected roles={["admin", "root"]}><Admin /></Protected>} />
         {/* Không chặn theo vai trò khai trong ví: quyền root do hợp đồng quyết định,
             trang tự kiểm `callerIsRoot` rồi báo rõ nếu không đủ quyền. */}

@@ -65,14 +65,14 @@ async function register(base) {
   const priv = ed25519.utils.randomPrivateKey();
   const pub = ed25519.getPublicKey(priv);
   const address = hex(sha3_256(new Uint8Array([...pub, 0x00])));
-  const did = `did:vnu:holder:${address}`;
+  const did = `did:vnu:${address}`; // DESIGN_ROLE_UNIFY S1: dang ky khong gui role, DID did:vnu:<dia chi>
   const post = (p, b, t) =>
     fetch(base + p, {
       method: "POST",
       headers: { "content-type": "application/json", ...(t ? { authorization: "Bearer " + t } : {}) },
       body: JSON.stringify(b),
     }).then((r) => r.json());
-  await post("/entities/register", { address, publicKeyHex: hex(pub), did, role: "holder", label: "Quet dong thoi" });
+  await post("/entities/register", { address, publicKeyHex: hex(pub), did, label: "Quet dong thoi" });
   const ch = await post("/auth/challenge", { address });
   const vf = await post("/auth/verify", {
     address, nonce: ch.data.nonce,

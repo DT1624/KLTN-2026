@@ -116,11 +116,14 @@ const mock = createServer((req, res) => {
 function account(role) {
   const priv = ed25519.utils.randomPrivateKey(), pub = ed25519.getPublicKey(priv);
   const address = hex(sha3_256(new Uint8Array([...pub, 0])));
-  return { priv, pub: hex(pub), address, did: `did:vnu:${role}:${address}`, role,
+  return { priv, pub: hex(pub), address, did: `did:vnu:${address}`, role,
     sign: (m) => hex(ed25519.sign(new TextEncoder().encode(m), priv)) };
 }
 async function enroll(base, a) {
-  await call(base, "POST", "/entities/register", { address: a.address, publicKeyHex: a.pub, did: a.did, role: a.role, label: "Đo " + a.role });
+  await call(base, "POST", "/entities/register", { address: a.address, publicKeyHex: a.pub, did: a.did, label: "Đo " + a.role });
+  // DESIGN_ROLE_UNIFY S2: vai trò lấy từ chuỗi (fullnode giả `world`) lúc đăng nhập, nên khai trước khi đăng nhập.
+  if (a.role === "admin") world.admins.add(norm(a.address));
+  if (a.role === "issuer") world.issuers.add(norm(a.address));
   return login(base, a);
 }
 async function login(base, a) {

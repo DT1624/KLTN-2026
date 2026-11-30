@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
-  saveIssuedVc, listByIssuer, requireByVcId, changeStatus, statsByIssuer,
+  saveIssuedBatch, collectBatchProblems, listByIssuer, requireByVcId, changeStatus, statsByIssuer,
+  getEnvelopeFor, withEffective,
 } from "../services/vc.service.js";
 import { requireByAddress } from "../services/entity.service.js";
 import { requireAuth, requireRole, requireOnChainRole } from "../middleware/auth.js";
@@ -9,39 +10,72 @@ import { sendOk, param } from "../utils/http.js";
 import { forbidden } from "../utils/errors.js";
 import * as authority from "../services/authority.service.js";
 import * as review from "../services/review.service.js";
-import { zAddress, zCid, zDid, zHash32, zTxHash, zVcType } from "../utils/validate.js";
+import { freeStatusIndices } from "../services/status.service.js";
+import { MAX_BATCH_ITEMS, MAX_MERKLE_PROOF, STATUS_LIST_SIZE } from "../chain/abi.js";
+import { zAddress, zHash32, zTxHash, zVcType, zStatusReason } from "../utils/validate.js";
 
 const router = Router();
 router.use(requireAuth, requireRole("issuer"));
 
-/** Thân yêu cầu ghi một VC vừa lên chuỗi — dùng chung cho cấp mới và cấp lại (C3). */
-const zIssueBody = z
+/**
+ * Một văn bằng trong lô cấp (gói v2). Không còn onChainVcId / ipfsCid / vcIdHash: chuỗi chỉ
+ * biết gốc Merkle và chỉ số; phong bì mã hoá đi THẲNG trong thân (lưu bảng `vc_envelopes`).
+ * Cấu trúc phong bì kiểm sâu ở envelope.service.ts.
+ */
+const zIssueItem = z
   .object({
     vcId: z.string().trim().min(8).max(200),
-    onChainVcId: z.coerce.number().int().min(0),
-    holderDid: zDid,
-    holderAddress: zAddress,
-    vcType: zVcType,
-    ipfsCid: zCid,
-    vcIdHash: zHash32,
+    /** GD4 (hộp thư mù): nhãn hộp thư = kid mục holder trong phong bì; ackHash = SHA3-256(ackSecret). */
+    inboxTag: z.string().regex(/^0x[0-9a-f]{32}$/, "inboxTag phải là 0x + 32 ký tự hex thường"),
+    ackHash: z.string().regex(/^0x[0-9a-f]{64}$/, "ackHash phải là 0x + 64 ký tự hex thường"),
+    statusIndex: z.number().int().min(0).max(STATUS_LIST_SIZE - 1),
     contentHash: zHash32,
     proofValue: z.string().trim().min(16),
-    // P3: KHÔNG còn vcJson — nội dung nằm trong phong bì mã hoá tại ipfsCid.
+    merkleProof: z.array(zHash32).max(MAX_MERKLE_PROOF),
+    envelope: z.record(z.unknown()),
     issuedAt: z.string().datetime(),
     expiresAt: z.string().datetime().nullable().default(null),
+  })
+  .strict();
+
+/** Thân `POST /issuer/credentials`: một lô 1..256 văn bằng, một gốc Merkle, một giao dịch. */
+const zIssueBody = z
+  .object({
+    txHash: zTxHash,
+    root: zHash32,
+    vcType: zVcType,
+    items: z.array(zIssueItem).min(1).max(MAX_BATCH_ITEMS),
+  })
+  .strict();
+
+/** Thân `POST /issuer/credentials/check` (H-1): thân cấp lô bỏ `txHash`. */
+const zIssueCheckBody = zIssueBody.omit({ txHash: true }).strict();
+
+/** Thân `POST /issuer/credentials/:vcId/reissue` (C3): đúng một văn bằng mới. */
+const zReissueBody = z
+  .object({
+    txHash: zTxHash,
+    root: zHash32,
+    vcType: zVcType,
+    item: zIssueItem,
+  })
+  .strict();
+
+/** Thân của thao tác theo lô (C2) — giống hệt tuyến admin. Lý do ≤ 64 byte (ghi lên chuỗi). */
+export const zBatchBody = z
+  .object({
+    action: z.enum(["suspend", "revoke"]),
+    vcIds: z.array(z.string().trim().min(8).max(200)).min(1).max(MAX_BATCH_ITEMS),
+    reason: zStatusReason,
     txHash: zTxHash,
   })
   .strict();
 
-/** Thân yêu cầu của thao tác theo lô (C2) — giống hệt tuyến admin. */
-export const zBatchBody = z
-  .object({
-    action: z.enum(["suspend", "revoke"]),
-    vcIds: z.array(z.string().trim().min(8).max(200)).min(1).max(100),
-    reason: z.string().trim().min(2).max(500),
-    txHash: zTxHash,
-  })
-  .strict();
+/** Thân `POST /issuer/credentials/:vcId/reissue/check` (H-1): thân cấp lại bỏ `txHash`. */
+const zReissueCheckBody = zReissueBody.omit({ txHash: true }).strict();
+
+/** Thân đổi trạng thái một VC: lý do ghi lên chuỗi nên ≤ 64 byte. */
+const zStatusBody = z.object({ reason: zStatusReason, txHash: zTxHash }).strict();
 
 router.get("/stats", async (req, res, next) => {
   try {
@@ -57,7 +91,7 @@ router.get("/credentials", async (req, res, next) => {
       .enum(["active", "suspended", "expired", "revoked"])
       .optional()
       .parse(req.query.status);
-    sendOk(res, await listByIssuer(req.user!.did, status));
+    sendOk(res, await withEffective(await listByIssuer(req.user!.did, status)));
   } catch (e) {
     next(e);
   }
@@ -67,31 +101,96 @@ router.get("/credentials/:vcId", async (req, res, next) => {
   try {
     const vc = await requireByVcId(param(req.params, "vcId"));
     if (vc.issuer_did !== req.user!.did) throw forbidden("VC này không do bạn cấp");
-    sendOk(res, vc);
+    sendOk(res, (await withEffective([vc]))[0]);
   } catch (e) {
     next(e);
   }
 });
 
-/** Cấp VC — bắt buộc quyền issuer còn hiệu lực trên chuỗi. */
-router.post("/credentials", requireOnChainRole("issuer"), async (req, res, next) => {
+/** Phong bì mã hoá của một văn bằng — chỉ issuer đã cấp; người khác nhận 404 (không lộ tồn tại). */
+router.get("/credentials/:vcId/envelope", async (req, res, next) => {
   try {
-    const body = zIssueBody.parse(req.body);
-    const issuer = await requireByAddress(req.user!.address);
-    sendOk(res, await saveIssuedVc({ issuer, ...body }), 201);
+    sendOk(res, { envelope: await getEnvelopeFor(param(req.params, "vcId"), req.user!.did) });
   } catch (e) {
     next(e);
   }
 });
 
 /**
- * Cấp lại văn bằng (reissue_vc, C3): cấp mới + thu hồi văn bằng cũ với lý do
- * "replaced" + ghi liên kết, trong một giao dịch. Người gọi là issuer gốc hoặc
- * issuer cha; đổi sang ví mới khi holder cũ đã bị khoá/thu hồi DID (P4.2).
+ * Query của `/status-list/free`: `count` 1..256, mặc định 1; tham số lạ bị từ chối. Chỉ nhận
+ * chuỗi chữ số thập phân (`0x10`, `1e2`, rỗng ⇒ 400) — không coerce.
+ */
+const zFreeQuery = z
+  .object({
+    count: z
+      .string()
+      .regex(/^[0-9]+$/, "count phải là số nguyên thập phân")
+      .transform(Number)
+      .pipe(z.number().int().min(1).max(MAX_BATCH_ITEMS))
+      .default("1"),
+  })
+  .strict();
+
+/** N chỉ số trạng thái ngẫu nhiên chưa dùng cho lô cấp mới (gợi ý, xem status.service.ts). */
+router.get("/status-list/free", async (req, res, next) => {
+  try {
+    const { count } = zFreeQuery.parse(req.query);
+    sendOk(res, await freeStatusIndices(req.user!.address, count));
+  } catch (e) {
+    next(e);
+  }
+});
+
+/**
+ * Cấp lô văn bằng (`vc_anchor::anchor_batch`) — bắt buộc quyền issuer còn hiệu lực trên
+ * chuỗi. 201 `{root, count, vcIds}`.
+ */
+router.post("/credentials", requireOnChainRole("issuer"), async (req, res, next) => {
+  try {
+    const body = zIssueBody.parse(req.body);
+    const issuer = await requireByAddress(req.user!.address);
+    sendOk(res, await saveIssuedBatch({ issuer, ...body }), 201);
+  } catch (e) {
+    next(e);
+  }
+});
+
+/**
+ * Kiểm khô gom MỌI lỗi (H-1, E1): chạy các phép kiểm của tuyến cấp lô trước bước xác minh
+ * giao dịch, trước khi issuer tốn gas ký. Không ghi gì. Sai hình dạng thân / lô: 400; còn lại
+ * 200 `{ok, problems: [{index, vcId, message}]}` (message = thông điệp của tuyến cấp thật).
+ */
+router.post("/credentials/check", requireOnChainRole("issuer"), async (req, res, next) => {
+  try {
+    const body = zIssueCheckBody.parse(req.body);
+    const issuer = await requireByAddress(req.user!.address);
+    const problems = await collectBatchProblems(issuer, body.root, body.items);
+    sendOk(res, { ok: problems.length === 0, problems });
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** Kiểm khô của tuyến cấp lại (H-1): mọi phép kiểm trước bước xác minh giao dịch, không ghi gì. */
+router.post("/credentials/:vcId/reissue/check", requireOnChainRole("issuer"), async (req, res, next) => {
+  try {
+    const body = zReissueCheckBody.parse(req.body);
+    const issuer = await requireByAddress(req.user!.address);
+    await review.checkReissue(param(req.params, "vcId"), { issuer, ...body });
+    sendOk(res, { ok: true });
+  } catch (e) {
+    next(e);
+  }
+});
+
+/**
+ * Cấp lại văn bằng (`vc_anchor::reissue`, C3): neo gốc mới + thu hồi chỉ số cũ với lý do
+ * "replaced", một giao dịch. Người gọi là issuer gốc hoặc issuer cha; đổi sang ví mới khi
+ * holder cũ đã bị khoá/thu hồi DID (P4.2). 201 trả bản ghi VC mới.
  */
 router.post("/credentials/:vcId/reissue", requireOnChainRole("issuer"), async (req, res, next) => {
   try {
-    const body = zIssueBody.parse(req.body);
+    const body = zReissueBody.parse(req.body);
     const issuer = await requireByAddress(req.user!.address);
     sendOk(res, await review.reissueVc(param(req.params, "vcId"), { issuer, ...body }), 201);
   } catch (e) {
@@ -100,16 +199,15 @@ router.post("/credentials/:vcId/reissue", requireOnChainRole("issuer"), async (r
 });
 
 /**
- * Ví mới của holder (nếu admin đã ghi nhận chuyển danh tính) — chỉ cho issuer đã
- * cấp văn bằng cho ví cũ: mối nối hai ví là thông tin cá nhân.
+ * Ví mới của holder (nếu admin đã ghi nhận chuyển danh tính) — chỉ cho issuer đang hoạt
+ * động trên chuỗi (GD4: máy chủ không biết issuer đã cấp cho ví nào); mỗi lần tra được ghi
+ * audit_log `holder.migration.lookup`, vì mối nối hai ví là thông tin cá nhân.
  */
-router.get("/holders/:address/migration", async (req, res, next) => {
+router.get("/holders/:address/migration", requireOnChainRole("issuer"), async (req, res, next) => {
   try {
     const address = zAddress.parse(param(req.params, "address"));
     const actor = await requireByAddress(req.user!.address);
-    if (!(await review.issuedToHolder(actor.address, address))) {
-      throw forbidden("Bạn chưa cấp văn bằng nào cho ví này");
-    }
+    await review.issuedToHolder(actor.address, address);
     sendOk(res, await review.migrationOf(address));
   } catch (e) {
     next(e);
@@ -118,10 +216,7 @@ router.get("/holders/:address/migration", async (req, res, next) => {
 
 router.post("/credentials/:vcId/revoke", async (req, res, next) => {
   try {
-    const { reason, txHash } = z
-      .object({ reason: z.string().trim().min(2).max(500), txHash: zTxHash })
-      .strict()
-      .parse(req.body);
+    const { reason, txHash } = zStatusBody.parse(req.body);
     const actor = await requireByAddress(req.user!.address);
     sendOk(res, await changeStatus(param(req.params, "vcId"), actor, "revoked", reason, txHash));
   } catch (e) {
@@ -131,10 +226,7 @@ router.post("/credentials/:vcId/revoke", async (req, res, next) => {
 
 router.post("/credentials/:vcId/suspend", async (req, res, next) => {
   try {
-    const { reason, txHash } = z
-      .object({ reason: z.string().trim().min(2).max(500), txHash: zTxHash })
-      .strict()
-      .parse(req.body);
+    const { reason, txHash } = zStatusBody.parse(req.body);
     const actor = await requireByAddress(req.user!.address);
     sendOk(res, await changeStatus(param(req.params, "vcId"), actor, "suspended", reason, txHash));
   } catch (e) {
@@ -204,7 +296,7 @@ router.get("/review/:address/credentials", async (req, res, next) => {
   try {
     const address = zAddress.parse(param(req.params, "address"));
     const actor = await requireByAddress(req.user!.address);
-    sendOk(res, await review.listSubIssuerVcs(actor, address));
+    sendOk(res, await withEffective(await review.listSubIssuerVcs(actor, address)));
   } catch (e) {
     next(e);
   }

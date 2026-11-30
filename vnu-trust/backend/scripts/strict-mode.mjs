@@ -14,8 +14,8 @@ const canon = (v) => v===null||typeof v!=="object"?JSON.stringify(v):Array.isArr
 const sha3 = (v) => hex(sha3_256(new TextEncoder().encode(typeof v==="string"?v:canon(v))));
 
 const priv = ed25519.utils.randomPrivateKey(), pub = ed25519.getPublicKey(priv);
-const address = hex(sha3_256(new Uint8Array([...pub,0x00]))), did = `did:vnu:holder:${address}`;
-await call("POST","/entities/register",{address,publicKeyHex:hex(pub),did,role:"holder",label:"Kiem thu nghiem ngat"});
+const address = hex(sha3_256(new Uint8Array([...pub,0x00]))), did = `did:vnu:${address}`;
+await call("POST","/entities/register",{address,publicKeyHex:hex(pub),did,label:"Kiem thu nghiem ngat"});
 const ch = await call("POST","/auth/challenge",{address});
 const vf = await call("POST","/auth/verify",{address,nonce:ch.data.data.nonce,signature:hex(ed25519.sign(new TextEncoder().encode(ch.data.data.message),priv))});
 const tok = vf.data.data.token;
@@ -39,23 +39,59 @@ await db.connect();
 async function account(label, forceRole) {
   const p = ed25519.utils.randomPrivateKey(), k = ed25519.getPublicKey(p);
   const a = hex(sha3_256(new Uint8Array([...k,0x00])));
-  await call("POST","/entities/register",{address:a,publicKeyHex:hex(k),did:`did:vnu:holder:${a}`,role:"holder",label});
-  if (forceRole) await db.query("UPDATE entities SET role = $2 WHERE address = $1", [a, forceRole]);
+  await call("POST","/entities/register",{address:a,publicKeyHex:hex(k),did:`did:vnu:${a}`,label});
   const c = await call("POST","/auth/challenge",{address:a});
   const v = await call("POST","/auth/verify",{address:a,nonce:c.data.data.nonce,signature:hex(ed25519.sign(new TextEncoder().encode(c.data.data.message),p))});
+  // Đặc tả đổi (DESIGN_ROLE_UNIFY S2): đăng nhập tính lại vai trò theo chuỗi và ghi đè CSDL, nên "chỉ mục lệch" phải
+  // được gieo SAU khi đăng nhập (JWT holder, CSDL ghi forceRole); requireRole đọc CSDL mỗi yêu cầu, rào chuỗi phải chặn tiếp.
+  if (forceRole) await db.query("UPDATE entities SET role = $2 WHERE address = $1", [a, forceRole]);
   return v.data.data.token;
 }
 
-// Đăng ký tự khai admin/issuer bị chặn ngay: chuỗi chưa công nhận thì không ghi danh.
-const selfAdmin = (() => { const p = ed25519.utils.randomPrivateKey(), k = ed25519.getPublicKey(p); const a = hex(sha3_256(new Uint8Array([...k,0x00]))); return {address:a,publicKeyHex:hex(k),did:`did:vnu:admin:${a}`,role:"admin",label:"Ke tu khai admin"}; })();
-const reg = await call("POST","/entities/register",selfAdmin);
-const ok0 = reg.status === 403 && /chuỗi/i.test(reg.data?.error ?? "");
-console.log(`  ${ok0?"PASS":"FAIL"}  VERIFY_ONCHAIN=true: đăng ký tự khai admin bị từ chối  → HTTP ${reg.status} "${reg.data?.error}"`);
+// (Ca cũ "đăng ký tự khai admin → 403 hỏi chuỗi" đã bỏ: đặc tả S1 không còn trường role; thay bằng T-F bên dưới.)
+
+// === DESIGN_ROLE_UNIFY S1/S2 (30/11/2026), cung dang ky + dang nhap o che do NGHIEM NGAT ===
+// S1: khong role, DID dung did:vnu:<dia chi>. S2: dia chi ngau nhien khong phai root/admin/issuer tren chuoi that => holder.
+// (Neu fullnode loi luc dang nhap thi van la holder theo S2 -- phep nay dung duoc ca khi mang chap chon.)
+const mkNew = () => { const p = ed25519.utils.randomPrivateKey(), k = ed25519.getPublicKey(p); const a = hex(sha3_256(new Uint8Array([...k,0x00]))); return { p, k, a }; };
+const nw = mkNew();
+const rNew = await call("POST","/entities/register",{address:nw.a,publicKeyHex:hex(nw.k),did:`did:vnu:${nw.a}`,label:"Nghiem ngat kieu moi"});
+const okF1 = rNew.status === 201 && rNew.data?.data?.role === "holder";
+console.log(`  ${okF1?"PASS":"FAIL"}  T-F VERIFY_ONCHAIN=true: đăng ký không role, DID did:vnu:<địa chỉ> → 201 holder, không hỏi chuỗi  → HTTP ${rNew.status} "${rNew.data?.error ?? rNew.data?.data?.role}"`);
+const nwBad = mkNew();
+const rMid = await call("POST","/entities/register",{address:nwBad.a,publicKeyHex:hex(nwBad.k),did:`did:vnu:holder:${nwBad.a}`,label:"DID co doan giua"});
+const okF2 = rMid.status === 400 && /DID phải đúng dạng did:vnu:/.test(rMid.data?.error ?? "");
+console.log(`  ${okF2?"PASS":"FAIL"}  T-F VERIFY_ONCHAIN=true: DID did:vnu:holder:<địa chỉ> → 400 "DID phải đúng dạng"  → HTTP ${rMid.status} "${rMid.data?.error}"`);
+const rRole = await call("POST","/entities/register",{address:nwBad.a,publicKeyHex:hex(nwBad.k),did:`did:vnu:${nwBad.a}`,role:"admin",label:"Tu khai admin kieu moi"});
+const okF3 = rRole.status === 400 && /unknown field "role"|Unrecognized key.*role/i.test(rRole.data?.error ?? "");
+console.log(`  ${okF3?"PASS":"FAIL"}  T-F VERIFY_ONCHAIN=true: gửi trường role → 400 trường lạ (không còn ca 403 hỏi chuỗi)  → HTTP ${rRole.status} "${rRole.data?.error}"`);
+const chN = await call("POST","/auth/challenge",{address:nw.a});
+const vfN = await call("POST","/auth/verify",{address:nw.a,nonce:chN.data?.data?.nonce,signature:hex(ed25519.sign(new TextEncoder().encode(chN.data?.data?.message ?? ""),nw.p))});
+const okF4 = vfN.status === 200 && vfN.data?.data?.entity?.role === "holder";
+console.log(`  ${okF4?"PASS":"FAIL"}  T-F VERIFY_ONCHAIN=true: địa chỉ ngẫu nhiên không có quyền trên chuỗi → đăng nhập 200, role holder  → HTTP ${vfN.status} "${vfN.data?.data?.entity?.role ?? vfN.data?.error}"`);
+const admN = vfN.data?.data?.token ? await call("GET","/admin/audit",null,vfN.data.data.token) : { status: 0, data: null };
+const okF5 = admN.status === 403;
+console.log(`  ${okF5?"PASS":"FAIL"}  T-F VERIFY_ONCHAIN=true: tài khoản mới gọi tuyến admin → 403  → HTTP ${admN.status} "${admN.data?.error}"`);
 
 const tok2 = await account("Chi muc lech issuer", "issuer");
-const issue = await call("POST","/issuer/credentials",{vcId:`urn:uuid:${randomUUID()}`,onChainVcId:999999,holderDid:did,holderAddress:address,vcType:1,ipfsCid:pin.data.data.cid,vcIdHash:sha3("x"),contentHash:sha3("y"),proofValue:"0x00",issuedAt:new Date().toISOString(),expiresAt:null,txHash:fakeTx},tok2);
-const ok2 = issue.status === 403;
-console.log(`  ${ok2?"PASS":"FAIL"}  VERIFY_ONCHAIN=true: chỉ mục ghi issuer nhưng chuỗi không công nhận → 403  → HTTP ${issue.status}`);
+// Goi v2: than cap lo la {txHash, root, vcType, items[]} (khong con onChainVcId / ipfsCid). Than hop le
+// ve cau truc, de cho thay 403 den tu rao QUYEN ISSUER tren chuoi (requireOnChainRole chay truoc khi
+// doc than), khong phai tu loi zod 400.
+// Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D2): item bỏ holderDid/holderAddress, thêm inboxTag + ackHash.
+const leaf = sha3("y");
+const v2Body = { txHash: fakeTx, root: leaf, vcType: 1, items: [{ vcId: `urn:uuid:${randomUUID()}`, statusIndex: 5,
+  contentHash: leaf, proofValue: "z".repeat(32), merkleProof: [], envelope: {}, inboxTag: "0x" + "1".repeat(32), ackHash: leaf, issuedAt: new Date().toISOString(), expiresAt: null }] };
+const issue = await call("POST","/issuer/credentials",v2Body,tok2);
+const ok2 = issue.status === 403 && /issuer/i.test(issue.data?.error ?? "");
+console.log(`  ${ok2?"PASS":"FAIL"}  VERIFY_ONCHAIN=true: chỉ mục ghi issuer nhưng chuỗi không công nhận → 403 (cấp lô v2)  → HTTP ${issue.status} "${issue.data?.error}"`);
+// Cung than do, nhung la tuyen cap lai: cung rao quyen issuer.
+const reissue = await call("POST","/issuer/credentials/urn:uuid:bat-ky-0000/reissue",{ txHash: fakeTx, root: leaf, vcType: 1, item: v2Body.items[0] },tok2);
+const ok2b = reissue.status === 403 && /issuer/i.test(reissue.data?.error ?? "");
+console.log(`  ${ok2b?"PASS":"FAIL"}  VERIFY_ONCHAIN=true: chỉ mục ghi issuer nhưng chuỗi không công nhận → 403 (cấp lại v2)  → HTTP ${reissue.status} "${reissue.data?.error}"`);
+// Rao "giao dich bia bi tu choi o buoc verifyTransaction" cua tuyen cap lo chi do duoc voi mot issuer THAT
+// dang hoat dong tren chuoi, tuc can goi v2 da publish va mot tai khoan issuer da duoc cap quyen. Chua co:
+// khong tinh la PASS. Duoc kiem day du voi fullnode gia o tx-binding.mjs ("a-noevent", "a-root", V2...).
+console.log("  SKIP  cấp lô với txHash bịa tới bước verifyTransaction: cần issuer THẬT trên chuỗi — kiểm trên chuỗi thật ở scripts/live-v2.mjs (3 ca âm tính: txHash bịa / giao dịch lô khác / giao dịch sai hàm); fullnode giả ở tx-binding.mjs; không tính PASS ở đây");
 
 // === Tuyến quản trị quyền: vai trò trong CSDL KHÔNG được biến thành quyền thật ===
 const tok3 = await account("Chi muc lech admin", "admin");
@@ -94,7 +130,7 @@ const accept = await call("POST","/authority/root/accept",{txHash:fakeTx},tok3);
 const ok6 = accept.status === 400 && /giao dịch/i.test(accept.data?.error ?? "");
 console.log(`  ${ok6?"PASS":"FAIL"}  VERIFY_ONCHAIN=true: nhận quyền root bằng txHash bịa bị từ chối  → HTTP ${accept.status} "${accept.data?.error}"`);
 
-const all = [ok0,ok1,ok2,ok3,ok4,ok5,ok6,ok7];
+const all = [ok1,ok2,ok2b,ok3,ok4,ok5,ok6,ok7,okF1,okF2,okF3,okF4,okF5];
 const passed = all.filter(Boolean).length;
 console.log(`\n${passed}/${all.length} PASS` + (passed===all.length ? "  — chế độ nghiêm ngặt giữ nguyên mọi rào chắn" : "  — CÓ RÀO CHẮN BỊ THỦNG"));
 process.exit(passed === all.length ? 0 : 1);

@@ -83,21 +83,26 @@ type roleEntry struct {
 
 var roleCache sync.Map // "kind|địa chỉ" -> roleEntry
 
-func cachedRole(ctx context.Context, cc *chain.Client, kind, addr string) bool {
+// cachedRole KHÔNG đệm lỗi: view lỗi ⇒ trả lỗi 502, lần sau hỏi lại chuỗi.
+func cachedRole(ctx context.Context, cc *chain.Client, kind, addr string) (bool, error) {
 	key := kind + "|" + addr
 	if v, hit := roleCache.Load(key); hit {
 		if e := v.(roleEntry); time.Since(e.at) < RoleCacheTTL {
-			return e.ok
+			return e.ok, nil
 		}
 	}
 	var ok bool
+	var err error
 	if kind == "admin" {
-		ok = cc.IsActiveAdmin(ctx, addr)
+		ok, err = cc.IsActiveAdmin(ctx, addr)
 	} else {
-		ok = cc.IsActiveIssuer(ctx, addr)
+		ok, err = cc.IsActiveIssuer(ctx, addr)
+	}
+	if err != nil {
+		return false, err
 	}
 	roleCache.Store(key, roleEntry{ok: ok, at: time.Now()})
-	return ok
+	return ok, nil
 }
 
 // RequireOnChainRole kiểm quyền THẬT trên chuỗi, không chỉ dựa vào JWT.
@@ -108,7 +113,10 @@ func RequireOnChainRole(cc *chain.Client, kind string, next httpx.Handler) httpx
 		if c == nil {
 			return httpx.Unauthorized("")
 		}
-		ok := cachedRole(r.Context(), cc, kind, c.Address)
+		ok, err := cachedRole(r.Context(), cc, kind, c.Address)
+		if err != nil {
+			return err
+		}
 		if !ok {
 			if kind == "admin" {
 				return httpx.Forbidden("Địa chỉ này không phải admin đang hoạt động trên chuỗi")

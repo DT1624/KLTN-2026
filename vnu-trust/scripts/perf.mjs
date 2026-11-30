@@ -68,8 +68,8 @@ async function login(base) {
   const priv = ed25519.utils.randomPrivateKey();
   const pub = ed25519.getPublicKey(priv);
   const address = hex(sha3_256(new Uint8Array([...pub, 0x00])));
-  const did = `did:vnu:holder:${address}`;
-  await call(base, "POST", "/entities/register", { address, publicKeyHex: hex(pub), did, role: "holder", label: "Do hieu nang" });
+  const did = `did:vnu:${address}`; // DESIGN_ROLE_UNIFY S1: dang ky khong gui role, DID did:vnu:<dia chi>
+  await call(base, "POST", "/entities/register", { address, publicKeyHex: hex(pub), did, label: "Do hieu nang" });
   const ch = await fetch(base + "/auth/challenge", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address }),
   }).then((r) => r.json());
@@ -98,7 +98,7 @@ async function seedDid(base) {
       body: JSON.stringify(b),
     }).then((r) => r.json());
 
-  await post("/entities/register", { address, publicKeyHex: hex(pub), did, role: "holder", label: "Moc do hieu nang" });
+  await post("/entities/register", { address, publicKeyHex: hex(pub), did, label: "Moc do hieu nang" });
   const ch = await post("/auth/challenge", { address });
   const vf = await post("/auth/verify", {
     address, nonce: ch.data.nonce,

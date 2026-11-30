@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api, type ChainStats } from "../lib/api";
 import { parseShareInput } from "../lib/vcStore";
+import { explorerTxUrl } from "../lib/chain";
 import { useTitle } from "../hooks/useTitle";
 import { Alert, Spinner, Mono, StatusBadge, Row, Section, Ledger } from "../components/ui";
 import { IconCheck, IconCross } from "../components/icons";
@@ -87,7 +88,7 @@ export default function Home() {
         <div className="hidden sm:block">
           <Rosette seed={stats.data?.contract ?? "VNU-Trust"} size={240} title="Hoa văn của sổ đăng ký" />
           <p className="mt-3 text-sm text-muted max-w-[26ch]">
-            Hoa văn sinh từ địa chỉ sổ đăng ký trên chuỗi. Mọi văn bằng thật đều được ghi tại đó.
+            Hoa văn sinh từ địa chỉ sổ đăng ký trên chuỗi. Chuỗi chỉ giữ gốc Merkle của từng lô văn bằng và bit trạng thái; nội dung văn bằng không nằm trên chuỗi.
           </p>
         </div>
       </section>
@@ -200,6 +201,15 @@ function LookupCard({ data }: { data: LookupResult }) {
           <Row label="Trạng thái"><StatusBadge status={String(r.status)} /></Row>
           <Row label="Loại">{String(r.typeLabel)}</Row>
           <Row label="Đơn vị cấp"><Mono value={String(r.issuerDid)} /></Row>
+          {r.status === "unknown" && (
+            <Row label="Lưu ý"><span className="text-muted">Không đọc được trạng thái trên chuỗi lúc này.</span></Row>
+          )}
+          {typeof r.merkleRoot === "string" && <Row label="Gốc Merkle"><Mono value={r.merkleRoot} /></Row>}
+          {typeof r.anchorTxHash === "string" && (
+            <Row label="Giao dịch neo gốc">
+              <a className="link hex break-all" href={explorerTxUrl(r.anchorTxHash)} target="_blank" rel="noreferrer">{r.anchorTxHash}</a>
+            </Row>
+          )}
         </dl>
       ) : data.kind === "cid" && r.private ? (
         // Máy chủ chỉ trả nội dung CID khi đó là DID Document. Nội dung văn bằng

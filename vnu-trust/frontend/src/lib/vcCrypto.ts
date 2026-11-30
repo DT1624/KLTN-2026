@@ -27,14 +27,15 @@
 import { x25519, edwardsToMontgomeryPub, edwardsToMontgomeryPriv } from "@noble/curves/ed25519";
 import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
-import { randomBytes } from "@noble/hashes/utils";
+import { sha3_256 } from "@noble/hashes/sha3";
+import { bytesToHex, randomBytes } from "@noble/hashes/utils";
 import { canonicalize, sha3_256Hex } from "./wallet";
 
 export const VC_ALG = "A256GCM" as const;
 const WRAP_INFO = "vnu-trust/vc-key-wrap/v1";
 
 export interface Recipient { kid: string; role: "holder" | "issuer"; epk: string; iv: string; wk: string }
-/** Phong bì văn bằng — thứ DUY NHẤT được ghim lên IPFS. Hai backend kiểm đúng các trường này. */
+/** Phong bì văn bằng. Từ gói v2 nằm trong bảng vc_envelopes của CSDL (không ghim IPFS). Hai backend kiểm đúng các trường này. */
 export interface VcEnvelope { v: 1; alg: typeof VC_ALG; aad: string; iv: string; ct: string; recipients: Recipient[] }
 /** Bản trình bày đã mã hoá bằng khoá trong fragment liên kết. */
 export interface ShareBlob { v: 1; alg: typeof VC_ALG; iv: string; ct: string }
@@ -75,7 +76,8 @@ async function gcm(mode: "encrypt" | "decrypt", key: Uint8Array, iv: Uint8Array,
 }
 
 function kek(shared: Uint8Array, epk: Uint8Array, recipientPub: Uint8Array, kid: string): Uint8Array {
-  return hkdf(sha256, shared, concat(epk, recipientPub), `${WRAP_INFO}:${normAddr(kid)}`, 32);
+  // kid đã chuẩn hoá theo vai (issuer: địa chỉ 0x+64 hex; holder: thẻ 0x+32 hex) — không áp normAddr lên thẻ.
+  return hkdf(sha256, shared, concat(epk, recipientPub), `${WRAP_INFO}:${kid}`, 32);
 }
 
 /** Khoá X25519 công khai của một địa chỉ, từ khoá công khai Ed25519 trong danh bạ. */
@@ -83,27 +85,111 @@ export const x25519PubFromEd25519 = (ed25519PubHex: string) => edwardsToMontgome
 
 export const envelopeAad = (vcIdHash: string) => `vnu-vc:${vcIdHash.toLowerCase()}`;
 
-/** Issuer mã hoá nội dung văn bằng cho holder và chính mình. */
-export async function encryptCredential(
+const TAG_INFO = "vnu-trust/inbox-tag/v1";
+const ACK_INFO = "vnu-trust/inbox-ack/v1";
+
+/** Thẻ hộp thư mù (128 bit) và bí mật xác nhận (256 bit), dẫn từ bí mật chung của mục holder. */
+function inboxKeys(shared: Uint8Array, epk: Uint8Array): { tag: string; ackSecret: string } {
+  return {
+    tag: "0x" + bytesToHex(hkdf(sha256, shared, epk, TAG_INFO, 16)),
+    ackSecret: "0x" + bytesToHex(hkdf(sha256, shared, epk, ACK_INFO, 32)),
+  };
+}
+
+/** Băm SHA3-256 trên 32 byte thô của ackSecret (cùng quy ước vcIdHash). */
+const ackHashOf = (ackSecret: string) => "0x" + bytesToHex(sha3_256(hexToBytes(ackSecret)));
+
+export interface SealedForInbox { envelope: VcEnvelope; inboxTag: string; ackHash: string; ackSecret: string }
+
+async function sealCore(
   plain: Record<string, unknown>,
   vcIdHash: string,
   to: { address: string; role: Recipient["role"]; ed25519PubHex: string }[],
-): Promise<VcEnvelope> {
+): Promise<{ envelope: VcEnvelope; inbox?: { tag: string; ackSecret: string } }> {
   const cek = randomBytes(32);
   const iv = randomBytes(12);
   const aad = envelopeAad(vcIdHash);
   const ct = await gcm("encrypt", cek, iv, enc.encode(canonicalize(plain)), aad);
   const recipients: Recipient[] = [];
+  let inbox: { tag: string; ackSecret: string } | undefined;
   for (const r of to) {
-    const kid = normAddr(r.address);
     const rpub = x25519PubFromEd25519(r.ed25519PubHex);
     const eph = x25519.utils.randomPrivateKey();
     const epk = x25519.getPublicKey(eph);
+    const shared = x25519.getSharedSecret(eph, rpub);
+    let kid: string;
+    if (r.role === "holder") {
+      // Mục holder mù: kid là thẻ dẫn từ bí mật chung, không chứa địa chỉ.
+      const k = inboxKeys(shared, epk);
+      kid = k.tag;
+      if (!inbox) inbox = k;
+    } else {
+      kid = normAddr(r.address);
+    }
     const wiv = randomBytes(12);
-    const wk = await gcm("encrypt", kek(x25519.getSharedSecret(eph, rpub), epk, rpub, kid), wiv, cek, `${aad}|${kid}`);
+    const wk = await gcm("encrypt", kek(shared, epk, rpub, kid), wiv, cek, `${aad}|${kid}`);
     recipients.push({ kid, role: r.role, epk: b64(epk), iv: b64(wiv), wk: b64(wk) });
   }
-  return { v: 1, alg: VC_ALG, aad, iv: b64(iv), ct: b64(ct), recipients };
+  return { envelope: { v: 1, alg: VC_ALG, aad, iv: b64(iv), ct: b64(ct), recipients }, inbox };
+}
+
+/** Issuer mã hoá nội dung văn bằng cho holder (mục mù) và chính mình. */
+export async function encryptCredential(
+  plain: Record<string, unknown>,
+  vcIdHash: string,
+  to: { address: string; role: Recipient["role"]; ed25519PubHex: string }[],
+): Promise<VcEnvelope> {
+  return (await sealCore(plain, vcIdHash, to)).envelope;
+}
+
+/** Niêm phong cho hộp thư mù: phong bì + thẻ hộp thư + băm/bí mật xác nhận. Cần đúng một người nhận role holder. */
+export async function sealForInbox(
+  plain: Record<string, unknown>,
+  vcIdHash: string,
+  to: { address: string; role: Recipient["role"]; ed25519PubHex: string }[],
+): Promise<SealedForInbox> {
+  const { envelope, inbox } = await sealCore(plain, vcIdHash, to);
+  if (!inbox) throw new Error("Thiếu người nhận có vai trò holder");
+  return { envelope, inboxTag: inbox.tag, ackHash: ackHashOf(inbox.ackSecret), ackSecret: inbox.ackSecret };
+}
+
+type Wallet = { address: string; privateKey: Uint8Array };
+
+/** Mục holder mà ví này mở được: thử từng mục role holder, tính thẻ từ khoá riêng + epk rồi so với kid. */
+function findHolderEntry(env: VcEnvelope, wallet: Wallet) {
+  const xpriv = edwardsToMontgomeryPriv(wallet.privateKey);
+  for (const r of env.recipients) {
+    if (r.role !== "holder") continue;
+    let epk: Uint8Array;
+    try { epk = unb64(r.epk); } catch { continue; }
+    let shared: Uint8Array;
+    try { shared = x25519.getSharedSecret(xpriv, epk); } catch { continue; }
+    const keys = inboxKeys(shared, epk);
+    if (keys.tag === r.kid.toLowerCase()) return { r, xpriv, epk, shared, ...keys };
+  }
+  return null;
+}
+
+/** Thẻ hộp thư của mục holder mà ví này mở được, hoặc null. */
+export function inboxTagOf(env: VcEnvelope, wallet: Wallet): string | null {
+  return findHolderEntry(env, wallet)?.tag ?? null;
+}
+
+/** Thẻ hộp thư ứng với một `epk` (cùng định dạng Recipient.epk) và khoá của ví này; không dẫn ra được ⇒ null. */
+export function inboxTagFromEpk(epk: string, wallet: Wallet): string | null {
+  try {
+    const e = unb64(epk);
+    if (e.length !== 32) return null;
+    const shared = x25519.getSharedSecret(edwardsToMontgomeryPriv(wallet.privateKey), e);
+    return inboxKeys(shared, e).tag;
+  } catch {
+    return null;
+  }
+}
+
+/** Bí mật xác nhận ("0x" + 64 hex) mà holder tự tính lại được, hoặc null. */
+export function ackSecretOf(env: VcEnvelope, wallet: Wallet): string | null {
+  return findHolderEntry(env, wallet)?.ackSecret ?? null;
 }
 
 /**
@@ -112,14 +198,28 @@ export async function encryptCredential(
  */
 export async function decryptCredential(
   env: VcEnvelope,
-  wallet: { address: string; privateKey: Uint8Array },
+  wallet: Wallet,
 ): Promise<Record<string, unknown>> {
-  const kid = normAddr(wallet.address);
-  const r = env.recipients.find((x) => normAddr(x.kid) === kid);
-  if (!r) throw new Error("Ví này không nằm trong danh sách người được đọc văn bằng");
+  const addr = normAddr(wallet.address);
   const xpriv = edwardsToMontgomeryPriv(wallet.privateKey);
-  const epk = unb64(r.epk);
-  const shared = x25519.getSharedSecret(xpriv, epk);
+  let r: Recipient | undefined;
+  let kid: string;
+  let epk: Uint8Array;
+  let shared: Uint8Array;
+  const ir = env.recipients.find((x) => x.role === "issuer" && normAddr(x.kid) === addr);
+  if (ir) {
+    r = ir;
+    kid = addr;
+    epk = unb64(r.epk);
+    shared = x25519.getSharedSecret(xpriv, epk);
+  } else {
+    const h = findHolderEntry(env, wallet);
+    if (!h) throw new Error("Ví này không nằm trong danh sách người được đọc văn bằng");
+    r = h.r;
+    kid = h.tag;
+    epk = h.epk;
+    shared = h.shared;
+  }
   const cek = await gcm("decrypt", kek(shared, epk, x25519.getPublicKey(xpriv), kid), unb64(r.iv), unb64(r.wk), `${env.aad}|${kid}`);
   const plain = await gcm("decrypt", cek, unb64(env.iv), unb64(env.ct), env.aad);
   return JSON.parse(dec.decode(plain)) as Record<string, unknown>;
@@ -131,7 +231,11 @@ export async function decryptCredential(
  */
 export function checkCredential(
   plain: Record<string, unknown>,
-  expected: { vcId: string; contentHash: string; holderDid: string; vcIdHash?: string },
+  expected: {
+    vcId: string; contentHash: string; holderDid: string; vcIdHash?: string;
+    /** Gói v2: chỉ số bit của văn bằng; mọi mục `credentialStatus` trong nội dung phải mang đúng số này. */
+    statusIndex?: number | null;
+  },
   env?: VcEnvelope,
 ): string[] {
   const problems: string[] = [];
@@ -139,6 +243,14 @@ export function checkCredential(
   if (plain.id !== expected.vcId) problems.push("Mã văn bằng trong nội dung không khớp");
   const subj = plain.credentialSubject as Record<string, unknown> | undefined;
   if (subj?.id !== expected.holderDid) problems.push("Văn bằng không cấp cho DID của bạn");
+  if (expected.statusIndex != null) {
+    const cs = plain.credentialStatus;
+    const entries = Array.isArray(cs) ? cs : cs ? [cs] : [];
+    const ok = entries.length > 0 && entries.every(
+      (e) => String((e as { statusListIndex?: unknown }).statusListIndex) === String(expected.statusIndex),
+    );
+    if (!ok) problems.push("Chỉ số trạng thái trong nội dung không khớp bản ghi");
+  }
   if (env && expected.vcIdHash && env.aad !== envelopeAad(expected.vcIdHash)) problems.push("Phong bì không gắn với văn bằng này");
   return problems;
 }
