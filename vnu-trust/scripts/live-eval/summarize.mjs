@@ -59,9 +59,11 @@ const calls = obj(group(allCalls, (c) => c.name), (xs) => {
 // ---- xac minh theo k
 const allVerify = rounds.flatMap((r) => (r.verify ?? []).map((v) => ({ ...v, round: r.meta.round })));
 const verify = obj(group(allVerify, (v) => String(v.k).padStart(3, "0")), (xs) => ({
-  k: xs[0].k, n: xs.length, ms: summarize(xs.map((v) => v.ms)), netMs: summarize(xs.map((v) => v.netMs)),
+  k: xs[0].k, n: xs.length, nVc: quantile(xs.map((v) => v.nVc ?? v.k), 0.5), ms: summarize(xs.map((v) => v.ms)), netMs: summarize(xs.map((v) => v.netMs)),
+  // so view theo ten (trung vi); luot cu khong ghi viewsByName thi bo qua. verify.ts moi: get_status_list=3, get_status=0.
+  viewsByName: Object.fromEntries([...new Set(xs.flatMap((v) => Object.keys(v.viewsByName ?? {})))].sort().map((nm) => [nm, quantile(xs.filter((v) => v.viewsByName).map((v) => v.viewsByName[nm] ?? 0), 0.5)])),
   views: quantile(xs.map((v) => v.views), 0.5), viewRttP50: quantile(xs.map((v) => v.viewP50).filter((x) => x != null), 0.5),
-  serverMs: summarize(xs.map((v) => v.serverMs)), allGreen: xs.filter((v) => v.overallValid === true).length, agree: xs.filter((v) => v.agree).length,
+  serverMs: summarize(xs.map((v) => v.serverMs).filter((x) => x != null)), allGreen: xs.filter((v) => v.overallValid === true).length, agree: xs.filter((v) => v.agree === true).length, nCompared: xs.filter((v) => v.agree != null).length,
 }));
 
 // ---- hop thu mu theo k (T6): ms tu luc cap toi luc thay muc dau

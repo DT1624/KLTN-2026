@@ -94,7 +94,10 @@ ok "CSDL $TEST_DB đã nạp lược đồ"
 run "Lược đồ: chỉ mục v2" ". '$ROOT/scripts/lib.sh' && { chk() { echo \"SET enable_seqscan = off; EXPLAIN SELECT status FROM credentials WHERE \$2;\" | psql_c -d '$TEST_DB' -At | grep -q \"\$1\" || { echo \"thiếu chỉ mục \$1 cho: \$2\"; exit 1; }; }; chk uq_vc_issuer_status_index \"issuer_address = '0x1' AND status_index = 1\"; chk uq_vc_issuer_status_index \"issuer_address = '0x1' AND status_index = ANY('{1,2}'::int[])\"; chk idx_vc_merkle_root \"merkle_root = '0x1'\"; echo 'chỉ mục uq_vc_issuer_status_index + idx_vc_merkle_root được dùng (3/3)'; }"
 
 # Hạn mức nâng cao: không bộ nào khẳng định hành vi 429, để mặc định thì dính 429 ngẫu nhiên.
-ENV="DB_NAME=$TEST_DB RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 VERIFY_ONCHAIN=false LOG_LEVEL=warn"
+# JWT_SECRET dùng chung cho mọi dịch vụ kiểm thử: không phụ thuộc .env của máy chạy (CI sinh .env
+# TS và Go với secret ngẫu nhiên KHÁC nhau => token chéo 401 => parity.mjs LỆCH). Biến môi trường thắng .env.
+TEST_JWT=$(openssl rand -hex 48)
+ENV="JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 VERIFY_ONCHAIN=false LOG_LEVEL=warn"
 start_svc t-ts "$ROOT/backend" env $ENV PORT=4010 npx tsx src/server.ts
 start_svc t-go "$ROOT/backend-go" env "${GOCOV[@]}" $ENV PORT=4011 ./run.sh
 wait_up "$TS/health" "backend TS (:4010)" || exit 1
@@ -119,7 +122,7 @@ run "Đối chiếu hai backend" ". '$ROOT/scripts/lib.sh' && TS_BASE=$TS GO_BAS
 if [ "${SKIP_LIVE_CHAIN:-0}" = 1 ]; then
   echo; echo "── Chế độ nghiêm ngặt (fullnode thật): BỎ QUA vì SKIP_LIVE_CHAIN=1"
 else
-STRICT="DB_NAME=$TEST_DB VERIFY_ONCHAIN=true LOG_LEVEL=warn"
+STRICT="JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB VERIFY_ONCHAIN=true LOG_LEVEL=warn"
 start_svc t-ts-strict "$ROOT/backend" env $STRICT PORT=4097 npx tsx src/server.ts
 start_svc t-go-strict "$ROOT/backend-go" env "${GOCOV[@]}" $STRICT PORT=4098 ./run.sh
 for side in "TS 4097 60" "Go 4098 120"; do
@@ -132,7 +135,7 @@ fi
 
 # Xác minh giao dịch ở chế độ nghiêm ngặt, với fullnode GIẢ (tx-binding.mjs tự bật
 # ở :4099): chứng minh backend đối chiếu đủ tham số mà không phải ghi gì lên chuỗi.
-MOCK="DB_NAME=$TEST_DB VERIFY_ONCHAIN=true CHAIN_FULLNODE=http://localhost:4099/v1 LOG_LEVEL=warn RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000"
+MOCK="JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB VERIFY_ONCHAIN=true CHAIN_FULLNODE=http://localhost:4099/v1 LOG_LEVEL=warn RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000"
 start_svc t-ts-mock "$ROOT/backend" env $MOCK PORT=4095 npx tsx src/server.ts
 start_svc t-go-mock "$ROOT/backend-go" env "${GOCOV[@]}" $MOCK PORT=4096 ./run.sh
 if wait_up "http://localhost:4095/health" "TS nghiêm ngặt-giả (:4095)" 60 && wait_up "http://localhost:4096/health" "Go nghiêm ngặt-giả (:4096)" 120; then
@@ -141,7 +144,7 @@ else fail=1; FAILED+=("Xác minh giao dịch đủ tham số"); fi
 
 # S5 (DESIGN_ROLE_UNIFY): IPFS_PROVIDER=pinata với Pinata + gateway GIẢ (pinata-check.mjs tự bật máy chủ giả ở :4192, không gọi Pinata thật).
 PIN="IPFS_PROVIDER=pinata PINATA_JWT=fake-jwt-test PINATA_API_URL=http://127.0.0.1:4192 IPFS_GATEWAY=http://127.0.0.1:4192/ipfs"
-PINENV="DB_NAME=$TEST_DB RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 VERIFY_ONCHAIN=false LOG_LEVEL=warn $PIN"
+PINENV="JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 VERIFY_ONCHAIN=false LOG_LEVEL=warn $PIN"
 start_svc t-ts-pin "$ROOT/backend" env $PINENV PORT=4012 npx tsx src/server.ts
 start_svc t-go-pin "$ROOT/backend-go" env "${GOCOV[@]}" $PINENV PORT=4013 ./run.sh
 for side in "TS 4012 60" "Go 4013 120"; do

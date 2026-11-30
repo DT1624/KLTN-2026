@@ -6,6 +6,8 @@
 #   integration  Postgres (docker compose) + hai backend thật — `test.sh --integration`.
 #                Push/PR: bỏ bộ "Chế độ nghiêm ngặt" (gọi fullnode testnet thật, dễ dính hạn mức).
 #                Lịch hằng tuần / chạy tay: chạy đủ, kể cả chuỗi thật.
+#   deploy       Chỉ push lên main / chạy tay, và chỉ khi hai job trên XANH: gọi RENDER_DEPLOY_HOOK (đúng commit)
+#                rồi VERCEL_DEPLOY_HOOK, theo phần mã có thay đổi. Đỏ thì không gọi gì, bản đang chạy giữ nguyên.
 #
 # Không có ở đây (chạy tay): đột biến hợp đồng/dịch vụ, chain-probe/view-probe, bộ đo eval, publish hợp đồng.
 # Không bao giờ đưa khoá gốc/khoá publish vào GitHub secrets.
@@ -107,6 +109,24 @@ jobs:
           [ $bad = 0 ] && echo "khớp: $want"
           exit $bad
 
+      # Deploy chỉ qua hook sau khi CI xanh: vercel.json phải tắt tự deploy theo commit, và KHÔNG được có
+      # github.enabled=false (cờ cũ đó chặn luôn cả deploy hook theo tài liệu Vercel).
+      - name: Cấu hình deploy Vercel
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+          d = json.load(open("deploy/vercel/vercel.json"))
+          bad = []
+          if (d.get("git") or {}).get("deploymentEnabled") is not False:
+              bad.append('thiếu "git": {"deploymentEnabled": false} (Vercel sẽ tự deploy mỗi commit, kể cả khi CI đỏ)')
+          if (d.get("github") or {}).get("enabled") is False:
+              bad.append('"github": {"enabled": false} chặn cả VERCEL_DEPLOY_HOOK')
+          for b in bad:
+              print(f"::error file=vnu-trust/deploy/vercel/vercel.json::{b}")
+          print("vercel.json: chỉ deploy qua hook" if not bad else "")
+          sys.exit(1 if bad else 0)
+          EOF
+
       - name: test.sh --quick
         run: ./scripts/test.sh --quick
 
@@ -176,3 +196,89 @@ jobs:
             vnu-trust/.run/test-logs/
             vnu-trust/.run/*.log
           retention-days: 7
+
+  # Chỉ chạy khi static + integration đều XANH (mặc định success() của needs). Đỏ ở bất kỳ đâu
+  # => không gọi hook nào, Render/Vercel giữ nguyên bản đang chạy.
+  # Tự deploy theo Git đã tắt trên Render/Vercel; hai hook nằm trong repository secrets.
+  # Render: dịch vụ tạo thủ công (không Blueprint) => cấu hình thật nằm trên dashboard, Render KHÔNG đọc
+  # deploy/render.yaml. Vercel: Root Directory = vnu-trust/deploy/vercel => vercel.json được đọc mỗi lần build.
+  deploy:
+    name: Triển khai (Render + Vercel)
+    needs: [static, integration]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false # không cắt ngang một lượt deploy đang gọi hook
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Push: chỉ deploy phần có thay đổi so với lần push trước. Chạy tay: deploy cả hai.
+      - name: Xác định phần cần triển khai
+        id: plan
+        working-directory: .
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "${BEFORE:-0000}^{commit}" 2>/dev/null; then
+            go=true; web=true; echo "Deploy cả hai ($EVENT)"
+          else
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+            echo "$changed"
+            # Lược đồ CSDL Neon không tự áp: dừng để áp tay trước, rồi chạy lại workflow bằng tay.
+            if grep -qx 'vnu-trust/db/schema.sql' <<<"$changed"; then
+              echo "::error::db/schema.sql đã đổi. Áp lược đồ lên Neon trước, rồi chạy lại workflow (Run workflow) để deploy."
+              exit 1
+            fi
+            go=false; web=false
+            grep -qE '^vnu-trust/backend-go/' <<<"$changed" && go=true
+            grep -qE '^vnu-trust/(frontend/|deploy/vercel/)' <<<"$changed" && web=true
+            # Địa chỉ hợp đồng thật nằm trên dashboard (Render: CONTRACT_ADDRESS, Vercel: VITE_CONTRACT_ADDRESS),
+            # không lấy từ chain.env khi build => phải sửa tay trên hai dashboard rồi chạy lại workflow.
+            if grep -qx 'vnu-trust/chain.env' <<<"$changed"; then
+              echo "::warning::chain.env đã đổi: cập nhật CONTRACT_ADDRESS trên Render và VITE_CONTRACT_ADDRESS trên Vercel, rồi Run workflow."
+            fi
+          fi
+          # Hook của Vercel deploy ĐẦU NHÁNH, không chọn được commit. Nếu main đã có commit mới đụng tới mã
+          # thì bỏ qua: lượt CI của commit đó sẽ tự deploy sau khi qua kiểm thử.
+          git fetch -q origin main
+          head=$(git rev-parse FETCH_HEAD)
+          newer_code=""
+          [ "$head" = "$GITHUB_SHA" ] || \
+            newer_code=$(git diff --name-only "$GITHUB_SHA" "$head" | grep -vE '^KLTN_TranAnhDuong_22028334/|\.md$' || true)
+          if [ -n "$newer_code" ]; then
+            echo "::notice::main đã có commit mới hơn ($head); bỏ qua để lượt CI của commit đó deploy."
+            go=false; web=false
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"; echo "web=$web" >> "$GITHUB_OUTPUT"
+          echo "Render (Go): $go · Vercel (giao diện): $web"
+
+      # Render deploy ĐÚNG commit đã qua CI (tham số ref). Build hoặc health check hỏng thì Render giữ bản cũ.
+      - name: Render — backend Go
+        if: steps.plan.outputs.go == 'true'
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          set -euo pipefail
+          [ -n "$HOOK" ] || { echo "::error::Thiếu secret RENDER_DEPLOY_HOOK"; exit 1; }
+          case "$HOOK" in *\?*) url="$HOOK&ref=$GITHUB_SHA";; *) url="$HOOK?ref=$GITHUB_SHA";; esac
+          code=$(curl -sS -X POST -o "$RUNNER_TEMP/render.json" -w '%{http_code}' "$url")
+          echo "HTTP $code: $(cat "$RUNNER_TEMP/render.json")"
+          case "$code" in 200|202) ;; *) echo "::error::Render từ chối hook (HTTP $code)"; exit 1;; esac
+
+      # Chỉ gọi khi bước Render (nếu có) đã thành công. Build hỏng thì Vercel giữ bản production cũ.
+      - name: Vercel — giao diện
+        if: steps.plan.outputs.web == 'true'
+        env:
+          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          set -euo pipefail
+          [ -n "$HOOK" ] || { echo "::error::Thiếu secret VERCEL_DEPLOY_HOOK"; exit 1; }
+          code=$(curl -sS -X POST -o "$RUNNER_TEMP/vercel.json" -w '%{http_code}' "$HOOK")
+          echo "HTTP $code: $(cat "$RUNNER_TEMP/vercel.json")"
+          case "$code" in 2??) ;; *) echo "::error::Vercel từ chối hook (HTTP $code)"; exit 1;; esac

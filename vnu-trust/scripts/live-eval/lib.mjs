@@ -195,7 +195,11 @@ export async function view(fn, args = [], o = {}) {
   } finally {
     const t1 = now();
     viewState.lastEnd = t1;
-    if (o.counter) { o.counter.n++; o.counter.waitMs += wait; o.counter.rtt.push(t1 - t0); }
+    if (o.counter) {
+      o.counter.n++; o.counter.waitMs += wait; o.counter.rtt.push(t1 - t0);
+      const nm = String(fn).split("::").pop(); // dem theo ten view: verify.ts moi phai goi get_status_list, KHONG goi get_status
+      o.counter.by ??= {}; o.counter.by[nm] = (o.counter.by[nm] ?? 0) + 1;
+    }
   }
 }
 
@@ -320,6 +324,12 @@ export async function expectAbort(w, fn, args, hexCode, maxGas = 50_000) {
 
 /** Ngan hang cap gas: 0x1::aptos_account::transfer. Chi dung trong bo do nay; ung dung khong co chuc nang chuyen token. */
 export async function fundFrom(bank, to, octas) {
+  if (process.env.LIVE_DRY_MINT === "1") { // CHI de chay thu tren fullnode gia (e2e-ui/fake-chain.mjs): POST /mint, khong co o chuoi that
+    if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(CFG.NODE + "/")) throw new Error("LIVE_DRY_MINT=1 chi duoc dung voi fullnode loopback, nhan " + CFG.NODE);
+    const r = await fetch(`${CFG.NODE.replace(/\/v1$/, "")}/mint?address=${to.address}&amount=${octas}`, { method: "POST" });
+    if (!r.ok) throw new Error("mint gia that bai: " + r.status);
+    return { ok: true, hash: "0x" + "00".repeat(32), vm: "dry mint", gas: 0, events: [], ms: 0, msPost: 0, maxGas: 0 };
+  }
   const t = await submit(bank, "0x1::aptos_account::transfer", [to.address, String(octas)], { skipSelfCheck: true, maxGas: 20_000 });
   if (!t.ok) throw new Error("cap gas that bai: " + t.vm);
   return t;
@@ -433,8 +443,16 @@ export async function preflight(call) {
   return { health: h.d, ms: h.ms, cold: COLD_AT_START };
 }
 
+/** Chuoi hex (co/khong 0x) dung 32768 ky tu => Uint8Array(16384); sai gi cung => null (cung quy tac voi chainViews() trong frontend/src/lib/verify.ts). */
+export function parseStatusListHex(x) {
+  if (typeof x !== "string") return null;
+  const h = x.replace(/^0x/, "");
+  if (h.length !== 32768 || !/^[0-9a-fA-F]+$/.test(h)) return null;
+  return new Uint8Array(Buffer.from(h, "hex"));
+}
+
 // ---------------------------------------------------------------- ChainViews cho verifyPayload (khong qua chain.ts/import.meta.env)
-export function makeViews(counter = { n: 0, waitMs: 0, rtt: [] }) {
+export function makeViews(counter = { n: 0, waitMs: 0, rtt: [], by: {} }) {
   const q = (fn, args) => view(fn, args, { counter });
   return {
     async getRoot(root) {
@@ -442,10 +460,13 @@ export function makeViews(counter = { n: 0, waitMs: 0, rtt: [] }) {
       if (!Array.isArray(r) || r.length < 6) return null;
       return { exists: r[0] === true, issuer: String(r[1]), vcType: Number(r[2]), revoked: r[5] === true };
     },
-    async getStatus(issuer, index) {
-      const r = await q(`${MOD.sl}::get_status`, [issuer, String(index)]);
-      if (!Array.isArray(r) || r.length < 3) return null;
-      return { used: r[0] === true, revoked: r[1] === true, suspended: r[2] === true };
+    /**
+     * Ca dai bit (16384 byte) cua don vi cap; purpose 0 thu hoi, 1 tam ngung, 2 da dung. purpose gui dang SO (u8 cua view,
+     * bai hoc #17). Tra loi khong dung dinh dang (khong phai chuoi hex 32768 ky tu) => null, giong chainViews() cua giao dien.
+     */
+    async getStatusList(issuer, purpose) {
+      const r = await q(`${MOD.sl}::get_status_list`, [issuer, purpose]);
+      return parseStatusListHex(Array.isArray(r) ? r[0] : null);
     },
     async hasActiveDid(address) {
       const r = await q(`${MOD.did}::has_active_did`, [address]);
@@ -460,11 +481,11 @@ export function makeViews(counter = { n: 0, waitMs: 0, rtt: [] }) {
 
 /** Xac minh ba nhom bang CHINH verifyPayload cua giao dien. ms gom ca khoang nghi giua view; netMs thi khong. */
 export async function clientVerify(payload) {
-  const c = { n: 0, waitMs: 0, rtt: [] };
+  const c = { n: 0, waitMs: 0, rtt: [], by: {} };
   const t0 = now();
   const report = await verifyPayload(payload, makeViews(c));
   const ms = now() - t0;
-  return { ms, netMs: ms - c.waitMs, waitMs: c.waitMs, views: c.n, viewP50: quantile(c.rtt, 0.5), report };
+  return { ms, netMs: ms - c.waitMs, waitMs: c.waitMs, views: c.n, viewsByName: c.by, viewP50: quantile(c.rtt, 0.5), report };
 }
 /** Ten cac buoc khong dat. includeAdvisory=true tinh ca canh bao ("don vi con duoc tin cay"). */
 export function failedChecks(report, includeAdvisory = false) {

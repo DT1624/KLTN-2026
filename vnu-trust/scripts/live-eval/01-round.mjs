@@ -2,19 +2,33 @@
 //
 //   cd frontend && ROUND=1 ../backend/node_modules/.bin/tsx ../scripts/live-eval/01-round.mjs
 //
-// Bien moi truong: ROUND (mac dinh 1), K256=1 (them lo 256 van bang; gas > 200000, tai trong lon), API_BASE, ...
+// Bien moi truong: ROUND (mac dinh 1), K_LIST (vd "1,4,16,64,256": cac co lo; mac dinh "1,4,16,64"; luon co 1),
+//   K256=1 (cu: tuong duong them 256 vao K_LIST), BIG_HOLDER=h1|rotate (lo k>16 giao het cho h1 de xac minh TOAN BO lo; mac dinh
+//   rotate = chia vong 3 holder nhu cac luot 1-6), REVOKE_BIG=1 (T9: admin thu hoi ca lo lon nhat, do gas), API_BASE, ...
 // Dieu kien: da chay 00-prepare.mjs --fund va nguoi dung da chay grant_admin (00-prepare.mjs --check-admin xanh).
 // Ket qua: eval-live/<ngay>/raw/round-<ROUND>.json (ke ca khi loi giua chung: ghi phan da co + loi).
 import * as L from "./lib.mjs";
 import { MOD, RAW } from "./config.mjs";
 
 const ROUND = Number(process.env.ROUND ?? process.argv.find((a) => /^\d+$/.test(a)) ?? 1);
-const KS = [1, 4, 16, 64, ...(process.env.K256 === "1" ? [256] : [])];
+// K_LIST: danh sach co lo; moi gia tri nguyen 1..256 (gioi han chain.MaxBatchItems); T9/T10/T11 can lo k=1 nen luon them 1.
+const KS = (() => {
+  const raw = process.env.K_LIST ?? "1,4,16,64";
+  const xs = raw.split(",").map((x) => x.trim()).filter(Boolean).map(Number);
+  if (!xs.length || xs.some((x) => !Number.isInteger(x) || x < 1 || x > 256)) throw new Error(`K_LIST=${raw}: moi gia tri phai la so nguyen 1..256`);
+  if (process.env.K256 === "1") xs.push(256);
+  const u = [...new Set(xs)].sort((a, b) => a - b);
+  if (u[0] !== 1) { console.log("  (K_LIST khong co 1: them k=1 vi T8/T9/T10 dua vao lo nho nhat)"); u.unshift(1); }
+  return u;
+})();
+const BIG_HOLDER = process.env.BIG_HOLDER ?? "rotate";
+if (!["rotate", "h1"].includes(BIG_HOLDER)) throw new Error("BIG_HOLDER phai la rotate hoac h1");
+const KMAX = KS[KS.length - 1];
 const enc = encodeURIComponent;
 const MOVE = (x) => BigInt(Math.round(x * 1e8));
 const fmt = (b) => (Number(b) / 1e8).toFixed(4) + " MOVE";
 
-const rec = new L.Rec(`${RAW}/round-${ROUND}.json`, { script: "01-round", round: ROUND, ks: KS });
+const rec = new L.Rec(`${RAW}/round-${ROUND}.json`, { script: "01-round", round: ROUND, ks: KS, bigHolder: BIG_HOLDER });
 const call = L.mkApi(rec);
 
 /** Trang thai chung giua cac pha. */
@@ -149,7 +163,8 @@ await run("T5/T6 cap lo theo k va nhan qua hop thu mu", async () => {
       rec.step(`T5 GET /issuer/status-list/free?count=${k}`, fr.status === 200 && fr.d?.indices?.length === k, fr.ms, fr.status, L.errText(fr), { k });
       const indices = fr.d.indices;
       // k <= 16: tat ca cho h1 (de xac minh nhieu van bang cung mot nguoi); lo lon: chia vong cho 3 holder
-      const holderOf = k <= 16 ? () => h1 : (i) => holders[i % 3];
+      // (BIG_HOLDER=h1: lo lon cung giao het cho h1 de T8 xac minh TOAN BO lo k=64/256 trong MOT ban trinh bay)
+      const holderOf = k <= 16 || BIG_HOLDER === "h1" ? () => h1 : (i) => holders[i % 3];
       const lot = await L.buildLot({ issuer, holderOf, indices });
       rec.step(`T5 dung lo k=${k} (ky tung VC, bam, cay Merkle, niem phong ma hoa)`, true, lot.buildMs, null, "", { k });
       const bodyBytes = Buffer.byteLength(JSON.stringify({ txHash: "0x" + "0".repeat(64), root: lot.root, vcType: 1, items: lot.items }));
@@ -190,34 +205,51 @@ await run("T5/T6 cap lo theo k va nhan qua hop thu mu", async () => {
 // ---------------------------------------------------------------- T8: xac minh ba nhom (phia trinh duyet) + so voi may chu
 await run("T8 xac minh ba nhom bang verifyPayload cua giao dien", async () => {
   ensure(S.lots[1], "lo k=1");
-  for (const k of [1, 4, 16]) {
+  for (const k of KS) {
     const lot = S.lots[k];
     if (!lot) { rec.step(`T8 k=${k}: khong co lo`, false, null, null, "bo qua"); continue; }
-    const entries = lot.docs.map((d) => S.vault.get(d.id));
-    if (entries.some((e) => !e || !e.ok)) { rec.step(`T8 k=${k}: ket chua du/dung VC (hop thu)`, false, null, null, `${entries.filter(Boolean).length}/${entries.length}`); continue; }
+    // Bang chung dung TRUC TIEP tu lot.docs (khong qua hop thu: hop thu k>16 chi giai ma maxProcess=3 muc). Chi lay VC cua h1:
+    // VP do h1 ky, va verify.ts bat buoc credentialSubject.id == holder cua VP. BIG_HOLDER=h1 => lo nao cung la TOAN BO k VC.
+    const own = lot.docs.map((_, i) => i).filter((i) => lot.holders[i] === h1.address);
+    const entries = own.map((i) => L.entryOfLot(lot, i, issuer));
+    if (!entries.length) { rec.step(`T8 k=${k}: h1 khong co VC nao trong lo`, false, null, null, "bo qua"); continue; }
+    const nVc = entries.length;
     const built = await L.makePayload(call, h1, entries);
     S.payloads[k] = built;
+    // Gioi han san pham (backend-go): ban ma lien ket chia se <= 256 KiB (envelope.go maxShareCT) va may chu chi xac minh VP <= 20 VC
+    // (verify.go). Lo lon vuot gioi han => khong co lien ket; do verifyPayload truc tiep tren ban trinh bay (dung nhu trinh duyet
+    // lam SAU khi giai ma lien ket) va ghi ro `viaShare:false`. Gioi han khac (loi khac 400-ban-ma) van la that bai.
     const sh = await L.createShare(call, h1, built, 3600);
-    rec.step(`T8 POST /holder/presentations k=${k}`, sh.res.status === 201 && !!sh.token, sh.res.ms, sh.res.status, L.errText(sh.res), { k });
-    if (!sh.token) continue;
-    S.shares[k] = sh;
-    // Phia nguoi xac minh: mo lien ket (khoa o fragment), giai ma, tu kiem, roi hoi may chu de so sanh
-    const open = await call("GET", `/verify/share/${sh.token}`);
-    const payload2 = await L.decryptShare(open.d.blob, sh.key);
-    const same = L.canonicalize(payload2) === L.canonicalize(built.payload);
-    rec.step(`T8 GET /verify/share/:token + giai ma khop ban goc k=${k}`, open.status === 200 && same, open.ms, open.status, same ? "" : "ban giai ma khac ban goc");
+    const tooBig = sh.res.status === 400 && /kích thước bản mã/.test(L.errText(sh.res));
+    rec.step(`T8 POST /holder/presentations k=${k}${tooBig ? " (vuot tran ban ma 256 KiB cua lien ket: bo qua lien ket, do truc tiep)" : ""}`, (sh.res.status === 201 && !!sh.token) || tooBig, sh.res.ms, sh.res.status, L.errText(sh.res), { k, viaShare: !tooBig, payloadBytes: Buffer.byteLength(JSON.stringify(built.payload)) });
+    if (!sh.token && !tooBig) continue;
+    let payload2 = built.payload;
+    if (sh.token) {
+      S.shares[k] = sh;
+      // Phia nguoi xac minh: mo lien ket (khoa o fragment), giai ma, tu kiem, roi hoi may chu de so sanh
+      const open = await call("GET", `/verify/share/${sh.token}`);
+      payload2 = await L.decryptShare(open.d.blob, sh.key);
+      const same = L.canonicalize(payload2) === L.canonicalize(built.payload);
+      rec.step(`T8 GET /verify/share/:token + giai ma khop ban goc k=${k}`, open.status === 200 && same, open.ms, open.status, same ? "" : "ban giai ma khac ban goc");
+    }
     const cv = await L.clientVerify(payload2);
-    const srv = await call("POST", `/verify/share/${sh.token}`, { vp: payload2.vp }, null);
-    const agree = (cv.report.overallValid === true) === (srv.d?.overallValid === true);
+    // May chu chi nhan VP 1..20 VC => chi so sanh khi co lien ket va nVc <= 20.
+    const compareSrv = !!sh.token && nVc <= 20;
+    const srv = compareSrv ? await call("POST", `/verify/share/${sh.token}`, { vp: payload2.vp }, null) : null;
+    const agree = compareSrv ? (cv.report.overallValid === true) === (srv.d?.overallValid === true) : null;
     const groups = L.groupStates(cv.report);
-    rec.step(`T8 verifyPayload k=${k}: ba nhom xanh (${cv.views} view)`, cv.report.overallValid === true, cv.ms, null,
-      `net ${L.rms(cv.netMs)} ms (tru ${L.rms(cv.waitMs)} ms nghi giua view); ${L.failedChecks(cv.report).join(" | ")}`, { k, views: cv.views, groups });
-    rec.step(`T8 POST /verify/share/:token (may chu) k=${k}: cung ket luan voi trinh duyet`, srv.status === 200 && agree, srv.ms, srv.status, `server=${srv.d?.overallValid} client=${cv.report.overallValid}`, { k });
+    // verify.ts moi doc CA DAI BIT: phai co get_status_list (3 lan/don vi cap) va KHONG co get_status. Neu khong, so do nay sai.
+    const vn = cv.viewsByName ?? {};
+    const viewsOk = (vn.get_status ?? 0) === 0 && vn.get_status_list === 3;
+    rec.step(`T8 verifyPayload k=${k}: ba nhom xanh (${cv.views} view; get_status_list=${vn.get_status_list ?? 0}, get_status=${vn.get_status ?? 0})`, cv.report.overallValid === true && viewsOk, cv.ms, null,
+      `net ${L.rms(cv.netMs)} ms (tru ${L.rms(cv.waitMs)} ms nghi giua view); ${viewsOk ? "" : "VIEW SAI: " + JSON.stringify(vn) + "; "}${L.failedChecks(cv.report).join(" | ")}`, { k, nVc, views: cv.views, viewsByName: vn, groups });
+    if (compareSrv) rec.step(`T8 POST /verify/share/:token (may chu) k=${k}: cung ket luan voi trinh duyet`, srv.status === 200 && agree, srv.ms, srv.status, `server=${srv.d?.overallValid} client=${cv.report.overallValid}`, { k });
+    else console.log(`  (k=${k}: khong so sanh voi may chu: ${sh.token ? `${nVc} VC > 20` : "khong co lien ket"})`);
     rec.data.verify.push({
-      k, ms: L.rms(cv.ms), netMs: L.rms(cv.netMs), waitMs: L.rms(cv.waitMs), views: cv.views, viewP50: cv.viewP50 == null ? null : L.rms(cv.viewP50),
-      overallValid: cv.report.overallValid, groups, serverMs: L.rms(srv.ms), serverOverall: srv.d?.overallValid ?? null, agree, file: `raw/round-${ROUND}.json`,
+      k, nVc, ms: L.rms(cv.ms), netMs: L.rms(cv.netMs), waitMs: L.rms(cv.waitMs), views: cv.views, viewsByName: cv.viewsByName, viewP50: cv.viewP50 == null ? null : L.rms(cv.viewP50),
+      overallValid: cv.report.overallValid, groups, viaShare: !!sh.token, serverMs: srv ? L.rms(srv.ms) : null, serverOverall: srv ? srv.d?.overallValid ?? null : null, agree, file: `raw/round-${ROUND}.json`,
     });
-    if (k === 1) {
+    if (k === 1 && sh.token) {
       const rc = await call("POST", `/verify/share/${sh.token}/record`, { vp: payload2.vp }, verifier.token);
       rec.step("T8 POST /verify/share/:token/record (verifier dang nhap)", rc.status === 200, rc.ms, rc.status, L.errText(rc));
     }
@@ -238,7 +270,7 @@ await run("T10 tao lien ket chia se TTL 60 s", async () => {
 
 // ---------------------------------------------------------------- T9: tam ngung -> kich hoat lai -> thu hoi; thu hoi theo n
 await run("T9 suspend -> reinstate(admin) -> revoke, revoke(n)", async () => {
-  ensure(S.lots[1] && S.payloads[1], "lo k=1 + payload");
+  ensure(S.lots[1] && S.payloads[1], "lo k=1 + payload"); // K_LIST luon co 1
   ensure(S.adminOk, "admin");
   const L1 = S.lots[1];
   const idx1 = L1.indices[0], vc1 = L1.docs[0].id;
@@ -284,6 +316,20 @@ await run("T9 suspend -> reinstate(admin) -> revoke, revoke(n)", async () => {
       rec.step("T9 POST /admin/credentials/batch (revoke 64 VC)", bp.status === 200, bp.ms, bp.status, bp.status === 200 ? `changed=${bp.d?.changed?.length} stale=${bp.d?.stale?.length}` : L.errText(bp), { k: 64 });
       const w = await L.waitBit(call, issuer.address, "revocation", lot.indices[0], true, since);
       rec.step("T9 revoke(64): /status thay bit", w.seen, w.ms, null, `${w.polls} lan hoi`);
+    }
+  }
+  // Tuy chon: admin thu hoi CA lo lon nhat (k=256: do gas giao dich thu hoi 256 chi so + POST batch 256 vcId).
+  if (process.env.REVOKE_BIG === "1" && S.lots[256]) {
+    const lot = S.lots[256];
+    const reason = "do thu: admin thu hoi 256";
+    const tx = await L.submit(admin, `${MOD.sl}::revoke`, [issuer.address, lot.indices.map(String), L.utf8Hex(reason)], { maxGas: 600_000 });
+    rec.tx("status_list::revoke(256) admin", tx, { k: 256, overFrontendCap: tx.gas > 200_000 });
+    if (tx.ok) {
+      const since = L.now();
+      const bp = await call("POST", "/admin/credentials/batch", { action: "revoke", vcIds: lot.docs.map((d) => d.id), reason, txHash: tx.hash }, admin.token);
+      rec.step("T9 POST /admin/credentials/batch (revoke 256 VC)", bp.status === 200, bp.ms, bp.status, bp.status === 200 ? `changed=${bp.d?.changed?.length} stale=${bp.d?.stale?.length}` : L.errText(bp), { k: 256 });
+      const w = await L.waitBit(call, issuer.address, "revocation", lot.indices[0], true, since);
+      rec.step("T9 revoke(256): /status thay bit", w.seen, w.ms, null, `${w.polls} lan hoi`);
     }
   }
 });

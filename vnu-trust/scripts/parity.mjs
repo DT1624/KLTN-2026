@@ -164,7 +164,7 @@ const crossA = await call(GO, "GET", "/holder/shares", null, holder.tokenTS);
 const crossB = await call(TS, "GET", "/holder/shares", null, holder.tokenGO);
 const crossOK = crossA.status === 200 && crossB.status === 200;
 rows.push({ name: "Token cấp bởi backend này dùng được ở backend kia", ok: crossOK });
-console.log(`  ${crossOK ? "KHỚP" : "LỆCH"}  Token cấp bởi backend này dùng được ở backend kia  → TS→GO ${crossA.status}, GO→TS ${crossB.status}`);
+console.log(`  ${crossOK ? "KHỚP" : "LỆCH"}  Token cấp bởi backend này dùng được ở backend kia  → TS→GO ${crossA.status}, GO→TS ${crossB.status}${crossA.status === 401 && crossB.status === 401 ? " (JWT_SECRET hai backend khác nhau?)" : ""}`);
 
 // GĐ4 (D3): ba tuyến holder đọc theo tài khoản đã bỏ ở CẢ HAI backend => cùng 404 "Không có tuyến".
 for (const p of ["/holder/credentials", "/holder/credentials/urn:uuid:x", "/holder/credentials/urn:uuid:x/envelope"]) {
