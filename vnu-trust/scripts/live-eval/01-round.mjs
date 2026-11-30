@@ -42,9 +42,9 @@ await run("T0 rao an toan + vi + cap gas", async () => {
   const [bb, ab] = [await L.balance(bank.address), await L.balance(admin.address)];
   rec.data.refs.bankBefore = String(bb);
   rec.data.refs.adminBefore = String(ab);
-  ensure(bb >= MOVE(1.6), `bank chi con ${fmt(bb)} (can >= 1,6 MOVE cho mot luot)`);
+  ensure(bb >= MOVE(1.2), `bank chi con ${fmt(bb)} (can >= 1,2 MOVE cho mot luot)`); // issuer 0,8 du tran gas anchor 600000*100
   ensure(ab >= MOVE(0.05), `admin chi con ${fmt(ab)}: chay 00-prepare.mjs --fund`);
-  for (const [role, w, amt] of [["issuer", issuer, MOVE(1.0)], ["h1", h1, MOVE(0.1)], ["h2", h2, MOVE(0.1)], ["h3", h3, MOVE(0.1)], ["verifier", verifier, MOVE(0.05)]]) {
+  for (const [role, w, amt] of [["issuer", issuer, MOVE(0.8)], ["h1", h1, MOVE(0.1)], ["h2", h2, MOVE(0.1)], ["h3", h3, MOVE(0.1)], ["verifier", verifier, MOVE(0.05)]]) {
     const t = await L.fundFrom(bank, w, amt);
     rec.tx(`bank_transfer(${role})`, t);
   }

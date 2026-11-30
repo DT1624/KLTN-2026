@@ -78,3 +78,14 @@ Kết quả thô: `raw/round-<n>.json`, `raw/api-<n>.json`, `raw/prepare-*.json`
   bị fullnode công khai giới hạn tần suất; `netMs` đã trừ khoảng nghỉ đó.
 - Giả định chưa kiểm khi viết (không chạy được lệnh): định dạng `/mint` của faucet, mã lỗi chính xác của liên kết hết hạn
   (mong đợi 410), TTL tối thiểu 60 s của `ttlSeconds`, và giới hạn kích thước thân yêu cầu của Render với lô 256.
+
+## Kết quả chạy (30/11/2026)
+
+- Lượt 1 (09:08–09:12 UTC, commit cccbb09): 97/103 bước. 6 bước hỏng: 4 bước `/did/resolve` (gateway công cộng
+  trả 429 cho IP Render, đã sửa ở commit 1fa3779: chế độ pinata lưu kèm bản sao vào `ipfs_objects`) và 2 bước T10
+  (lỗi script, mở liên kết sớm 1 s trước hạn, đã sửa). Số đo giao dịch của lượt 1 vẫn hợp lệ.
+- Lượt 2–6 (09:29–09:55 UTC, commit 1fa3779): mỗi lượt 103/103 bước, 21 giao dịch, 0 lần 429.
+- `summary.json` gộp cả 6 lượt cho giao dịch (n = 6, `register_did` n = 24); bước API và xác minh chỉ tính mẫu đạt.
+- `anchor_batch(1)` tốn gas hơn `anchor_batch(4)` vì là lần neo đầu tiên của một issuer mới (khởi tạo tài nguyên
+  danh sách trạng thái); các lần sau không tốn phần này.
+- Phí thật toàn đợt ≈ 6 × 0,053 MOVE (giá gas 100 octa).
