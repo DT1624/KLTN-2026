@@ -1,0 +1,178 @@
+# CI cho VNU-Trust. Nguồn sự thật của các bước kiểm là vnu-trust/scripts/test.sh;
+# tệp này chỉ dựng môi trường rồi gọi nó, để CI và máy nhà chạy cùng một bộ.
+#
+#   static       Move (aptos CLI), ABI, Go (gofmt/vet/test + govulncheck), typecheck, các bộ kiểm frontend,
+#                deploy-check (CLI giả) — `test.sh --quick`, không cần CSDL.
+#   integration  Postgres (docker compose) + hai backend thật — `test.sh --integration`.
+#                Push/PR: bỏ bộ "Chế độ nghiêm ngặt" (gọi fullnode testnet thật, dễ dính hạn mức).
+#                Lịch hằng tuần / chạy tay: chạy đủ, kể cả chuỗi thật.
+#
+# Không có ở đây (chạy tay): đột biến hợp đồng/dịch vụ, chain-probe/view-probe, bộ đo eval, publish hợp đồng.
+# Không bao giờ đưa khoá gốc/khoá publish vào GitHub secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["KLTN_TranAnhDuong_22028334/**", "**/*.md"]
+  pull_request:
+    paths-ignore: ["KLTN_TranAnhDuong_22028334/**", "**/*.md"]
+  schedule:
+    - cron: "0 19 * * 0" # 02:00 thứ Hai giờ Việt Nam
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  APTOS_CLI_VERSION: "7.11.1"
+  NODE_VERSION: "24"
+  GOFLAGS: -mod=mod
+  GOTOOLCHAIN: auto # go.mod ghi toolchain go1.26.11 (bản vá D-01); để Go tự tải đúng bản
+  FORCE_COLOR: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: vnu-trust
+
+jobs:
+  static:
+    name: Kiểm tĩnh (Move, Go, frontend)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: vnu-trust/backend-go/go.mod
+          cache-dependency-path: vnu-trust/backend-go/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            vnu-trust/backend/package-lock.json
+            vnu-trust/frontend/package-lock.json
+
+      # Thư viện Move (framework Movement, ~550 MB) tải về ~/.move ở lần đầu.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.move
+          key: move-deps-${{ hashFiles('vnu-trust/contracts-v2/Move.toml') }}
+
+      - name: Cài aptos CLI ${{ env.APTOS_CLI_VERSION }}
+        run: |
+          set -euo pipefail
+          zip="aptos-cli-${APTOS_CLI_VERSION}-Ubuntu-24.04-x86_64.zip"
+          curl -fsSL -o "$RUNNER_TEMP/$zip" \
+            "https://github.com/aptos-labs/aptos-core/releases/download/aptos-cli-v${APTOS_CLI_VERSION}/$zip"
+          mkdir -p "$HOME/.local/bin"
+          unzip -o -q "$RUNNER_TEMP/$zip" -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/aptos"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/aptos" --version
+
+      - name: Cài gói npm (backend + frontend)
+        run: |
+          set -euo pipefail
+          (cd backend && npm ci --no-audit --no-fund)
+          (cd frontend && npm ci --no-audit --no-fund)
+
+      # Movement CLI từ chối ký tự ngoài ASCII kể cả trong chú thích (aptos 7.x thì nhận) — bài học 19.
+      - name: Move chỉ chứa ASCII
+        working-directory: vnu-trust/contracts-v2
+        run: |
+          if grep -rnP '[^\x00-\x7F]' sources tests; then
+            echo "::error::Có ký tự ngoài ASCII trong mã Move (Movement CLI sẽ từ chối)"; exit 1
+          fi
+
+      # chain.env là nguồn duy nhất của địa chỉ; render.yaml và các .env.example phải khớp.
+      - name: Địa chỉ hợp đồng nhất quán
+        run: |
+          set -euo pipefail
+          want=$(grep -E '^CONTRACT_ADDRESS=' chain.env | cut -d= -f2)
+          bad=0
+          check() { [ "$2" = "$want" ] || { echo "::error file=vnu-trust/$1::CONTRACT_ADDRESS=$2, chain.env=$want"; bad=1; }; }
+          check deploy/render.yaml "$(grep -A1 'key: CONTRACT_ADDRESS' deploy/render.yaml | grep -oE '0x[0-9a-f]{64}')"
+          check backend/.env.example    "$(grep -E '^CONTRACT_ADDRESS=' backend/.env.example | cut -d= -f2)"
+          check backend-go/.env.example "$(grep -E '^CONTRACT_ADDRESS=' backend-go/.env.example | cut -d= -f2)"
+          check frontend/.env.example   "$(grep -E '^VITE_CONTRACT_ADDRESS=' frontend/.env.example | cut -d= -f2)"
+          [ $bad = 0 ] && echo "khớp: $want"
+          exit $bad
+
+      - name: test.sh --quick
+        run: ./scripts/test.sh --quick
+
+      - name: govulncheck
+        working-directory: vnu-trust/backend-go
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+
+      - name: Lưu log khi đỏ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-logs
+          path: vnu-trust/.run/test-logs/
+          retention-days: 7
+
+  integration:
+    name: Tích hợp (Postgres + hai backend)
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Chuỗi thật chỉ khi chạy theo lịch hoặc chạy tay.
+      SKIP_LIVE_CHAIN: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: vnu-trust/backend-go/go.mod
+          cache-dependency-path: vnu-trust/backend-go/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            vnu-trust/backend/package-lock.json
+            vnu-trust/frontend/package-lock.json
+
+      - name: Cài gói npm (backend + frontend)
+        run: |
+          set -euo pipefail
+          (cd backend && npm ci --no-audit --no-fund)
+          (cd frontend && npm ci --no-audit --no-fund)
+
+      # .env chỉ sống trong runner: mật khẩu CSDL = mặc định của docker-compose.yml (không có vnu-trust/.env),
+      # JWT_SECRET sinh ngẫu nhiên mỗi lượt. Địa chỉ chuỗi lấy từ chain.env.
+      - name: Tạo .env cho môi trường kiểm thử
+        run: |
+          set -euo pipefail
+          for d in backend backend-go; do
+            cp "$d/.env.example" "$d/.env"
+            sed -i -E "s|^DB_PASSWORD=.*|DB_PASSWORD=vnu_trust|; s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" "$d/.env"
+          done
+          cp frontend/.env.example frontend/.env
+          ./scripts/sync-chain-env.sh
+
+      - name: test.sh --integration (SKIP_LIVE_CHAIN=${{ env.SKIP_LIVE_CHAIN }})
+        run: ./scripts/test.sh --integration
+
+      - name: Lưu log khi đỏ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-logs
+          path: |
+            vnu-trust/.run/test-logs/
+            vnu-trust/.run/*.log
+          retention-days: 7

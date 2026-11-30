@@ -1,0 +1,16 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+stateDiagram-v2
+    %% RoleRecord cua ISSUER: ROLE_ACTIVE(1), ROLE_SUSPENDED(3), ROLE_REVOKED(2).
+    [*] --> ACTIVE : approve_issuer<br/>root (moi mask) / admin<br/>(tru bit 32) / issuer uy<br/>quyen (mask con)<br/>version = 1 - issuer_count<br/>+ 1
+    ACTIVE --> SUSPENDED : suspend_issuer<br/>admin, HOAC issuer cha cua<br/>sub-issuer nay
+    SUSPENDED --> ACTIVE : reactivate_issuer<br/>CHI admin
+    ACTIVE --> REVOKED : revoke_issuer (admin /<br/>issuer cha)<br/>authority.admin_revoke_did<br/>(keo theo)
+    SUSPENDED --> REVOKED : revoke_issuer (admin /<br/>issuer cha)
+    REVOKED --> ACTIVE : approve_issuer lan nua =<br/>BAN GHI MOI (version + 1)<br/>issuer uy quyen KHONG lam<br/>duoc viec nay<br/>(E_NOT_AUTHORIZED 1011)
+
+    state "HET HAN (tinh khi doc)" as HETHAN
+    ACTIVE --> HETHAN : expires_at != 0 va now ≥<br/>expires_at<br/>khong co giao dich nao
+    HETHAN --> ACTIVE : khong co duong nao - phai<br/>approve_issuer lai
+
+    note right of HETHAN : own_issuer_error tra<br/>E_ISSUER_CAP_EXPIRED (1012) - khong<br/>neo lo moi duoc<br/>(assert_is_active_issuer). NHUNG<br/>assert_can_manage_own_vcs KHONG xet<br/>han, nen issuer het han VAN thu hoi /<br/>tam ngung chi so cua minh trong<br/>status_list (quyet dinh 12 - thu hoi<br/>luon de hon cap).
+    note left of SUSPENDED : M-06 - bi tam ngung thi KHONG tu thu<br/>hoi / tam ngung chi so duoc nua<br/>(assert_can_manage_own_vcs doi ban ghi<br/>= ACTIVE). Ke giu khoa bi lo khong pha<br/>duoc van bang that, admin lam thay.<br/>Sub-issuer - cha SUSPENDED / REVOKED /<br/>het han thi moi sub mat quyen cap (bat<br/>bien 3, E_DELEGATOR_NOT_ACTIVE 1019).

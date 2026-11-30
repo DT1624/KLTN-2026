@@ -1,0 +1,48 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% status_list::reinstate - public entry
+    %% Tham so: caller: &signer, issuer: address, indices: vector<u64>, reason: vector<u8>
+    %% acquires: StatusRegistry
+
+    CALLER(["Nguoi dung ky giao dich (caller:<br/>signer)"]):::io
+    S0["change(address_of(caller), issuer,<br/>indices, reason, ACTION_REINSTATE)<br/>[status_list.move:120-126]"]
+    CALLER --> S0
+    S1{"assert_batch: 1..256 chi so,<br/>tang nghiem ngat"}
+    S0 --> S1
+    S2{"assert_reason: len(reason) ≤ 64"}
+    S1 -->|"dat"| S2
+    S3{"issuer co danh sach"}
+    S2 -->|"dat"| S3
+    S4{"quyen (assert_can_change): CHI<br/>root hoac admin ACTIVE"}
+    S3 -->|"dat"| S4
+    S5["voi tung chi so: can_apply → doi bit<br/>va dua vao changed, khong thi dua vao<br/>skipped (KHONG abort) [:297-315]"]
+    S4 -->|"dat"| S5
+    S6[("version += 1, updated_at = now<br/>[:317-318]")]
+    S5 --> S6
+    S7(["EVENT: StatusChangedEvent(issuer,<br/>action, changed, skipped, reason, by =<br/>caller, at) [:319]"])
+    S6 --> S7
+    DONE(["thanh cong"]):::io
+    S7 --> DONE
+
+    X1["ABORT E_INVALID_BATCH (3011) [:286]"]:::abort
+    S1 -->|"khong dat"| X1
+    X2["ABORT E_REASON_TOO_LONG (3024) [:287]"]:::abort
+    S2 -->|"khong dat"| X2
+    X3["ABORT E_LIST_NOT_FOUND (3022) [:289]"]:::abort
+    S3 -->|"khong dat"| X3
+    X4["ABORT E_DID_NOT_ACTIVE (2003) /<br/>E_ADMIN_NOT_ACTIVE (1010) [:290,<br/>:325-328]"]:::abort
+    S4 -->|"khong dat"| X4
+
+    %% Su kien phat ra: StatusChangedEvent
+    %% Ghi: IssuerList.revoked / suspended (bit); IssuerList.*_count; IssuerList.version; IssuerList.updated_at
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

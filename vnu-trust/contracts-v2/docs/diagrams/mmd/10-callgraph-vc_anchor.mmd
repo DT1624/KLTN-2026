@@ -1,0 +1,72 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart LR
+    %% vc_anchor :: Neo lo, cap lai, thu hoi lo va view
+    %% Chi ve loi goi TRONG GOI. Loi goi framework (smart_table, event,
+    %% timestamp, signer, vector, option, bcs) xem bang tra cuu trong README.md.
+
+    subgraph neo_lo_entry["public entry"]
+        direction TB
+        vc_anchor__admin_revoke_root["admin_revoke_root"]:::entry
+        vc_anchor__anchor_batch["anchor_batch"]:::entry
+        vc_anchor__reissue["reissue"]:::entry
+    end
+
+    subgraph neo_lo_view["public + view"]
+        direction TB
+        vc_anchor__get_root["get_root"]:::view
+        vc_anchor__is_index_used["is_index_used"]:::view
+        vc_anchor__root_count["root_count"]:::view
+    end
+
+    subgraph neo_lo_private["private / noi bo"]
+        direction TB
+        vc_anchor__init_module["init_module"]:::priv
+    end
+
+    subgraph neo_lo_ext["Goi sang module khac"]
+        direction TB
+        authority__assert_is_active_admin["authority::assert_is_active_admin"]:::ext
+        authority__assert_is_active_issuer["authority::assert_is_active_issuer"]:::ext
+        authority__is_current_parent["authority::is_current_parent"]:::ext
+        constants__is_single_vc_type["constants::is_single_vc_type"]:::ext
+        status_list__assert_batch["status_list::assert_batch"]:::ext
+        status_list__assert_reason["status_list::assert_reason"]:::ext
+        status_list__is_used["status_list::is_used"]:::ext
+        status_list__mark_used["status_list::mark_used"]:::ext
+        status_list__revoke_for_reissue["status_list::revoke_for_reissue"]:::ext
+    end
+
+    vc_anchor__admin_revoke_root --> authority__assert_is_active_admin
+    vc_anchor__admin_revoke_root --> status_list__assert_reason
+    vc_anchor__anchor_batch --> authority__assert_is_active_issuer
+    vc_anchor__anchor_batch --> constants__is_single_vc_type
+    vc_anchor__anchor_batch --> status_list__assert_batch
+    vc_anchor__anchor_batch --> status_list__mark_used
+    vc_anchor__is_index_used --> status_list__is_used
+    vc_anchor__reissue --> authority__assert_is_active_issuer
+    vc_anchor__reissue --> authority__is_current_parent
+    vc_anchor__reissue --> constants__is_single_vc_type
+    vc_anchor__reissue --> status_list__mark_used
+    vc_anchor__reissue --> status_list__revoke_for_reissue
+
+    subgraph LG["Chu thich mau"]
+        direction LR
+        L1["public entry"]:::entry
+        L2["public + view"]:::view
+        L3["public"]:::pub
+        L4["public(friend)"]:::frnd
+        L5["private"]:::priv
+        L6["inline"]:::inl
+        L7["module khac trong goi"]:::ext
+    end
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

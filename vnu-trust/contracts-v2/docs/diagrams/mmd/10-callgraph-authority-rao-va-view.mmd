@@ -1,0 +1,94 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart LR
+    %% authority :: Rao quyen cho vc_anchor / status_list va cac view
+    %% Chi ve loi goi TRONG GOI. Loi goi framework (smart_table, event,
+    %% timestamp, signer, vector, option, bcs) xem bang tra cuu trong README.md.
+
+    subgraph rao_va_view_view["public + view"]
+        direction TB
+        authority__can_delegate["can_delegate"]:::view
+        authority__get_admins["get_admins"]:::view
+        authority__get_delegator["get_delegator"]:::view
+        authority__get_info["get_info"]:::view
+        authority__get_issuers["get_issuers"]:::view
+        authority__get_role["get_role"]:::view
+        authority__get_roles_paginated["get_roles_paginated"]:::view
+        authority__is_active_admin["is_active_admin"]:::view
+        authority__is_active_issuer["is_active_issuer"]:::view
+        authority__stats["stats"]:::view
+        authority__total_roles["total_roles"]:::view
+    end
+
+    subgraph rao_va_view_friend["public(friend)"]
+        direction TB
+        authority__assert_can_manage_own_vcs["assert_can_manage_own_vcs"]:::frnd
+        authority__assert_is_active_admin["assert_is_active_admin"]:::frnd
+        authority__assert_is_active_issuer["assert_is_active_issuer"]:::frnd
+    end
+
+    subgraph rao_va_view_private["private / noi bo"]
+        direction TB
+        authority__admin_error["admin_error"]:::priv
+        authority__current["current"]:::priv
+        authority__delegator_error["delegator_error"]:::priv
+        authority__is_live["is_live"]:::priv
+        authority__issuer_error["issuer_error"]:::priv
+        authority__own_issuer_error["own_issuer_error"]:::priv
+        authority__parent_error["parent_error"]:::priv
+        authority__parent_role_of["parent_role_of"]:::priv
+    end
+
+    subgraph rao_va_view_ext["Goi sang module khac"]
+        direction TB
+        constants__VC_TYPE_DELEGATION["constants::VC_TYPE_DELEGATION"]:::ext
+        did_registry__assert_owner_active["did_registry::assert_owner_active"]:::ext
+        did_registry__has_active_did["did_registry::has_active_did"]:::ext
+    end
+
+    authority__admin_error --> authority__current
+    authority__admin_error --> did_registry__has_active_did
+    authority__assert_can_manage_own_vcs --> authority__current
+    authority__assert_can_manage_own_vcs --> did_registry__assert_owner_active
+    authority__assert_is_active_admin --> authority__admin_error
+    authority__assert_is_active_issuer --> authority__current
+    authority__assert_is_active_issuer --> authority__issuer_error
+    authority__can_delegate --> authority__admin_error
+    authority__can_delegate --> authority__delegator_error
+    authority__delegator_error --> authority__current
+    authority__delegator_error --> authority__issuer_error
+    authority__delegator_error --> constants__VC_TYPE_DELEGATION
+    authority__get_delegator --> authority__parent_role_of
+    authority__get_info --> authority__get_role
+    authority__get_role --> authority__current
+    authority__get_role --> authority__is_live
+    authority__is_active_admin --> authority__admin_error
+    authority__is_active_issuer --> authority__issuer_error
+    authority__is_live --> authority__current
+    authority__issuer_error --> authority__own_issuer_error
+    authority__issuer_error --> authority__parent_error
+    authority__issuer_error --> authority__parent_role_of
+    authority__own_issuer_error --> authority__current
+    authority__own_issuer_error --> did_registry__has_active_did
+    authority__parent_error --> authority__own_issuer_error
+
+    subgraph LG["Chu thich mau"]
+        direction LR
+        L1["public entry"]:::entry
+        L2["public + view"]:::view
+        L3["public"]:::pub
+        L4["public(friend)"]:::frnd
+        L5["private"]:::priv
+        L6["inline"]:::inl
+        L7["module khac trong goi"]:::ext
+    end
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

@@ -1,0 +1,9 @@
+{
+  "name": "vnu-trust-e2e-ui",
+  "private": true,
+  "type": "module",
+  "description": "Bo test trinh duyet cach ly (fullnode gia co trang thai). Chay bang ./run.sh",
+  "dependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}

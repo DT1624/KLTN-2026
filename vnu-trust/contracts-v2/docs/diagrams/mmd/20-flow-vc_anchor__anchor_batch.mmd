@@ -1,0 +1,60 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% vc_anchor::anchor_batch - public entry
+    %% Tham so: issuer: &signer, root: vector<u8>, vc_type: u64, indices: vector<u64>
+    %% acquires: AnchorRegistry
+
+    CALLER(["Nguoi dung ky giao dich (issuer:<br/>signer)"]):::io
+    S0["issuer_addr =<br/>signer::address_of(issuer)<br/>(vc_anchor.move:103)"]
+    CALLER --> S0
+    S1{"len(root) == 32"}
+    S0 --> S1
+    S2{"constants::is_single_vc_type(vc_<br/>type)"}
+    S1 -->|"dat"| S2
+    S3{"status_list::assert_<br/>batch(indices): 1..256 chi so,<br/>tang nghiem ngat"}
+    S2 -->|"dat"| S3
+    S4{"roots chua chua 'root'"}
+    S3 -->|"dat"| S4
+    S5[["authority::assert_is_active_<br/>issuer(issuer, vc_type) [:111]"]]
+    S4 -->|"dat"| S5
+    S6{"DID ACTIVE, ban ghi ACTIVE, chua<br/>het han, cha con hop le, vc_type<br/>trong mask"}
+    S5 --> S6
+    S7[["status_list::mark_used(issuer,<br/>indices) [:112]"]]
+    S6 -->|"dat"| S7
+    S8{"moi chi so ‹ 131072 va chua cap"}
+    S7 --> S8
+    S9[("roots[root] = RootRecord(issuer,<br/>vc_type, count = len(indices),<br/>anchored_at = now, revoked = false)<br/>[:116]")]
+    S8 -->|"dat"| S9
+    S10[("root_count += 1 [:126]")]
+    S9 --> S10
+    S11(["EVENT: VCBatchAnchoredEvent(root,<br/>issuer, vc_type, count, indices, at)<br/>[:128]"])
+    S10 --> S11
+    DONE(["thanh cong"]):::io
+    S11 --> DONE
+
+    X1["ABORT E_HASH_WRONG_LENGTH (4001)<br/>[:104]"]:::abort
+    S1 -->|"khong dat"| X1
+    X2["ABORT E_INVALID_VC_TYPE (1020) [:105]"]:::abort
+    S2 -->|"khong dat"| X2
+    X3["ABORT E_INVALID_BATCH (3011) [:106]"]:::abort
+    S3 -->|"khong dat"| X3
+    X4["ABORT E_ROOT_EXISTS (3017) [:109]"]:::abort
+    S4 -->|"khong dat"| X4
+    X5["ABORT 2003 / 1005 / 1006 / 1012 / 1019<br/>/ 1013"]:::abort
+    S6 -->|"khong dat"| X5
+    X6["ABORT E_INDEX_OUT_OF_RANGE (3020) /<br/>E_INDEX_USED (3021)"]:::abort
+    S8 -->|"khong dat"| X6
+
+    %% Su kien phat ra: VCBatchAnchoredEvent
+    %% Ghi: AnchorRegistry.roots[root]; AnchorRegistry.root_count; StatusRegistry.lists[issuer].used; IssuerList.used_count; IssuerList.version; IssuerList.updated_at
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

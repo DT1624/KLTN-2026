@@ -31,7 +31,8 @@ export interface SharePayload {
 
 export interface ChainViews {
   getRoot(root: string): Promise<{ exists: boolean; issuer: string; vcType: number; revoked: boolean } | null>;
-  getStatus(issuer: string, index: number): Promise<{ used: boolean; revoked: boolean; suspended: boolean } | null>;
+  /** Cả dải bit trạng thái (16384 byte) của đơn vị cấp; purpose 0 thu hồi, 1 tạm ngưng, 2 đã dùng. */
+  getStatusList(issuer: string, purpose: 0 | 1 | 2): Promise<Uint8Array | null>;
   hasActiveDid(address: string): Promise<boolean | null>;
   isActiveIssuer(address: string): Promise<boolean | null>;
 }
@@ -71,6 +72,32 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object
 const triState = (v: boolean | null, ok: string, bad: string, unknown: string): { passed: boolean | null; detail: string } =>
   v === null ? { passed: null, detail: unknown } : v ? { passed: true, detail: ok } : { passed: false, detail: bad };
 
+/**
+ * Đọc trạng thái (đã dùng / thu hồi / tạm ngưng) của một chỉ số bằng CẢ dải bit của đơn vị cấp
+ * (không đọc theo chỉ số, nên fullnode không biết chỉ số nào đang được kiểm). Mỗi (đơn vị cấp, purpose)
+ * chỉ một lời gọi trong đời reader. Bất kỳ dải nào không đọc được, hoặc chỉ số ngoài [0,131071] ⇒ null.
+ */
+export function statusReader(
+  views: ChainViews,
+): (issuer: string, index: number) => Promise<{ used: boolean; revoked: boolean; suspended: boolean } | null> {
+  const MAX_INDEX = 131071;
+  const listCache = new Map<string, Promise<Uint8Array | null>>();
+  const getList = (a: string, purpose: 0 | 1 | 2) => {
+    const k = `${a.toLowerCase()}|${purpose}`;
+    let v = listCache.get(k);
+    if (!v) listCache.set(k, (v = views.getStatusList(a, purpose).catch(() => null)));
+    return v;
+  };
+  const bitAt = (b: Uint8Array, i: number): boolean => (b[i >> 3]! & (0x80 >> (i & 7))) !== 0;
+  return async (issuer, index) => {
+    const [lRev, lSus, lUsed] = await Promise.all([getList(issuer, 0), getList(issuer, 1), getList(issuer, 2)]);
+    const idxValid = Number.isInteger(index) && index >= 0 && index <= MAX_INDEX;
+    return lRev && lSus && lUsed && idxValid && lRev.length > index >> 3 && lSus.length > index >> 3 && lUsed.length > index >> 3
+      ? { used: bitAt(lUsed, index), revoked: bitAt(lRev, index), suspended: bitAt(lSus, index) }
+      : null;
+  };
+}
+
 export async function verifyPayload(p: SharePayload, views: ChainViews, now: number = Date.now()): Promise<ClientReport> {
   const checks: ClientCheck[] = [];
   const add = (
@@ -103,6 +130,9 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     if (!v) issuerCache.set(a, (v = safe(() => views.isActiveIssuer(a))));
     return v;
   };
+
+  // Một reader cho cả lượt xác minh: đệm dải bit theo (đơn vị cấp, purpose).
+  const readStatus = statusReader(views);
 
   const vp = isObj(p?.vp) ? p.vp : {};
   const holderDid = typeof vp.holder === "string" ? vp.holder : "";
@@ -235,7 +265,8 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
         !root.exists ? "Gốc Merkle không có trên chuỗi." : root.revoked ? "Gốc Merkle đã bị thu hồi: cả lô văn bằng mất hiệu lực." : "Gốc Merkle chưa bị thu hồi.", ex);
     }
 
-    const st = await safe(() => views.getStatus(issuerAddr, Number(e.statusIndex)));
+    const sIdx = Number(e.statusIndex);
+    const st = await readStatus(issuerAddr, sIdx);
     if (st === null) {
       const d = "Không đọc được chuỗi để kiểm trạng thái văn bằng.";
       add("validity", "Chỉ số trạng thái đã được cấp", null, d, ex);
@@ -285,11 +316,14 @@ const toU = (x: unknown): number => Number(x);
 
 /** Bọc `view()` của chain.ts. Không cấu hình chuỗi hoặc lỗi mạng ⇒ null, không ném. */
 export function chainViews(): ChainViews {
-  const call = async (pick: "getRoot" | "getStatus" | "hasActiveDid" | "isActiveIssuer", args: unknown[]): Promise<unknown[] | null> => {
+  const call = async (pick: "getRoot" | "getStatusList" | "hasActiveDid" | "isActiveIssuer", args: unknown[]): Promise<unknown[] | null> => {
     try {
       const c = await import("./chain");
       if (!c.chainConfigured()) return null;
-      const r = await c.view<unknown[]>(c.VIEW[pick], args);
+      // Dùng VIEW.getStatusList nếu chain.ts đã khai; chưa thì dựng tên từ VIEW.getStatus (cùng module status_list).
+      const V = c.VIEW as Record<string, string>;
+      const fn = pick === "getStatusList" ? (V.getStatusList ?? V.getStatus!.replace(/::get_status$/, "::get_status_list")) : V[pick]!;
+      const r = await c.view<unknown[]>(fn, args);
       return Array.isArray(r) ? r : null;
     } catch {
       return null;
@@ -308,10 +342,15 @@ export function chainViews(): ChainViews {
       if (!r || r.length < 6) return null;
       return { exists: r[0] === true, issuer: String(r[1]), vcType: toU(r[2]), revoked: r[5] === true };
     },
-    async getStatus(issuer, index) {
-      const r = await call("getStatus", [issuer, String(index)]);
-      if (!r || r.length < 3) return null;
-      return { used: r[0] === true, revoked: r[1] === true, suspended: r[2] === true };
+    async getStatusList(issuer, purpose) {
+      // purpose là u8 của view: gửi dạng số (bài học #17).
+      const r = await call("getStatusList", [issuer, purpose]);
+      if (!r || typeof r[0] !== "string") return null;
+      const h = r[0].replace(/^0x/, "");
+      if (h.length !== 32768 || !/^[0-9a-fA-F]+$/.test(h)) return null;
+      const out = new Uint8Array(16384);
+      for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+      return out;
     },
     async hasActiveDid(address) {
       const r = await call("hasActiveDid", [address]);

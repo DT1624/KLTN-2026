@@ -1,0 +1,52 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% status_list::change - private
+    %% Tham so: caller: address, issuer: address, indices: vector<u64>, reason: vector<u8>, action: u8
+    %% acquires: StatusRegistry
+
+    CALLER(["Ham goi trong goi:<br/>status_list::reinstate,<br/>status_list::revoke,<br/>status_list::suspend"]):::io
+    S0[["assert_batch(indices) [:286]"]]
+    CALLER --> S0
+    S1{"1..256 chi so, tang nghiem ngat"}
+    S0 --> S1
+    S2[["assert_reason(reason) [:287]"]]
+    S1 -->|"dat"| S2
+    S3{"len(reason) ≤ 64"}
+    S2 --> S3
+    S4{"issuer co danh sach"}
+    S3 -->|"dat"| S4
+    S5[["assert_can_change(caller, issuer,<br/>action) [:290]"]]
+    S4 -->|"dat"| S5
+    S6{"dung quyen theo action"}
+    S5 --> S6
+    S7[("voi tung chi so: NEU can_apply(list,<br/>action, index) thi bat/tat bit va<br/>chinh bo dem (revoke bat revoked,<br/>suspend bat suspended, reinstate tat<br/>suspended) va them vao changed, NGUOC<br/>LAI them vao skipped (KHONG abort)<br/>[:299-313]")]
+    S6 -->|"dat"| S7
+    S8[("version += 1, updated_at = now<br/>[:317-318]")]
+    S7 --> S8
+    S9(["EVENT: StatusChangedEvent(issuer,<br/>action, changed, skipped, reason, by =<br/>caller, at) [:319]"])
+    S8 --> S9
+    DONE(["ket thuc ham (tra ve)"]):::io
+    S9 --> DONE
+
+    X1["ABORT E_INVALID_BATCH (3011)"]:::abort
+    S1 -->|"khong dat"| X1
+    X2["ABORT E_REASON_TOO_LONG (3024)"]:::abort
+    S3 -->|"khong dat"| X2
+    X3["ABORT E_LIST_NOT_FOUND (3022) [:289]"]:::abort
+    S4 -->|"khong dat"| X3
+    X4["ABORT xem assert_can_change: 2003 /<br/>1010 / 2006 / 1006 / 3025"]:::abort
+    S6 -->|"khong dat"| X4
+
+    %% Su kien phat ra: StatusChangedEvent
+    %% Ghi: IssuerList.revoked / suspended (bit); IssuerList.revoked_count; IssuerList.suspended_count; IssuerList.version; IssuerList.updated_at
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

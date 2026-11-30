@@ -12,7 +12,7 @@ Credentials, chạy trên Movement testnet. Sản phẩm của khoá luận tố
 | Biên (trình duyệt) | `frontend/` React (:5173) | Ví phi lưu ký, **két văn bằng** mã hoá, tự ký giao dịch, **bộ xác minh** chạy ngay trên máy bên xác minh |
 
 Hai backend cài đặt cùng một API trên cùng lược đồ `db/schema.sql`; khoá luận và bản triển khai dùng bản Go.
-`contracts/` là gói v1 cũ (mỗi văn bằng một bản ghi), chỉ giữ để tham chiếu.
+`archive/contracts-v1/` là gói v1 cũ (mỗi văn bằng một bản ghi), chỉ giữ để tham chiếu; gói đang dùng là `contracts-v2/`.
 
 ## Luồng chính
 

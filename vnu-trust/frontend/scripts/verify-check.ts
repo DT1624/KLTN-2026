@@ -38,13 +38,26 @@ interface World {
   bits: Map<string, Statebits>;
   activeDids: Set<string>;
   activeIssuers: Set<string>;
-  nullFor: Set<"getRoot" | "getStatus" | "hasActiveDid" | "isActiveIssuer">;
+  nullFor: Set<"getRoot" | "getStatus" | "hasActiveDid" | "isActiveIssuer">; // "getStatus" = getStatusList tra null (ten giu de kich ban khong doi)
 }
 const bitKey = (issuer: string, idx: number) => `${issuer}#${idx}`;
 function views(w: World): ChainViews {
   return {
     getRoot: async (r) => (w.nullFor.has("getRoot") ? null : w.roots.get(r) ?? { exists: false, issuer: "0x0", vcType: 0, revoked: false }),
-    getStatus: async (i, n) => (w.nullFor.has("getStatus") ? null : w.bits.get(bitKey(i, n)) ?? { used: false, revoked: false, suspended: false }),
+    // Giao dien ChainViews doi theo dac ta 75: doc CA dai bit (16384 byte, bit BSL: chi so i = byte i>>3, mask 0x80>>(i&7))
+    // thay vi get_status tung chi so. Chi doi cach mock cung cap du lieu; ky vong ngu nghia cua cac ca KHONG doi.
+    getStatusList: async (i, purpose) => {
+      if (w.nullFor.has("getStatus")) return null;
+      const out = new Uint8Array(16384);
+      const key = purpose === 0 ? "revoked" : purpose === 1 ? "suspended" : "used";
+      for (const [k, v] of w.bits) {
+        const h = k.lastIndexOf("#");
+        if (k.slice(0, h) !== i || !v[key]) continue;
+        const n = Number(k.slice(h + 1));
+        out[n >> 3] |= 0x80 >> (n & 7);
+      }
+      return out;
+    },
     hasActiveDid: async (a) => (w.nullFor.has("hasActiveDid") ? null : w.activeDids.has(a)),
     isActiveIssuer: async (a) => (w.nullFor.has("isActiveIssuer") ? null : w.activeIssuers.has(a)),
   };

@@ -1,0 +1,418 @@
+// PHA 1: vi -> dang ky DID -> root cap admin -> admin duyet issuer -> issuer vao /issuer.
+// Chay boi run.sh (dich vu da len). Ca hong la KET QUA, khong nan ky vong cho khop ma.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { chromium } from "playwright-core";
+import { PASS, ROOT_MNEMONIC } from "./config.mjs";
+
+const UI = process.env.UI_BASE ?? "http://localhost:4180";
+const CHAIN = process.env.CHAIN_BASE ?? "http://127.0.0.1:4189";
+const OUT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "out");
+fs.mkdirSync(OUT, { recursive: true });
+for (const f of fs.readdirSync(OUT)) if (/^\d.*\.png$/.test(f)) fs.rmSync(path.join(OUT, f));
+
+function findChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const root = path.join(os.homedir(), ".cache", "ms-playwright");
+  for (const d of fs.readdirSync(root).filter((x) => x.startsWith("chromium_headless_shell-"))) {
+    const p = path.join(root, d, "chrome-headless-shell-linux64", "chrome-headless-shell");
+    if (fs.existsSync(p)) return p;
+  }
+  for (const d of fs.readdirSync(root).filter((x) => x.startsWith("chromium-"))) {
+    const p = path.join(root, d, "chrome-linux64", "chrome");
+    if (fs.existsSync(p)) return p;
+  }
+  throw new Error("Khong tim thay Chromium");
+}
+
+const cases = [];
+const findings = [];     // loi giao dien quan sat duoc
+const expected = {};
+const noise = [];     // 4xx co chu y (dem)
+let step = "init", shotN = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const rec = (id, desc, expect, actual, ok) => { cases.push({ id, desc, expect, actual: String(actual), ok: !!ok }); console.log(`${ok ? "DAT " : "HONG"} ${id} ${desc} -> ${String(actual).slice(0, 160)}`); };
+const find = (kind, text, extra = {}) => {
+  const f = { step, kind, text: String(text).slice(0, 400), ...extra };
+  if (!findings.some((x) => x.kind === f.kind && x.text === f.text && x.url === f.url)) { findings.push(f); console.log(`  ! [${kind}] ${f.text}`); }
+};
+
+// 4xx co chu y (khong tinh la loi): tai khoan moi chua co tren chuoi, chua co DID, tra cuu thuc the chua ghi danh.
+const INTENDED_4XX = [
+  /^GET .*\/v1\/accounts\/0x[0-9a-f]+(\/balance\/.*)?$/,
+  /^GET .*\/api\/did\/by-address\/0x[0-9a-f]+$/,
+  /^GET .*\/api\/auth\/entity\/.*$/,
+  /^GET .*\/api\/entities?\/.*$/,
+];
+
+function watch(page, who) {
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const loc = m.location()?.url ?? "";
+    const t = m.text();
+    if (/Failed to load resource/.test(t) && /\b4\d\d\b/.test(t)) {
+      // Dong "Failed to load resource" cua trinh duyet cho 4xx: tinh theo phan hoi, khong tinh hai lan.
+      return;
+    }
+    find("console.error", `[${who}] ${t}`, { url: loc });
+  });
+  page.on("pageerror", (e) => find("pageerror", `[${who}] ${e.message}`));
+    // Tieu chi loc NHIEU (co kiem chung duoc; bang chung o lan chay 70.9: 5 GET /api/* cua trang V co loiSauNavMs=31-32 va
+    // batDauSauNavMs=12-20, ngay sau page.goto): ERR_ABORTED chi bi coi la nhieu khi (1) KHONG phai yeu cau dieu huong,
+    // (2) trang do vua gui yeu cau dieu huong cua khung chinh, va (3) loi den <= 500 ms sau yeu cau dieu huong do
+    // (Chromium huy moi fetch dang bay khi tai lieu moi commit). Moi truong hop khac, ke ca ERR_ABORTED ngoai cua so nay,
+    // van tinh la LOI. Cac yeu cau bi loc duoc ghi vao `navigationNoiseFiltered` trong bao cao de kiem toan.
+    const NAV_WINDOW_MS = 500;
+  const t0 = new WeakMap(); let navAt = 0;
+  page.on("request", (r) => { t0.set(r, Date.now()); if (r.isNavigationRequest() && r.frame() === page.mainFrame()) navAt = Date.now(); });
+  page.on("requestfailed", (r) => {
+    const u = r.url(), err = r.failure()?.errorText ?? "";
+    if (/movementnetwork\.xyz/.test(u)) return; // da bi route chan va ghi la LOI o route
+    if (/net::ERR_ABORTED/.test(err) && !r.isNavigationRequest() && navAt && Date.now() - navAt <= NAV_WINDOW_MS) {
+      noise.push({ who, method: r.method(), url: u, startedAfterNavMs: (t0.get(r) ?? 0) - navAt, failedAfterNavMs: Date.now() - navAt }); return;
+    }
+    find("requestfailed", `[${who}] ${r.method()} ${u} ${err}`);
+  });
+  page.on("response", (r) => {
+    const s = r.status(); if (s < 400) return;
+    const key = `${r.request().method()} ${r.url().split("?")[0]}`;
+    if (INTENDED_4XX.some((re) => re.test(key))) { expected[key.replace(/0x[0-9a-f]{64}/g, "0x<addr>")] = (expected[key.replace(/0x[0-9a-f]{64}/g, "0x<addr>")] ?? 0) + 1; return; }
+    find("http" + s, `[${who}] ${key}`, { body: undefined });
+  });
+}
+
+async function newActor(browser, who) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "vi-VN", permissions: ["clipboard-read", "clipboard-write"] });
+  await ctx.route("**/*", (route) => {
+    const u = new URL(route.request().url());
+    if (/movementnetwork\.xyz/.test(u.hostname)) { find("CHAM-CHUOI-THAT", `[${who}] ${route.request().method()} ${u.href}`); return route.abort(); }
+    if (!["localhost", "127.0.0.1"].includes(u.hostname) && u.protocol.startsWith("http")) {
+      find("REQUEST-RA-NGOAI", `[${who}] ${route.request().method()} ${u.href}`); return route.abort();
+    }
+    return route.continue();
+  });
+  const page = await ctx.newPage();
+  page.on("dialog", (d) => d.accept());
+  watch(page, who);
+  return { ctx, page, who };
+}
+
+const BAD_TEXT = [
+  [/Move abort/i, "van ban tho 'Move abort'"],
+  [/\[object Object\]/, "[object Object]"],
+  [/\bundefined\b/, "'undefined'"],
+  [/\bNaN\b/, "'NaN'"],
+  [/Failed to fetch|NetworkError|Unexpected token|SyntaxError/i, "loi trinh duyet tho"],
+  [/\b(Unauthorized|Forbidden|Internal Server Error|Bad Request|Not Found)\b/, "tieng Anh lot"],
+  // Lan 2 (70.7): chi bat ma hex trong ngoac don (ma abort tho). Dia chi rut gon "0x6ca8...d902" co nhan la hien thi co chu y, khong phai loi.
+  [/\(0x[0-9a-f]{3,}\)/i, "ma hex chua dich"],
+];
+
+async function overflow(page) {
+  return page.evaluate(() => {
+    const iw = window.innerWidth, px = document.documentElement.scrollWidth - iw;
+    const off = [];
+    if (px > 0) for (const el of document.querySelectorAll("body *")) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.right > iw + 1) { off.push(`${el.tagName.toLowerCase()}.${(typeof el.className === "string" ? el.className : "").trim().split(/\s+/).slice(0, 3).join(".")} right=${Math.round(r.right)} "${(el.textContent ?? "").trim().slice(0, 30)}"`); if (off.length >= 4) break; }
+    }
+    return { px, off };
+  });
+}
+const mobile = []; // ket qua cuon ngang theo trang
+async function inspect(a, name) {
+  const { page, who } = a;
+  await sleep(400);
+  const url = new URL(page.url()).pathname + new URL(page.url()).search;
+  // van ban loi tho
+  const text = await page.evaluate(() => document.body.innerText).catch(() => "");
+  for (const [re, label] of BAD_TEXT) {
+    const m = text.match(re);
+    if (m) { const i = text.indexOf(m[0]); find("van-ban-loi", `${label}: "...${text.slice(Math.max(0, i - 60), i + 90).replace(/\s+/g, " ")}..."`, { url, name }); }
+  }
+  // nut ket disabled voi nhan 'Dang ...'
+  const stuck = await page.evaluate(() => [...document.querySelectorAll("button:disabled")].map((b) => b.textContent.trim()).filter((t) => /^Đang/.test(t)));
+  if (stuck.length) { await sleep(2500); const s2 = await page.evaluate(() => [...document.querySelectorAll("button:disabled")].map((b) => b.textContent.trim()).filter((t) => /^Đang/.test(t))); if (s2.length) find("nut-ket-disabled", `${s2.join(" | ")}`, { url, name }); }
+  shotN++;
+  await page.screenshot({ path: path.join(OUT, `${String(shotN).padStart(2, "0")}-${who}-${name}.png`), fullPage: true }).catch(() => {});
+  // 390x844
+  await page.setViewportSize({ width: 390, height: 844 }); await sleep(350);
+  const ov = await overflow(page);
+  mobile.push({ who, name, url, px: ov.px, off: ov.off });
+  if (ov.px > 0) { find("cuon-ngang-390", `${url} +${ov.px}px: ${ov.off.join(" ; ")}`, { name });
+    shotN++; await page.screenshot({ path: path.join(OUT, `${String(shotN).padStart(2, "0")}-${who}-${name}-390.png`), fullPage: false }).catch(() => {}); }
+  await page.setViewportSize({ width: 1280, height: 800 }); await sleep(150);
+}
+
+const spaGo = async (page, p) => { await page.evaluate((x) => { history.pushState({}, "", x); window.dispatchEvent(new PopStateEvent("popstate")); }, p); await sleep(500); };
+const chainLog = async () => (await fetch(CHAIN + "/v1/__txs")).json();
+const txCount = async (fn, sender) => (await chainLog()).log.filter((l) => l.fn === fn && (!sender || l.sender === sender) && l.success).length;
+const visible = (l, t = 8000) => l.first().waitFor({ state: "visible", timeout: t }).then(() => true, () => false);
+const bodyText = (page) => page.evaluate(() => document.body.innerText);
+
+// Sau tao/khoi phuc vi, san pham to ra khong tu chuyen trang (xem ca 1.5); bo test bam nut de di tiep.
+async function enterWorkspace(page) {
+  await page.waitForURL(/\/(holder|issuer|admin)/, { timeout: 6000 }).catch(() => {});
+  if (new URL(page.url()).pathname === "/wallet") { await page.getByRole("button", { name: "Vào khu vực làm việc" }).click(); await page.waitForURL(/\/(holder|issuer|admin)/, { timeout: 15000 }); }
+}
+async function createWallet(a, label, pass = PASS) {
+  const { page } = a;
+  await page.goto(UI + "/wallet"); await page.getByRole("tab", { name: "Tạo ví mới" }).click().catch(async () => page.getByText("Tạo ví mới").first().click());
+  await page.getByLabel("Tên hiển thị").fill(label);
+  await page.getByLabel("Mật khẩu ví").fill(pass);
+  await page.getByLabel("Nhập lại mật khẩu").fill(pass);
+  await page.getByRole("button", { name: "Tạo ví", exact: true }).click();
+  await page.getByText("Bấm để hiện 12 từ").waitFor({ timeout: 20000 });
+  await page.getByText("Bấm để hiện 12 từ").click();
+  const words = await page.locator("ol.sheet li span:nth-child(2)").allInnerTexts();
+  await page.getByRole("button", { name: "Tôi đã chép xong" }).click();
+  const labels = await page.locator('label[for^="w"]').allInnerTexts();
+  for (const l of labels) { const n = Number(l.match(/\d+/)[0]); await page.locator(`#w${n - 1}`).fill(words[n - 1]); }
+  await page.getByRole("button", { name: "Xác nhận và vào hệ thống" }).click();
+  await enterWorkspace(page);
+  return words;
+}
+const myAddress = async (page) => { await spaGo(page, "/account"); const t = page.locator('span.hex[title^="0x"]'); await t.first().waitFor({ timeout: 10000 }); const all = await t.evaluateAll((els) => els.map((e) => e.title)); return all.find((x) => /^0x[0-9a-f]{64}$/.test(x)); };
+async function lockAndUnlock(a, label, pass = PASS) {
+  const { page } = a;
+  await page.getByRole("button", { name: "Khoá ví" }).first().click();
+  await page.waitForURL(UI + "/", { timeout: 5000 }).catch(() => {});
+  await page.goto(UI + "/wallet");
+  await page.getByLabel("Mật khẩu ví").fill(pass);
+  await page.getByRole("button", { name: "Mở ví", exact: true }).click();
+  await page.waitForURL(/\/(holder|issuer|admin)/, { timeout: 20000 });
+}
+
+const browser = await chromium.launch({ executablePath: findChrome(), headless: true, args: ["--no-sandbox"] });
+let A, B, H, R;
+try {
+  A = await newActor(browser, "A"); B = await newActor(browser, "B"); H = await newActor(browser, "H"); R = await newActor(browser, "R");
+
+  // ============ (1) Vi A ============
+  step = "1-tao-vi-A";
+  await A.page.goto(UI + "/wallet"); await inspect(A, "wallet-mo");
+  await A.page.getByRole("tab", { name: "Tạo ví mới" }).click();
+  await A.page.getByLabel("Tên hiển thị").fill("Admin A");
+  await A.page.getByLabel("Mật khẩu ví").fill("abc");
+  await A.page.getByLabel("Nhập lại mật khẩu").fill("abc");
+  const weakDisabled = await A.page.getByRole("button", { name: "Tạo ví", exact: true }).isDisabled();
+  const weakMsg = (await A.page.locator("p.text-son").allInnerTexts()).join(" | ");
+  rec("1.1", "mat khau yeu bi chan", "nut 'Tao vi' tat + thong diep ve do manh", `disabled=${weakDisabled}; msg="${weakMsg}"`, weakDisabled && weakMsg.length > 5);
+  await inspect(A, "tao-vi-mat-khau-yeu");
+  await A.page.getByLabel("Mật khẩu ví").fill(PASS);
+  await A.page.getByLabel("Nhập lại mật khẩu").fill(PASS + "x");
+  await A.page.getByRole("button", { name: "Tạo ví", exact: true }).click();
+  const mm = await visible(A.page.getByText("Hai ô mật khẩu không khớp"));
+  rec("1.2", "hai o mat khau khong khop bi bao", "thong diep 'Hai o mat khau khong khop'", mm, mm);
+  await A.page.getByLabel("Nhập lại mật khẩu").fill(PASS);
+  await A.page.getByRole("button", { name: "Tạo ví", exact: true }).click();
+  await A.page.getByText("Bấm để hiện 12 từ").waitFor({ timeout: 20000 });
+  await inspect(A, "12-tu-an");
+  await A.page.getByText("Bấm để hiện 12 từ").click();
+  const words = await A.page.locator("ol.sheet li span:nth-child(2)").allInnerTexts();
+  rec("1.3", "hien dung 12 tu", "12 tu, moi tu khong rong", `${words.length}: ${words.length ? "(an)" : ""}`, words.length === 12 && words.every((w) => /^[a-z]+$/.test(w)));
+  await inspect(A, "12-tu-hien");
+  await A.page.getByRole("button", { name: "Tôi đã chép xong" }).click();
+  const qLabels = await A.page.locator('label[for^="w"]').allInnerTexts();
+  const qIdx = qLabels.map((l) => Number(l.match(/\d+/)[0]) - 1);
+  await A.page.locator(`#w${qIdx[0]}`).fill("saitu");
+  await A.page.locator(`#w${qIdx[1]}`).fill(words[qIdx[1]]); await A.page.locator(`#w${qIdx[2]}`).fill(words[qIdx[2]]);
+  const wrongBlocked = await A.page.getByRole("button", { name: "Xác nhận và vào hệ thống" }).isDisabled();
+  rec("1.4", "tu xac nhan sai bi chan", "nut 'Xac nhan' tat khi 1/3 tu sai", `disabled=${wrongBlocked}; ${qLabels.length} o`, wrongBlocked && qLabels.length === 3);
+  await A.page.locator(`#w${qIdx[0]}`).fill(words[qIdx[0]]);
+  await inspect(A, "xac-nhan-3-tu");
+  await A.page.getByRole("button", { name: "Xác nhận và vào hệ thống" }).click();
+  await A.page.waitForURL(/\/(holder|issuer|admin)/, { timeout: 8000 }).catch(() => {});
+  // 70.8: DAC TA = Wallet.tsx:37 (chi tu chuyen khi `arrived` den tu trang bao ve) + Wallet.tsx:53 (vao thang /wallet
+  // khi vi da mo => "Vi dang mo" + nut "Vao khu vuc lam viec"). Ky vong cu (tu chuyen toi /holder) sai dac ta.
+  const openNote = await visible(A.page.getByText("Ví đang mở"), 5000);
+  const enterBtn = A.page.getByRole("button", { name: "Vào khu vực làm việc" });
+  const hasEnter = await visible(enterBtn, 3000);
+  await inspect(A, "sau-xac-nhan-3-tu");
+  if (hasEnter) await enterBtn.click();
+  await A.page.waitForURL(/\/holder/, { timeout: 8000 }).catch(() => {});
+  rec("1.5", "tao vi xong (vao thang /wallet): thay 'Vi dang mo' + nut 'Vao khu vuc lam viec'; bam => homeFor(role)=/holder", "thay thong bao + nut; bam => /holder", `thongbao=${openNote}; nut=${hasEnter}; url=${new URL(A.page.url()).pathname}`, openNote && hasEnter && new URL(A.page.url()).pathname === "/holder");
+  await inspect(A, "holder-sau-tao");
+
+  step = "1-khoa-mo-lai";
+  await A.page.getByRole("button", { name: "Khoá ví" }).first().click(); await sleep(600);
+  await A.page.goto(UI + "/wallet");
+  await A.page.getByLabel("Mật khẩu ví").fill("Sai-mat-khau-123!");
+  await A.page.getByRole("button", { name: "Mở ví", exact: true }).click(); await sleep(1500);
+  const wrongAlert = (await A.page.locator('[role=alert]').allInnerTexts()).join(" | ");
+  const stillWallet = new URL(A.page.url()).pathname === "/wallet";
+  rec("1.6", "mo lai sai mat khau: thong diep ro", "Alert tieng Viet noi sai mat khau, o lai trang /wallet", `url=${new URL(A.page.url()).pathname}; alert="${wrongAlert.replace(/\s+/g, " ")}"`, stillWallet && /mật khẩu/i.test(wrongAlert));
+  await inspect(A, "mo-sai-mat-khau");
+  await A.page.getByLabel("Mật khẩu ví").fill(PASS);
+  await A.page.getByRole("button", { name: "Mở ví", exact: true }).click();
+  await A.page.waitForURL(/\/holder/, { timeout: 20000 }).catch(() => {});
+  rec("1.7", "mo lai dung mat khau", "vao /holder", new URL(A.page.url()).pathname, new URL(A.page.url()).pathname === "/holder");
+  const addrA = await myAddress(A.page);
+  await A.page.reload(); await sleep(1500);
+  const afterF5 = new URL(A.page.url()).pathname; const t5 = await bodyText(A.page);
+  rec("1.8", "F5 giu phien", "van o /account, khong bi day ve /wallet, van thay 'Khoa vi'", `url=${afterF5}; coKhoaVi=${/Khoá ví/.test(t5)}`, afterF5 === "/account" && /Khoá ví/.test(t5));
+  await inspect(A, "account-sau-F5");
+  // 1.9 (70.8): vao trang duoc bao ve khi chua mo vi => day ve /wallet; mo vi xong => `arrived` => tu chuyen (Wallet.tsx:37).
+  await A.page.getByRole("button", { name: "Khoá ví" }).first().click(); await sleep(600);
+  await spaGo(A.page, "/holder"); await sleep(800);
+  const pushed = new URL(A.page.url()).pathname;
+  await A.page.getByLabel("Mật khẩu ví").fill(PASS);
+  await A.page.getByRole("button", { name: "Mở ví", exact: true }).click();
+  await A.page.waitForURL(/\/holder/, { timeout: 15000 }).catch(() => {});
+  rec("1.9", "vao /holder khi chua mo vi => day ve /wallet; mo vi xong => tu chuyen /holder", "/wallet roi /holder", `${pushed} -> ${new URL(A.page.url()).pathname}`, pushed === "/wallet" && new URL(A.page.url()).pathname === "/holder");
+  await spaGo(A.page, "/account"); // 1.9 de lai A o /holder; buoc 2 can trang /account
+  console.log("  dia chi A =", addrA);
+
+  // ============ (2) DID cua A ============
+  step = "2-gas-va-did-A";
+  const balBefore = await bodyText(A.page);
+  const mint0 = (await chainLog()).faucetMints;
+  await A.page.getByRole("button", { name: "Nhận token thử nghiệm" }).click();
+  const gotTok = await visible(A.page.getByText("Đã nhận token thử nghiệm"), 20000);
+  const mint1 = (await chainLog()).faucetMints;
+  const balAfter = await bodyText(A.page);
+  rec("2.1", "faucet gia cap gas qua nut 'Nhan token'", "thong bao da nhan + so du > 0 + 1 lan mint", `thongbao=${gotTok}; mints=${mint1 - mint0}; soDu="${(balAfter.match(/Số dư\s*\n*\s*([\d.,]+)/) ?? [])[1]}" (truoc="${(balBefore.match(/Số dư\s*\n*\s*([\d.,…]+)/) ?? [])[1]}")`, gotTok && mint1 - mint0 === 1 && /Số dư\s*\n*\s*[1-9]/.test(balAfter));
+  await inspect(A, "account-sau-faucet");
+  const regBtn = A.page.getByRole("button", { name: "Ký và đăng ký DID" });
+  await regBtn.dblclick();
+  await visible(A.page.getByText("Đã đăng ký DID"), 30000);
+  await sleep(1500);
+  const nReg = await txCount("did_registry::register_did", addrA);
+  const nRegAll = (await chainLog()).log.filter((l) => l.fn === "did_registry::register_did");
+  rec("2.2", "bam dup 'Ky va dang ky DID' khong gui 2 giao dich", "dung 1 giao dich register_did thanh cong, 0 that bai cho A", `thanhcong=${nReg}; tatca=${JSON.stringify(nRegAll.filter((l) => l.sender === addrA).map((l) => l.success))}`, nReg === 1 && nRegAll.filter((l) => l.sender === addrA).length === 1);
+  await inspect(A, "account-sau-dang-ky-DID");
+  const t22 = await bodyText(A.page);
+  rec("2.3", "DID dang ky xong hien 'Da dang ky' + 'Dang hoat dong tren chuoi'", "ca hai huy hieu", `daDangKy=${/Đã đăng ký/.test(t22)}; tren chuoi=${/Đang hoạt động trên chuỗi/.test(t22)}`, /Đã đăng ký/.test(t22) && /Đang hoạt động trên chuỗi/.test(t22));
+  const didOnChain = await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::did_registry::has_active_did`, arguments: [addrA] }) })).json();
+  rec("2.4", "trang thai fullnode gia da ap he qua register_did", "has_active_did = [true]", JSON.stringify(didOnChain), didOnChain[0] === true);
+
+  // ============ vi B, H ============
+  step = "3-vi-B-H";
+  await createWallet(B, "Issuer B"); const addrB = await myAddress(B.page);
+  await B.page.getByRole("button", { name: "Ký và đăng ký DID" }).click();
+  await visible(B.page.getByText("Đã đăng ký DID"), 30000); await inspect(B, "account-DID-B");
+  await createWallet(H, "Holder H"); const addrH = await myAddress(H.page); await inspect(H, "account-H");
+  console.log("  dia chi B =", addrB, " H =", addrH);
+
+  // ============ (3) Root ============
+  step = "3-root";
+  await spaGo(A.page, "/root");
+  const nonRoot = await visible(A.page.getByText("Trang này chỉ dành cho quản trị gốc"), 10000);
+  rec("3.1", "vi khong phai root vao /root bi bao khong du quyen", "Alert 'Trang nay chi danh cho quan tri goc'", nonRoot, nonRoot);
+  await inspect(A, "root-khong-du-quyen");
+  await R.page.goto(UI + "/wallet");
+  await R.page.getByRole("tab", { name: "Khôi phục ví" }).click();
+  await R.page.getByLabel(/Cụm từ khôi phục/).fill(ROOT_MNEMONIC);
+  await R.page.getByRole("button", { name: "Kiểm tra cụm từ" }).click();
+  await R.page.getByLabel("Mật khẩu cho máy này").waitFor({ timeout: 10000 });
+  await inspect(R, "khoi-phuc-root-buoc2");
+  await R.page.getByLabel("Mật khẩu cho máy này").fill(PASS);
+  await R.page.getByLabel("Nhập lại mật khẩu").fill(PASS);
+  await R.page.getByRole("button", { name: "Khôi phục và đăng nhập" }).click();
+  const openR = await visible(R.page.getByText("Ví đang mở"), 5000);
+  const enterR = R.page.getByRole("button", { name: "Vào khu vực làm việc" });
+  const hasEnterR = await visible(enterR, 3000);
+  if (hasEnterR) await enterR.click();
+  await R.page.waitForURL(/\/(holder|admin|issuer)/, { timeout: 8000 }).catch(() => {});
+  const rootUrl = new URL(R.page.url()).pathname;
+  // 70.8: nhu 1.5 - dac ta Wallet.tsx:37/53. Vi root (role root tu /auth/me) => homeFor = /admin.
+  rec("3.2a", "khoi phuc vi root bang 12 tu (vao thang /wallet): thay 'Vi dang mo' + nut; bam => homeFor(role)", "thay thong bao + nut; bam => /admin (role root)", `thongbao=${openR}; nut=${hasEnterR}; url=${rootUrl}`, openR && hasEnterR && rootUrl === "/admin");
+  const addrR = await myAddress(R.page);
+  const rootAddr = (await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::authority::get_root_admin`, arguments: [] }) })).json())[0];
+  rec("3.2", "khoi phuc root bang 12 tu ra dung dia chi root cua fullnode gia", "dia chi UI == get_root_admin", `ui=${addrR}; chain=${rootAddr}; landing=${rootUrl}`, addrR === rootAddr);
+  await inspect(R, "account-root");
+  await spaGo(R.page, "/root"); await sleep(1500);
+  const rootPage = await visible(R.page.getByText("Cấp quyền quản trị viên").first(), 10000);
+  rec("3.3", "root vao duoc /root", "thay muc 'Cap quyen quan tri vien'", rootPage, rootPage);
+  await inspect(R, "root-trang");
+  await R.page.getByLabel("Địa chỉ ví").fill(addrA);
+  await R.page.getByRole("button", { name: "Ký và cấp quyền quản trị viên" }).click();
+  const granted = await visible(R.page.getByText("Đã cấp quyền quản trị viên"), 40000);
+  const nG = await txCount("authority::grant_admin", addrR);
+  rec("3.4", "root grant_admin cho vi A", "UI bao 'Da cap quyen', fullnode co 1 grant_admin thanh cong", `ui=${granted}; tx=${nG}`, granted && nG === 1);
+  await inspect(R, "root-da-cap-admin");
+  await R.page.getByLabel("Địa chỉ ví").fill(addrA);
+  await R.page.getByRole("button", { name: "Ký và cấp quyền quản trị viên" }).click();
+  await sleep(4000);
+  const dupTxt = (await R.page.locator('[role=alert]').allInnerTexts()).join(" | ").replace(/\s+/g, " ");
+  rec("3.5", "cap admin lan 2 cho cung dia chi: thong diep loi doc duoc, khong lo van ban tho", "co thong diep 'da la admin', khong chua 'Move abort'", `"${dupTxt}"`, /đã là admin/i.test(dupTxt) && !/Move abort/.test(dupTxt));
+  await inspect(R, "root-cap-admin-lan-2");
+
+  // ============ (4) Admin duyet issuer ============
+  step = "4-admin-A";
+  await A.page.bringToFront(); await A.page.evaluate(() => window.dispatchEvent(new Event("focus"))); await sleep(2500);
+  const hasAdminLink = await A.page.locator('a[href="/admin"]').count();
+  rec("4.1", "A duoc cap admin, KHONG dang nhap lai van thay muc 'Quan tri' (dong bo vai tro khi lay lai tieu diem)", "co lien ket /admin trong thanh ben", `soLienKet=${hasAdminLink}`, hasAdminLink > 0);
+  if (!hasAdminLink) await lockAndUnlock(A, "Admin A");
+  await spaGo(A.page, "/admin?tab=cap-bang"); await sleep(1200);
+  const adminOk = await visible(A.page.getByText("Phê duyệt đơn vị cấp bằng").first(), 10000);
+  rec("4.2", "admin vao duoc /admin tab 'Don vi cap bang'", "thay muc 'Phe duyet don vi cap bang'", `${adminOk}; url=${A.page.url().replace(UI, "")}`, adminOk);
+  await inspect(A, "admin-cap-bang");
+  await A.page.getByLabel(/Địa chỉ ví đơn vị/).fill(addrB);
+  const signBtn = A.page.getByRole("button", { name: "Ký và phê duyệt" });
+  const enabledDefault = await signBtn.isEnabled();
+  await A.page.getByLabel("Bằng cử nhân").uncheck();
+  const disabledMask0 = await signBtn.isDisabled();
+  const maskTxt = await A.page.getByText(/Quyền hiện tại:/).innerText();
+  rec("4.3", "mask 0 thi nut 'Ky va phe duyet' tat", "mac dinh bat, bo het loai thi tat", `macDinh=${enabledDefault}; mask0Tat=${disabledMask0}; "${maskTxt}"`, enabledDefault && disabledMask0);
+  await inspect(A, "admin-mask-0");
+  const delegBox = A.page.getByLabel(/Chứng chỉ uỷ quyền/);
+  const delegDisabled = await delegBox.isDisabled();
+  rec("4.4", "admin khong tich duoc bit uy quyen (chi root)", "o 'Chung chi uy quyen' bi khoa", `disabled=${delegDisabled}`, delegDisabled);
+  await A.page.getByLabel("Bằng cử nhân").check(); await A.page.getByLabel("Bằng thạc sĩ").check();
+  await signBtn.click();
+  const approved = await visible(A.page.getByText("Đã phê duyệt đơn vị cấp bằng"), 40000);
+  const nApp = await txCount("authority::approve_issuer", addrA);
+  rec("4.5", "admin phe duyet issuer B (mask cu nhan+thac si)", "UI bao da phe duyet + 1 approve_issuer thanh cong tren fullnode gia", `ui=${approved}; tx=${nApp}`, approved && nApp === 1);
+  await inspect(A, "admin-da-duyet-B");
+  const infoB = await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::authority::get_info`, arguments: [addrB] }) })).json();
+  rec("4.6", "fullnode gia: get_info(B) phan anh mask=3, status=1", "mask '3', status 1", JSON.stringify([infoB[1], infoB[5]]), infoB[1] === "3" && infoB[5] === 1);
+  await spaGo(A.page, "/admin?tab=cap-bang"); await sleep(1500);
+  const listed = await visible(A.page.getByText("Issuer B").first(), 8000);
+  rec("4.7", "bang 'Don vi cap bang' liet ke B va 'dang hoat dong'", "thay 'Issuer B'", listed, listed);
+  await inspect(A, "admin-bang-issuer");
+
+  // ============ (5) Issuer B + holder H ============
+  step = "5-issuer-B";
+  await lockAndUnlock(B, "Issuer B");
+  const bUrl = new URL(B.page.url()).pathname;
+  rec("5.1", "B dang nhap lai sau khi duoc duyet -> vao /issuer", "URL /issuer", bUrl, bUrl === "/issuer");
+  await inspect(B, "issuer-trang-chu");
+  const bText = await bodyText(B.page);
+  rec("5.2", "trang /issuer cua B khong co thong bao 'khong danh cho vai tro'", "khong co", /không dành cho vai trò/.test(bText), !/không dành cho vai trò/.test(bText));
+  step = "5-holder-H";
+  await spaGo(H.page, "/issuer");
+  const prot = await visible(H.page.getByText("Trang này không dành cho vai trò của bạn"), 8000);
+  rec("5.3", "holder H vao /issuer thay thong bao Protected", "Alert 'Trang nay khong danh cho vai tro cua ban'", prot, prot);
+  await inspect(H, "issuer-bi-chan");
+  await spaGo(H.page, "/admin"); await sleep(600);
+  const prot2 = await visible(H.page.getByText("Trang này không dành cho vai trò của bạn"), 5000);
+  rec("5.4", "holder H vao /admin cung bi chan", "Alert Protected", prot2, prot2);
+  await inspect(H, "admin-bi-chan");
+  // cac trang con lai de kiem tra cuon ngang
+  for (const [who, a, p, n] of [["A", A, "/holder", "holder-A"], ["B", B, "/holder", "holder-B"], ["H", H, "/verifier", "verifier-H"], ["R", R, "/admin", "admin-R"], ["R", R, "/account", "account-R"]]) { step = "6-quet-" + n; await spaGo(a.page, p); await sleep(900); await inspect(a, n); }
+
+  // ============ tong hop ============
+  const ext = findings.filter((f) => ["CHAM-CHUOI-THAT", "REQUEST-RA-NGOAI"].includes(f.kind));
+  rec("X.1", "khong request nao toi movementnetwork.xyz / ngoai localhost", "0", ext.length ? ext.map((f) => f.text).join(" ; ") : "0", ext.length === 0);
+  const jsErr = findings.filter((f) => ["console.error", "pageerror", "requestfailed"].includes(f.kind));
+  rec("X.2", "khong co console.error/pageerror/requestfailed", "0", jsErr.length ? jsErr.map((f) => f.text).join(" ; ") : "0", jsErr.length === 0);
+  const http = findings.filter((f) => /^http\d/.test(f.kind));
+  rec("X.3", "khong co HTTP >=400 bat ngo", "0", http.length ? http.map((f) => f.kind + " " + f.text).join(" ; ") : "0", http.length === 0);
+  const ovf = mobile.filter((m) => m.px > 0);
+  rec("X.4", `khong cuon ngang o 390x844 (${mobile.length} trang da vao)`, "0 trang", ovf.length ? ovf.map((m) => `${m.who}:${m.url}+${m.px}px`).join(" ; ") : "0", ovf.length === 0);
+  const txt = findings.filter((f) => ["van-ban-loi", "nut-ket-disabled"].includes(f.kind));
+  rec("X.5", "khong lo van ban loi tho / nut ket disabled tren man hinh", "0", txt.length ? txt.map((f) => f.kind + ": " + f.text).join(" ; ") : "0", txt.length === 0);
+} catch (e) {
+  rec("FATAL", "kich ban bi ngat giua chung", "chay het", `${step}: ${e.message}`.split("\n")[0], false);
+  console.error(e);
+  for (const a of [A, B, H, R]) if (a) await a.page.screenshot({ path: path.join(OUT, `FATAL-${a.who}.png`), fullPage: true }).catch(() => {});
+} finally {
+  const final = await chainLog().catch(() => null);
+  const ok = cases.filter((c) => c.ok).length;
+  fs.writeFileSync(path.join(OUT, "report-phase1.json"), JSON.stringify({ summary: `${ok}/${cases.length} dat`, cases, findings, expected4xx: expected, navigationNoiseFiltered: noise, mobile, mockUnsupported: final?.unsupported ?? null, txLog: final?.log ?? null }, null, 2));
+  console.log(`\n${ok}/${cases.length} dat`);
+  await browser.close();
+  process.exitCode = 0; // ca hong la ket qua, khong phai loi chay
+}

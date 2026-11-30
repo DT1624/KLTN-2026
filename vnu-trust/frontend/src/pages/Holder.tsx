@@ -10,7 +10,7 @@ import { openRecord, sealPresentation, type OpenedCredential } from "../lib/vcSt
 import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
 import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
 import { markBackup } from "../lib/backup";
-import { chainViews, type ChainViews, type SharePayload } from "../lib/verify";
+import { chainViews, statusReader, type ChainViews, type SharePayload } from "../lib/verify";
 import { credentialTitle } from "../lib/vcBuild";
 import { explorerTxUrl } from "../lib/chain";
 import { Section, Ledger, StatusBadge, Alert, Spinner, Empty, Mono, Badge } from "../components/ui";
@@ -37,12 +37,14 @@ function credentialOfRecord(r: VaultRecord, st: EffectiveStatus): Credential {
 }
 
 /**
- * Trạng thái hiệu lực của một văn bằng trong két, hỏi thẳng chuỗi (getRoot + getStatus).
+ * Trạng thái hiệu lực của một văn bằng trong két, hỏi thẳng chuỗi (getRoot + dải bit trạng thái).
+ * Đọc cả dải bit (không đọc theo chỉ số) nên fullnode không biết văn bằng nào đang được kiểm;
+ * `readStatus` dùng chung cho cả két trong một lần làm mới (đệm theo đơn vị cấp).
  * Chuỗi không trả lời (null) ⇒ "unknown", không bao giờ coi là còn hiệu lực.
  */
-async function statusOfMeta(m: VaultMeta, views: ChainViews): Promise<EffectiveStatus> {
+async function statusOfMeta(m: VaultMeta, views: ChainViews, readStatus: ReturnType<typeof statusReader>): Promise<EffectiveStatus> {
   if (!m.merkleRoot || m.statusIndex == null) return "unknown";
-  const [root, bit] = await Promise.all([views.getRoot(m.merkleRoot), views.getStatus(m.issuerAddress, m.statusIndex)]);
+  const [root, bit] = await Promise.all([views.getRoot(m.merkleRoot), readStatus(m.issuerAddress, m.statusIndex)]);
   if (!root || !bit) return "unknown";
   if (!root.exists || root.revoked || bit.revoked) return "revoked";
   if (!bit.used) return "unknown";
@@ -99,9 +101,10 @@ export default function Holder() {
     queryKey: ["holder", "status", ids],
     queryFn: async () => {
       const views = chainViews();
+      const readStatus = statusReader(views);
       const out = new Map<string, EffectiveStatus>();
       await Promise.all(records.map(async (r) => {
-        try { out.set(r.vcId, await statusOfMeta(r.meta, views)); }
+        try { out.set(r.vcId, await statusOfMeta(r.meta, views, readStatus)); }
         catch { out.set(r.vcId, "unknown"); }
       }));
       return out;
@@ -187,7 +190,12 @@ export default function Holder() {
   const importVault = async (f: File | undefined) => {
     if (!vault || !f) return;
     try {
-      const file = JSON.parse(await f.text()) as VaultBackupFile;
+      let file: VaultBackupFile;
+      try {
+        file = JSON.parse(await f.text()) as VaultBackupFile;
+      } catch {
+        throw new Error("Tệp không phải tệp sao lưu két VNU-Trust (không đọc được nội dung).");
+      }
       const r = await vault.importBackup(file);
       void qc.invalidateQueries({ queryKey: ["vault"] });
       window.dispatchEvent(new Event("vnu-vault"));

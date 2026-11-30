@@ -1,5 +1,7 @@
 # Rà soát hợp đồng VNU-Trust: cập nhật 20/11/2026 (`upgrade_number` 2)
 
+> Tài liệu này mô tả gói v1 (đã lưu trữ ở `../archive/contracts-v1/sources/`); gói đang dùng là `contracts-v2`.
+
 > Chỉ phân tích và đề xuất, **không sửa mã**. Bằng chứng chạy lại ngày 20/11:
 > `aptos move test` **288/288 PASS** · `node scripts/abi-check.mjs` **28/28 KHỚP** ·
 > biên dịch lại bằng `movement` rồi so sha256 bytecode với chuỗi: **5/5 module khớp**.

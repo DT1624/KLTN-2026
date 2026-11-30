@@ -20,6 +20,14 @@ M = [
  ("i1_inbox_ack_ignores_put_failure", "inbox.ts", "inbox-check", [('await vault.put("holder", meta.vcId, envelope, vm);', 'await vault.put("holder", meta.vcId, envelope, vm).catch(() => {});')]),
  ("i2_inbox_ack_before_put", "inbox.ts", "inbox-check", [('    try {\n      if (!(await vault.get("holder", meta.vcId))) {', '    await fetchJson("POST", `/inbox/${tag}/ack`, { ackSecret, keep: opts.keep }).catch(() => {});\n    try {\n      if (!(await vault.get("holder", meta.vcId))) {')]),
  ("j_inbox_keep_always_true", "inbox.ts", "inbox-check", [("{ ackSecret, keep: opts.keep }", "{ ackSecret, keep: true }")]),
+ # TASK 76 (xac minh doc ca dai bit). k1: quay ve get_status tung chi so (lo chi so cho fullnode); k2: dai sai do dai van duoc nhan;
+ # k3: bo dem (moi van bang goi lai dai bit).
+ ("k1_verify_back_to_get_status", "verify.ts", "verify-bitstring-check", [("(V.getStatusList ?? V.getStatus!.replace(/::get_status$/, \"::get_status_list\"))", "V.getStatus!")]),
+ ("k2_verify_accept_wrong_length", "verify.ts", "verify-bitstring-check", [("if (h.length !== 32768 || !/^[0-9a-fA-F]+$/.test(h)) return null;", "if (!/^[0-9a-fA-F]*$/.test(h)) return null;"), ("lRev.length > index >> 3 && lSus.length > index >> 3 && lUsed.length > index >> 3", "true"), ("const out = new Uint8Array(16384);\n      for (let i = 0; i < out.length; i++)", "const out = new Uint8Array(h.length >> 1);\n      for (let i = 0; i < out.length; i++)")]),
+ ("k3_verify_no_list_cache", "verify.ts", "verify-bitstring-check", [("let v = listCache.get(k);", "let v: Promise<Uint8Array | null> | undefined;")]),
+ # TASK 76 (gioi han thoi gian fullnode). l1: bo race (chi dua vao abort); l2: bo timer.
+ ("l1_chain_no_race_only_abort", "chain.ts", "chain-timeout-check", [("      timedOut = true;\n      finish();\n      ctl.abort();\n      reject(new ChainTimeout(`${who} không phản hồi sau ${Number((ms / 1000).toFixed(1))} giây`));", "      timedOut = true;\n      ctl.abort();")]),
+ ("l2_chain_no_timer", "chain.ts", "chain-timeout-check", [("    }, ms);\n    if (outer) {", "    }, 1e9);\n    if (outer) {")]),
 ]
 sha = lambda b: hashlib.sha256(b).hexdigest()
 want = sys.argv[1:]
@@ -35,7 +43,7 @@ for name, f, test, subs in M:
             open(p, "w").write(s)
             r = subprocess.run([TSX, f"scripts/{test}.ts"], cwd=ROOT, capture_output=True, text=True)
             out = r.stdout + r.stderr
-            fails = [l.strip() for l in out.splitlines() if l.strip().startswith(("FAIL", "SAI", "X "))]
+            fails = [l.strip() for l in out.splitlines() if l.strip().startswith(("FAIL", "SAI", "X ", "LOI"))]
             red = r.returncode != 0
         finally:
             open(p, "wb").write(orig)

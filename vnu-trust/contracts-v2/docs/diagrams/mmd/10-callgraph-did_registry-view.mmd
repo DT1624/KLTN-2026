@@ -1,0 +1,50 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart LR
+    %% did_registry :: Cac view tra cuu DID
+    %% Chi ve loi goi TRONG GOI. Loi goi framework (smart_table, event,
+    %% timestamp, signer, vector, option, bcs) xem bang tra cuu trong README.md.
+
+    subgraph view_view["public + view"]
+        direction TB
+        did_registry__get_did["get_did"]:::view
+        did_registry__get_did_by_owner["get_did_by_owner"]:::view
+        did_registry__get_dids["get_dids"]:::view
+        did_registry__get_dids_paginated["get_dids_paginated"]:::view
+        did_registry__get_owners["get_owners"]:::view
+        did_registry__has_active_did["has_active_did"]:::view
+        did_registry__resolve_did["resolve_did"]:::view
+        did_registry__resolve_did_by_owner["resolve_did_by_owner"]:::view
+        did_registry__total_dids["total_dids"]:::view
+    end
+
+    subgraph view_private["private / noi bo"]
+        direction TB
+        did_registry__record_of["record_of"]:::priv
+    end
+
+    did_registry__get_did_by_owner --> did_registry__record_of
+    did_registry__has_active_did --> did_registry__record_of
+    did_registry__resolve_did --> did_registry__get_did
+    did_registry__resolve_did_by_owner --> did_registry__get_did_by_owner
+
+    subgraph LG["Chu thich mau"]
+        direction LR
+        L1["public entry"]:::entry
+        L2["public + view"]:::view
+        L3["public"]:::pub
+        L4["public(friend)"]:::frnd
+        L5["private"]:::priv
+        L6["inline"]:::inl
+        L7["module khac trong goi"]:::ext
+    end
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

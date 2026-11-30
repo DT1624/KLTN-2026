@@ -1,0 +1,22 @@
+{
+  "theme": "default",
+  "htmlLabels": false,
+  "flowchart": {
+    "htmlLabels": false,
+    "padding": 16,
+    "nodeSpacing": 40,
+    "rankSpacing": 50,
+    "wrappingWidth": 3000
+  },
+  "state": {
+    "wrappingWidth": 3000
+  },
+  "class": {
+    "htmlLabels": false,
+    "wrappingWidth": 3000
+  },
+  "themeVariables": {
+    "fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace",
+    "fontSize": "12px"
+  }
+}

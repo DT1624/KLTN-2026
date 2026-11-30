@@ -1,0 +1,168 @@
+// Khung dung chung cho phase2.mjs (phase1.mjs giu ban rieng, khong refactor). Ghi nhan loi giao dien + chup anh + 390x844.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { chromium } from "playwright-core";
+import { PASS } from "./config.mjs";
+
+export const UI = process.env.UI_BASE ?? "http://localhost:4180";
+export const CHAIN = process.env.CHAIN_BASE ?? "http://127.0.0.1:4189";
+export const CONTRACT = process.env.CONTRACT_ADDRESS;
+export const OUT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "out");
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function findChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const root = path.join(os.homedir(), ".cache", "ms-playwright");
+  for (const d of fs.readdirSync(root).filter((x) => x.startsWith("chromium_headless_shell-"))) {
+    const p = path.join(root, d, "chrome-headless-shell-linux64", "chrome-headless-shell");
+    if (fs.existsSync(p)) return p;
+  }
+  throw new Error("Khong tim thay Chromium");
+}
+
+const BAD_TEXT = [
+  [/Move abort/i, "van ban tho 'Move abort'"],
+  [/\[object Object\]/, "[object Object]"],
+  [/\bundefined\b/, "'undefined'"],
+  [/\bNaN\b/, "'NaN'"],
+  [/Failed to fetch|NetworkError|Unexpected token|SyntaxError/i, "loi trinh duyet tho"],
+  [/\b(Unauthorized|Forbidden|Internal Server Error|Bad Request|Not Found)\b/, "tieng Anh lot"],
+  [/\(0x[0-9a-f]{3,}\)/i, "ma hex chua dich"],
+];
+const INTENDED_4XX = [
+  /^GET .*\/v1\/accounts\/0x[0-9a-f]+(\/balance\/.*)?$/,
+  /^GET .*\/api\/did\/by-address\/0x[0-9a-f]+$/,
+  /^GET .*\/api\/entities?\/.*$/,
+];
+
+export function createHarness(phase) {
+  const H = { noise: [], cases: [], findings: [], expected: {}, mobile: [], step: "init", shotN: 0, allow: [] /* [{re, why}] 4xx/loi co chu y theo kich ban */ };
+  H.rec = (id, desc, expect, actual, ok) => { H.cases.push({ id, desc, expect, actual: String(actual), ok: !!ok }); console.log(`${ok ? "DAT " : "HONG"} ${id} ${desc} -> ${String(actual).slice(0, 200)}`); };
+  H.find = (kind, text, extra = {}) => {
+    const f = { step: H.step, kind, text: String(text).slice(0, 500), ...extra };
+    if (H.allow.some((a) => a.re.test(`${kind} ${f.text}`))) { H.expected[`${kind} ${f.text}`.slice(0, 160)] = (H.expected[`${kind} ${f.text}`.slice(0, 160)] ?? 0) + 1; return; }
+    if (!H.findings.some((x) => x.kind === f.kind && x.text === f.text && x.url === f.url)) { H.findings.push(f); console.log(`  ! [${kind}] ${f.text}`); }
+  };
+  H.watch = (page, who) => {
+    page.on("console", (m) => {
+      if (m.type() !== "error") return;
+      const t = m.text();
+      if (/Failed to load resource/.test(t) && /\b[45]\d\d\b/.test(t)) return; // tinh theo phan hoi
+      H.find("console.error", `[${who}] ${t}`, { url: m.location()?.url ?? "" });
+    });
+    page.on("pageerror", (e) => H.find("pageerror", `[${who}] ${e.message}`));
+    // Tieu chi loc NHIEU (co kiem chung duoc; bang chung o lan chay 70.9: 5 GET /api/* cua trang V co loiSauNavMs=31-32 va
+    // batDauSauNavMs=12-20, ngay sau page.goto): ERR_ABORTED chi bi coi la nhieu khi (1) KHONG phai yeu cau dieu huong,
+    // (2) trang do vua gui yeu cau dieu huong cua khung chinh, va (3) loi den <= 500 ms sau yeu cau dieu huong do
+    // (Chromium huy moi fetch dang bay khi tai lieu moi commit). Moi truong hop khac, ke ca ERR_ABORTED ngoai cua so nay,
+    // van tinh la LOI. Cac yeu cau bi loc duoc ghi vao `navigationNoiseFiltered` trong bao cao de kiem toan.
+    const NAV_WINDOW_MS = 500;
+    const t0 = new WeakMap(); let navAt = 0;
+    page.on("request", (r) => { t0.set(r, Date.now()); if (r.isNavigationRequest() && r.frame() === page.mainFrame()) navAt = Date.now(); });
+    page.on("requestfailed", (r) => {
+      const err = r.failure()?.errorText ?? "";
+      if (/movementnetwork\.xyz/.test(r.url())) return;
+      if (/net::ERR_ABORTED/.test(err) && !r.isNavigationRequest() && navAt && Date.now() - navAt <= NAV_WINDOW_MS) {
+        H.noise.push({ who, method: r.method(), url: r.url(), startedAfterNavMs: (t0.get(r) ?? 0) - navAt, failedAfterNavMs: Date.now() - navAt }); return;
+      }
+      H.find("requestfailed", `[${who}] ${r.method()} ${r.url()} ${err}` + (/ERR_ABORTED/.test(err) ? ` (chan doan loc: nav=${!!navAt}, batDauSauNavMs=${navAt ? (t0.get(r) ?? 0) - navAt : "n/a"}, loiSauNavMs=${navAt ? Date.now() - navAt : "n/a"}, laYeuCauDieuHuong=${r.isNavigationRequest()})` : ""));
+    });
+    page.on("response", (r) => {
+      const s = r.status(); if (s < 400) return;
+      const key = `${r.request().method()} ${r.url().split("?")[0]}`;
+      const norm = key.replace(/0x[0-9a-f]{64}/g, "0x<addr>");
+      if (INTENDED_4XX.some((re) => re.test(key))) { H.expected[norm] = (H.expected[norm] ?? 0) + 1; return; }
+      H.find("http" + s, `[${who}] ${norm}`);
+    });
+  };
+  H.newActor = async (browser, who, opts = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "vi-VN", acceptDownloads: true });
+    await ctx.route("**/*", (route) => {
+      const u = new URL(route.request().url());
+      if (/movementnetwork\.xyz/.test(u.hostname)) { H.find("CHAM-CHUOI-THAT", `[${who}] ${route.request().method()} ${u.href}`); return route.abort(); }
+      if (!["localhost", "127.0.0.1"].includes(u.hostname) && u.protocol.startsWith("http")) { H.find("REQUEST-RA-NGOAI", `[${who}] ${route.request().method()} ${u.href}`); return route.abort(); }
+      if (opts.reroute) { const o = opts.reroute(u); if (o) return route.continue({ url: o }); }
+      return route.continue();
+    });
+    const page = await ctx.newPage();
+    page.on("dialog", (d) => d.accept());
+    H.watch(page, who);
+    return { ctx, page, who };
+  };
+  const overflow = (page) => page.evaluate(() => {
+    const iw = window.innerWidth, px = document.documentElement.scrollWidth - iw, off = [];
+    if (px > 0) for (const el of document.querySelectorAll("body *")) { const r = el.getBoundingClientRect(); if (r.width > 0 && r.right > iw + 1) { off.push(`${el.tagName.toLowerCase()}.${(typeof el.className === "string" ? el.className : "").trim().split(/\s+/).slice(0, 3).join(".")} right=${Math.round(r.right)} "${(el.textContent ?? "").trim().slice(0, 30)}"`); if (off.length >= 4) break; } }
+    return { px, off };
+  });
+  H.inspect = async (a, name, o = {}) => {
+    const { page, who } = a; await sleep(400);
+    const u = new URL(page.url()); const url = u.pathname + u.search;
+    const text = await page.evaluate(() => document.body.innerText).catch(() => "");
+    if (text.replace(/\s/g, "").length < 40) H.find("trang-trang", `trang gan nhu trong (${text.length} ky tu)`, { url, name });
+    for (const [re, label] of BAD_TEXT) { const m = text.match(re); if (m) { const i = text.indexOf(m[0]); H.find("van-ban-loi", `${label}: "...${text.slice(Math.max(0, i - 60), i + 90).replace(/\s+/g, " ")}..."`, { url, name }); } }
+    const stuck = () => page.evaluate(() => [...document.querySelectorAll("button:disabled")].map((b) => b.textContent.trim()).filter((t) => /^Đang/.test(t))).catch(() => []);
+    if ((await stuck()).length && !o.noStuck) { await sleep(2500); const s2 = await stuck(); if (s2.length) H.find("nut-ket-disabled", s2.join(" | "), { url, name }); }
+    H.shotN++; await page.screenshot({ path: path.join(OUT, `p${phase}-${String(H.shotN).padStart(2, "0")}-${who}-${name}.png`), fullPage: true }).catch(() => {});
+    if (!o.noMobile) {
+      await page.setViewportSize({ width: 390, height: 844 }); await sleep(350);
+      const ov = await overflow(page).catch(() => ({ px: 0, off: [] }));
+      H.mobile.push({ who, name, url, px: ov.px, off: ov.off });
+      if (ov.px > 0) { H.find("cuon-ngang-390", `${url} +${ov.px}px: ${ov.off.join(" ; ")}`, { name }); H.shotN++; await page.screenshot({ path: path.join(OUT, `p${phase}-${String(H.shotN).padStart(2, "0")}-${who}-${name}-390.png`) }).catch(() => {}); }
+      await page.setViewportSize({ width: 1280, height: 800 }); await sleep(150);
+    }
+  };
+  H.spaGo = async (page, p) => { await page.evaluate((x) => { history.pushState({}, "", x); window.dispatchEvent(new PopStateEvent("popstate")); }, p); await sleep(500); };
+  H.chainLog = async () => (await fetch(CHAIN + "/v1/__txs")).json();
+  H.ctl = async (o) => (await fetch(CHAIN + "/v1/__ctl", { method: "POST", body: JSON.stringify(o) })).json();
+  H.txOk = async (fn, sender) => (await H.chainLog()).log.filter((l) => l.fn === fn && l.success && (!sender || l.sender === sender)).length;
+  H.txAll = async (fn, sender) => (await H.chainLog()).log.filter((l) => l.fn === fn && (!sender || l.sender === sender));
+  H.visible = (l, t = 8000) => l.first().waitFor({ state: "visible", timeout: t }).then(() => true, () => false);
+  H.body = (page) => page.evaluate(() => document.body.innerText);
+  H.view = async (fn, args) => (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${CONTRACT}::${fn}`, arguments: args }) })).json();
+
+  H.enterWorkspace = async (page) => {
+    await page.waitForURL(/\/(holder|issuer|admin)/, { timeout: 4000 }).catch(() => {});
+    if (new URL(page.url()).pathname === "/wallet") { await page.getByRole("button", { name: "Vào khu vực làm việc" }).click(); await page.waitForURL(/\/(holder|issuer|admin)/, { timeout: 15000 }); }
+  };
+  H.createWallet = async (a, label, pass = PASS) => {
+    const { page } = a;
+    await page.goto(UI + "/wallet"); await page.getByRole("tab", { name: "Tạo ví mới" }).click();
+    await page.getByLabel("Tên hiển thị").fill(label); await page.getByLabel("Mật khẩu ví").fill(pass); await page.getByLabel("Nhập lại mật khẩu").fill(pass);
+    await page.getByRole("button", { name: "Tạo ví", exact: true }).click();
+    await page.getByText("Bấm để hiện 12 từ").waitFor({ timeout: 20000 }); await page.getByText("Bấm để hiện 12 từ").click();
+    const words = await page.locator("ol.sheet li span:nth-child(2)").allInnerTexts();
+    await page.getByRole("button", { name: "Tôi đã chép xong" }).click();
+    for (const l of await page.locator('label[for^="w"]').allInnerTexts()) { const n = Number(l.match(/\d+/)[0]); await page.locator(`#w${n - 1}`).fill(words[n - 1]); }
+    await page.getByRole("button", { name: "Xác nhận và vào hệ thống" }).click();
+    await H.enterWorkspace(page); a.words = words; return words;
+  };
+  H.myAddress = async (page) => { await H.spaGo(page, "/account"); const t = page.locator('span.hex[title^="0x"]'); await t.first().waitFor({ timeout: 10000 }); return (await t.evaluateAll((els) => els.map((e) => e.title))).find((x) => /^0x[0-9a-f]{64}$/.test(x)); };
+  H.registerDid = async (a) => {
+    await H.spaGo(a.page, "/account");
+    await a.page.getByRole("button", { name: "Ký và đăng ký DID" }).click();
+    return H.visible(a.page.getByText("Đã đăng ký DID"), 40000);
+  };
+  H.relogin = async (a, pass = PASS) => {
+    const { page } = a;
+    await page.getByRole("button", { name: "Khoá ví" }).first().click(); await sleep(500);
+    await page.goto(UI + "/wallet"); await page.getByLabel("Mật khẩu ví").fill(pass);
+    await page.getByRole("button", { name: "Mở ví", exact: true }).click();
+    await page.waitForURL(/\/(holder|issuer|admin)/, { timeout: 20000 });
+  };
+  H.restoreWallet = async (a, words, pass = PASS) => {
+    const { page } = a;
+    await page.goto(UI + "/wallet"); await page.getByRole("tab", { name: "Khôi phục ví" }).click();
+    await page.getByLabel(/Cụm từ khôi phục/).fill(words.join(" ")); await page.getByRole("button", { name: "Kiểm tra cụm từ" }).click();
+    await page.getByLabel("Mật khẩu cho máy này").fill(pass); await page.getByLabel("Nhập lại mật khẩu").fill(pass);
+    await page.getByRole("button", { name: "Khôi phục và đăng nhập" }).click();
+    await H.enterWorkspace(page);
+  };
+  H.report = (extra = {}) => {
+    const ok = H.cases.filter((c) => c.ok).length;
+    fs.writeFileSync(path.join(OUT, `report-phase${phase}.json`), JSON.stringify({ summary: `${ok}/${H.cases.length} dat`, cases: H.cases, findings: H.findings, expected4xxOrAllowed: H.expected, navigationNoiseFiltered: H.noise, mobile: H.mobile, ...extra }, null, 2));
+    console.log(`\n${ok}/${H.cases.length} dat`);
+  };
+  return H;
+}
+export { chromium, PASS };

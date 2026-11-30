@@ -154,7 +154,7 @@ const ROLE_STEPS: { title: string; desc: string }[] = [
   { title: "Quản trị viên", desc: "Duyệt đơn vị cấp bằng và kiểm duyệt danh tính, văn bằng." },
   { title: "Đơn vị cấp bằng", desc: "Cấp, tạm ngưng và thu hồi văn bằng bằng giao dịch có chữ ký." },
   { title: "Người học", desc: "Giữ văn bằng trong ví và chia sẻ bằng liên kết có thời hạn." },
-  { title: "Nhà tuyển dụng", desc: "Mở liên kết người học gửi và xem kết quả bảy phép kiểm." },
+  { title: "Nhà tuyển dụng", desc: "Mở liên kết người học gửi và xem kết quả ba nhóm kiểm: toàn vẹn, đơn vị cấp, hiệu lực." },
 ];
 
 function LookupCard({ data }: { data: LookupResult }) {

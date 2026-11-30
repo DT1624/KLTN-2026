@@ -1,0 +1,48 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TB
+    %% Tong quan goi vnu-contracts-v2: 6 module, 161 ham. Canh lay tu inventory.json.
+
+    subgraph PKG["goi vnu - Movement testnet"]
+        subgraph NGHIEPVU["Module nghiep vu - co resource"]
+            vc_anchor["vc_anchor<br/>neo lo van bang (goc Merkle)<br/>3 entry . 3 view<br/>20 ma abort trong ham<br/>dung: constants, errors"]
+            status_list["status_list<br/>trang thai VC theo chi so<br/>3 entry . 3 view<br/>14 ma abort trong ham<br/>friend: vc_anchor<br/>dung: errors"]
+            authority["authority<br/>cay quyen root/admin/issuer<br/>13 entry . 13 view<br/>31 ma abort trong ham<br/>friend: vc_anchor, status_list<br/>dung: constants, errors"]
+            did_registry["did_registry<br/>vong doi DID<br/>4 entry . 9 view<br/>16 ma abort trong ham<br/>friend: authority<br/>dung: constants, errors"]
+        end
+        subgraph UTILS["Module tien ich - khong resource"]
+            errors["errors<br/>51 ma abort<br/>51 accessor public"]
+            constants["constants<br/>bit loai van bang<br/>5 ham inline"]
+        end
+    end
+
+    subgraph FW["AptosFramework"]
+        fw_st["aptos_std<br/>smart_table"]
+        fw_ev["aptos_framework<br/>event"]
+        fw_ts["aptos_framework<br/>timestamp"]
+        fw_std["std: signer, vector<br/>option, bcs"]
+    end
+
+    %% Loi goi giua cac module (tu `calls` cua inventory)
+    vc_anchor -->|"assert_batch<br/>assert_reason<br/>is_used<br/>mark_used<br/>revoke_for_reissue"| status_list
+    vc_anchor -->|"assert_is_active_admin<br/>assert_is_active_issuer<br/>is_current_parent"| authority
+    status_list -->|"assert_can_manage_own_vcs<br/>assert_is_active_admin<br/>is_active_admin<br/>is_current_parent"| authority
+    authority -->|"admin_reactivate_did<br/>admin_revoke_did<br/>admin_suspend_did<br/>assert_owner_active<br/>assert_valid_cid<br/>has_active_did"| did_registry
+
+    %% `use` errors / constants: ghi trong nhan node ("dung: ..."), khong ve canh.
+
+    %% `friend` nam trong nhan node: ve them canh rieng thi nhan de len nhau.
+    %% authority khai friend: vnu::vc_anchor, vnu::status_list
+    %% did_registry khai friend: vnu::authority
+    %% status_list khai friend: vnu::vc_anchor
+
+    vc_anchor --> FW
+    status_list --> FW
+    authority --> FW
+    did_registry --> FW
+
+    classDef mod fill:#dbe9ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef util fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef fw fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    class vc_anchor,status_list,authority,did_registry mod
+    class errors,constants util
+    class fw_st,fw_ev,fw_ts,fw_std fw

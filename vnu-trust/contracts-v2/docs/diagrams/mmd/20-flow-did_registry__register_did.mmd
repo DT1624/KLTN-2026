@@ -1,0 +1,56 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% did_registry::register_did - public entry
+    %% Tham so: owner: &signer, did_string: vector<u8>, document_cid: vector<u8>, document_hash: vector<u8>
+    %% acquires: DIDRegistry
+
+    CALLER(["Nguoi dung ky giao dich (owner:<br/>signer)"]):::io
+    S0["owner_addr = signer::address_of(owner)"]
+    CALLER --> S0
+    S1{"did_string: do dai ≤ 128, tien<br/>to 'did:vnu:', hau to = dia chi<br/>nguoi ky"}
+    S0 --> S1
+    S2{"do dai document_cid trong [10,<br/>128]"}
+    S1 -->|"dat"| S2
+    S3{"len(document_hash) == 32"}
+    S2 -->|"dat"| S3
+    S4{"dia chi da co ban ghi DID?<br/>[:140]"}
+    S3 -->|"dat"| S4
+    S5{"ban ghi cu KHONG phai REVOKED"}
+    S4 -->|"co"| S5
+    S5 -->|"dat"| X5
+    S7{"chuoi DID chua ai dung"}
+    S4 -->|"khong"| S7
+    S8[("dids[did_count] = DIDRecord(status:<br/>ACTIVE, version: 1, suspended_by: 0x0)")]
+    S7 -->|"dat"| S8
+    S9[("did_string_to_id[did_string] = id,<br/>owner_to_id[owner] = id, did_count +=<br/>1")]
+    S8 --> S9
+    S10(["EVENT: DIDRegisteredEvent"])
+    S9 --> S10
+    DONE(["thanh cong"]):::io
+    S10 --> DONE
+
+    X1["ABORT E_DID_NOT_BOUND_TO_OWNER (2011)"]:::abort
+    S1 -->|"khong dat"| X1
+    X2["ABORT E_INVALID_CID (2008)"]:::abort
+    S2 -->|"khong dat"| X2
+    X3["ABORT E_HASH_WRONG_LENGTH (4001)"]:::abort
+    S3 -->|"khong dat"| X3
+    X4["ABORT E_DID_PERMANENTLY_REVOKED (2013)<br/>[:142]"]:::abort
+    S5 -->|"khong dat"| X4
+    X5["ABORT E_OWNER_HAS_DID (2007) [:143]"]:::abort
+    X6["ABORT E_DID_ALREADY_REGISTERED (2001)<br/>- khong cham toi duoc [:148]"]:::abort
+    S7 -->|"khong dat"| X6
+
+    %% Su kien phat ra: DIDRegisteredEvent
+    %% Ghi: DIDRegistry.dids[id]; DIDRegistry.did_string_to_id; DIDRegistry.owner_to_id; DIDRegistry.did_count
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

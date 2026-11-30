@@ -104,6 +104,7 @@ export const VIEW = {
   getRoot: `${MODULE.vcAnchor}::get_root`,
   /** (used, revoked, suspended) của một chỉ số trong danh sách trạng thái của đơn vị cấp. */
   getStatus: `${MODULE.statusList}::get_status`,
+  getStatusList: `${MODULE.statusList}::get_status_list`,
 } as const;
 
 // ---------- Mã hoá tham số ----------
@@ -145,14 +146,78 @@ class ChainError extends Error {
   }
 }
 
+/** Hết giờ chờ phản hồi (khác lỗi mạng). */
+class ChainTimeout extends ChainError {}
+
+/** Giới hạn chờ phản hồi (ms); đọc lúc gọi nên ghi đè được. Ghi = gửi giao dịch / faucet. */
+export const FULLNODE_TIMEOUT_MS = { read: 8000, write: 20000 };
+
+/**
+ * Hạn chót bao TOÀN BỘ `run` (gồm cả đọc thân phản hồi). Hết giờ: huỷ kết nối (abort) VÀ
+ * reject ngay bằng ChainTimeout, nên kết quả không phụ thuộc fetch có tôn trọng abort hay không.
+ * Lỗi khác của `run` giữ nguyên.
+ */
+function withTimeout<T>(
+  who: string,
+  ms: number,
+  run: (signal: AbortSignal) => Promise<T>,
+  outer?: AbortSignal | null,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const ctl = new AbortController();
+    let timedOut = false;
+    let done = false;
+    const onOuter = () => ctl.abort();
+    const finish = () => {
+      done = true;
+      clearTimeout(timer);
+      outer?.removeEventListener("abort", onOuter);
+    };
+    const timer = setTimeout(() => {
+      if (done) return;
+      timedOut = true;
+      finish();
+      ctl.abort();
+      reject(new ChainTimeout(`${who} không phản hồi sau ${Number((ms / 1000).toFixed(1))} giây`));
+    }, ms);
+    if (outer) {
+      if (outer.aborted) ctl.abort();
+      else outer.addEventListener("abort", onOuter, { once: true });
+    }
+    run(ctl.signal).then(
+      (v) => {
+        if (done) return;
+        finish();
+        resolve(v);
+      },
+      (e) => {
+        if (done || timedOut) return;
+        finish();
+        reject(e);
+      },
+    );
+  });
+}
+
 async function node<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response;
+  const write = init?.method === "POST" && path.startsWith("/transactions");
+  const ms = write ? FULLNODE_TIMEOUT_MS.write : FULLNODE_TIMEOUT_MS.read;
+  let res: { ok: boolean; status: number; text: string };
   try {
-    res = await fetch(CHAIN.fullnode + path, init);
-  } catch {
+    res = await withTimeout(
+      "Fullnode",
+      ms,
+      async (signal) => {
+        const r = await fetch(CHAIN.fullnode + path, { ...init, signal });
+        return { ok: r.ok, status: r.status, text: await r.text() };
+      },
+      init?.signal,
+    );
+  } catch (e) {
+    if (e instanceof ChainTimeout) throw e;
     throw new ChainError(`Không kết nối được fullnode ${CHAIN.fullnode}`);
   }
-  const text = await res.text();
+  const text = res.text;
   let body: unknown;
   try {
     body = text ? JSON.parse(text) : null;
@@ -213,8 +278,9 @@ export const formatMove = (octas: bigint): string =>
  */
 export async function faucet(address: string, amount = 100_000_000): Promise<bigint> {
   const before = await getBalance(address);
-  const res = await fetch(`${CHAIN.faucet}/mint?amount=${amount}&address=${address}`, {
-    method: "POST",
+  const res = await withTimeout("Faucet", FULLNODE_TIMEOUT_MS.write, async (signal) => {
+    const r = await fetch(`${CHAIN.faucet}/mint?amount=${amount}&address=${address}`, { method: "POST", signal });
+    return { ok: r.ok, status: r.status };
   });
   if (!res.ok) {
     throw new ChainError(
@@ -365,6 +431,7 @@ export async function submitEntry(
 /** Chờ giao dịch rời khỏi trạng thái pending rồi kiểm tra nó thành công. */
 export async function waitForTx(hash: string, timeoutMs = 45_000): Promise<TxOutcome> {
   const deadline = Date.now() + timeoutMs;
+  let lastTimedOut = false;
   for (;;) {
     const tx = await node<{
       type: string;
@@ -372,7 +439,10 @@ export async function waitForTx(hash: string, timeoutMs = 45_000): Promise<TxOut
       vm_status?: string;
       gas_used?: string;
       events?: ChainEvent[];
-    }>(`/transactions/by_hash/${hash}`).catch(() => null);
+    }>(`/transactions/by_hash/${hash}`).catch((e) => {
+      lastTimedOut = e instanceof ChainTimeout;
+      return null;
+    });
 
     if (tx && tx.type !== "pending_transaction") {
       if (!tx.success) {
@@ -387,6 +457,9 @@ export async function waitForTx(hash: string, timeoutMs = 45_000): Promise<TxOut
       };
     }
     if (Date.now() > deadline) {
+      if (lastTimedOut) {
+        throw new ChainError(`Fullnode không phản hồi khi chờ xác nhận giao dịch ${hash.slice(0, 12)}…`);
+      }
       throw new ChainError(`Giao dịch ${hash.slice(0, 12)}… chưa được xác nhận sau ${timeoutMs / 1000}s`);
     }
     await sleep(600);
@@ -426,17 +499,27 @@ function assertUnlocked(wallet: UnlockedWallet): void {
 
 /**
  * Mã abort của Move chẳng nói gì với người dùng cuối. Dịch những mã hay gặp
- * sang câu tiếng Việt nói đúng việc phải làm; giữ nguyên phần gốc để còn tra.
+ * sang câu tiếng Việt kèm "(mã lỗi N)"; KHÔNG đưa vm_status thô vào thông điệp
+ * (không "Move abort", không địa chỉ dài): chuỗi thô vẫn nằm ở `ChainError.detail`
+ * để tra cứu. Chuỗi lạ thì rút gọn địa chỉ hex dài thành 0x + 4 đầu + "…" + 4 cuối.
  */
 export function readableVmStatus(raw: string): string {
   const code = moveAbortCode(raw);
-  if (code !== null && ABORT_MESSAGES[code]) return `${ABORT_MESSAGES[code]} (${raw})`;
+  if (code !== null) {
+    const known = ABORT_MESSAGES[code];
+    if (known) return `${known} (mã lỗi ${code})`;
+    const mod = raw.match(/::(authority|did_registry|vc_anchor|status_list)\b/i);
+    if (mod?.[1]) return `Giao dịch bị chuỗi từ chối (${mod[1]}, mã lỗi ${code})`;
+  }
   const table: [RegExp, string][] = [
     [/INSUFFICIENT_BALANCE|OUT_OF_GAS/i, "Không đủ gas — bấm “Nhận token” rồi thử lại"],
     [/SEQUENCE_NUMBER_TOO_OLD/i, "Số thứ tự giao dịch đã cũ — thử lại"],
   ];
-  for (const [re, msg] of table) if (re.test(raw)) return `${msg} (${raw})`;
-  return raw;
+  for (const [re, msg] of table) if (re.test(raw)) return msg;
+  const short = raw
+    .replace(/Move abort in\s*/gi, "")
+    .replace(/0x([0-9a-f]{20,})/gi, (_m, h: string) => `0x${h.slice(0, 4)}…${h.slice(-4)}`);
+  return `Giao dịch thất bại: ${short}`;
 }
 
 /**

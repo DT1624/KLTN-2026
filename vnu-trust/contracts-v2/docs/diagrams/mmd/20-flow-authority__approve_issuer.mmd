@@ -1,0 +1,70 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% authority::approve_issuer - public entry
+    %% Tham so: approver: &signer, issuer: address, vc_type_mask: u64, delegation_vc_cid: vector<u8>, delegation_vc_hash: vector<u8>, expires_at: u64
+    %% acquires: Authority, DelegationRegistry
+
+    CALLER(["Nguoi dung ky giao dich (approver:<br/>signer)"]):::io
+    S0{"constants::is_valid_mask(vc_<br/>type_mask): mask != 0, khong co<br/>bit la ngoai 63"}
+    CALLER --> S0
+    S1{"expires_at == 0 hoac › now (han<br/>da qua thi tu choi)"}
+    S0 -->|"dat"| S1
+    S2[["approver_parent_role(a, approver,<br/>mask, expires_at, now) [:270] - root /<br/>admin con song → none, issuer uy quyen<br/>→ some(id ban ghi cha)"]]
+    S1 -->|"dat"| S2
+    S3{"nguoi cap hop le (root, admin<br/>con song, hoac issuer uy quyen,<br/>mask con va han khong vuot cha)"}
+    S2 --> S3
+    S4{"mask co bit 32 (uy quyen) thi<br/>nguoi cap PHAI la root"}
+    S3 -->|"dat"| S4
+    S5{"co uy quyen → bat buoc CID +<br/>hash 32 byte cua VC uy quyen"}
+    S4 -->|"dat"| S5
+    S6{"dich co DID ACTIVE"}
+    S5 -->|"dat"| S6
+    S7{"dich != root va khong la admin<br/>con song"}
+    S6 -->|"dat"| S7
+    S8{"dich chua la issuer con song"}
+    S7 -->|"dat"| S8
+    S9{"cap qua uy quyen thi dich CHUA<br/>TUNG la issuer (version == 1):<br/>sub-issuer khong go duoc quyet<br/>dinh thu hoi cua admin"}
+    S8 -->|"dat"| S9
+    S10[("roles[next_role_id] = RoleRecord(mask,<br/>cid, hash, expires_at, ACTIVE),<br/>issuers[dich] = id")]
+    S9 -->|"dat"| S10
+    S11[("neu version == 1 thi issuer_count += 1")]
+    S10 --> S11
+    S12[("DelegationRegistry.parent_role_<br/>of[dich] = id cha (hoac xoa neu khong<br/>uy quyen)")]
+    S11 --> S12
+    S13(["EVENT: IssuerApprovedEvent"])
+    S12 --> S13
+    DONE(["thanh cong"]):::io
+    S13 --> DONE
+
+    X1["ABORT E_INVALID_VC_TYPE (1020) [:264]"]:::abort
+    S0 -->|"khong dat"| X1
+    X2["ABORT E_ISSUER_CAP_EXPIRED (1012)<br/>[:265]"]:::abort
+    S1 -->|"khong dat"| X2
+    X3["ABORT 1011 / 2006 / 2003 / 1005 / 1006<br/>/ 1012 / 1019 / 1017 / 1013 (xem<br/>approver_parent_role) [:549-566]"]:::abort
+    S3 -->|"khong dat"| X3
+    X4["ABORT E_NOT_ROOT_ADMIN (1001) [:273]"]:::abort
+    S4 -->|"khong dat"| X4
+    X5["ABORT E_INVALID_CID (2008) /<br/>E_HASH_WRONG_LENGTH (4001) [:274]"]:::abort
+    S5 -->|"khong dat"| X5
+    X6["ABORT E_OWNER_NOT_EXISTS (2006) /<br/>E_DID_NOT_ACTIVE (2003) [:277]"]:::abort
+    S6 -->|"khong dat"| X6
+    X7["ABORT E_ROLE_CONFLICT (1016) [:278]"]:::abort
+    S7 -->|"khong dat"| X7
+    X8["ABORT E_ISSUER_ALREADY_EXISTS (1004)<br/>[:279]"]:::abort
+    S8 -->|"khong dat"| X8
+    X9["ABORT E_NOT_AUTHORIZED (1011) [:283]"]:::abort
+    S9 -->|"khong dat"| X9
+
+    %% Su kien phat ra: IssuerApprovedEvent
+    %% Ghi: Authority.roles; Authority.issuers; Authority.issuer_count; Authority.next_role_id; DelegationRegistry.parent_role_of
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

@@ -130,7 +130,6 @@ const suites = [
   ["GET /did/resolve   ", (b) => () => call(b, "GET", "/did/resolve?did=" + encodeURIComponent(probeDid))],
   ["GET /lookup        ", (b) => () => call(b, "GET", "/lookup?q=" + encodeURIComponent(probeDid))],
   ["GET /auth/me       ", (b, t) => () => call(b, "GET", "/auth/me", null, t)],
-  ["GET /holder/creds  ", (b, t) => () => call(b, "GET", "/holder/credentials", null, t)],
 ];
 
 console.log("\n  tuyến                 backend    req/s      p50       p95       max     ghi chú");

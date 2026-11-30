@@ -1,0 +1,39 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart LR
+    %% constants :: Hang so va vi tu inline
+    %% Chi ve loi goi TRONG GOI. Loi goi framework (smart_table, event,
+    %% timestamp, signer, vector, option, bcs) xem bang tra cuu trong README.md.
+
+    subgraph accessor_public["public"]
+        direction TB
+        constants__ALL_VC_TYPES["ALL_VC_TYPES"]:::inl
+        constants__REASON_TYPE_OTHER["REASON_TYPE_OTHER"]:::inl
+        constants__VC_TYPE_DELEGATION["VC_TYPE_DELEGATION"]:::inl
+        constants__is_single_vc_type["is_single_vc_type"]:::inl
+        constants__is_valid_mask["is_valid_mask"]:::inl
+    end
+
+    constants__is_single_vc_type --> constants__is_valid_mask
+    constants__is_valid_mask --> constants__ALL_VC_TYPES
+
+    subgraph LG["Chu thich mau"]
+        direction LR
+        L1["public entry"]:::entry
+        L2["public + view"]:::view
+        L3["public"]:::pub
+        L4["public(friend)"]:::frnd
+        L5["private"]:::priv
+        L6["inline"]:::inl
+        L7["module khac trong goi"]:::ext
+    end
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

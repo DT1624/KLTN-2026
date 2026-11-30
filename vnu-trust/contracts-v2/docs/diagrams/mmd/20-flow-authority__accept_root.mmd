@@ -1,0 +1,42 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% authority::accept_root - public entry
+    %% Tham so: new_root: &signer
+    %% acquires: Authority
+
+    CALLER(["Nguoi dung ky giao dich (new_root:<br/>signer)"]):::io
+    S0["new_root_addr =<br/>signer::address_of(new_root)"]
+    CALLER --> S0
+    S1{"pending_root != 0x0"}
+    S0 --> S1
+    S2{"new_root_addr == pending_root"}
+    S1 -->|"dat"| S2
+    S3{"kiem LAI: tu luc de cu, dia chi<br/>nay co the vua duoc cap vai tro"}
+    S2 -->|"dat"| S3
+    S4[("root_admin = new_root_addr,<br/>pending_root = 0x0")]
+    S3 -->|"dat"| S4
+    S5(["EVENT: RootTransferredEvent"])
+    S4 --> S5
+    DONE(["thanh cong"]):::io
+    S5 --> DONE
+
+    X1["ABORT E_NO_PENDING_ROOT (1014)"]:::abort
+    S1 -->|"khong dat"| X1
+    X2["ABORT E_NOT_PENDING_ROOT (1015)"]:::abort
+    S2 -->|"khong dat"| X2
+    X3["ABORT E_ROLE_CONFLICT (1016)"]:::abort
+    S3 -->|"khong dat"| X3
+
+    %% Su kien phat ra: RootTransferredEvent
+    %% Ghi: Authority.root_admin; Authority.pending_root
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

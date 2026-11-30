@@ -1,0 +1,11 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+stateDiagram-v2
+    %% RoleRecord cua ADMIN. Admin chi co ROLE_ACTIVE(1) va ROLE_REVOKED(2).
+    [*] --> ACTIVE_v1 : grant_admin (CHI root)<br/>version = 1, admin_count +<br/>1
+    ACTIVE_v1 --> REVOKED_v1 : revoke_admin (CHI root)<br/>authority.admin_revoke_did<br/>(keo theo, M-01)
+    REVOKED_v1 --> ACTIVE_v2 : grant_admin lan nua<br/>BAN GHI MOI version = 2<br/>(F-03/04)<br/>ban ghi cu GIU LAI trong<br/>roles
+    ACTIVE_v2 --> REVOKED_v2 : revoke_admin
+    REVOKED_v2 --> [*] : ... lap lai, version tang<br/>dan
+
+    note right of ACTIVE_v1 : Dieu kien DUNG duoc quyen admin<br/>(admin_error) - - la root - OK, khong<br/>can DID - hoac DID ACTIVE VA ban ghi<br/>hien hanh = ACTIVE Mat DID ACTIVE =<br/>mat quyen, khong doi ban ghi.
+    note left of REVOKED_v1 : Ban ghi cu KHONG bi xoa khoi<br/>Authority.roles - do la vet kiem toan.<br/>Chi admins[dia chi] duoc tro sang ban<br/>ghi moi. admin_count KHONG giam.

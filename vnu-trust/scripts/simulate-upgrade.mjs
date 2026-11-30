@@ -1,6 +1,6 @@
 // Mô phỏng một giao dịch publish/nâng cấp gói — KHÔNG ghi gì lên chuỗi, KHÔNG cần khoá riêng.
 //
-//   cd contracts && movement move build-publish-payload --skip-fetch-latest-git-deps \
+//   cd contracts-v2 && movement move build-publish-payload --skip-fetch-latest-git-deps \
 //     --named-addresses vnu=<CONTRACT_ADDRESS>,root_admin=0x0 --included-artifacts none \
 //     --json-output-file /tmp/.../payload.json
 //   node scripts/simulate-upgrade.mjs /tmp/.../payload.json [--max-gas 900000]

@@ -2,7 +2,9 @@
 
 Hợp đồng Move của **VNU-Trust** (gói v2, đang dùng). Văn bằng được neo **theo lô**: chuỗi chỉ giữ gốc Merkle
 của mỗi lô và một dải bit trạng thái kiểu W3C Bitstring Status List cho mỗi đơn vị cấp. Chuỗi không lưu người
-nhận, nội dung hay băm của từng văn bằng. (`../contracts/` là gói v1 cũ: mỗi văn bằng một bản ghi.)
+nhận, nội dung hay băm của từng văn bằng.
+
+Gói v1 cũ ở `../archive/contracts-v1/` (chỉ tham chiếu).
 
 | Mục | Giá trị |
 |---|---|
@@ -160,7 +162,52 @@ cd ~/KLTN/vnu-trust
 - `init_module` tạo mọi tài nguyên lúc xuất bản và không chạy lại khi nâng cấp. Với gói object,
   `init_delegation_registry` không gọi được (đòi người ký là `@vnu`, là object không có khoá); không cần vì `init_module` đã tạo.
 - `--included-artifacts none` chỉ bỏ mã nguồn khỏi chuỗi; bytecode vẫn công khai.
-- Gas: giao diện có nút "Nhận token thử nghiệm" (faucet testnet).
+
+## Nâng cấp
+
+```bash
+./scripts/deploy.sh upgrade     # hoặc make deploy-upgrade; mô phỏng trước bằng: ./scripts/deploy.sh simulate upgrade
+```
+
+- Gói là object: **quyền nâng cấp = chủ object** (ví đã xuất bản, cũng là root ban đầu).
+- Chính sách `compatible`: chỉ được **thêm** hàm, struct, module. Không đổi trường struct đã có, không đổi chữ ký hàm
+  `public`/`entry`, không đổi abilities.
+- `init_module` **không chạy lại** cho module cũ. Module **mới** thêm khi nâng cấp thì có `init_module` chạy, với
+  signer của object.
+- **Không dùng được** mẫu "entry khởi tạo do `@vnu` ký" (vd. `authority::init_delegation_registry`): `@vnu` là
+  object, không có khoá để ký.
+- Muốn đặt lại root hoặc đổi bố cục storage thì phải xuất bản ở **địa chỉ mới** (nâng cấp không làm được).
+- `--included-artifacts none` chỉ giấu mã nguồn; bytecode vẫn công khai.
+- **Không dùng `--local`** của movement 3.5.0: lệnh này gửi giao dịch thật (sự cố 30/11/2026). `deploy.sh simulate`
+  chỉ biên dịch thử.
+
+## Gas
+
+Số đo giao dịch thật trên gói hiện dùng `0x162ce175…4541e`, p50 của 6 lượt độc lập (24 mẫu với `register_did`),
+đo ngày 30/11/2026. Nguồn: `../eval-live/2026-11-30/summary.json` (`tx.<hàm>.gas.p50`). Giá gas 100 octa
+(tiền phí = gas × 100 octa).
+
+| Hàm | Gas p50 |
+|---|---|
+| `register_did` | 439,5 |
+| `approve_issuer` | 460,5 |
+| `anchor_batch` (N=1) | 3319 |
+| `anchor_batch` (N=4) | 1625 |
+| `anchor_batch` (N=16) | 5551 |
+| `anchor_batch` (N=64) | 12294 |
+| `status_list::suspend` | 529,5 |
+| `status_list::reinstate` | 367 |
+| `status_list::revoke` | 508 |
+| `status_list::revoke` (16, issuer) | 5213,5 |
+| `status_list::revoke` (64, admin) | 13603 |
+| `revoke_issuer` | 297,5 |
+| `admin_revoke_root` | 293,5 |
+
+Lưu ý: gas phụ thuộc trạng thái chuỗi và chỉ số được chọn nên không đơn điệu theo N (vd. `anchor_batch(1)` p50 cao hơn
+N=4). Bảng "Đánh đổi kích thước lô" bên dưới là số đo của gói thử cũ (25/11/2026).
+
+Lấy gas thử: giao diện có nút "Nhận token thử nghiệm" (faucet testnet). Faucet chỉ cấp cho **ví của chính mình**,
+để có gas; hệ thống không có chức năng chuyển token.
 
 ## Đánh đổi kích thước lô
 

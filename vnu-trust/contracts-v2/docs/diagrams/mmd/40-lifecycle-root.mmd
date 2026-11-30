@@ -1,0 +1,10 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+stateDiagram-v2
+    %% Vong doi mot goc Merkle trong AnchorRegistry.roots - DOC LAP voi bitstring cua status_list.
+    [*] --> CHUA_NEO
+    CHUA_NEO --> ANCHORED : vc_anchor.anchor_batch<br/>hoac reissue<br/>(root 32 byte, chua tung<br/>neo)
+    ANCHORED --> REVOKED : admin_revoke_root<br/>admin ACTIVE hoac root<br/>ly do toi da 64 byte
+    REVOKED --> [*] : VINH VIEN<br/>E_ROOT_ALREADY_REVOKED<br/>(3019)
+
+    note right of ANCHORED : Goc da neo khong neo lai duoc, ke ca<br/>da thu hoi (E_ROOT_EXISTS 3017). Khong<br/>co ham sua hay xoa RootRecord ngoai<br/>thu hoi.
+    note left of REVOKED : Thu hoi goc KHONG doi bitstring -<br/>trang thai tung chi so doc lap. Nguoi<br/>xac minh phai doi chieu CA goc<br/>(get_root) LAN bitstring (get_status).

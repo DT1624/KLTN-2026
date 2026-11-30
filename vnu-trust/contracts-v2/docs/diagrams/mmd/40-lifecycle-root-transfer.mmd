@@ -1,0 +1,12 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+stateDiagram-v2
+    %% Authority.pending_root - chuyen quyen root HAI BUOC (quyet dinh 11).
+    [*] --> KHONG_CO_DE_CU : init_module<br/>pending_root = 0x0
+    KHONG_CO_DE_CU --> DANG_CHO : propose_root(new_root)<br/>CHI root. QUYEN CHUA DOI.<br/>ung vien != 0x0, != root,<br/>khong giu vai tro con song
+    DANG_CHO --> KHONG_CO_DE_CU : cancel_root_transfer<br/>CHI root
+    DANG_CHO --> DANG_CHO : propose_root lan nua<br/>ghi de ung vien cu
+    DANG_CHO --> DA_CHUYEN : accept_root<br/>CHINH ung vien ky - chu ky<br/>la bang chung giu khoa<br/>rieng
+    DA_CHUYEN --> KHONG_CO_DE_CU : root_admin = ung vien<br/>pending_root ve 0x0
+
+    note right of DANG_CHO : accept_root KHONG kiem vai tro nguoi<br/>goi - luc ky nhan, nguoi do CHUA phai<br/>root. Rao that la phep so dia chi<br/>nguoi ky voi pending_root<br/>(E_NOT_PENDING_ROOT 1015) - chuyen mot<br/>buoc khong bao gio chung minh duoc<br/>nguoi nhan giu khoa. Kiem LAI<br/>role_conflict - tu luc de cu, dia chi<br/>nay co the vua duoc cap admin /<br/>issuer.
+    note left of DA_CHUYEN : Chuyen root KHONG lay mat quyen NANG<br/>CAP MA - quyen do thuoc tai khoan<br/>publish (@vnu), van la khoa trong<br/>~/.vnu-trust-deployer (M-09).

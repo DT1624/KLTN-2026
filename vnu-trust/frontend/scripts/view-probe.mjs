@@ -1,7 +1,7 @@
 // Kiem hinh dang phan hoi cua cac view ma giao dien dung (verify.ts chainViews, Issuer.tsx
 // recipientChainProblem) tren fullnode THAT. Chi goi POST /view va GET: khong ghi, khong mo phong, khong faucet.
 //   V2_PACKAGE=0x... node frontend/scripts/view-probe.mjs
-// Goc/issuer "that" mac dinh lay tu luong live-v2 da chay tren goi thu (DECISION_LOG vong 49);
+// Mac dinh tro goi thu 0x1fce... (so do khoa luan); goc/issuer lay tu luong do tren goi thu (DECISION_LOG vong 49);
 // ghi de bang V2_ROOT / V2_ISSUER. Khong tim thay thi cac phep "that" bao FAIL (khong am tham bo qua).
 const FULLNODE = process.env.CHAIN_FULLNODE || "https://testnet.movementnetwork.xyz/v1";
 const PKG = process.env.V2_PACKAGE || "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c";

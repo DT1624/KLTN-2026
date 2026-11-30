@@ -1,0 +1,108 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart LR
+    %% authority :: Issuer, sub-issuer va uy quyen
+    %% Chi ve loi goi TRONG GOI. Loi goi framework (smart_table, event,
+    %% timestamp, signer, vector, option, bcs) xem bang tra cuu trong README.md.
+
+    subgraph issuer_va_uy_quyen_entry["public entry"]
+        direction TB
+        authority__approve_issuer["approve_issuer"]:::entry
+        authority__reactivate_issuer["reactivate_issuer"]:::entry
+        authority__revoke_issuer["revoke_issuer"]:::entry
+        authority__suspend_issuer["suspend_issuer"]:::entry
+    end
+
+    subgraph issuer_va_uy_quyen_friend["public(friend)"]
+        direction TB
+        authority__is_current_parent["is_current_parent"]:::frnd
+    end
+
+    subgraph issuer_va_uy_quyen_private["private / noi bo"]
+        direction TB
+        authority__add_record["add_record"]:::priv
+        authority__approver_parent_role["approver_parent_role"]:::priv
+        authority__assert_delegation_proof["assert_delegation_proof"]:::priv
+        authority__current["current"]:::priv
+        authority__current_mut["current_mut"]:::priv
+        authority__delegator_error["delegator_error"]:::priv
+        authority__is_delegator_of["is_delegator_of"]:::priv
+        authority__is_live["is_live"]:::priv
+        authority__issuer_error["issuer_error"]:::priv
+        authority__new_role_record["new_role_record"]:::priv
+        authority__next_version["next_version"]:::priv
+        authority__own_issuer_error["own_issuer_error"]:::priv
+        authority__parent_error["parent_error"]:::priv
+        authority__parent_role_of["parent_role_of"]:::priv
+        authority__set_issuer_record_status["set_issuer_record_status"]:::priv
+        authority__set_issuer_status["set_issuer_status"]:::priv
+        authority__set_parent["set_parent"]:::priv
+        authority__set_role_status["set_role_status"]:::priv
+    end
+
+    subgraph issuer_va_uy_quyen_ext["Goi sang module khac"]
+        direction TB
+        constants__VC_TYPE_DELEGATION["constants::VC_TYPE_DELEGATION"]:::ext
+        constants__is_valid_mask["constants::is_valid_mask"]:::ext
+        did_registry__assert_owner_active["did_registry::assert_owner_active"]:::ext
+        did_registry__assert_valid_cid["did_registry::assert_valid_cid"]:::ext
+        did_registry__has_active_did["did_registry::has_active_did"]:::ext
+    end
+
+    authority__approve_issuer --> authority__add_record
+    authority__approve_issuer --> authority__approver_parent_role
+    authority__approve_issuer --> authority__assert_delegation_proof
+    authority__approve_issuer --> authority__is_live
+    authority__approve_issuer --> authority__new_role_record
+    authority__approve_issuer --> authority__next_version
+    authority__approve_issuer --> authority__set_parent
+    authority__approve_issuer --> constants__VC_TYPE_DELEGATION
+    authority__approve_issuer --> constants__is_valid_mask
+    authority__approve_issuer --> did_registry__assert_owner_active
+    authority__approver_parent_role --> authority__current
+    authority__approver_parent_role --> authority__delegator_error
+    authority__approver_parent_role --> authority__is_live
+    authority__approver_parent_role --> did_registry__assert_owner_active
+    authority__assert_delegation_proof --> did_registry__assert_valid_cid
+    authority__delegator_error --> authority__current
+    authority__delegator_error --> authority__issuer_error
+    authority__delegator_error --> constants__VC_TYPE_DELEGATION
+    authority__is_current_parent --> authority__parent_role_of
+    authority__is_delegator_of --> authority__parent_error
+    authority__is_delegator_of --> authority__parent_role_of
+    authority__is_live --> authority__current
+    authority__issuer_error --> authority__own_issuer_error
+    authority__issuer_error --> authority__parent_error
+    authority__issuer_error --> authority__parent_role_of
+    authority__next_version --> authority__current
+    authority__own_issuer_error --> authority__current
+    authority__own_issuer_error --> did_registry__has_active_did
+    authority__parent_error --> authority__own_issuer_error
+    authority__reactivate_issuer --> authority__set_issuer_status
+    authority__revoke_issuer --> authority__set_issuer_status
+    authority__set_issuer_record_status --> authority__set_role_status
+    authority__set_issuer_status --> authority__current_mut
+    authority__set_issuer_status --> authority__is_delegator_of
+    authority__set_issuer_status --> authority__set_issuer_record_status
+    authority__suspend_issuer --> authority__set_issuer_status
+
+    subgraph LG["Chu thich mau"]
+        direction LR
+        L1["public entry"]:::entry
+        L2["public + view"]:::view
+        L3["public"]:::pub
+        L4["public(friend)"]:::frnd
+        L5["private"]:::priv
+        L6["inline"]:::inl
+        L7["module khac trong goi"]:::ext
+    end
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

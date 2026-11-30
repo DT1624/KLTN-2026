@@ -1,5 +1,5 @@
 /**
- * Hằng số dùng chung của giao diện, khớp với `contracts/sources/utils/constants.move`.
+ * Hằng số dùng chung của giao diện, khớp với `contracts-v2/sources/utils/constants.move`.
  * Gom về một chỗ vì trước đây bảng loại văn bằng bị chép ở cả Admin lẫn Issuer
  * và đã lệch nhau: một bên thiếu bit uỷ quyền.
  */

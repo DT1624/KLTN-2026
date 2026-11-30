@@ -1,0 +1,50 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% did_registry::update_did_document - public entry
+    %% Tham so: owner: &signer, new_document_cid: vector<u8>, new_document_hash: vector<u8>, expected_version: u64
+    %% acquires: DIDRegistry
+
+    CALLER(["Nguoi dung ky giao dich (owner:<br/>signer)"]):::io
+    S0["owner_addr = signer::address_of(owner)"]
+    CALLER --> S0
+    S1{"do dai new_document_cid trong<br/>[10, 128]"}
+    S0 --> S1
+    S2{"len(new_document_hash) == 32"}
+    S1 -->|"dat"| S2
+    S3{"co ban ghi DID hien hanh"}
+    S2 -->|"dat"| S3
+    S4{"status == ACTIVE"}
+    S3 -->|"dat"| S4
+    S5{"version == expected_version (CAS<br/>chong ghi de)"}
+    S4 -->|"dat"| S5
+    S6[("document_cid, document_hash, version<br/>+= 1, updated_at = now")]
+    S5 -->|"dat"| S6
+    S7(["EVENT: DIDDocumentUpdatedEvent"])
+    S6 --> S7
+    DONE(["thanh cong"]):::io
+    S7 --> DONE
+
+    X1["ABORT E_INVALID_CID (2008)"]:::abort
+    S1 -->|"khong dat"| X1
+    X2["ABORT E_HASH_WRONG_LENGTH (4001)"]:::abort
+    S2 -->|"khong dat"| X2
+    X3["ABORT E_OWNER_NOT_EXISTS (2006)"]:::abort
+    S3 -->|"khong dat"| X3
+    X4["ABORT E_DID_NOT_ACTIVE (2003)"]:::abort
+    S4 -->|"khong dat"| X4
+    X5["ABORT E_STABLE_DID_VERSION (2009)"]:::abort
+    S5 -->|"khong dat"| X5
+
+    %% Su kien phat ra: DIDDocumentUpdatedEvent
+    %% Ghi: DIDRecord.document_cid; DIDRecord.document_hash; DIDRecord.version; DIDRecord.updated_at
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

@@ -1,0 +1,83 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart LR
+    %% errors :: Accessor ma loi (khong goi ai, khong ai goi trong goi)
+    %% Chi ve loi goi TRONG GOI. Loi goi framework (smart_table, event,
+    %% timestamp, signer, vector, option, bcs) xem bang tra cuu trong README.md.
+
+    subgraph accessor_public["public"]
+        direction TB
+        errors__admin_already_exists["admin_already_exists"]:::pub
+        errors__admin_already_revoked["admin_already_revoked"]:::pub
+        errors__admin_not_active["admin_not_active"]:::pub
+        errors__already_initialized["already_initialized"]:::pub
+        errors__cannot_delegate["cannot_delegate"]:::pub
+        errors__delegator_not_active["delegator_not_active"]:::pub
+        errors__did_already_registered["did_already_registered"]:::pub
+        errors__did_already_revoked["did_already_revoked"]:::pub
+        errors__did_not_active["did_not_active"]:::pub
+        errors__did_not_bound_to_owner["did_not_bound_to_owner"]:::pub
+        errors__did_not_found["did_not_found"]:::pub
+        errors__did_not_suspended["did_not_suspended"]:::pub
+        errors__did_permanently_revoked["did_permanently_revoked"]:::pub
+        errors__hash_wrong_length["hash_wrong_length"]:::pub
+        errors__index_not_used["index_not_used"]:::pub
+        errors__index_out_of_range["index_out_of_range"]:::pub
+        errors__index_used["index_used"]:::pub
+        errors__invalid_batch["invalid_batch"]:::pub
+        errors__invalid_cid["invalid_cid"]:::pub
+        errors__invalid_page["invalid_page"]:::pub
+        errors__invalid_purpose["invalid_purpose"]:::pub
+        errors__invalid_root_candidate["invalid_root_candidate"]:::pub
+        errors__invalid_vc_type["invalid_vc_type"]:::pub
+        errors__issuer_already_exists["issuer_already_exists"]:::pub
+        errors__issuer_already_revoked["issuer_already_revoked"]:::pub
+        errors__issuer_cap_expired["issuer_cap_expired"]:::pub
+        errors__issuer_not_active["issuer_not_active"]:::pub
+        errors__issuer_not_found["issuer_not_found"]:::pub
+        errors__issuer_not_suspended["issuer_not_suspended"]:::pub
+        errors__list_not_found["list_not_found"]:::pub
+        errors__no_pending_root["no_pending_root"]:::pub
+        errors__not_admin["not_admin"]:::pub
+        errors__not_authorized["not_authorized"]:::pub
+        errors__not_pending_root["not_pending_root"]:::pub
+        errors__not_root_admin["not_root_admin"]:::pub
+        errors__not_self_suspended["not_self_suspended"]:::pub
+        errors__not_status_authority["not_status_authority"]:::pub
+        errors__owner_has_did["owner_has_did"]:::pub
+        errors__owner_locked["owner_locked"]:::pub
+        errors__owner_not_exists["owner_not_exists"]:::pub
+        errors__protected_target["protected_target"]:::pub
+        errors__reason_too_long["reason_too_long"]:::pub
+        errors__result_too_large["result_too_large"]:::pub
+        errors__role_conflict["role_conflict"]:::pub
+        errors__root_already_revoked["root_already_revoked"]:::pub
+        errors__root_exists["root_exists"]:::pub
+        errors__root_not_found["root_not_found"]:::pub
+        errors__stable_did_version["stable_did_version"]:::pub
+        errors__unauthorized_vc_type["unauthorized_vc_type"]:::pub
+        errors__vc_already_revoked["vc_already_revoked"]:::pub
+        errors__vc_suspended["vc_suspended"]:::pub
+    end
+
+
+    subgraph LG["Chu thich mau"]
+        direction LR
+        L1["public entry"]:::entry
+        L2["public + view"]:::view
+        L3["public"]:::pub
+        L4["public(friend)"]:::frnd
+        L5["private"]:::priv
+        L6["inline"]:::inl
+        L7["module khac trong goi"]:::ext
+    end
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

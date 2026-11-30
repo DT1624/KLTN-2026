@@ -1,0 +1,113 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+classDiagram
+    %% Resource (has key) luu TAI DIA CHI @vnu - chinh dia chi publish goi.
+    %% Struct khong co `key` nam BEN TRONG mot SmartTable cua resource.
+    direction TB
+
+    class RoleRecord {
+        <<struct>>
+        +has copy/drop/store
+        +address owner
+        +u64 version
+        +address approved_by
+        +u64 approved_at
+        +u64 vc_type_mask
+        +bytes delegation_vc_cid
+        +bytes delegation_vc_hash
+        +u64 expires_at
+        +u8 status
+        +bytes status_reason
+        +u64 status_updated_at
+    }
+    class Authority {
+        <<resource>>
+        +has key
+        +address root_admin
+        +address pending_root
+        +SmartTable~u64, RoleRecord~ roles
+        +SmartTable~address, u64~ issuers
+        +SmartTable~address, u64~ admins
+        +u64 issuer_count
+        +u64 admin_count
+        +u64 next_role_id
+    }
+    class DelegationRegistry {
+        <<resource>>
+        +has key
+        +SmartTable~address, u64~ parent_role_of
+    }
+    class DIDRecord {
+        <<struct>>
+        +has copy/drop/store
+        +u64 id
+        +address owner
+        +bytes did_string
+        +bytes document_cid
+        +bytes document_hash
+        +u8 status
+        +u64 created_at
+        +u64 updated_at
+        +u64 version
+        +address suspended_by
+    }
+    class DIDRegistry {
+        <<resource>>
+        +has key
+        +u64 did_count
+        +SmartTable~u64, DIDRecord~ dids
+        +SmartTable~bytes, u64~ did_string_to_id
+        +SmartTable~address, u64~ owner_to_id
+    }
+    class RootRecord {
+        <<struct>>
+        +has copy/drop/store
+        +address issuer
+        +u64 vc_type
+        +u64 count
+        +u64 anchored_at
+        +bool revoked
+        +u64 revoked_at
+        +address revoked_by
+        +bytes reason
+    }
+    class AnchorRegistry {
+        <<resource>>
+        +has key
+        +SmartTable~bytes, RootRecord~ roots
+        +u64 root_count
+    }
+    class IssuerList {
+        <<struct>>
+        +has store
+        +SmartTable~u64, bytes~ used
+        +SmartTable~u64, bytes~ revoked
+        +SmartTable~u64, bytes~ suspended
+        +u64 used_count
+        +u64 revoked_count
+        +u64 suspended_count
+        +u64 version
+        +u64 updated_at
+    }
+    class StatusRegistry {
+        <<resource>>
+        +has key
+        +SmartTable~address, IssuerList~ lists
+    }
+
+    %% quan he chua / so huu (khoa la gia tri, khong co khoa ngoai that)
+    DIDRegistry "1" *-- "0..n" DIDRecord : dids
+    Authority "1" *-- "0..n" RoleRecord : roles
+    AnchorRegistry "1" *-- "0..n" RootRecord : roots
+    StatusRegistry "1" *-- "0..n" IssuerList : lists
+    Authority "1" --> "0..1" DelegationRegistry : cung dia chi @vnu
+    DelegationRegistry ..> RoleRecord : parent_role_of tro id
+    RoleRecord ..> DIDRecord : owner can DID ACTIVE
+    RootRecord ..> RoleRecord : issuer can vai tro ACTIVE
+    RootRecord ..> IssuerList : chi so thuoc ds issuer
+
+    note for DIDRegistry "Tao boi init_module. 3 bang: dids,<br/>did_string_to_id, owner_to_id. Khong<br/>bao gio xoa phan tu - DID cu bi thu<br/>hoi van tra cuu duoc."
+    note for Authority "Tao boi init_module / init_authority.<br/>roles giu MOI ban ghi tung tao (vet<br/>kiem toan), admins va issuers chi tro<br/>toi ban ghi HIEN HANH."
+    note for DelegationRegistry "init_authority tao ca hai resource luc<br/>publish. Entry<br/>init_delegation_registry con lai cho<br/>goi cu duoc nang cap (init_module<br/>khong chay lai)."
+    note for RootRecord "Khong co holder, CID hay hash tung VC:<br/>chi goc Merkle, issuer, loai, so<br/>luong. Cac chi so lo chiem nam o<br/>status_list."
+    note for IssuerList "3 bitstring (used, revoked,<br/>suspended), moi cai 131072 bit = 16384<br/>byte = 64 khoi x 256 byte, khoi chua<br/>ghi la toan 0. Chi so khong truy ra<br/>nguoi giu VC."
+    note for DIDRecord "Quan he *-- la quan he CHUA: ban ghi<br/>nam trong mot SmartTable cua resource,<br/>khoa la id tang dan, va KHONG BAO GIO<br/>bi xoa."

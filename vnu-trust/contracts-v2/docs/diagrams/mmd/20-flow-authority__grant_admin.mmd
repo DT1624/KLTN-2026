@@ -1,0 +1,48 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% authority::grant_admin - public entry
+    %% Tham so: root: &signer, admin: address
+    %% acquires: Authority
+
+    CALLER(["Nguoi dung ky giao dich (root: signer)"]):::io
+    S0{"nguoi goi la root"}
+    CALLER --> S0
+    S1{"dich co DID ACTIVE"}
+    S0 -->|"dat"| S1
+    S2{"dich != root va khong la issuer<br/>con song"}
+    S1 -->|"dat"| S2
+    S3{"dich chua la admin con song"}
+    S2 -->|"dat"| S3
+    S4["version = next_version(admins, dich)<br/>(cap lai → version + 1, F-03/04)"]
+    S3 -->|"dat"| S4
+    S5[("roles[next_role_id] = RoleRecord(mask:<br/>0, status: ACTIVE), admins[dich] = id")]
+    S4 --> S5
+    S6[("neu version == 1 thi admin_count += 1")]
+    S5 --> S6
+    S7(["EVENT: AdminGrantedEvent"])
+    S6 --> S7
+    DONE(["thanh cong"]):::io
+    S7 --> DONE
+
+    X1["ABORT E_NOT_ROOT_ADMIN (1001)"]:::abort
+    S0 -->|"khong dat"| X1
+    X2["ABORT E_OWNER_NOT_EXISTS (2006) /<br/>E_DID_NOT_ACTIVE (2003)"]:::abort
+    S1 -->|"khong dat"| X2
+    X3["ABORT E_ROLE_CONFLICT (1016)"]:::abort
+    S2 -->|"khong dat"| X3
+    X4["ABORT E_ADMIN_ALREADY_EXISTS (1003)"]:::abort
+    S3 -->|"khong dat"| X4
+
+    %% Su kien phat ra: AdminGrantedEvent
+    %% Ghi: Authority.roles; Authority.admins; Authority.admin_count; Authority.next_role_id
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

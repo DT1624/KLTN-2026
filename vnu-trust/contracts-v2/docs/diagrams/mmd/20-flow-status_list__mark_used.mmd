@@ -1,0 +1,40 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% status_list::mark_used - public(friend)
+    %% Tham so: issuer: address, indices: &vector<u64>
+    %% acquires: StatusRegistry
+
+    CALLER(["Ham goi trong goi:<br/>vc_anchor::anchor_batch,<br/>vc_anchor::reissue"]):::io
+    S0[("NEU issuer chua co danh sach thi tao<br/>IssuerList(used, revoked, suspended:<br/>rong, 3 bo dem = 0, version = 0)<br/>[:152-163]")]
+    CALLER --> S0
+    S1["voi tung chi so trong lo [:167]"]
+    S0 --> S1
+    S2{"index ‹ LIST_SIZE (131072)"}
+    S1 --> S2
+    S3{"bit used cua index dang tat"}
+    S2 -->|"dat"| S3
+    S4[("set_bit(used, index, true) [:171]")]
+    S3 -->|"dat"| S4
+    S5[("used_count += n, version += 1,<br/>updated_at = now [:174-176]")]
+    S4 --> S5
+    DONE(["ket thuc ham (tra ve)"]):::io
+    S5 --> DONE
+
+    X1["ABORT E_INDEX_OUT_OF_RANGE (3020)<br/>[:169]"]:::abort
+    S2 -->|"khong dat"| X1
+    X2["ABORT E_INDEX_USED (3021) [:170]"]:::abort
+    S3 -->|"khong dat"| X2
+
+    %% Ghi: StatusRegistry.lists[issuer] (tao neu chua co); IssuerList.used (bit); IssuerList.used_count; IssuerList.version; IssuerList.updated_at
+    %% Tao resource: IssuerList (khi issuer chua co danh sach)
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

@@ -1,0 +1,14 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+stateDiagram-v2
+    %% Vong doi MOT CHI SO trong status_list cua issuer: bat 3 bit used / revoked / suspended.
+    %% Moi chuyen trang thai do status_list::change (hoac mark_used / revoke_for_reissue).
+    [*] --> CHUA_CAP : chi so 0..131071
+    CHUA_CAP --> ACTIVE : status_list.mark_used<br/>(qua<br/>vc_anchor.anchor_batch<br/>hoac reissue). bit used<br/>bat
+    ACTIVE --> SUSPENDED : suspend (issuer tu xu ly,<br/>admin/root, hoac issuer<br/>cha)<br/>bit suspended bat
+    SUSPENDED --> ACTIVE : reinstate<br/>CHI admin hoac root<br/>(issuer tu mo la ne kiem<br/>toan)
+    ACTIVE --> REVOKED : revoke (cung nhom nguoi<br/>nhu suspend)<br/>hoac vc_anchor.reissue<br/>(ly do 'replaced'). bit<br/>revoked bat
+    SUSPENDED --> REVOKED : revoke<br/>(reissue tu choi -<br/>E_VC_SUSPENDED 3027)
+    REVOKED --> [*] : VINH VIEN<br/>reinstate / suspend /<br/>revoke lai chi bi bo qua<br/>(skipped)
+
+    note right of REVOKED : revoke KHONG xoa bit suspended - muc<br/>da thu hoi tu SUSPENDED giu ca hai<br/>bit, van la REVOKED (revoked dung tren<br/>suspended). Khong ham nao xoa bit used<br/>hay bit revoked.
+    note left of CHUA_CAP : Chi so ≥ 131072 abort<br/>E_INDEX_OUT_OF_RANGE (3020). Chi so da<br/>cap abort E_INDEX_USED (3021). Het han<br/>KHONG co tren chuoi - ngay het han nam<br/>trong VC, nguoi xac minh tu kiem.

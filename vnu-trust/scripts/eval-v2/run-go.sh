@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Thí nghiệm tải (E) và quy mô dữ liệu (D) cho khoá luận — chỉ backend Go, gói v2.
 #   OUT_DIR=<thư mục> ROUNDS=10 N=1000 ./scripts/eval-v2/run-go.sh [sweep|scale|all]
-# Cách ly như eval.sh: CSDL riêng vnu_trust_eval (tạo mới, xoá khi xong), cổng 4021, VERIFY_ONCHAIN=false.
+# Cách ly: CSDL riêng vnu_trust_eval (tạo mới, xoá khi xong), cổng 4021, VERIFY_ONCHAIN=false.
 # Ghim CPU: Postgres + dịch vụ ở {0,1}, bộ sinh tải ở {2,3}; trả cpuset của Postgres khi thoát.
 . "$(dirname "$0")/../lib.sh"
 EVAL_DB=vnu_trust_eval

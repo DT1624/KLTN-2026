@@ -72,9 +72,8 @@ check("Gói đã deploy có hàm register_did", Boolean(registerDid),
   registerDid ? `${registerDid.params.length} tham số` : "không tìm thấy");
 
 // Số tham số đã deploy so với mã nguồn hiện tại (goi v2: contracts-v2/, module vc_anchor).
-// LUU Y: kịch bản này chỉ xanh SAU KHI goi v2 đã publish lên chuỗi (nó nằm ngoài
-// test.sh vì cần mạng và cần gói đã publish). Trước đó, các phép vc_anchor / status_list
-// đỏ là ĐÚNG: gói trên chuỗi vẫn là v1 (vc_registry).
+// Kịch bản nằm ngoài test.sh vì cần mạng. CONTRACT phải trỏ gói v2 đã publish
+// (chain.env); trỏ nhầm gói v1 cũ thì các phép vc_anchor / status_list đỏ là đúng.
 const vcModule = await node(`/accounts/${CONTRACT}/module/vc_anchor`);
 const anchorFn = vcModule.body?.abi?.exposed_functions?.find((f) => f.name === "anchor_batch");
 const moveSrc = readFileSync(join(root, "contracts-v2", "sources", "vc_anchor.move"), "utf8");

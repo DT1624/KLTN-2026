@@ -1,0 +1,50 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% vc_anchor::admin_revoke_root - public entry
+    %% Tham so: caller: &signer, root: vector<u8>, reason: vector<u8>
+    %% acquires: AnchorRegistry
+
+    CALLER(["Nguoi dung ky giao dich (caller:<br/>signer)"]):::io
+    S0["caller_addr =<br/>signer::address_of(caller)<br/>(vc_anchor.move:186)"]
+    CALLER --> S0
+    S1[["authority::assert_is_active_<br/>admin(caller) [:187]"]]
+    S0 --> S1
+    S2{"la root, HOAC DID ACTIVE + ban<br/>ghi admin ACTIVE"}
+    S1 --> S2
+    S3[["status_list::assert_reason(reason)<br/>[:188]"]]
+    S2 -->|"dat"| S3
+    S4{"len(reason) ≤ 64"}
+    S3 --> S4
+    S5{"roots chua chua 'root'"}
+    S4 -->|"dat"| S5
+    S6{"ban ghi chua bi thu hoi"}
+    S5 -->|"dat"| S6
+    S7[("revoked = true, revoked_at = now,<br/>revoked_by = caller, reason [:196-199]")]
+    S6 -->|"dat"| S7
+    S8(["EVENT: RootRevokedEvent(root, issuer,<br/>by, reason, at) [:200]"])
+    S7 --> S8
+    DONE(["thanh cong"]):::io
+    S8 --> DONE
+
+    X1["ABORT E_DID_NOT_ACTIVE (2003) /<br/>E_ADMIN_NOT_ACTIVE (1010)"]:::abort
+    S2 -->|"khong dat"| X1
+    X2["ABORT E_REASON_TOO_LONG (3024)"]:::abort
+    S4 -->|"khong dat"| X2
+    X3["ABORT E_ROOT_NOT_FOUND (3018) [:191]"]:::abort
+    S5 -->|"khong dat"| X3
+    X4["ABORT E_ROOT_ALREADY_REVOKED (3019)<br/>[:193]"]:::abort
+    S6 -->|"khong dat"| X4
+
+    %% Su kien phat ra: RootRevokedEvent
+    %% Ghi: RootRecord.revoked; RootRecord.revoked_at; RootRecord.revoked_by; RootRecord.reason
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

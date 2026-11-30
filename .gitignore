@@ -3,6 +3,7 @@
 !/.gitignore
 !/KLTN_TranAnhDuong_22028334/
 !/vnu-trust/
+!/.github/
 
 # Bí mật, khoá
 .env

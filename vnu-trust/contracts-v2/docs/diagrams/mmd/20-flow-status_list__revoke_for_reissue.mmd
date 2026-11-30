@@ -1,0 +1,46 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% status_list::revoke_for_reissue - public(friend)
+    %% Tham so: old_issuer: address, old_index: u64, by: address
+    %% acquires: StatusRegistry
+
+    CALLER(["Ham goi trong goi: vc_anchor::reissue"]):::io
+    S0{"old_issuer da co danh sach"}
+    CALLER --> S0
+    S1{"bit used cua old_index dang bat"}
+    S0 -->|"dat"| S1
+    S2{"bit revoked dang tat"}
+    S1 -->|"dat"| S2
+    S3{"bit suspended dang tat"}
+    S2 -->|"dat"| S3
+    S4[("set_bit(revoked, old_index, true),<br/>revoked_count += 1 [:191-192]")]
+    S3 -->|"dat"| S4
+    S5[("version += 1, updated_at = now<br/>[:194-195]")]
+    S4 --> S5
+    S6(["EVENT: StatusChangedEvent(action = 0,<br/>changed = [old_index], skipped = [],<br/>reason = 'replaced', by) [:196]"])
+    S5 --> S6
+    DONE(["ket thuc ham (tra ve)"]):::io
+    S6 --> DONE
+
+    X1["ABORT E_INDEX_NOT_USED (3026) [:185]"]:::abort
+    S0 -->|"khong dat"| X1
+    X2["ABORT E_INDEX_NOT_USED (3026) [:187]"]:::abort
+    S1 -->|"khong dat"| X2
+    X3["ABORT E_VC_ALREADY_REVOKED (3004)<br/>[:188]"]:::abort
+    S2 -->|"khong dat"| X3
+    X4["ABORT E_VC_SUSPENDED (3027) [:189]"]:::abort
+    S3 -->|"khong dat"| X4
+
+    %% Su kien phat ra: StatusChangedEvent
+    %% Ghi: IssuerList.revoked (bit); IssuerList.revoked_count; IssuerList.version; IssuerList.updated_at
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

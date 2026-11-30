@@ -118,7 +118,18 @@ function viewsOf(w: World, delay = 0, counter?: { n: number }): ChainViews {
   const d = async <T>(v: T) => { if (counter) counter.n++; if (delay) await sleep(delay); return v; };
   return {
     getRoot: (r) => d(w.roots.get(r) ?? { exists: false, issuer: "0x0", vcType: 0, revoked: false }),
-    getStatus: (i, n) => d(w.bits.get(bk(i, n)) ?? { used: false, revoked: false, suspended: false }),
+    // Giao dien ChainViews doi theo dac ta 75: doc ca dai bit (16384 byte, bit BSL) thay vi get_status tung chi so.
+    getStatusList: (i, purpose) => {
+      const out = new Uint8Array(16384);
+      const key = purpose === 0 ? "revoked" : purpose === 1 ? "suspended" : "used";
+      for (const [k, v] of w.bits) {
+        const h = k.lastIndexOf("#");
+        if (k.slice(0, h) !== i || !v[key]) continue;
+        const n = Number(k.slice(h + 1));
+        out[n >> 3] |= 0x80 >> (n & 7);
+      }
+      return d(out);
+    },
     hasActiveDid: (a) => d(w.activeDids.has(a)),
     isActiveIssuer: (a) => d(w.activeIssuers.has(a)),
   };

@@ -150,7 +150,6 @@ const ROUTES = {
   "/did/resolve":         (b, t) => () => call(b, "GET", "/did/resolve?did=" + encodeURIComponent(probeDid)),
   "/lookup":              (b, t) => () => call(b, "GET", "/lookup?q=" + encodeURIComponent(probeDid)),
   "/auth/me":             (b, t) => () => call(b, "GET", "/auth/me", null, t),
-  "/holder/credentials":  (b, t) => () => call(b, "GET", "/holder/credentials", null, t),
 };
 const BACKENDS = [["TS", TS, accTS.token], ["GO", GO, accGO.token]];
 

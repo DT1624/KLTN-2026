@@ -91,7 +91,7 @@ console.log(`  ${ok2b?"PASS":"FAIL"}  VERIFY_ONCHAIN=true: chỉ mục ghi issue
 // Rao "giao dich bia bi tu choi o buoc verifyTransaction" cua tuyen cap lo chi do duoc voi mot issuer THAT
 // dang hoat dong tren chuoi, tuc can goi v2 da publish va mot tai khoan issuer da duoc cap quyen. Chua co:
 // khong tinh la PASS. Duoc kiem day du voi fullnode gia o tx-binding.mjs ("a-noevent", "a-root", V2...).
-console.log("  SKIP  cấp lô với txHash bịa tới bước verifyTransaction: cần issuer THẬT trên chuỗi — kiểm trên chuỗi thật ở scripts/live-v2.mjs (3 ca âm tính: txHash bịa / giao dịch lô khác / giao dịch sai hàm); fullnode giả ở tx-binding.mjs; không tính PASS ở đây");
+console.log("  SKIP  cấp lô với txHash bịa tới bước verifyTransaction: cần issuer THẬT trên chuỗi — kiểm trên chuỗi thật ở scripts/live-eval/ (3 ca âm tính: txHash bịa / giao dịch lô khác / giao dịch sai hàm); fullnode giả ở tx-binding.mjs; không tính PASS ở đây");
 
 // === Tuyến quản trị quyền: vai trò trong CSDL KHÔNG được biến thành quyền thật ===
 const tok3 = await account("Chi muc lech admin", "admin");

@@ -146,6 +146,25 @@ func Load() (*Config, error) {
 		add("IPFS_PROVIDER=pinata nhưng thiếu PINATA_JWT")
 	}
 
+	// Khớp z.enum của backend TS: không đặt thì lấy mặc định; đã đặt (kể cả rỗng)
+	// thì phải đúng nguyên văn một giá trị trong tập.
+	nodeEnv := "development"
+	if v, ok := os.LookupEnv("NODE_ENV"); ok {
+		nodeEnv = v
+		switch v {
+		case "development", "test", "production":
+		default:
+			add("NODE_ENV phải là development, test hoặc production, nhận %q", v)
+		}
+	}
+	verifyRaw := "true"
+	if v, ok := os.LookupEnv("VERIFY_ONCHAIN"); ok {
+		verifyRaw = v
+		if v != "true" && v != "false" {
+			add("VERIFY_ONCHAIN phải là true hoặc false, nhận %q", v)
+		}
+	}
+
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("cấu hình môi trường không hợp lệ:\n%s", strings.Join(errs, "\n"))
 	}
@@ -156,7 +175,7 @@ func Load() (*Config, error) {
 	}
 
 	c := &Config{
-		Env:             env("NODE_ENV", "development"),
+		Env:             nodeEnv,
 		Port:            port,
 		FrontendOrigin:  origins,
 		DBHost:          env("DB_HOST", "localhost"),
@@ -171,7 +190,7 @@ func Load() (*Config, error) {
 		ChainFullnode:   strings.TrimRight(env("CHAIN_FULLNODE", "https://testnet.movementnetwork.xyz/v1"), "/"),
 		ChainID:         chainID,
 		ContractAddress: contract,
-		VerifyOnChain:   env("VERIFY_ONCHAIN", "true") == "true",
+		VerifyOnChain:   verifyRaw == "true",
 		RateLimitPerMin: rateLimit,
 		AuthRateLimit:   authRateLimit,
 		TrustProxyHops:  proxyHops,

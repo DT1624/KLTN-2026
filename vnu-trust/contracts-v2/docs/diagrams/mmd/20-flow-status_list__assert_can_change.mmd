@@ -1,0 +1,47 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% status_list::assert_can_change - private
+    %% Tham so: caller: address, issuer: address, action: u8
+    %% acquires: (khong)
+
+    CALLER(["Ham goi trong goi: status_list::change"]):::io
+    S0{"action == REINSTATE? [:325]"}
+    CALLER --> S0
+    S1{"authority::assert_is_active_<br/>admin(caller): root hoac admin<br/>ACTIVE"}
+    S0 -->|"co"| S1
+    S1 -->|"dat"| DONE
+    S2{"caller == issuer? [:329]"}
+    S0 -->|"khong"| S2
+    S3{"authority::assert_can_manage_<br/>own_vcs(caller): DID ACTIVE +<br/>ban ghi issuer ACTIVE (KHONG xet<br/>han)"}
+    S2 -->|"co"| S3
+    S3 -->|"dat"| DONE
+    S4{"authority::is_active_<br/>admin(caller)? [:333]"}
+    S2 -->|"khong"| S4
+    S4 -->|"co"| DONE
+    S5{"authority::is_current_<br/>parent(caller, issuer)"}
+    S4 -->|"khong"| S5
+    S6{"authority::assert_can_manage_<br/>own_vcs(caller) (cha cung phai<br/>con ACTIVE)"}
+    S5 -->|"dat"| S6
+    DONE(["ket thuc ham (tra ve)"]):::io
+    S6 -->|"dat"| DONE
+
+    X1["ABORT E_DID_NOT_ACTIVE (2003) /<br/>E_ADMIN_NOT_ACTIVE (1010) [:326]"]:::abort
+    S1 -->|"khong dat"| X1
+    X2["ABORT E_OWNER_NOT_EXISTS (2006) /<br/>E_DID_NOT_ACTIVE (2003) /<br/>E_ISSUER_NOT_ACTIVE (1006) [:330]"]:::abort
+    S3 -->|"khong dat"| X2
+    X3["ABORT E_NOT_STATUS_AUTHORITY (3025)<br/>[:334]"]:::abort
+    S5 -->|"khong dat"| X3
+    X4["ABORT E_OWNER_NOT_EXISTS (2006) /<br/>E_DID_NOT_ACTIVE (2003) /<br/>E_ISSUER_NOT_ACTIVE (1006) [:335]"]:::abort
+    S6 -->|"khong dat"| X4
+
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

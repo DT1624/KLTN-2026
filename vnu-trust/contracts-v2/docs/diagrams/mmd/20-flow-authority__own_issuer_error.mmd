@@ -1,0 +1,44 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+flowchart TD
+    %% authority::own_issuer_error - private
+    %% Tham so: a: &Authority, addr: address, now: u64
+    %% acquires: (khong)
+
+    CALLER(["Ham goi trong goi:<br/>authority::issuer_error,<br/>authority::parent_error"]):::io
+    S0{"!has_active_did(addr)? [:527]"}
+    CALLER --> S0
+    S1(["tra ve: E_DID_NOT_ACTIVE (2003)"])
+    S0 -->|"co"| S1
+    S1 --> DONE
+    S2{"khong co trong issuers? [:528]"}
+    S0 -->|"khong"| S2
+    S3(["tra ve: E_ISSUER_NOT_FOUND (1005)"])
+    S2 -->|"co"| S3
+    S3 --> DONE
+    S4{"ban ghi hien hanh co status !=<br/>ACTIVE? [:530]"}
+    S2 -->|"khong"| S4
+    S5(["tra ve: E_ISSUER_NOT_ACTIVE (1006)"])
+    S4 -->|"co"| S5
+    S5 --> DONE
+    S6{"expires_at != 0 va expires_at ≤<br/>now? [:531]"}
+    S4 -->|"khong"| S6
+    S7(["tra ve: E_ISSUER_CAP_EXPIRED (1012)"])
+    S6 -->|"co"| S7
+    S7 --> DONE
+    S8(["tra ve: OK = 0 [:532]"])
+    S6 -->|"khong"| S8
+    DONE(["ket thuc ham (tra ve)"]):::io
+    S8 --> DONE
+
+
+
+    classDef entry fill:#fde2e1,stroke:#c0392b,stroke-width:2px,color:#000
+    classDef view fill:#dbe9ff,stroke:#1f4fb0,stroke-width:1px,color:#000
+    classDef pub fill:#bcd4ff,stroke:#1f4fb0,stroke-width:2px,color:#000
+    classDef frnd fill:#ffe3c2,stroke:#cc6d1f,stroke-width:2px,color:#000
+    classDef priv fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,color:#000
+    classDef inl fill:#e9e9e9,stroke:#7a7a7a,stroke-width:1px,stroke-dasharray:4 3,color:#000
+    classDef ext fill:#fffbe6,stroke:#b8a000,stroke-width:1px,color:#000
+    classDef abort fill:#ffd4d4,stroke:#a01c1c,stroke-width:1px,color:#000
+    classDef io fill:#f3e8ff,stroke:#6b3fa0,stroke-width:1px,color:#000
+

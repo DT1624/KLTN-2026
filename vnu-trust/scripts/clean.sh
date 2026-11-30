@@ -16,9 +16,9 @@ if docker ps -q --filter name=$PG_CONTAINER | grep -q .; then
 fi
 
 echo "Xoá tệp sinh ra…"
-rm -rf "$RUN" "$ROOT/.dev-logs" "$ROOT/backend-go/bin" "$ROOT/backend/dist" "$ROOT/frontend/dist" "$ROOT/contracts/build" \
+rm -rf "$RUN" "$ROOT/.dev-logs" "$ROOT/backend-go/bin" "$ROOT/backend/dist" "$ROOT/frontend/dist" "$ROOT/contracts-v2/build" "$ROOT/archive/contracts-v1/build" \
        "$ROOT"/frontend/*.tsbuildinfo "$ROOT"/frontend/.tmp-*.mjs "$ROOT"/frontend/{p,t,perf-tmp}.mjs
-ok "log, bin/, dist/, contracts/build, tệp tạm"
+ok "log, bin/, dist/, contracts-v2/build, archive/contracts-v1/build, tệp tạm"
 
 if [ "${1:-}" = "--all" ]; then
   read -r -p "Xoá volume vnu_trust_pgdata (MẤT dữ liệu dev) và node_modules? [y/N] " a

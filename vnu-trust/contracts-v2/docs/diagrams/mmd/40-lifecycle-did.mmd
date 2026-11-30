@@ -1,0 +1,20 @@
+%%{init: {"theme": "default", "htmlLabels": false, "flowchart": {"htmlLabels": false, "padding": 16, "nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 3000}, "state": {"wrappingWidth": 3000}, "class": {"htmlLabels": false, "wrappingWidth": 3000}, "themeVariables": {"fontFamily": "DejaVu Sans Mono, Consolas, Menlo, monospace", "fontSize": "12px"}}}%%
+stateDiagram-v2
+    %% Vong doi DIDRecord.status - did_registry::set_status la bang chuyen DUY NHAT.
+    state "SUSPENDED (chu tu khoa)" as SUSPENDED_CHU
+    state "SUSPENDED (admin khoa)" as SUSPENDED_ADMIN
+    SUSPENDED_CHU : status = 2,<br/>suspended_by = chinh chu
+    SUSPENDED_ADMIN : status = 2,<br/>suspended_by = admin
+    [*] --> ACTIVE : register_did<br/>(moi dia chi DUNG MOT lan,<br/>C1)
+    ACTIVE --> SUSPENDED_CHU : suspend_own_did<br/>suspended_by = chu
+    SUSPENDED_CHU --> ACTIVE : reactivate_own_did<br/>(CHI chinh chu)
+    ACTIVE --> SUSPENDED_ADMIN : authority.admin_suspend_<br/>did<br/>suspended_by = admin
+    SUSPENDED_CHU --> SUSPENDED_ADMIN : authority.admin_suspend_<br/>did<br/>TIEP QUAN khoa cua chu<br/>(M-08)
+    SUSPENDED_ADMIN --> ACTIVE : authority.admin_<br/>reactivate_did<br/>(chu KHONG mo duoc -<br/>E_NOT_SELF_SUSPENDED 2010)
+    ACTIVE --> REVOKED : authority.admin_revoke_did
+    SUSPENDED_CHU --> REVOKED : authority.admin_revoke_did
+    SUSPENDED_ADMIN --> REVOKED : authority.admin_revoke_did
+    REVOKED --> [*] : VINH VIEN - moi chuyen<br/>abort<br/>2005 qua set_status<br/>update_did_document 2003<br/>reactivate_own_did 2004<br/>dang ky lai 2013
+
+    note right of REVOKED : C1 - dia chi do KHONG dang ky lai DID<br/>duoc (E_DID_PERMANENTLY_REVOKED 2013).<br/>Thu hoi DID cung thu hoi MOI vai tro<br/>(M-01). Loi thoat - dung vi moi,<br/>issuer cap lai VC bang<br/>vc_anchor.reissue.
+    note left of ACTIVE : update_did_document chay TRONG trang<br/>thai nay - version + 1, CAS bang<br/>expected_version.
