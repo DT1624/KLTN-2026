@@ -1,0 +1,83 @@
+{
+ "R1": {
+  "ok": true,
+  "hash": "0xb5d68bf64ff40b0f8dad139b182a4e7af1223c0cd1508f40602fbe39b382f2c7",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 350,
+  "fn": "authority::grant_admin",
+  "at": "2026-11-30T10:41:14Z"
+ },
+ "R2": {
+  "ok": true,
+  "hash": "0x387706632216bd17402254769c09a2a06e773bb74240bbd38e0af64fcdb76d5a",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 350,
+  "fn": "authority::grant_admin",
+  "at": "2026-11-30T10:41:20Z"
+ },
+ "R3": {
+  "ok": true,
+  "hash": "0x90330d288dcf8beba7b1065382f682b8d91729b73b44d91fe34376ad85343bfc",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 298,
+  "fn": "authority::grant_admin",
+  "at": "2026-11-30T10:41:25Z"
+ },
+ "R4": {
+  "ok": true,
+  "hash": "0xf569780b535f07b16d4f20bc3ade945c9ea76129d108da9c6c5eb72c39e9aaf5",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 437,
+  "fn": "authority::approve_issuer",
+  "at": "2026-11-30T10:41:36Z"
+ },
+ "R5": {
+  "ok": true,
+  "hash": "0x8b19b916bbce8fc54a5d567ae582bd40c36e9676d4471dc5bafd1f7072108820",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 355,
+  "fn": "authority::grant_admin",
+  "at": "2026-11-30T10:41:38Z"
+ },
+ "R6": {
+  "ok": true,
+  "hash": "0x9095217be95f81688e45c1e93ef2c3293a4facc874552f18e73a3fe89ca42558",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 174,
+  "fn": "authority::revoke_admin",
+  "at": "2026-11-30T10:48:55Z"
+ },
+ "R7": {
+  "ok": true,
+  "hash": "0x29ad1edd8ebed2e5257e727716fe727e585ca773bf9272a96c36606288f2e7f8",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 193,
+  "fn": "authority::admin_suspend_did",
+  "at": "2026-11-30T10:49:04Z"
+ },
+ "R8": {
+  "ok": true,
+  "hash": "0x35bc6ce22d1ef63d727696ed4a44d9e7f81eba987c85c561ee6e0db4ff9881a9",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 294,
+  "fn": "authority::admin_revoke_did",
+  "at": "2026-11-30T10:49:12Z"
+ },
+ "R9": {
+  "ok": true,
+  "hash": "0xa25ef162932b7bcf33ac10e1e4a16a6ae027dd17dfc52fe4486da0153325ec96",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 203,
+  "fn": "authority::admin_reactivate_did",
+  "at": "2026-11-30T10:51:10Z"
+ }
+}

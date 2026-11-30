@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
 import { mkdirSync, writeFileSync, readFileSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
 import { CFG, MOD, HOME, guardApiBase } from "./config.mjs";
@@ -63,7 +63,7 @@ export class Rec {
     this.file = file;
     this.data = {
       meta: { startedAt: new Date().toISOString(), api: CFG.API, pkg: CFG.PKG, root: CFG.ROOT, node: process.version, ...meta },
-      steps: [], tx: [], calls: [], verify: [], refs: {}, errors: [],
+      steps: [], tx: [], calls: [], verify: [], refs: {}, errors: [], cases: [],
     };
     this.n429 = 0;
     this.failed = 0;
@@ -83,6 +83,23 @@ export class Rec {
     this.data.tx.push(row);
     if (!r.ok) this.failed++;
     console.log(`  ${r.ok ? "TX  " : "TXERR"}  ${name}  gas=${r.gas} ms=${row.ms}${r.ok ? "" : "  vm=" + r.vm}`);
+    return row;
+  }
+  /**
+   * Mot ca kiem co ma so (bo 03-flows): {id, group, desc, expect, actual, ok, kind?, gas?, ms?}.
+   * kind="observe": chi ghi nhan quan sat thuc te, khong tinh dat/hong (ok luu null).
+   */
+  case(c) {
+    const observe = c.kind === "observe";
+    const row = {
+      id: c.id, group: c.group, desc: c.desc, kind: observe ? "observe" : "check",
+      expect: scrub(String(c.expect ?? "")).slice(0, 300), actual: scrub(String(c.actual ?? "")).slice(0, 400),
+      ok: observe ? null : !!c.ok, ...(c.gas != null ? { gas: c.gas } : {}), ...(c.ms != null ? { ms: rms(c.ms) } : {}),
+    };
+    this.data.cases.push(row);
+    if (!observe && !row.ok) this.failed++;
+    const tail = observe ? `  -> ${row.actual}` : row.ok ? "" : `  -> can: ${row.expect}; duoc: ${row.actual}`;
+    console.log(`  ${observe ? "OBS " : row.ok ? "PASS" : "FAIL"}  [${row.id}] ${row.desc}${tail.slice(0, 260)}`);
     return row;
   }
   error(where, e) {
@@ -190,6 +207,19 @@ async function seq(a) {
   try { return (await node(`/accounts/${a}`)).sequence_number; }
   catch (e) { if (e.status >= 400 && e.status < 500) return "0"; throw e; }
 }
+/** So thu tu hien tai cua vi (de gui lien tiep bang submit(..., {seq})). */
+export const seqOf = seq;
+
+/** Thoi diem cua so cai (giay), tu ledger_timestamp cua GET /v1/ - dong ho hop dong dung de so han uy quyen. */
+export async function chainNow() {
+  const j = await node("/");
+  return Math.floor(Number(BigInt(j.ledger_timestamp) / 1_000_000n));
+}
+/** Giao dich theo ma bam, hoac null neu chua co. */
+export async function txByHash(hash) {
+  try { return await node(`/transactions/by_hash/${hash}`, undefined, { retry: true }); }
+  catch (e) { if (e.status === 404) return null; throw e; }
+}
 let gasPrice = null;
 async function price() {
   if (!gasPrice) { try { gasPrice = String((await node("/estimate_gas_price")).gas_estimate || 100); } catch { gasPrice = "100"; } }
@@ -207,12 +237,15 @@ async function capGas(w, want) {
  * Ky + gui + cho xac nhan, giong duong ky cua giao dien. Tra {ok, hash, vm, gas, ms, msPost, events, version}.
  * ms = tu luc bat dau (lay so thu tu, ma hoa, ky) toi khi xac nhan; msPost = tu luc POST /transactions.
  * Giao dich that bai tren chuoi KHONG nem loi (ok=false, vm). Cho toi da 90 s.
+ * o.seq: so thu tu dung san (gui lien tiep nhieu giao dich cua mot vi); khong co thi hoi fullnode.
+ * accept_root KHONG BAO GIO duoc gui that tu bo do nay (chi mo phong).
  */
 export async function submit(w, fn, args, o = {}) {
+  if (/::accept_root$/.test(fn)) throw new Error("tu choi: bo do khong bao gio gui accept_root that");
   const maxGas = await capGas(w, o.maxGas ?? 50_000);
   const t0 = now();
   const tx = {
-    sender: w.address, sequence_number: await seq(w.address), max_gas_amount: String(maxGas),
+    sender: w.address, sequence_number: o.seq != null ? String(o.seq) : await seq(w.address), max_gas_amount: String(maxGas),
     gas_unit_price: await price(), expiration_timestamp_secs: String(Math.floor(Date.now() / 1000) + 120),
     payload: { type: "entry_function_payload", function: fn, type_arguments: [], arguments: args },
   };
@@ -238,14 +271,51 @@ export async function submit(w, fn, args, o = {}) {
 }
 
 /** Mo phong (chu ky toan 0 + khoa cong khai that): do gas_used, khong ghi gi. */
+// Tran gas mo phong ha theo so du (vi thu it tien: fullnode tra INSUFFICIENT_BALANCE truoc khi chay toi abort).
 export async function simulate(w, fn, args, maxGas = 200_000) {
   const tx = {
-    sender: w.address, sequence_number: await seq(w.address), max_gas_amount: String(maxGas),
+    sender: w.address, sequence_number: await seq(w.address), max_gas_amount: String(await capGas(w, maxGas)),
     gas_unit_price: await price(), expiration_timestamp_secs: String(Math.floor(Date.now() / 1000) + 120),
     payload: { type: "entry_function_payload", function: fn, type_arguments: [], arguments: args },
   };
   const r = await node("/transactions/simulate", jpost({ ...tx, signature: { type: "ed25519_signature", public_key: w.publicKeyHex, signature: "0x" + "00".repeat(64) } }), { retry: false });
   return { ok: !!r[0].success, vm: r[0].vm_status, gas: Number(r[0].gas_used) };
+}
+
+/** Ma abort cua hop dong (errors.move) theo so hex; vm_status chi kem ma hex, khong kem ten. */
+export const ABORT = {
+  "0x3e9": "NOT_ROOT_ADMIN", "0x3ea": "NOT_ADMIN", "0x3eb": "ADMIN_ALREADY_EXISTS", "0x3ec": "ISSUER_ALREADY_EXISTS",
+  "0x3ed": "ISSUER_NOT_FOUND", "0x3ee": "ISSUER_NOT_ACTIVE", "0x3ef": "ISSUER_NOT_SUSPENDED", "0x3f0": "ISSUER_ALREADY_REVOKED",
+  "0x3f1": "ADMIN_ALREADY_REVOKED", "0x3f2": "ADMIN_NOT_ACTIVE", "0x3f3": "NOT_AUTHORIZED", "0x3f4": "ISSUER_CAP_EXPIRED",
+  "0x3f5": "UNAUTHORIZED_VC_TYPE", "0x3f6": "NO_PENDING_ROOT", "0x3f7": "NOT_PENDING_ROOT", "0x3f8": "ROLE_CONFLICT",
+  "0x3f9": "CANNOT_DELEGATE", "0x3fa": "PROTECTED_TARGET", "0x3fb": "DELEGATOR_NOT_ACTIVE", "0x3fc": "INVALID_VC_TYPE",
+  "0x3fd": "INVALID_ROOT_CANDIDATE",
+  "0x7d1": "DID_ALREADY_REGISTERED", "0x7d2": "DID_NOT_FOUND", "0x7d3": "DID_NOT_ACTIVE", "0x7d4": "DID_NOT_SUSPENDED",
+  "0x7d5": "DID_ALREADY_REVOKED", "0x7d6": "OWNER_NOT_EXISTS", "0x7d7": "OWNER_HAS_DID", "0x7d8": "INVALID_CID",
+  "0x7d9": "STABLE_DID_VERSION", "0x7da": "NOT_SELF_SUSPENDED", "0x7db": "DID_NOT_BOUND_TO_OWNER", "0x7dc": "OWNER_LOCKED",
+  "0x7dd": "DID_PERMANENTLY_REVOKED",
+  "0xbbc": "VC_ALREADY_REVOKED", "0xbc3": "INVALID_BATCH", "0xbc9": "ROOT_EXISTS", "0xbca": "ROOT_NOT_FOUND",
+  "0xbcb": "ROOT_ALREADY_REVOKED", "0xbcc": "INDEX_OUT_OF_RANGE", "0xbcd": "INDEX_USED", "0xbce": "LIST_NOT_FOUND",
+  "0xbcf": "INVALID_PURPOSE", "0xbd0": "REASON_TOO_LONG", "0xbd1": "NOT_STATUS_AUTHORITY", "0xbd2": "INDEX_NOT_USED",
+  "0xbd3": "VC_SUSPENDED", "0xfa1": "HASH_WRONG_LENGTH",
+};
+/** Ma abort (hex nho nhat o cuoi chuoi) trong vm_status, hoac null. */
+export function abortCodeOf(vm) {
+  const m = [...String(vm ?? "").matchAll(/0x[0-9a-f]{1,6}(?![0-9a-f])/gi)];
+  return m.length ? m[m.length - 1][0].toLowerCase() : null;
+}
+/**
+ * Mo phong va khang dinh giao dich PHAI abort dung ma `hexCode` (vd "0x3ec"). Khong ghi gi len chuoi.
+ * Tra {ok, vm, got, name, gas}: ok=true khi mo phong that bai va ma abort cuoi cung bang hexCode.
+ * Loi tu fullnode (vd tu choi mo phong) cung tra ok=false kem thong diep, khong nem ra ngoai.
+ */
+export async function expectAbort(w, fn, args, hexCode, maxGas = 50_000) {
+  const want = String(hexCode).toLowerCase();
+  let r;
+  try { r = await simulate(w, fn, args, maxGas); }
+  catch (e) { return { ok: false, vm: `loi mo phong: ${String(e.message).slice(0, 200)}`, got: null, name: null, gas: null, want }; }
+  const got = r.ok ? null : abortCodeOf(r.vm);
+  return { ok: !r.ok && got === want, vm: r.ok ? "mo phong THANH CONG (khong abort)" : r.vm, got, name: got ? ABORT[got] ?? null : null, gas: r.gas, want };
 }
 
 /** Ngan hang cap gas: 0x1::aptos_account::transfer. Chi dung trong bo do nay; ung dung khong co chuc nang chuyen token. */
@@ -421,13 +491,14 @@ export function didDocOf(w) {
 
 const iso = (ms) => new Date(ms).toISOString();
 /** Mot van bang VC 2.0 co hai muc credentialStatus tro dung danh sach cua don vi cap. */
-export function buildVc({ issuer, holderDid, idx, subject = {} }) {
+export function buildVc({ issuer, holderDid, idx, subject = {}, validFrom, validUntil }) {
   const list = (p) => `${CFG.API}/status/${issuer.address}/${p}`;
   const entry = (p) => ({ id: `${list(p)}#${idx}`, type: "BitstringStatusListEntry", statusPurpose: p, statusListIndex: String(idx), statusListCredential: list(p) });
   return {
     "@context": ["https://www.w3.org/ns/credentials/v2", { vnu: "https://vnu.edu.vn/credentials/v2#" }],
     id: `urn:uuid:${randomUUID()}`, type: ["VerifiableCredential", "VNUDegreeCredential"], issuer: issuer.did,
-    validFrom: iso(Date.now() - 86_400_000),
+    validFrom: iso(validFrom ?? Date.now() - 86_400_000),
+    ...(validUntil != null ? { validUntil: iso(validUntil) } : {}),
     credentialSubject: { id: holderDid, "vnu:fullName": "Nguyen Van A", "vnu:birthDate": "2004-05-17", "vnu:degree": "Cu nhan Khoa hoc May tinh", "vnu:classification": "Gioi", "vnu:graduationYear": 2026, ...subject },
     credentialStatus: [entry("revocation"), entry("suspension")],
   };
@@ -436,10 +507,12 @@ export function buildVc({ issuer, holderDid, idx, subject = {} }) {
 /**
  * Dung mot lo van bang nhu giao dien: ky tung VC, bam, cay Merkle, niem phong hop thu mu (ma hoa that).
  * holderOf(i) -> vi nguoi nhan VC thu i. Tra {root, vcType, indices, docs, items, holders, buildMs}.
+ * Tuy chon (mili giay epoch): validFrom, validUntil (trong noi dung VC), issuedAt, expiresAt (trong muc gui len may chu;
+ * expiresAt phai sau issuedAt). subject: truong them cho credentialSubject.
  */
-export async function buildLot({ issuer, holderOf, indices, vcType = 1 }) {
+export async function buildLot({ issuer, holderOf, indices, vcType = 1, subject = {}, validFrom, validUntil, issuedAt, expiresAt }) {
   const t0 = now();
-  const docs = indices.map((idx, i) => buildVc({ issuer, holderDid: holderOf(i).did, idx }));
+  const docs = indices.map((idx, i) => buildVc({ issuer, holderDid: holderOf(i).did, idx, subject, validFrom, validUntil }));
   const sigs = docs.map((d) => signMessage(issuer, canonicalize(d)));
   const hashes = docs.map((d) => sha3_256Hex(d));
   const { root, proofs } = buildTree(hashes.map(leafOf));
@@ -454,10 +527,48 @@ export async function buildLot({ issuer, holderOf, indices, vcType = 1 }) {
     items.push({
       vcId: docs[i].id, statusIndex: indices[i], contentHash: hashes[i], proofValue: sigs[i], merkleProof: proofs[i],
       envelope: sealed.envelope, inboxTag: sealed.inboxTag, ackHash: sealed.ackHash,
-      issuedAt: iso(Date.now() - 60_000), expiresAt: null,
+      issuedAt: iso(issuedAt ?? Date.now() - 60_000), expiresAt: expiresAt != null ? iso(expiresAt) : null,
     });
   }
   return { root, vcType, indices, docs, items, holders: docs.map((_, i) => holderOf(i).address), buildMs: now() - t0 };
+}
+
+/** Muc bang chung cho makePayload() tu mot VC cua lo vua dung (khong qua hop thu) - dung khi chi can xac minh. */
+export function entryOfLot(lot, i, issuer) {
+  return {
+    plain: lot.docs[i],
+    meta: {
+      vcId: lot.docs[i].id, issuerAddress: issuer.address, vcType: lot.vcType, statusIndex: lot.indices[i],
+      merkleRoot: lot.root, merkleProof: lot.items[i].merkleProof, proofValue: lot.items[i].proofValue,
+    },
+  };
+}
+
+/**
+ * Phia ISSUER mo phong bi cua mot van bang do chinh minh cap (issuer la nguoi nhan role "issuer" cua phong bi):
+ * lay GET /issuer/credentials/:vcId/envelope roi giai ma bang khoa rieng. Dung khi cap lai cho vi moi (mat khoa).
+ */
+export async function issuerOpenCredential(call, issuer, vcId) {
+  const r = await call("GET", `/issuer/credentials/${encodeURIComponent(vcId)}/envelope`, null, issuer.token, { name: "GET /issuer/credentials/:vcId/envelope" });
+  if (r.status !== 200 || !r.d?.envelope) throw new Error(`envelope ${r.status} ${errText(r)}`);
+  return decryptCredential(r.d.envelope, { address: issuer.address, privateKey: issuer.priv });
+}
+
+// ---------------------------------------------------------------- DID nhanh (khong ghim Pinata)
+const B32 = "abcdefghijklmnopqrstuvwxyz234567";
+/** CID gia dung hinh dang CIDv1: "b" + 58 ky tu [a-z2-7] (hop dong chi kiem do dai 10..128; may chu kiem hinh dang). */
+export function fakeCid() {
+  let s = "b";
+  for (const x of randomBytes(58)) s += B32[x & 31];
+  return s;
+}
+/** register_did voi CID gia, cho cac vi chi can co DID ACTIVE de nhan vai tro. Tra {tx, cid, docHash, doc}. */
+export async function registerDidFast(w, o = {}) {
+  const cid = o.cid ?? fakeCid();
+  const doc = didDocOf(w);
+  const docHash = sha3_256Hex(doc);
+  const tx = await submit(w, `${MOD.did}::register_did`, [utf8Hex(w.did), utf8Hex(cid), docHash], { maxGas: o.maxGas ?? 50_000, skipSelfCheck: true });
+  return { tx, cid, docHash, doc };
 }
 
 /** Con tro cuoi cua hop thu (seq lon nhat hien co) de chi quet phan moi. */

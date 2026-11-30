@@ -56,6 +56,57 @@ TSX=../backend/node_modules/.bin/tsx
 
 Kết quả thô: `raw/round-<n>.json`, `raw/api-<n>.json`, `raw/prepare-*.json`. **Không** ignore: số liệu cần giữ.
 
+## Luồng đầy đủ (03-flows)
+
+`03-flows.mjs` kiểm các luồng ngoài đường chính (F1 DID, F2 nhiều admin, F3 vòng đời issuer, F4 uỷ quyền hai cấp,
+F5 văn bằng + trạng thái, F6 bản trình bày, F7 mất khoá, F8 biên giới backend, F9 chuyển root). Mỗi **ca** ghi
+`{id, group, desc, expect, actual, ok}` vào `raw/flows-<PHASE>.json`; ca âm khẳng định **mã abort hex + tên hằng số**
+(bảng ở `lib.mjs`, đối chiếu `contracts-v2/sources/utils/errors.move`) hoặc **mã HTTP + thông điệp**. Ca loại
+`observe` chỉ ghi nhận hành vi thật (không đạt/hỏng). Dòng cuối mỗi pha: `N/M ca đạt, K quan sát`.
+
+Một số thao tác chỉ **root** làm được (`grant_admin`, `approve_issuer` mask 33, `revoke_admin`, `admin_*_did`,
+`propose_root`/`cancel_root_transfer`) và script không có khoá root, nên luồng chia **pha**. Cuối pha có thao tác root,
+script ghi `eval-live/2026-11-30/root-plan.jsonl` rồi dừng; người dùng chạy `root-ops.sh`; pha sau đọc
+`root-result.json` **nhưng không tin tệp đó một mình**: từng giao dịch được đọc lại bằng `/transactions/by_hash`
+(thành công, người gửi = root, đúng hàm, đúng tham số) và bằng view trên chuỗi.
+
+Từ `vnu-trust/frontend` (cùng `TSX` như trên):
+
+| Pha | Việc | Thao tác root sau pha |
+|---|---|---|
+| `PHASE=A` | gom vốn (`04-sweep` nếu bank < 3 MOVE), sinh ~22 ví + DID, F1, F3, F5, F6, F8, F4 (cấp lại âm), F3 issuer hết hạn | R1–R5: `grant_admin` A2/A3/A4/A5, `approve_issuer` P mask 33 |
+| `PHASE=B` | kiểm R1–R5; F2 (đa admin), F4 (uỷ quyền), F7 (mất khoá) | R6–R8: `revoke_admin` A3, `admin_suspend_did` A4, `admin_revoke_did` A5 |
+| `PHASE=C` | kiểm R6–R8; F2 phần mất quyền | R9: `admin_reactivate_did` A4 (+ R10 `propose_root` nếu `ROOT_TRANSFER=1`) |
+| `PHASE=D` | kiểm R9; A4 có lại quyền; tổng kết (`ROOT_TRANSFER=1`: F9 phần 1) | (`ROOT_TRANSFER=1`) R11: `cancel_root_transfer` |
+| `PHASE=E` | chỉ khi `ROOT_TRANSFER=1`: kiểm R11; F9 phần 2 | không |
+
+```bash
+cd ~/KLTN/vnu-trust/frontend
+TSX=../backend/node_modules/.bin/tsx
+PHASE=A $TSX ../scripts/live-eval/03-flows.mjs      # in ra "THAO TAC ROOT can nguoi dung ..."
+cd .. && bash scripts/live-eval/root-ops.sh --dry   # xem trước các lệnh (không gửi)
+! bash scripts/live-eval/root-ops.sh                # NGƯỜI DÙNG chạy: gửi giao dịch bằng khoá root
+cd frontend && PHASE=B $TSX ../scripts/live-eval/03-flows.mjs   # rồi C, D (E)
+```
+
+- Bật F9: thêm `ROOT_TRANSFER=1` cho **mọi** pha (A đến E). F9 chỉ đề cử rồi huỷ; **không bao giờ** gửi `accept_root`
+  (`lib.mjs` từ chối, chỉ mô phỏng).
+- `root-ops.sh` chỉ chạy tối đa 20 dòng một lần, chỉ 8 hàm trong danh sách cho phép, chỉ địa chỉ ví thử trong
+  `raw/flows-state.json` (mục `wallets`) và khác root; cấm transfer/publish/upgrade/`accept_root`/`init_*`; gọi
+  `(cd ~/.vnu-trust-deployer && movement move run --profile deployer --assume-yes --function-id <PKG>::<fn> --args …)`,
+  ghi `root-result.json` (id đã `ok` thì bỏ qua khi chạy lại; id lỗi được chạy lại).
+- Trạng thái liên pha: `raw/flows-state.json` (tên + địa chỉ ví, **không** khoá/JWT). Khoá ở `~/.vnu-trust-live/wallets.json`.
+  Chạy lại pha A cần `FORCE=1` (tạo bộ ví mới, cất kế hoạch cũ thành `*.bak-<stamp>`).
+- Gom vốn thủ công: `$TSX ../scripts/live-eval/04-sweep.mjs [--dry]` (chuyển số dư > 0,02 MOVE của mọi ví thử, trừ
+  bank và admin A1, về bank; ghi `raw/sweep.json`).
+- Vốn ước tính cho một lần chạy đầy đủ: ~1,5 MOVE cấp cho ví thử + ~0,3 MOVE cho admin A1; phí thật ~0,1–0,2 MOVE.
+- Ba chỗ ghi nhận thực tế (`observe`, không phải đạt/hỏng): phát lại `approve_issuer` cùng `txHash` (nghi 201 lần hai);
+  `POST /issuer/credentials/{id}/revoke` của issuer **hết hạn** (nghi lệch: CSDL còn vai trò issuer); cửa sổ đệm vai trò
+  5 s sau khi admin bị thu hồi.
+- Thay đổi so với đề bài: `admin_revoke_did` thử trên A5 (không phải A4) để A4 chỉ bị khoá rồi mở lại; A3 sau khi bị
+  thu hồi nhận `NOT_AUTHORIZED` (0x3f3) ở `approve_issuer` (không phải 0x3f2), nên 0x3f2 được kiểm ở `suspend_issuer`,
+  `admin_revoke_root` và `reinstate`.
+
 ## Tên khoá giao dịch (tương thích `plot_v3.py`)
 
 `register_did`, `approve_issuer`, `anchor_batch(<k>)` (k = 1, 4, 16, 64; +256), `status_list::suspend`,
@@ -89,3 +140,11 @@ Kết quả thô: `raw/round-<n>.json`, `raw/api-<n>.json`, `raw/prepare-*.json`
 - `anchor_batch(1)` tốn gas hơn `anchor_batch(4)` vì là lần neo đầu tiên của một issuer mới (khởi tạo tài nguyên
   danh sách trạng thái); các lần sau không tốn phần này.
 - Phí thật toàn đợt ≈ 6 × 0,053 MOVE (giá gas 100 octa).
+
+## Kết quả kiểm luồng đầy đủ (03-flows, 30/11/2026)
+
+- Pha A 101/110 → 9 ca hỏng do bộ test (simulate không hạ trần gas theo số dư, fullnode trả INSUFFICIENT_BALANCE trước khi
+  chạy tới abort); sửa `lib.mjs`, chạy lại ở pha A2: 14/14. Pha B 83/83, C 26/26, D 4/4.
+- Root chạy 9 thao tác qua `root-ops.sh` (R1–R9, đều thành công, hash ở `root-result.json`). Không chạy F9 (chuyển root).
+- Tổng hợp theo nhóm ở `flows-summary.json`: **222 ca đạt, 0 hỏng, 9 quan sát** (ca "quan sát" ghi hành vi thực tế
+  ở chỗ đặc tả không quy định cứng, vd phát lại `approve_issuer` cùng txHash ⇒ 201, idempotent).

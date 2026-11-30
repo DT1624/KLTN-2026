@@ -1,0 +1,424 @@
+{
+ "meta": {
+  "startedAt": "2026-11-30T10:49:22.292Z",
+  "api": "https://vnu-trust-go.onrender.com/api",
+  "pkg": "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e",
+  "root": "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3",
+  "node": "v24.15.0",
+  "script": "03-flows",
+  "phase": "C",
+  "stamp": "20261130102644",
+  "rootTransfer": false,
+  "finishedAt": "2026-11-30T10:49:53.243Z",
+  "n429": 0,
+  "failed": 0
+ },
+ "steps": [],
+ "tx": [],
+ "calls": [
+  {
+   "name": "preflight GET /health",
+   "method": "GET",
+   "status": 200,
+   "ms": 474.9,
+   "bytes": 134,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 329.4,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 1716.4,
+   "bytes": 668,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "neg: GET /admin/overview (admin da thu hoi)",
+   "method": "GET",
+   "status": 403,
+   "ms": 112.2,
+   "bytes": 124,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "neg: GET /admin/overview (admin da thu hoi, >= 6 s)",
+   "method": "GET",
+   "status": 403,
+   "ms": 117.3,
+   "bytes": 124,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers",
+   "method": "POST",
+   "status": 403,
+   "ms": 106.7,
+   "bytes": 124,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 1921.5,
+   "bytes": 404,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 635.9,
+   "bytes": 666,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "GET /admin/overview",
+   "method": "GET",
+   "status": 200,
+   "ms": 912,
+   "bytes": 259,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 343.4,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 863.9,
+   "bytes": 668,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "GET /admin/overview",
+   "method": "GET",
+   "status": 403,
+   "ms": 82.4,
+   "bytes": 124,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 268.1,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 919.2,
+   "bytes": 668,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "GET /admin/overview",
+   "method": "GET",
+   "status": 403,
+   "ms": 93.2,
+   "bytes": 124,
+   "reqBytes": 0,
+   "n429": 0
+  }
+ ],
+ "verify": [],
+ "refs": {
+  "nodeStats": {
+   "n429": 0,
+   "retries": 0
+  }
+ },
+ "errors": [],
+ "cases": [
+  {
+   "id": "ROOT.R6",
+   "group": "root",
+   "desc": "R6: authority::revoke_admin - thu hoi quyen admin cua A3",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=authority::revoke_admin vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "ROOT.R7",
+   "group": "root",
+   "desc": "R7: authority::admin_suspend_did - root khoa DID cua admin A4",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=authority::admin_suspend_did vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "ROOT.R8",
+   "group": "root",
+   "desc": "R8: authority::admin_revoke_did - root thu hoi vinh vien DID cua admin A5 (thu hoi moi vai tro)",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=authority::admin_revoke_did vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "F2.C1",
+   "group": "F2",
+   "desc": "is_active_admin(A3) = false sau revoke_admin",
+   "kind": "check",
+   "expect": "false",
+   "actual": "false",
+   "ok": true
+  },
+  {
+   "id": "F2.C2",
+   "group": "F2",
+   "desc": "A3 (admin da thu hoi) suspend_issuer -> ADMIN_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x3f2 ADMIN_NOT_ACTIVE",
+   "actual": "abort 0x3f2 ADMIN_NOT_ACTIVE",
+   "ok": true,
+   "gas": 290
+  },
+  {
+   "id": "F2.C3",
+   "group": "F2",
+   "desc": "A3 admin_revoke_root -> ADMIN_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x3f2 ADMIN_NOT_ACTIVE",
+   "actual": "abort 0x3f2 ADMIN_NOT_ACTIVE",
+   "ok": true,
+   "gas": 229
+  },
+  {
+   "id": "F2.C4",
+   "group": "F2",
+   "desc": "A3 approve_issuer (khong con la admin, khong phai issuer uy quyen) -> NOT_AUTHORIZED",
+   "kind": "check",
+   "expect": "abort 0x3f3 NOT_AUTHORIZED",
+   "actual": "abort 0x3f3 NOT_AUTHORIZED",
+   "ok": true,
+   "gas": 193
+  },
+  {
+   "id": "F2.C5",
+   "group": "F2",
+   "desc": "A3 reinstate (chi admin dang hoat dong) -> ADMIN_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x3f2 ADMIN_NOT_ACTIVE",
+   "actual": "abort 0x3f2 ADMIN_NOT_ACTIVE",
+   "ok": true,
+   "gas": 270
+  },
+  {
+   "id": "F2.C6",
+   "group": "F2",
+   "desc": "backend: GET /admin/overview cua A3 ngay sau khi bi thu hoi (cua so dem vai tro 5 s)",
+   "kind": "observe",
+   "expect": "",
+   "actual": "HTTP 403 \"Yêu cầu vai trò: admin hoặc root\"; tinh tu luc tx root R6: 42 s",
+   "ok": null
+  },
+  {
+   "id": "F2.C7",
+   "group": "F2",
+   "desc": "backend: sau >= 6 s tuyen admin cua A3 -> 403",
+   "kind": "check",
+   "expect": "HTTP 403",
+   "actual": "HTTP 403 \"Yêu cầu vai trò: admin hoặc root\"",
+   "ok": true,
+   "ms": 117
+  },
+  {
+   "id": "F2.C8",
+   "group": "F2",
+   "desc": "backend: A3 POST /admin/authority/issuers -> 403",
+   "kind": "check",
+   "expect": "HTTP 403",
+   "actual": "HTTP 403 \"Yêu cầu vai trò: admin hoặc root\"",
+   "ok": true,
+   "ms": 107
+  },
+  {
+   "id": "F2.C9",
+   "group": "F2",
+   "desc": "doi chung: A2 (con admin) admin_revoke_root goc khong ton tai -> ROOT_NOT_FOUND (qua duoc kiem quyen)",
+   "kind": "check",
+   "expect": "abort 0xbca ROOT_NOT_FOUND",
+   "actual": "abort 0xbca ROOT_NOT_FOUND",
+   "ok": true,
+   "gas": 267
+  },
+  {
+   "id": "F2.C10",
+   "group": "F2",
+   "desc": "doi chung: A2 GET /admin/overview -> 200",
+   "kind": "check",
+   "expect": "HTTP 200",
+   "actual": "HTTP 200 {\"success\":true,\"data\":{\"inApp\":{\"admin\":4,\"holder\":37,\"issuer\":6},\"issuerDrift\":8,\"onChain\":{\"admins\":5,\"issuers\":14,\"rootAdmin\":\"0xede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3\"}},\"error\":null,\"timest",
+   "ok": true,
+   "ms": 912
+  },
+  {
+   "id": "F2.C11",
+   "group": "F2",
+   "desc": "has_active_did(A4) = false sau admin_suspend_did cua root",
+   "kind": "check",
+   "expect": "false",
+   "actual": "false",
+   "ok": true
+  },
+  {
+   "id": "F2.C12",
+   "group": "F2",
+   "desc": "A4 (DID bi khoa) admin_revoke_root -> DID_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x7d3 DID_NOT_ACTIVE",
+   "actual": "abort 0x7d3 DID_NOT_ACTIVE",
+   "ok": true,
+   "gas": 171
+  },
+  {
+   "id": "F2.C13",
+   "group": "F2",
+   "desc": "A4 admin_suspend_did -> DID_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x7d3 DID_NOT_ACTIVE",
+   "actual": "abort 0x7d3 DID_NOT_ACTIVE",
+   "ok": true,
+   "gas": 171
+  },
+  {
+   "id": "F2.C14",
+   "group": "F2",
+   "desc": "A4 tu mo DID do root khoa -> NOT_SELF_SUSPENDED",
+   "kind": "check",
+   "expect": "abort 0x7da NOT_SELF_SUSPENDED",
+   "actual": "abort 0x7da NOT_SELF_SUSPENDED",
+   "ok": true,
+   "gas": 148
+  },
+  {
+   "id": "F2.C15",
+   "group": "F2",
+   "desc": "backend: A4 GET /admin/overview -> 403",
+   "kind": "check",
+   "expect": "HTTP 403",
+   "actual": "HTTP 403 \"Yêu cầu vai trò: admin hoặc root\"",
+   "ok": true,
+   "ms": 82
+  },
+  {
+   "id": "F2.C16",
+   "group": "F2",
+   "desc": "is_active_admin(A4) = false (DID khong hoat dong)",
+   "kind": "check",
+   "expect": "false",
+   "actual": "false",
+   "ok": true
+  },
+  {
+   "id": "F2.C17",
+   "group": "F2",
+   "desc": "has_active_did(A5) = false sau admin_revoke_did cua root",
+   "kind": "check",
+   "expect": "false",
+   "actual": "false",
+   "ok": true
+  },
+  {
+   "id": "F2.C18",
+   "group": "F2",
+   "desc": "is_active_admin(A5) = false (moi vai tro bi thu hoi cung DID)",
+   "kind": "check",
+   "expect": "false",
+   "actual": "false",
+   "ok": true
+  },
+  {
+   "id": "F2.C19",
+   "group": "F2",
+   "desc": "A5 admin_revoke_root -> DID_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x7d3 DID_NOT_ACTIVE",
+   "actual": "abort 0x7d3 DID_NOT_ACTIVE",
+   "ok": true,
+   "gas": 183
+  },
+  {
+   "id": "F2.C20",
+   "group": "F2",
+   "desc": "A5 tu mo DID da thu hoi -> DID_NOT_SUSPENDED",
+   "kind": "check",
+   "expect": "abort 0x7d4 DID_NOT_SUSPENDED",
+   "actual": "abort 0x7d4 DID_NOT_SUSPENDED",
+   "ok": true,
+   "gas": 156
+  },
+  {
+   "id": "F2.C21",
+   "group": "F2",
+   "desc": "A5 dang ky DID lai -> DID_PERMANENTLY_REVOKED (vinh vien)",
+   "kind": "check",
+   "expect": "abort 0x7dd DID_PERMANENTLY_REVOKED",
+   "actual": "abort 0x7dd DID_PERMANENTLY_REVOKED",
+   "ok": true,
+   "gas": 209
+  },
+  {
+   "id": "F2.C22",
+   "group": "F2",
+   "desc": "backend: A5 GET /admin/overview -> 403",
+   "kind": "check",
+   "expect": "HTTP 403",
+   "actual": "HTTP 403 \"Yêu cầu vai trò: admin hoặc root\"",
+   "ok": true,
+   "ms": 93
+  },
+  {
+   "id": "F2.C23",
+   "group": "F2",
+   "desc": "get_info(A5): ban ghi admin trang thai revoked (2)",
+   "kind": "check",
+   "expect": "status 2",
+   "actual": "status=2",
+   "ok": true
+  },
+  {
+   "id": "C9.plan",
+   "group": "harness",
+   "desc": "ke hoach R9",
+   "kind": "check",
+   "expect": "co",
+   "actual": "9 dong tong",
+   "ok": true
+  }
+ ]
+}
