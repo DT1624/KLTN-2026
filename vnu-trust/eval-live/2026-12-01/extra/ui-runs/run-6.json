@@ -1,0 +1,59 @@
+{
+ "rows": [
+  {
+   "id": "2.login",
+   "desc": "nhap vi holder (khoa rieng) + dang nhap ky nonce",
+   "ok": true,
+   "ms": 3595,
+   "note": ""
+  },
+  {
+   "id": "2.vault",
+   "desc": "ket van bang hien thi van bang",
+   "ok": true,
+   "ms": 8534,
+   "note": "13 văn bằng trên thiết bị này, 6 còn hiệu lực."
+  },
+  {
+   "id": "2.present",
+   "desc": "tao ban trinh bay (lien ket chia se)",
+   "ok": true,
+   "ms": 977,
+   "note": ""
+  },
+  {
+   "id": "2.verify",
+   "desc": "xac minh: ba nhom xanh",
+   "ok": true,
+   "ms": 5086,
+   "note": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}"
+  },
+  {
+   "id": "2.views",
+   "desc": "chuoi: goi get_status_list, KHONG goi get_status",
+   "ok": true,
+   "ms": 0,
+   "note": "{\"has_active_did\":2,\"get_root\":1,\"is_active_issuer\":1,\"get_status_list\":3}"
+  },
+  {
+   "id": "4.chain-down",
+   "desc": "chuoi khong tra loi => KHONG dat + thong bao <= 10 s",
+   "ok": true,
+   "ms": 1912,
+   "note": "Chưa xác minh được đầy đủ với chuỗi; thongBao=true"
+  }
+ ],
+ "issues": [],
+ "shots": [
+  "ui-03-vault.png",
+  "ui-04-present.png",
+  "ui-05-verify-ok.png",
+  "ui-07-verify-chain-down.png"
+ ],
+ "chainViews": {
+  "has_active_did": 4,
+  "get_root": 2,
+  "is_active_issuer": 2,
+  "get_status_list": 6
+ }
+}

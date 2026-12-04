@@ -1,0 +1,295 @@
+{
+ "meta": {
+  "startedAt": "2026-12-04T01:24:27.909Z",
+  "api": "http://localhost:4030/api",
+  "pkg": "0xb791cff6795759b4a1689f8e3d9698422e91c92d0eae9a921c7915703afedaae",
+  "root": "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3",
+  "node": "v24.15.0",
+  "script": "07-ts-round",
+  "backend": "ts",
+  "finishedAt": "2026-12-04T01:25:17.121Z",
+  "n429": 0,
+  "failed": 0
+ },
+ "steps": [],
+ "tx": [
+  {
+   "name": "anchor_batch(2) TS-round",
+   "ok": true,
+   "gas": 1358,
+   "ms": 966,
+   "msPost": 512,
+   "hash": "0x36eaf24ad82121ae4e015fc86217033f7882a6f06de0555e11f0f0f0e187e6f8",
+   "vm": "Executed successfully",
+   "who": "i2"
+  }
+ ],
+ "calls": [
+  {
+   "name": "GET /health",
+   "method": "GET",
+   "status": 200,
+   "ms": 66.8,
+   "bytes": 159,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 35.3,
+   "bytes": 392,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 1423.6,
+   "bytes": 661,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 6.4,
+   "bytes": 392,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 1298.6,
+   "bytes": 661,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 15.7,
+   "bytes": 392,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 1147.5,
+   "bytes": 671,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 9.4,
+   "bytes": 392,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 1382,
+   "bytes": 661,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me",
+   "method": "GET",
+   "status": 200,
+   "ms": 1647.3,
+   "bytes": 622,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 273.8,
+   "bytes": 145,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 201,
+   "ms": 747.2,
+   "bytes": 269,
+   "reqBytes": 6098,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 409,
+   "ms": 5,
+   "bytes": 158,
+   "reqBytes": 6098,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/renew",
+   "method": "POST",
+   "status": 400,
+   "ms": 264.6,
+   "bytes": 128,
+   "reqBytes": 102,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/renew",
+   "method": "POST",
+   "status": 403,
+   "ms": 4.4,
+   "bytes": 117,
+   "reqBytes": 102,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/batches/:hex/revoke",
+   "method": "POST",
+   "status": 403,
+   "ms": 254.7,
+   "bytes": 153,
+   "reqBytes": 97,
+   "n429": 0
+  },
+  {
+   "name": "GET /entities/by-address/:hex",
+   "method": "GET",
+   "status": 200,
+   "ms": 2.3,
+   "bytes": 491,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "TS POST /holder/presentations",
+   "method": "POST",
+   "status": 201,
+   "ms": 14.6,
+   "bytes": 685,
+   "reqBytes": 3604,
+   "n429": 0
+  }
+ ],
+ "verify": [],
+ "refs": {},
+ "errors": [],
+ "cases": [
+  {
+   "id": "T0.1",
+   "group": "TS",
+   "desc": "health TS: backend=typescript, verifyOnChain=true",
+   "kind": "check",
+   "expect": "typescript, true",
+   "actual": "{\"status\":\"ok\",\"backend\":\"typescript\",\"uptime\":1556.386451564,\"verifyOnChain\":true}",
+   "ok": true
+  },
+  {
+   "id": "T0.2",
+   "group": "TS",
+   "desc": "TS /auth/me: vai tro khop chuoi (is_active_issuer)",
+   "kind": "check",
+   "expect": "role=issuer",
+   "actual": "role=issuer active=true",
+   "ok": true
+  },
+  {
+   "id": "T1.1",
+   "group": "TS",
+   "desc": "TS GET /issuer/status-list/free",
+   "kind": "check",
+   "expect": "200 + 2 chi so",
+   "actual": "HTTP 200",
+   "ok": true
+  },
+  {
+   "id": "T1.2",
+   "group": "TS",
+   "desc": "TS POST /issuer/credentials",
+   "kind": "check",
+   "expect": "201",
+   "actual": "HTTP 201 {\"success\":true,\"data\":{\"root\":\"0x791d7b112b4eb3fc34618f2d9cfd0ca1708d0ae6a09637e2af82a619e8aa2131\",\"count\":2,\"vcIds\":[\"urn:uuid:145a1a53-0d37-48e8-858a-0856ae882ca6\",\"urn:uuid:e037dec0-336a-4eca-8972-1bcad3c9d83a\"]},\"er",
+   "ok": true
+  },
+  {
+   "id": "T1.3",
+   "group": "TS",
+   "desc": "TS: phat lai cung txHash -> 409",
+   "kind": "check",
+   "expect": "409",
+   "actual": "HTTP 409 \"VC này đã được ghi nhận: urn:uuid:145a1a53-0d37-48e8-858a-0856ae882ca6\"",
+   "ok": true
+  },
+  {
+   "id": "T2.1",
+   "group": "TS",
+   "desc": "TS: expiresAt qua khu -> 400 'tuong lai'",
+   "kind": "check",
+   "expect": "400",
+   "actual": "HTTP 400 \"Thời điểm hết hạn phải ở tương lai\"",
+   "ok": true
+  },
+  {
+   "id": "T2.2",
+   "group": "TS",
+   "desc": "TS: issuer goi tuyen admin -> 403",
+   "kind": "check",
+   "expect": "403",
+   "actual": "HTTP 403",
+   "ok": true
+  },
+  {
+   "id": "T2.3",
+   "group": "TS",
+   "desc": "TS: admin thu hoi lo -> 403 root_admin (D1)",
+   "kind": "check",
+   "expect": "403 root_admin",
+   "actual": "HTTP 403 \"Chỉ root_admin trên chuỗi mới thực hiện được thao tác này\"",
+   "ok": true
+  },
+  {
+   "id": "T3.1",
+   "group": "TS",
+   "desc": "TS POST /holder/presentations",
+   "kind": "check",
+   "expect": "201",
+   "actual": "HTTP 201 {\"success\":true,\"data\":{\"vp\":{\"id\":\"6f498940-3098-43c9-99e0-8dbf7981f1af\",\"vp_id\":\"urn:uuid:63c3b5e3-3a00-4146-b8f5-bc28f09cf217\",\"holder_did\":\"did:vnu:0x896d44837c55e729f4630f28418377835221c9e1c5aa8a3de31d31d16ac3a843\",",
+   "ok": true
+  },
+  {
+   "id": "T3.3",
+   "group": "TS",
+   "desc": "co phep 'Chi so thuoc dung lo da neo' (nhom hieu luc) va dat",
+   "kind": "check",
+   "expect": "passed=true, group=validity",
+   "actual": "{\"group\":\"validity\",\"passed\":true}",
+   "ok": true
+  },
+  {
+   "id": "T3.2",
+   "group": "TS",
+   "desc": "xac minh trinh duyet (ma giao dien) tren chuoi that: ba nhom xanh",
+   "kind": "check",
+   "expect": "integrity,issuer,validity = green",
+   "actual": "{\"integrity\":\"green\",\"issuer\":\"green\",\"validity\":\"green\"}",
+   "ok": true
+  }
+ ]
+}

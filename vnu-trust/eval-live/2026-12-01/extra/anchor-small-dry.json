@@ -1,0 +1,94 @@
+{
+ "dry": true,
+ "newIssuer": "x1-20261201065600-issuer",
+ "address": "0xfa19b70347ceec184082ce44f22165afb17da77e7b2189e88f57d94e5808174a",
+ "plan": [
+  {
+   "k": 1,
+   "newChunk": true,
+   "f": 1
+  },
+  {
+   "k": 1,
+   "newChunk": false
+  },
+  {
+   "k": 1,
+   "newChunk": false
+  },
+  {
+   "k": 1,
+   "newChunk": false
+  },
+  {
+   "k": 1,
+   "newChunk": false
+  },
+  {
+   "k": 1,
+   "newChunk": false
+  },
+  {
+   "k": 1,
+   "newChunk": false
+  },
+  {
+   "k": 1,
+   "newChunk": false
+  },
+  {
+   "k": 1,
+   "newChunk": false
+  },
+  {
+   "k": 1,
+   "newChunk": false
+  },
+  {
+   "k": 1,
+   "newChunk": false
+  },
+  {
+   "k": 2,
+   "newChunk": false
+  },
+  {
+   "k": 2,
+   "newChunk": false
+  },
+  {
+   "k": 2,
+   "newChunk": false
+  },
+  {
+   "k": 4,
+   "newChunk": false
+  },
+  {
+   "k": 4,
+   "newChunk": false
+  },
+  {
+   "k": 4,
+   "newChunk": false
+  },
+  {
+   "k": 8,
+   "newChunk": false
+  },
+  {
+   "k": 8,
+   "newChunk": false
+  },
+  {
+   "k": 1,
+   "newChunk": true
+  },
+  {
+   "k": 1,
+   "newChunk": true
+  }
+ ],
+ "bankBefore": "76745800",
+ "adminBefore": "14466000"
+}

@@ -28,7 +28,8 @@ OUT="$REPO/eval-live/$DATE"
 PLAN="$OUT/root-plan.jsonl"
 RESULT="$OUT/root-result.json"
 STATE="$OUT/raw/flows-state.json"
-PKG="0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e"
+PKG="${CONTRACT_ADDRESS:-0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e}"  # doi goi: CONTRACT_ADDRESS=0x...
+[[ "$PKG" =~ ^0x[0-9a-fA-F]{64}$ ]] || { echo "CONTRACT_ADDRESS sai dinh dang" >&2; exit 2; }
 ROOT="0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3"
 MAX_LINES=20
 
@@ -47,6 +48,7 @@ ALLOWED = {
     "authority::grant_admin", "authority::revoke_admin", "authority::approve_issuer",
     "authority::propose_root", "authority::cancel_root_transfer",
     "authority::admin_suspend_did", "authority::admin_reactivate_did", "authority::admin_revoke_did",
+    "vc_anchor::admin_revoke_root",  # 04/12: goi 0xb791, chi root thu hoi ca lo (vong 96)
 }
 BANNED = re.compile(r"transfer|publish|upgrade|accept_root|init_", re.I)
 def norm(a):

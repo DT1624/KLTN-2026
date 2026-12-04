@@ -1,0 +1,4861 @@
+{
+ "generatedAt": "2026-11-30T17:54:43.699Z",
+ "dates": [
+  "2026-12-01"
+ ],
+ "node": "https://testnet.movementnetwork.xyz/v1",
+ "n": 115,
+ "crossCheck": {
+  "formula": "total == exec + io + ceil(storage_octas/100)",
+  "mismatches": 71,
+  "diffHistogram": {
+   "0": 44,
+   "-1": 62,
+   "-2": 9
+  },
+  "detail": [
+   {
+    "hash": "0xbcadb3f0be227f0422a60786152c581f73b33e7b547a9136ce8aad199303d8b3",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 279,
+    "calc": 280,
+    "diff": -1
+   },
+   {
+    "hash": "0x3ca3c33a6d37238a9cc6b43ee4468bd6be2fe38a44cb0c3df3593cd5db430142",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 458,
+    "calc": 459,
+    "diff": -1
+   },
+   {
+    "hash": "0x379618238755b42ea862aeda084e118529b7dd68b83e42960fdf5d6f57921bfe",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 1663,
+    "calc": 1665,
+    "diff": -2
+   },
+   {
+    "hash": "0x67124f8facf5f39a8149faa0f77c2eed3e6fbb72260c66052b11b4058af915ea",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 1,
+    "total": 4012,
+    "calc": 4013,
+    "diff": -1
+   },
+   {
+    "hash": "0x3b1435412515461e862d6b48df2e1c846bc3eda32cfa6b7b102c9ab5c34567e0",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 4,
+    "total": 1608,
+    "calc": 1609,
+    "diff": -1
+   },
+   {
+    "hash": "0xcddaecee8a33fe140f158dcd0510b3f766ead91561bf806f6a74558e231a9316",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 16,
+    "total": 5478,
+    "calc": 5479,
+    "diff": -1
+   },
+   {
+    "hash": "0x22d60b6e9a5c0573a621f409036a75e36855fe35c92b8b8a8de87021961971ce",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 256,
+    "total": 9826,
+    "calc": 9827,
+    "diff": -1
+   },
+   {
+    "hash": "0xff160b3c966c718ec274bcf4d028fcd77f8016860cdf348236e81f0285110d9f",
+    "fn": "status_list::suspend",
+    "k": 1,
+    "total": 540,
+    "calc": 541,
+    "diff": -1
+   },
+   {
+    "hash": "0x78f167e0ccfb8ffaf3e4b883fac9ec202b17e429c5ec36ec847eb9e42b9a6afb",
+    "fn": "status_list::reinstate",
+    "k": 1,
+    "total": 371,
+    "calc": 372,
+    "diff": -1
+   },
+   {
+    "hash": "0x3bc3ddb3b4f1c1c2c8a03942b49f62826d9c2aca62b3c9ace16d9bcbcee69184",
+    "fn": "status_list::revoke",
+    "k": 1,
+    "total": 518,
+    "calc": 520,
+    "diff": -2
+   },
+   {
+    "hash": "0xde51fa2a7f209994a72a797acf904ed98ef7fecb25d8c4a0ae7ffb7eb237af43",
+    "fn": "status_list::revoke",
+    "k": 16,
+    "total": 5410,
+    "calc": 5411,
+    "diff": -1
+   },
+   {
+    "hash": "0xc7b06136f7cd8dfcfeaf006e7d9267e444c309224ec7da129e16091da8defdc0",
+    "fn": "status_list::revoke",
+    "k": 64,
+    "total": 15719,
+    "calc": 15720,
+    "diff": -1
+   },
+   {
+    "hash": "0x044dd0a7270c462137cf949981542a42d48e97d6d26b83b804a642a80ea33cbe",
+    "fn": "status_list::revoke",
+    "k": 256,
+    "total": 13129,
+    "calc": 13130,
+    "diff": -1
+   },
+   {
+    "hash": "0xf5686dba3d6faf9649825fabb9ccc751a13d2e94abb072be1a3bd9fc5fe40406",
+    "fn": "authority::revoke_issuer",
+    "k": null,
+    "total": 308,
+    "calc": 309,
+    "diff": -1
+   },
+   {
+    "hash": "0x7861859e929f151081fda5281d08e4a0376a713cc0f136de9da68bab79eb7d89",
+    "fn": "vc_anchor::admin_revoke_root",
+    "k": 4,
+    "total": 292,
+    "calc": 293,
+    "diff": -1
+   },
+   {
+    "hash": "0x08fa5e4e49293eba8fb6f775329633af573713d99032c8bed9d8b76cec4edc57",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 1486,
+    "calc": 1488,
+    "diff": -2
+   },
+   {
+    "hash": "0xfd0a62a63733eb32d32794017b81cd9c86aad61a4c9593ad277eba46c8a676aa",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 434,
+    "calc": 435,
+    "diff": -1
+   },
+   {
+    "hash": "0x53b5ca2650b97623eddd5a79c60fbb43f8493f90ca2d8ce9a1c21aee125ccfa2",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 1112,
+    "calc": 1113,
+    "diff": -1
+   },
+   {
+    "hash": "0xaa12ea23a5ade7d4905b66eddb9defa6d4d0effab61f3bc58775db46988fdc19",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 390,
+    "calc": 391,
+    "diff": -1
+   },
+   {
+    "hash": "0xa1efb638b7a68ab03de5745257ef555d4e4ede20f70d308b50acbf95a0d30da8",
+    "fn": "authority::approve_issuer",
+    "k": null,
+    "total": 466,
+    "calc": 467,
+    "diff": -1
+   },
+   {
+    "hash": "0xeddb785c57e4679eccb5c1dd0f54fa13b11f43426187e8234be30560a97514d7",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 4,
+    "total": 1603,
+    "calc": 1604,
+    "diff": -1
+   },
+   {
+    "hash": "0xd00346159de82429671153369a0eaf61b9ca7a8788998a0bd8917762b50f6781",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 64,
+    "total": 11935,
+    "calc": 11936,
+    "diff": -1
+   },
+   {
+    "hash": "0xb473b01380de1022b15c2572e1c07a303f37c2891115646be6f05fc2ecf01a66",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 256,
+    "total": 12165,
+    "calc": 12166,
+    "diff": -1
+   },
+   {
+    "hash": "0x7eedb62176c1e06c67e79bb62a99dd00c7af97dc6a16e40c0e049bcc7e54a90e",
+    "fn": "status_list::suspend",
+    "k": 1,
+    "total": 539,
+    "calc": 540,
+    "diff": -1
+   },
+   {
+    "hash": "0x5108019cbb9d86d39fe53d84d74197f848f01c04c7a92bcf92b3fe3dc9b61cea",
+    "fn": "status_list::reinstate",
+    "k": 1,
+    "total": 371,
+    "calc": 372,
+    "diff": -1
+   },
+   {
+    "hash": "0x92fd8c977facbabb88e684584bb6236e554dd810bfb90957f34b81b3bda70ca7",
+    "fn": "status_list::revoke",
+    "k": 1,
+    "total": 517,
+    "calc": 518,
+    "diff": -1
+   },
+   {
+    "hash": "0xe088add97d4be383f868179b30d5d9d4dbf47ad5b9e75eeb408948334cef9831",
+    "fn": "status_list::revoke",
+    "k": 64,
+    "total": 13422,
+    "calc": 13423,
+    "diff": -1
+   },
+   {
+    "hash": "0x911b9c78c579267437ecd2fe5b68e43a1a6460aeae46e2c8eb7b9a024970accb",
+    "fn": "status_list::revoke",
+    "k": 256,
+    "total": 14258,
+    "calc": 14259,
+    "diff": -1
+   },
+   {
+    "hash": "0xa58f1d864d12106a828fb6d9c4475040ff6b8452bb027e5599f5e3d5e8ab3f5a",
+    "fn": "authority::revoke_issuer",
+    "k": null,
+    "total": 308,
+    "calc": 309,
+    "diff": -1
+   },
+   {
+    "hash": "0xd7a5da15c846ce48355e3166d78458d77105cb9687098f9b88bdfb69ccc94112",
+    "fn": "vc_anchor::admin_revoke_root",
+    "k": 4,
+    "total": 302,
+    "calc": 304,
+    "diff": -2
+   },
+   {
+    "hash": "0x1c4bd32e739d93c4843501b517570c010deb961ef9b44242cf75344f2f2c8f26",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 870,
+    "calc": 871,
+    "diff": -1
+   },
+   {
+    "hash": "0x4d52565c3f9e47e1a06c50f3efa849c3e79c7aad99116039bb970fb7249e5565",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 434,
+    "calc": 435,
+    "diff": -1
+   },
+   {
+    "hash": "0x22d3d270b169690992d70baecd87bbc70da21a51cd104c1481fb4e5026602d6a",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 1122,
+    "calc": 1124,
+    "diff": -2
+   },
+   {
+    "hash": "0xe276380bf346e34cbc1b146a203051c4b2140f0c8f5b1b24cb3dc3328e05f9e6",
+    "fn": "authority::approve_issuer",
+    "k": null,
+    "total": 1047,
+    "calc": 1048,
+    "diff": -1
+   },
+   {
+    "hash": "0xec91dea96ade3f6c03f68e2538f716c2bfcc923bee6627ff790170bb6aac08c6",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 1,
+    "total": 3785,
+    "calc": 3786,
+    "diff": -1
+   },
+   {
+    "hash": "0x99c69a1ce33fc0af35c6698ea58eb42bab1dbef563c62b12c1b0d02bbcb8989f",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 4,
+    "total": 1061,
+    "calc": 1062,
+    "diff": -1
+   },
+   {
+    "hash": "0xa00a48290efe299ffc32127afaf4545c15f582e3b548fe219b232e8ac141a2d4",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 64,
+    "total": 12557,
+    "calc": 12558,
+    "diff": -1
+   },
+   {
+    "hash": "0x71fc361d9cad88b7459273490c062e257411bb79819f8312bd558351fa5de5b9",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 256,
+    "total": 12166,
+    "calc": 12167,
+    "diff": -1
+   },
+   {
+    "hash": "0xdb27e22ae49a2c6ed5234ee9247ec65f913602d7ebe356234e0afd122ff1f4c8",
+    "fn": "status_list::suspend",
+    "k": 1,
+    "total": 541,
+    "calc": 542,
+    "diff": -1
+   },
+   {
+    "hash": "0x756768411ef261af6510ea95f29e9b6d23c520402b4e6644f6644f4765589f98",
+    "fn": "status_list::revoke",
+    "k": 16,
+    "total": 5962,
+    "calc": 5963,
+    "diff": -1
+   },
+   {
+    "hash": "0xcaeaa87cfce81619bd7fbaa251416a4921a2dc69ae3c6278f55d8ec36b8ceda7",
+    "fn": "status_list::revoke",
+    "k": 64,
+    "total": 13589,
+    "calc": 13590,
+    "diff": -1
+   },
+   {
+    "hash": "0xdfeefba234d49986ff13176750948154810c3e908b8120fd0834e41c6342e6c5",
+    "fn": "status_list::revoke",
+    "k": 256,
+    "total": 14401,
+    "calc": 14402,
+    "diff": -1
+   },
+   {
+    "hash": "0xcda3878c302783a7c259955ed8d8c04b72135b0568320eda5f01c19656a6a47f",
+    "fn": "authority::revoke_issuer",
+    "k": null,
+    "total": 289,
+    "calc": 290,
+    "diff": -1
+   },
+   {
+    "hash": "0x1615af177deaafde1ce9c1eb02f74b52145f6e1f09c5f4373a3c174f8a3e583d",
+    "fn": "vc_anchor::admin_revoke_root",
+    "k": 4,
+    "total": 296,
+    "calc": 298,
+    "diff": -2
+   },
+   {
+    "hash": "0x7f7582cc7f5410d13f29036e6e2e3562848ff84944f7a9681a9f1d083e861ece",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 1207,
+    "calc": 1208,
+    "diff": -1
+   },
+   {
+    "hash": "0x0fa88716758608febfbbda3654da7c4474a63fd4ebcb5410589fa40a6114d5ab",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 301,
+    "calc": 302,
+    "diff": -1
+   },
+   {
+    "hash": "0x3d38718a6d3171c966158555254bc16d2e838049ac11f18cc0b5721a961c6adc",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 743,
+    "calc": 744,
+    "diff": -1
+   },
+   {
+    "hash": "0x6b406cd5bd08015a392e5c614746a9ae1df2b8cc0e4cd6ef4cf7194e07472c8c",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 1,
+    "total": 3340,
+    "calc": 3341,
+    "diff": -1
+   },
+   {
+    "hash": "0xa0bb580f6b0a20afed10fceaf1e1ea53aa55acd14cb70e72b3e0d7b56534627b",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 4,
+    "total": 1667,
+    "calc": 1669,
+    "diff": -2
+   },
+   {
+    "hash": "0x02628e70e04ae5c7502da71471fce36bea2cc8434bea789db5830c7c65a9777a",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 16,
+    "total": 5626,
+    "calc": 5627,
+    "diff": -1
+   },
+   {
+    "hash": "0xbf1c6169ac83c5cc8b50eeb8823ef452154592732fa9cff9f8bf818c4e271391",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 64,
+    "total": 12632,
+    "calc": 12633,
+    "diff": -1
+   },
+   {
+    "hash": "0x30c040420c5e6e16d51a2435b2f4b5519a22404db1c729a3906f3fb763b0bc15",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 256,
+    "total": 11629,
+    "calc": 11630,
+    "diff": -1
+   },
+   {
+    "hash": "0x83dc1b12697af86c69c1c681d065389b5d38c6eab655ddae8a007abf8dd95450",
+    "fn": "status_list::suspend",
+    "k": 1,
+    "total": 542,
+    "calc": 543,
+    "diff": -1
+   },
+   {
+    "hash": "0x533a18c3e8ccf391c3d6d4bad438ad0aaea283466afbe6b3543af44ec68fb88f",
+    "fn": "status_list::revoke",
+    "k": 16,
+    "total": 5965,
+    "calc": 5966,
+    "diff": -1
+   },
+   {
+    "hash": "0x32d5cfbf2466f9817b5012e0f880f7ced90532395613197ed9ffe98ff650a490",
+    "fn": "status_list::revoke",
+    "k": 64,
+    "total": 14178,
+    "calc": 14179,
+    "diff": -1
+   },
+   {
+    "hash": "0xb9fdc05e59c4fd62c3544bae65edadf7f7ecc50cc85182da4b8f059d0b1984b0",
+    "fn": "status_list::revoke",
+    "k": 256,
+    "total": 13525,
+    "calc": 13526,
+    "diff": -1
+   },
+   {
+    "hash": "0x67afe75ae49f0f410493954b1e484058a51bbd629313eea10e86d5c7bbbbd478",
+    "fn": "authority::revoke_issuer",
+    "k": null,
+    "total": 311,
+    "calc": 312,
+    "diff": -1
+   },
+   {
+    "hash": "0x3d9366823b3ffb68180dd11de9659a06b546acfd42f96cebc478c2349cbb7ded",
+    "fn": "vc_anchor::admin_revoke_root",
+    "k": 4,
+    "total": 301,
+    "calc": 302,
+    "diff": -1
+   },
+   {
+    "hash": "0x29ce7247a8e31eac1a61bccde9dbbb7bbc89a54e28780e372278284aea93d069",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 424,
+    "calc": 425,
+    "diff": -1
+   },
+   {
+    "hash": "0x6bb7d681cead92a51093c2ef2b8ad042b748ce7592048d37fd7ba37c7998c366",
+    "fn": "did_registry::register_did",
+    "k": null,
+    "total": 431,
+    "calc": 432,
+    "diff": -1
+   },
+   {
+    "hash": "0x9767736d3df5f7229eb68f5e77384019aaadbe34da74c993f19c5e7065007a53",
+    "fn": "authority::approve_issuer",
+    "k": null,
+    "total": 488,
+    "calc": 489,
+    "diff": -1
+   },
+   {
+    "hash": "0xfda906b7d9ff195b19533423af33f2855866521fa9519f02d7151c067f961cba",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 1,
+    "total": 3906,
+    "calc": 3908,
+    "diff": -2
+   },
+   {
+    "hash": "0x03e1d3e368227534c3e289fb6798fd4ef57398b3644ba280821859e585cd4a51",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 4,
+    "total": 1604,
+    "calc": 1605,
+    "diff": -1
+   },
+   {
+    "hash": "0xc747542424bfde365a4361b311b195efded58cf9f71701ff7443f28df673424d",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 16,
+    "total": 5463,
+    "calc": 5464,
+    "diff": -1
+   },
+   {
+    "hash": "0x2e0da1e8d4394e543d925b51ec6436285ef88e08837f341e1d42f60ffb964bdb",
+    "fn": "vc_anchor::anchor_batch",
+    "k": 256,
+    "total": 11017,
+    "calc": 11018,
+    "diff": -1
+   },
+   {
+    "hash": "0x250c9d1988c0fd63b85d7bd9a256589eac863f6138b52895212ee44200d9ba59",
+    "fn": "status_list::suspend",
+    "k": 1,
+    "total": 540,
+    "calc": 541,
+    "diff": -1
+   },
+   {
+    "hash": "0x29d732f22c62794d699740b6e6398d4fc4a74f6229f5b356177e1634dd3a3fcf",
+    "fn": "status_list::revoke",
+    "k": 1,
+    "total": 518,
+    "calc": 519,
+    "diff": -1
+   },
+   {
+    "hash": "0xa7e05266024be27b3daf50aab76b854a4e7c107a2f268a73cb7341541894ae06",
+    "fn": "status_list::revoke",
+    "k": 16,
+    "total": 6019,
+    "calc": 6020,
+    "diff": -1
+   },
+   {
+    "hash": "0x2bd3b1036c4588fbab5c7f5f6d8703f67880cc2135c94c00d51de5493c492cb6",
+    "fn": "status_list::revoke",
+    "k": 64,
+    "total": 14891,
+    "calc": 14892,
+    "diff": -1
+   },
+   {
+    "hash": "0x5d585a3a0590c792767fb0749a86746e0525d6e16b4fbd42a2d907bdadc617a3",
+    "fn": "status_list::revoke",
+    "k": 256,
+    "total": 12944,
+    "calc": 12946,
+    "diff": -2
+   },
+   {
+    "hash": "0x22f84a7914a9090ab92c31f4797e4eefb74a2690ef106195d03a935c32686f97",
+    "fn": "authority::revoke_issuer",
+    "k": null,
+    "total": 310,
+    "calc": 311,
+    "diff": -1
+   }
+  ]
+ },
+ "byFnK": [
+  {
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "n": 25,
+   "gas_used": {
+    "p50": 1204,
+    "min": 1204,
+    "max": 1204
+   },
+   "exec": {
+    "p50": 116,
+    "min": 116,
+    "max": 116
+   },
+   "io": {
+    "p50": 100,
+    "min": 100,
+    "max": 100
+   },
+   "storage_octas": {
+    "p50": 98800,
+    "min": 98800,
+    "max": 98800
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 1204,
+    "min": 1204,
+    "max": 1204
+   },
+   "chunksNew": null
+  },
+  {
+   "fn": "authority::approve_issuer",
+   "k": null,
+   "n": 5,
+   "gas_used": {
+    "p50": 487,
+    "min": 466,
+    "max": 1047
+   },
+   "exec": {
+    "p50": 336,
+    "min": 319,
+    "max": 365
+   },
+   "io": {
+    "p50": 84,
+    "min": 83,
+    "max": 88
+   },
+   "storage_octas": {
+    "p50": 6880,
+    "min": 3480,
+    "max": 59480
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 487,
+    "min": 466,
+    "max": 1047
+   },
+   "chunksNew": null
+  },
+  {
+   "fn": "authority::revoke_issuer",
+   "k": null,
+   "n": 5,
+   "gas_used": {
+    "p50": 308,
+    "min": 289,
+    "max": 311
+   },
+   "exec": {
+    "p50": 238,
+    "min": 219,
+    "max": 240
+   },
+   "io": {
+    "p50": 60,
+    "min": 60,
+    "max": 61
+   },
+   "storage_octas": {
+    "p50": 1040,
+    "min": 1040,
+    "max": 1040
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 308,
+    "min": 289,
+    "max": 311
+   },
+   "chunksNew": null
+  },
+  {
+   "fn": "did_registry::register_did",
+   "k": null,
+   "n": 20,
+   "gas_used": {
+    "p50": 454,
+    "min": 279,
+    "max": 1663
+   },
+   "exec": {
+    "p50": 236.5,
+    "min": 227,
+    "max": 301
+   },
+   "io": {
+    "p50": 52,
+    "min": 49,
+    "max": 59
+   },
+   "storage_octas": {
+    "p50": 16800,
+    "min": 0,
+    "max": 130520
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 454,
+    "min": 279,
+    "max": 1663
+   },
+   "chunksNew": null
+  },
+  {
+   "fn": "status_list::reinstate",
+   "k": 1,
+   "n": 5,
+   "gas_used": {
+    "p50": 372,
+    "min": 371,
+    "max": 373
+   },
+   "exec": {
+    "p50": 291,
+    "min": 291,
+    "max": 292
+   },
+   "io": {
+    "p50": 81,
+    "min": 81,
+    "max": 81
+   },
+   "storage_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 372,
+    "min": 371,
+    "max": 373
+   },
+   "chunksNew": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   }
+  },
+  {
+   "fn": "status_list::revoke",
+   "k": 1,
+   "n": 5,
+   "gas_used": {
+    "p50": 518,
+    "min": 517,
+    "max": 521
+   },
+   "exec": {
+    "p50": 329,
+    "min": 327,
+    "max": 330
+   },
+   "io": {
+    "p50": 81,
+    "min": 81,
+    "max": 81
+   },
+   "storage_octas": {
+    "p50": 10960,
+    "min": 10960,
+    "max": 10960
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 518,
+    "min": 517,
+    "max": 521
+   },
+   "chunksNew": {
+    "p50": 1,
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
+   "fn": "status_list::revoke",
+   "k": 16,
+   "n": 5,
+   "gas_used": {
+    "p50": 5965,
+    "min": 5410,
+    "max": 6084
+   },
+   "exec": {
+    "p50": 1721,
+    "min": 1695,
+    "max": 1775
+   },
+   "io": {
+    "p50": 102,
+    "min": 99,
+    "max": 102
+   },
+   "storage_octas": {
+    "p50": 414240,
+    "min": 361640,
+    "max": 425200
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 5965,
+    "min": 5410,
+    "max": 6084
+   },
+   "chunksNew": {
+    "p50": 15,
+    "min": 14,
+    "max": 15
+   }
+  },
+  {
+   "fn": "status_list::revoke",
+   "k": 64,
+   "n": 5,
+   "gas_used": {
+    "p50": 14178,
+    "min": 13422,
+    "max": 15719
+   },
+   "exec": {
+    "p50": 4367,
+    "min": 4142,
+    "max": 4527
+   },
+   "io": {
+    "p50": 146,
+    "min": 141,
+    "max": 148
+   },
+   "storage_octas": {
+    "p50": 966560,
+    "min": 913960,
+    "max": 1104640
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 14178,
+    "min": 13422,
+    "max": 15719
+   },
+   "chunksNew": {
+    "p50": 33,
+    "min": 29,
+    "max": 36
+   }
+  },
+  {
+   "fn": "status_list::revoke",
+   "k": 256,
+   "n": 5,
+   "gas_used": {
+    "p50": 13525,
+    "min": 12944,
+    "max": 14401
+   },
+   "exec": {
+    "p50": 8306,
+    "min": 8251,
+    "max": 8568
+   },
+   "io": {
+    "p50": 168,
+    "min": 165,
+    "max": 168
+   },
+   "storage_octas": {
+    "p50": 510680,
+    "min": 447120,
+    "max": 574240
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 13525,
+    "min": 12944,
+    "max": 14401
+   },
+   "chunksNew": {
+    "p50": 15,
+    "min": 13,
+    "max": 19
+   }
+  },
+  {
+   "fn": "status_list::suspend",
+   "k": 1,
+   "n": 5,
+   "gas_used": {
+    "p50": 540,
+    "min": 539,
+    "max": 542
+   },
+   "exec": {
+    "p50": 350,
+    "min": 349,
+    "max": 352
+   },
+   "io": {
+    "p50": 81,
+    "min": 81,
+    "max": 81
+   },
+   "storage_octas": {
+    "p50": 10960,
+    "min": 10960,
+    "max": 10960
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 540,
+    "min": 539,
+    "max": 542
+   },
+   "chunksNew": {
+    "p50": 1,
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
+   "fn": "vc_anchor::admin_revoke_root",
+   "k": 4,
+   "n": 5,
+   "gas_used": {
+    "p50": 296,
+    "min": 289,
+    "max": 302
+   },
+   "exec": {
+    "p50": 214,
+    "min": 211,
+    "max": 215
+   },
+   "io": {
+    "p50": 79,
+    "min": 78,
+    "max": 80
+   },
+   "storage_octas": {
+    "p50": 840,
+    "min": 0,
+    "max": 840
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 296,
+    "min": 289,
+    "max": 302
+   },
+   "chunksNew": null
+  },
+  {
+   "fn": "vc_anchor::anchor_batch",
+   "k": 1,
+   "n": 5,
+   "gas_used": {
+    "p50": 3785,
+    "min": 3335,
+    "max": 4012
+   },
+   "exec": {
+    "p50": 458,
+    "min": 426,
+    "max": 464
+   },
+   "io": {
+    "p50": 136,
+    "min": 134,
+    "max": 141
+   },
+   "storage_octas": {
+    "p50": 319120,
+    "min": 277480,
+    "max": 341360
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 3785,
+    "min": 3335,
+    "max": 4012
+   },
+   "chunksNew": {
+    "p50": 1,
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
+   "fn": "vc_anchor::anchor_batch",
+   "k": 4,
+   "n": 5,
+   "gas_used": {
+    "p50": 1604,
+    "min": 1061,
+    "max": 1667
+   },
+   "exec": {
+    "p50": 621,
+    "min": 551,
+    "max": 628
+   },
+   "io": {
+    "p50": 129,
+    "min": 126,
+    "max": 130
+   },
+   "storage_octas": {
+    "p50": 85480,
+    "min": 38440,
+    "max": 91040
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 1604,
+    "min": 1061,
+    "max": 1667
+   },
+   "chunksNew": {
+    "p50": 4,
+    "min": 3,
+    "max": 4
+   }
+  },
+  {
+   "fn": "vc_anchor::anchor_batch",
+   "k": 16,
+   "n": 5,
+   "gas_used": {
+    "p50": 5626,
+    "min": 5463,
+    "max": 6317
+   },
+   "exec": {
+    "p50": 1408,
+    "min": 1391,
+    "max": 1455
+   },
+   "io": {
+    "p50": 147,
+    "min": 146,
+    "max": 148
+   },
+   "storage_octas": {
+    "p50": 408840,
+    "min": 392320,
+    "max": 472400
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 5626,
+    "min": 5463,
+    "max": 6317
+   },
+   "chunksNew": {
+    "p50": 13,
+    "min": 13,
+    "max": 14
+   }
+  },
+  {
+   "fn": "vc_anchor::anchor_batch",
+   "k": 64,
+   "n": 5,
+   "gas_used": {
+    "p50": 12632,
+    "min": 11935,
+    "max": 14697
+   },
+   "exec": {
+    "p50": 3415,
+    "min": 3192,
+    "max": 3618
+   },
+   "io": {
+    "p50": 188,
+    "min": 184,
+    "max": 194
+   },
+   "storage_octas": {
+    "p50": 903000,
+    "min": 855960,
+    "max": 1088440
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 12632,
+    "min": 11935,
+    "max": 14697
+   },
+   "chunksNew": {
+    "p50": 31,
+    "min": 27,
+    "max": 34
+   }
+  },
+  {
+   "fn": "vc_anchor::anchor_batch",
+   "k": 256,
+   "n": 5,
+   "gas_used": {
+    "p50": 11629,
+    "min": 9826,
+    "max": 12166
+   },
+   "exec": {
+    "p50": 5795,
+    "min": 5674,
+    "max": 6006
+   },
+   "io": {
+    "p50": 215,
+    "min": 207,
+    "max": 217
+   },
+   "storage_octas": {
+    "p50": 563440,
+    "min": 394520,
+    "max": 608600
+   },
+   "refund_octas": {
+    "p50": 0,
+    "min": 0,
+    "max": 0
+   },
+   "total": {
+    "p50": 11629,
+    "min": 9826,
+    "max": 12166
+   },
+   "chunksNew": {
+    "p50": 15,
+    "min": 12,
+    "max": 18
+   }
+  }
+ ],
+ "regressions": [
+  {
+   "name": "anchor_batch: storage_octas ~ chunksNew",
+   "y": "storage_octas",
+   "x": [
+    "const",
+    "chunksNew"
+   ],
+   "n": 25,
+   "coef": [
+    126623.97711015734,
+    25736.251788268957
+   ],
+   "r2": 0.8725864916012738
+  },
+  {
+   "name": "anchor_batch: storage_octas ~ chunksNew + firstForIssuer",
+   "y": "storage_octas",
+   "x": [
+    "const",
+    "chunksNew",
+    "firstForIssuer"
+   ],
+   "n": 25,
+   "coef": [
+    -7133.048422692484,
+    31740.257042710633,
+    284528.7913799818
+   ],
+   "r2": 0.9776751611357641
+  },
+  {
+   "name": "revoke: storage_octas ~ chunksNew",
+   "y": "storage_octas",
+   "x": [
+    "const",
+    "chunksNew"
+   ],
+   "n": 20,
+   "coef": [
+    -17095.947990543675,
+    30999.621749408983
+   ],
+   "r2": 0.9906289512013416
+  },
+  {
+   "name": "revoke: storage_octas ~ chunksNew + firstForIssuer",
+   "y": "storage_octas",
+   "x": [
+    "const",
+    "chunksNew",
+    "firstForIssuer"
+   ],
+   "n": 20,
+   "error": "suy bien (cot phu thuoc tuyen tinh)"
+  },
+  {
+   "name": "anchor_batch: exec ~ k",
+   "y": "exec",
+   "x": [
+    "const",
+    "k"
+   ],
+   "n": 25,
+   "coef": [
+    972.6008771929825,
+    20.068022328548647
+   ],
+   "r2": 0.9060876110911866
+  },
+  {
+   "name": "revoke: exec ~ k",
+   "y": "exec",
+   "x": [
+    "const",
+    "k"
+   ],
+   "n": 20,
+   "coef": [
+    1244.2542391874074,
+    29.058703392434346
+   ],
+   "r2": 0.9324156279659045
+  }
+ ],
+ "rows": [
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "bank_transfer(issuer)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x4434190df7c6c4f29f4624714ef827a6c37030a82a31905c11d105339247e478",
+   "version": 271404340,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h1)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x94b8f79cd352fbd8f79c646c9c86c3c4a9ce9da6f4ddaecca38bc06936b99a3d",
+   "version": 271404347,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h2)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x92a70085d2310fcf18e5330592ef02853fb6d8582af4e5822789d5ce84871136",
+   "version": 271404354,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h3)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x361e5b1607e62f6ef99207a548ebe9d853cbe6d0e6c9341286496fc79bcf7457",
+   "version": 271404361,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "bank_transfer(verifier)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x0b1eea9cdf040e40907580bf07944502dae1df31a5d05de44e92e1c73a61cde1",
+   "version": 271404368,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0xbcadb3f0be227f0422a60786152c581f73b33e7b547a9136ce8aad199303d8b3",
+   "version": 271404443,
+   "success": true,
+   "gas_used": 279,
+   "gas_unit_price": 100,
+   "exec": 229,
+   "io": 51,
+   "storage_octas": 0,
+   "refund_octas": 0,
+   "total": 279,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 280,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x3ca3c33a6d37238a9cc6b43ee4468bd6be2fe38a44cb0c3df3593cd5db430142",
+   "version": 271404452,
+   "success": true,
+   "gas_used": 458,
+   "gas_unit_price": 100,
+   "exec": 239,
+   "io": 52,
+   "storage_octas": 16800,
+   "refund_octas": 0,
+   "total": 458,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 459,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x379618238755b42ea862aeda084e118529b7dd68b83e42960fdf5d6f57921bfe",
+   "version": 271404461,
+   "success": true,
+   "gas_used": 1663,
+   "gas_unit_price": 100,
+   "exec": 301,
+   "io": 58,
+   "storage_octas": 130520,
+   "refund_octas": 0,
+   "total": 1663,
+   "writes": {
+    "resource": 4,
+    "table": 6,
+    "del": 0,
+    "total": 10
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1665,
+    "diff": -2
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0xd862328d7f72dafe6488709087ebd7680ed26ce9eaf8eac806dde1754e090310",
+   "version": 271404470,
+   "success": true,
+   "gas_used": 428,
+   "gas_unit_price": 100,
+   "exec": 228,
+   "io": 51,
+   "storage_octas": 14880,
+   "refund_octas": 0,
+   "total": 428,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 428,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "approve_issuer",
+   "fn": "authority::approve_issuer",
+   "k": null,
+   "hash": "0xd1b22834e75495f16742dd6cc044958d880b00cbce8e681f4c6b8be982fa6670",
+   "version": 271404507,
+   "success": true,
+   "gas_used": 487,
+   "gas_unit_price": 100,
+   "exec": 335,
+   "io": 83,
+   "storage_octas": 6880,
+   "refund_octas": 0,
+   "total": 487,
+   "writes": {
+    "resource": 4,
+    "table": 2,
+    "del": 0,
+    "total": 6
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 487,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "anchor_batch(1)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 1,
+   "hash": "0x67124f8facf5f39a8149faa0f77c2eed3e6fbb72260c66052b11b4058af915ea",
+   "version": 271404524,
+   "success": true,
+   "gas_used": 4012,
+   "gas_unit_price": 100,
+   "exec": 460,
+   "io": 139,
+   "storage_octas": 341360,
+   "refund_octas": 0,
+   "total": 4012,
+   "writes": {
+    "resource": 5,
+    "table": 10,
+    "del": 0,
+    "total": 15
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": true,
+   "crossCheck": {
+    "calc": 4013,
+    "diff": -1
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "anchor_batch(4)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 4,
+   "hash": "0x3b1435412515461e862d6b48df2e1c846bc3eda32cfa6b7b102c9ab5c34567e0",
+   "version": 271404533,
+   "success": true,
+   "gas_used": 1608,
+   "gas_unit_price": 100,
+   "exec": 625,
+   "io": 129,
+   "storage_octas": 85480,
+   "refund_octas": 0,
+   "total": 1608,
+   "writes": {
+    "resource": 4,
+    "table": 5,
+    "del": 0,
+    "total": 9
+   },
+   "chunksTouched": 4,
+   "chunksNew": 4,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 1609,
+    "diff": -1
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "anchor_batch(16)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 16,
+   "hash": "0xcddaecee8a33fe140f158dcd0510b3f766ead91561bf806f6a74558e231a9316",
+   "version": 271404544,
+   "success": true,
+   "gas_used": 5478,
+   "gas_unit_price": 100,
+   "exec": 1408,
+   "io": 147,
+   "storage_octas": 392320,
+   "refund_octas": 0,
+   "total": 5478,
+   "writes": {
+    "resource": 4,
+    "table": 11,
+    "del": 0,
+    "total": 15
+   },
+   "chunksTouched": 15,
+   "chunksNew": 13,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 5479,
+    "diff": -1
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "anchor_batch(64)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 64,
+   "hash": "0x8669d7049adf51d85a0d49c5c4a3b8f714de3ebe90fbdc95e85ceb987550242b",
+   "version": 271404565,
+   "success": true,
+   "gas_used": 14697,
+   "gas_unit_price": 100,
+   "exec": 3618,
+   "io": 194,
+   "storage_octas": 1088440,
+   "refund_octas": 0,
+   "total": 14697,
+   "writes": {
+    "resource": 4,
+    "table": 27,
+    "del": 0,
+    "total": 31
+   },
+   "chunksTouched": 45,
+   "chunksNew": 34,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 14697,
+    "diff": 0
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "anchor_batch(256)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 256,
+   "hash": "0x22d60b6e9a5c0573a621f409036a75e36855fe35c92b8b8a8de87021961971ce",
+   "version": 271404588,
+   "success": true,
+   "gas_used": 9826,
+   "gas_unit_price": 100,
+   "exec": 5674,
+   "io": 207,
+   "storage_octas": 394520,
+   "refund_octas": 0,
+   "total": 9826,
+   "writes": {
+    "resource": 4,
+    "table": 28,
+    "del": 0,
+    "total": 32
+   },
+   "chunksTouched": 62,
+   "chunksNew": 12,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 9827,
+    "diff": -1
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "status_list::suspend",
+   "fn": "status_list::suspend",
+   "k": 1,
+   "hash": "0xff160b3c966c718ec274bcf4d028fcd77f8016860cdf348236e81f0285110d9f",
+   "version": 271404657,
+   "success": true,
+   "gas_used": 540,
+   "gas_unit_price": 100,
+   "exec": 350,
+   "io": 81,
+   "storage_octas": 10960,
+   "refund_octas": 0,
+   "total": 540,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 541,
+    "diff": -1
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "status_list::reinstate",
+   "fn": "status_list::reinstate",
+   "k": 1,
+   "hash": "0x78f167e0ccfb8ffaf3e4b883fac9ec202b17e429c5ec36ec847eb9e42b9a6afb",
+   "version": 271404672,
+   "success": true,
+   "gas_used": 371,
+   "gas_unit_price": 100,
+   "exec": 291,
+   "io": 81,
+   "storage_octas": 0,
+   "refund_octas": 0,
+   "total": 371,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 0,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 372,
+    "diff": -1
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "status_list::revoke",
+   "fn": "status_list::revoke",
+   "k": 1,
+   "hash": "0x3bc3ddb3b4f1c1c2c8a03942b49f62826d9c2aca62b3c9ace16d9bcbcee69184",
+   "version": 271404681,
+   "success": true,
+   "gas_used": 518,
+   "gas_unit_price": 100,
+   "exec": 329,
+   "io": 81,
+   "storage_octas": 10960,
+   "refund_octas": 0,
+   "total": 518,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 520,
+    "diff": -2
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(16) issuer",
+   "fn": "status_list::revoke",
+   "k": 16,
+   "hash": "0xde51fa2a7f209994a72a797acf904ed98ef7fecb25d8c4a0ae7ffb7eb237af43",
+   "version": 271404694,
+   "success": true,
+   "gas_used": 5410,
+   "gas_unit_price": 100,
+   "exec": 1695,
+   "io": 99,
+   "storage_octas": 361640,
+   "refund_octas": 0,
+   "total": 5410,
+   "writes": {
+    "resource": 3,
+    "table": 8,
+    "del": 0,
+    "total": 11
+   },
+   "chunksTouched": 15,
+   "chunksNew": 14,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 5411,
+    "diff": -1
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(64) admin",
+   "fn": "status_list::revoke",
+   "k": 64,
+   "hash": "0xc7b06136f7cd8dfcfeaf006e7d9267e444c309224ec7da129e16091da8defdc0",
+   "version": 271404705,
+   "success": true,
+   "gas_used": 15719,
+   "gas_unit_price": 100,
+   "exec": 4527,
+   "io": 146,
+   "storage_octas": 1104640,
+   "refund_octas": 0,
+   "total": 15719,
+   "writes": {
+    "resource": 3,
+    "table": 23,
+    "del": 0,
+    "total": 26
+   },
+   "chunksTouched": 45,
+   "chunksNew": 36,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 15720,
+    "diff": -1
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(256) admin",
+   "fn": "status_list::revoke",
+   "k": 256,
+   "hash": "0x044dd0a7270c462137cf949981542a42d48e97d6d26b83b804a642a80ea33cbe",
+   "version": 271404722,
+   "success": true,
+   "gas_used": 13129,
+   "gas_unit_price": 100,
+   "exec": 8274,
+   "io": 165,
+   "storage_octas": 469040,
+   "refund_octas": 0,
+   "total": 13129,
+   "writes": {
+    "resource": 3,
+    "table": 27,
+    "del": 0,
+    "total": 30
+   },
+   "chunksTouched": 62,
+   "chunksNew": 13,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 13130,
+    "diff": -1
+   },
+   "issuer": "0x4dfa52426fb2fcb664708c0e48d5fd399cfbbd47c808c3a68ecb01136e12837e"
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "revoke_issuer",
+   "fn": "authority::revoke_issuer",
+   "k": null,
+   "hash": "0xf5686dba3d6faf9649825fabb9ccc751a13d2e94abb072be1a3bd9fc5fe40406",
+   "version": 271404815,
+   "success": true,
+   "gas_used": 308,
+   "gas_unit_price": 100,
+   "exec": 238,
+   "io": 60,
+   "storage_octas": 1040,
+   "refund_octas": 0,
+   "total": 308,
+   "writes": {
+    "resource": 3,
+    "table": 1,
+    "del": 0,
+    "total": 4
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 309,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 7,
+   "date": "2026-12-01",
+   "name": "admin_revoke_root",
+   "fn": "vc_anchor::admin_revoke_root",
+   "k": 4,
+   "hash": "0x7861859e929f151081fda5281d08e4a0376a713cc0f136de9da68bab79eb7d89",
+   "version": 271404828,
+   "success": true,
+   "gas_used": 292,
+   "gas_unit_price": 100,
+   "exec": 214,
+   "io": 79,
+   "storage_octas": 0,
+   "refund_octas": 0,
+   "total": 292,
+   "writes": {
+    "resource": 3,
+    "table": 1,
+    "del": 0,
+    "total": 4
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 293,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "bank_transfer(issuer)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xe0d4837dc00eba736c60f845abd04060db113de8d219cbde60505fcd00a741bc",
+   "version": 271404885,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h1)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x01314977aa8cba6fda625f8a44baaf841d44ec79461e74774f5050a1de592d0e",
+   "version": 271404892,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h2)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x57ccf979db1fa5ae47a9aeb762f151793247043d944067efecaa86dd9d34eb32",
+   "version": 271404899,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h3)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xd25f2282bf52ddecfb1799ed92486b0e08bd1b7ab4b7dcfb255d51de0dcb23e6",
+   "version": 271404906,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "bank_transfer(verifier)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xc0f4b160be4434dc3020ba3eee4e2596c44e2d122f6a0ec52be1cbe3e55d4b14",
+   "version": 271404913,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x08fa5e4e49293eba8fb6f775329633af573713d99032c8bed9d8b76cec4edc57",
+   "version": 271404990,
+   "success": true,
+   "gas_used": 1486,
+   "gas_unit_price": 100,
+   "exec": 301,
+   "io": 59,
+   "storage_octas": 112720,
+   "refund_octas": 0,
+   "total": 1486,
+   "writes": {
+    "resource": 4,
+    "table": 6,
+    "del": 0,
+    "total": 10
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1488,
+    "diff": -2
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0xfd0a62a63733eb32d32794017b81cd9c86aad61a4c9593ad277eba46c8a676aa",
+   "version": 271405001,
+   "success": true,
+   "gas_used": 434,
+   "gas_unit_price": 100,
+   "exec": 234,
+   "io": 52,
+   "storage_octas": 14880,
+   "refund_octas": 0,
+   "total": 434,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 435,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x53b5ca2650b97623eddd5a79c60fbb43f8493f90ca2d8ce9a1c21aee125ccfa2",
+   "version": 271405010,
+   "success": true,
+   "gas_used": 1112,
+   "gas_unit_price": 100,
+   "exec": 265,
+   "io": 58,
+   "storage_octas": 79000,
+   "refund_octas": 0,
+   "total": 1112,
+   "writes": {
+    "resource": 4,
+    "table": 5,
+    "del": 0,
+    "total": 9
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1113,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0xaa12ea23a5ade7d4905b66eddb9defa6d4d0effab61f3bc58775db46988fdc19",
+   "version": 271405019,
+   "success": true,
+   "gas_used": 390,
+   "gas_unit_price": 100,
+   "exec": 228,
+   "io": 50,
+   "storage_octas": 11240,
+   "refund_octas": 0,
+   "total": 390,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 391,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "approve_issuer",
+   "fn": "authority::approve_issuer",
+   "k": null,
+   "hash": "0xa1efb638b7a68ab03de5745257ef555d4e4ede20f70d308b50acbf95a0d30da8",
+   "version": 271405142,
+   "success": true,
+   "gas_used": 466,
+   "gas_unit_price": 100,
+   "exec": 348,
+   "io": 84,
+   "storage_octas": 3480,
+   "refund_octas": 0,
+   "total": 466,
+   "writes": {
+    "resource": 4,
+    "table": 2,
+    "del": 0,
+    "total": 6
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 467,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "anchor_batch(1)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 1,
+   "hash": "0x9efce2a65f6e8da8c32769a067f7089b97d88d847c5a039a42b1dd9d0e52e97f",
+   "version": 271405159,
+   "success": true,
+   "gas_used": 3335,
+   "gas_unit_price": 100,
+   "exec": 426,
+   "io": 134,
+   "storage_octas": 277480,
+   "refund_octas": 0,
+   "total": 3335,
+   "writes": {
+    "resource": 5,
+    "table": 8,
+    "del": 0,
+    "total": 13
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": true,
+   "crossCheck": {
+    "calc": 3335,
+    "diff": 0
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "anchor_batch(4)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 4,
+   "hash": "0xeddb785c57e4679eccb5c1dd0f54fa13b11f43426187e8234be30560a97514d7",
+   "version": 271405168,
+   "success": true,
+   "gas_used": 1603,
+   "gas_unit_price": 100,
+   "exec": 619,
+   "io": 130,
+   "storage_octas": 85480,
+   "refund_octas": 0,
+   "total": 1603,
+   "writes": {
+    "resource": 4,
+    "table": 5,
+    "del": 0,
+    "total": 9
+   },
+   "chunksTouched": 4,
+   "chunksNew": 4,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 1604,
+    "diff": -1
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "anchor_batch(16)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 16,
+   "hash": "0x70ed93eadb0696d00a42d9c01a96b38dee6b91650b4f6a88c16e503c141bf20c",
+   "version": 271405179,
+   "success": true,
+   "gas_used": 5855,
+   "gas_unit_price": 100,
+   "exec": 1455,
+   "io": 148,
+   "storage_octas": 425200,
+   "refund_octas": 0,
+   "total": 5855,
+   "writes": {
+    "resource": 4,
+    "table": 11,
+    "del": 0,
+    "total": 15
+   },
+   "chunksTouched": 15,
+   "chunksNew": 14,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 5855,
+    "diff": 0
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "anchor_batch(64)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 64,
+   "hash": "0xd00346159de82429671153369a0eaf61b9ca7a8788998a0bd8917762b50f6781",
+   "version": 271405198,
+   "success": true,
+   "gas_used": 11935,
+   "gas_unit_price": 100,
+   "exec": 3192,
+   "io": 184,
+   "storage_octas": 855960,
+   "refund_octas": 0,
+   "total": 11935,
+   "writes": {
+    "resource": 4,
+    "table": 23,
+    "del": 0,
+    "total": 27
+   },
+   "chunksTouched": 41,
+   "chunksNew": 27,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 11936,
+    "diff": -1
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "anchor_batch(256)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 256,
+   "hash": "0xb473b01380de1022b15c2572e1c07a303f37c2891115646be6f05fc2ecf01a66",
+   "version": 271405217,
+   "success": true,
+   "gas_used": 12165,
+   "gas_unit_price": 100,
+   "exec": 6006,
+   "io": 217,
+   "storage_octas": 594280,
+   "refund_octas": 0,
+   "total": 12165,
+   "writes": {
+    "resource": 4,
+    "table": 31,
+    "del": 0,
+    "total": 35
+   },
+   "chunksTouched": 63,
+   "chunksNew": 18,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 12166,
+    "diff": -1
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "status_list::suspend",
+   "fn": "status_list::suspend",
+   "k": 1,
+   "hash": "0x7eedb62176c1e06c67e79bb62a99dd00c7af97dc6a16e40c0e049bcc7e54a90e",
+   "version": 271405280,
+   "success": true,
+   "gas_used": 539,
+   "gas_unit_price": 100,
+   "exec": 349,
+   "io": 81,
+   "storage_octas": 10960,
+   "refund_octas": 0,
+   "total": 539,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 540,
+    "diff": -1
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "status_list::reinstate",
+   "fn": "status_list::reinstate",
+   "k": 1,
+   "hash": "0x5108019cbb9d86d39fe53d84d74197f848f01c04c7a92bcf92b3fe3dc9b61cea",
+   "version": 271405295,
+   "success": true,
+   "gas_used": 371,
+   "gas_unit_price": 100,
+   "exec": 291,
+   "io": 81,
+   "storage_octas": 0,
+   "refund_octas": 0,
+   "total": 371,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 0,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 372,
+    "diff": -1
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "status_list::revoke",
+   "fn": "status_list::revoke",
+   "k": 1,
+   "hash": "0x92fd8c977facbabb88e684584bb6236e554dd810bfb90957f34b81b3bda70ca7",
+   "version": 271405304,
+   "success": true,
+   "gas_used": 517,
+   "gas_unit_price": 100,
+   "exec": 327,
+   "io": 81,
+   "storage_octas": 10960,
+   "refund_octas": 0,
+   "total": 517,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 518,
+    "diff": -1
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(16) issuer",
+   "fn": "status_list::revoke",
+   "k": 16,
+   "hash": "0x097ea47a72c6bd6750e31d43315711e29e801f971043897102f3519409878fc4",
+   "version": 271405319,
+   "success": true,
+   "gas_used": 6084,
+   "gas_unit_price": 100,
+   "exec": 1731,
+   "io": 101,
+   "storage_octas": 425200,
+   "refund_octas": 0,
+   "total": 6084,
+   "writes": {
+    "resource": 3,
+    "table": 9,
+    "del": 0,
+    "total": 12
+   },
+   "chunksTouched": 15,
+   "chunksNew": 15,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 6084,
+    "diff": 0
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(64) admin",
+   "fn": "status_list::revoke",
+   "k": 64,
+   "hash": "0xe088add97d4be383f868179b30d5d9d4dbf47ad5b9e75eeb408948334cef9831",
+   "version": 271405328,
+   "success": true,
+   "gas_used": 13422,
+   "gas_unit_price": 100,
+   "exec": 4142,
+   "io": 141,
+   "storage_octas": 913960,
+   "refund_octas": 0,
+   "total": 13422,
+   "writes": {
+    "resource": 3,
+    "table": 22,
+    "del": 0,
+    "total": 25
+   },
+   "chunksTouched": 41,
+   "chunksNew": 29,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 13423,
+    "diff": -1
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(256) admin",
+   "fn": "status_list::revoke",
+   "k": 256,
+   "hash": "0x911b9c78c579267437ecd2fe5b68e43a1a6460aeae46e2c8eb7b9a024970accb",
+   "version": 271405345,
+   "success": true,
+   "gas_used": 14258,
+   "gas_unit_price": 100,
+   "exec": 8568,
+   "io": 167,
+   "storage_octas": 552320,
+   "refund_octas": 0,
+   "total": 14258,
+   "writes": {
+    "resource": 3,
+    "table": 28,
+    "del": 0,
+    "total": 31
+   },
+   "chunksTouched": 63,
+   "chunksNew": 19,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 14259,
+    "diff": -1
+   },
+   "issuer": "0x345d27b2c4e21862cb6e84d74c2c84089651998c16ac21cd347d2c9ba3be1c1e"
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "revoke_issuer",
+   "fn": "authority::revoke_issuer",
+   "k": null,
+   "hash": "0xa58f1d864d12106a828fb6d9c4475040ff6b8452bb027e5599f5e3d5e8ab3f5a",
+   "version": 271405440,
+   "success": true,
+   "gas_used": 308,
+   "gas_unit_price": 100,
+   "exec": 237,
+   "io": 61,
+   "storage_octas": 1040,
+   "refund_octas": 0,
+   "total": 308,
+   "writes": {
+    "resource": 3,
+    "table": 1,
+    "del": 0,
+    "total": 4
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 309,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 8,
+   "date": "2026-12-01",
+   "name": "admin_revoke_root",
+   "fn": "vc_anchor::admin_revoke_root",
+   "k": 4,
+   "hash": "0xd7a5da15c846ce48355e3166d78458d77105cb9687098f9b88bdfb69ccc94112",
+   "version": 271405453,
+   "success": true,
+   "gas_used": 302,
+   "gas_unit_price": 100,
+   "exec": 215,
+   "io": 80,
+   "storage_octas": 840,
+   "refund_octas": 0,
+   "total": 302,
+   "writes": {
+    "resource": 3,
+    "table": 1,
+    "del": 0,
+    "total": 4
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 304,
+    "diff": -2
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "bank_transfer(issuer)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xed0f82e5bcbcdf1d3a87804d539c96e7021b63b12a7dfcccc6c5b60dadc26e03",
+   "version": 271405576,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h1)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xb4cfcfcc3e737e2b3905791932cff85621a96d14ea5df6b9e8d24ccd3c3fe8ea",
+   "version": 271405583,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h2)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x840854a3d166def8df85a61dc6e91cd2aeb410d7ac100ad94cbc46d0a606376c",
+   "version": 271405590,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h3)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xa1f5e923f0d4333b2b90cb7fd695b3f0770dd552069bd69ad59e3cb22dc83663",
+   "version": 271405597,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "bank_transfer(verifier)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x8234bcb748dc6cc17cc58b1b005caae7fde94b207dd548268e80d4a316e119a2",
+   "version": 271405604,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x1c4bd32e739d93c4843501b517570c010deb961ef9b44242cf75344f2f2c8f26",
+   "version": 271405679,
+   "success": true,
+   "gas_used": 870,
+   "gas_unit_price": 100,
+   "exec": 254,
+   "io": 51,
+   "storage_octas": 56520,
+   "refund_octas": 0,
+   "total": 870,
+   "writes": {
+    "resource": 4,
+    "table": 4,
+    "del": 0,
+    "total": 8
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 871,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x4d52565c3f9e47e1a06c50f3efa849c3e79c7aad99116039bb970fb7249e5565",
+   "version": 271405688,
+   "success": true,
+   "gas_used": 434,
+   "gas_unit_price": 100,
+   "exec": 234,
+   "io": 52,
+   "storage_octas": 14880,
+   "refund_octas": 0,
+   "total": 434,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 435,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x55942848b7f38a8dbac373714faf997219d5a0d60d3db64499b6f10112ec22c7",
+   "version": 271405697,
+   "success": true,
+   "gas_used": 430,
+   "gas_unit_price": 100,
+   "exec": 230,
+   "io": 51,
+   "storage_octas": 14880,
+   "refund_octas": 0,
+   "total": 430,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 430,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x22d3d270b169690992d70baecd87bbc70da21a51cd104c1481fb4e5026602d6a",
+   "version": 271405706,
+   "success": true,
+   "gas_used": 1122,
+   "gas_unit_price": 100,
+   "exec": 258,
+   "io": 56,
+   "storage_octas": 80920,
+   "refund_octas": 0,
+   "total": 1122,
+   "writes": {
+    "resource": 4,
+    "table": 5,
+    "del": 0,
+    "total": 9
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1124,
+    "diff": -2
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "approve_issuer",
+   "fn": "authority::approve_issuer",
+   "k": null,
+   "hash": "0xe276380bf346e34cbc1b146a203051c4b2140f0c8f5b1b24cb3dc3328e05f9e6",
+   "version": 271405805,
+   "success": true,
+   "gas_used": 1047,
+   "gas_unit_price": 100,
+   "exec": 365,
+   "io": 88,
+   "storage_octas": 59480,
+   "refund_octas": 0,
+   "total": 1047,
+   "writes": {
+    "resource": 4,
+    "table": 4,
+    "del": 0,
+    "total": 8
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1048,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "anchor_batch(1)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 1,
+   "hash": "0xec91dea96ade3f6c03f68e2538f716c2bfcc923bee6627ff790170bb6aac08c6",
+   "version": 271405822,
+   "success": true,
+   "gas_used": 3785,
+   "gas_unit_price": 100,
+   "exec": 458,
+   "io": 136,
+   "storage_octas": 319120,
+   "refund_octas": 0,
+   "total": 3785,
+   "writes": {
+    "resource": 5,
+    "table": 9,
+    "del": 0,
+    "total": 14
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": true,
+   "crossCheck": {
+    "calc": 3786,
+    "diff": -1
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "anchor_batch(4)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 4,
+   "hash": "0x99c69a1ce33fc0af35c6698ea58eb42bab1dbef563c62b12c1b0d02bbcb8989f",
+   "version": 271405831,
+   "success": true,
+   "gas_used": 1061,
+   "gas_unit_price": 100,
+   "exec": 551,
+   "io": 126,
+   "storage_octas": 38440,
+   "refund_octas": 0,
+   "total": 1061,
+   "writes": {
+    "resource": 4,
+    "table": 4,
+    "del": 0,
+    "total": 8
+   },
+   "chunksTouched": 3,
+   "chunksNew": 3,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 1062,
+    "diff": -1
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "anchor_batch(16)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 16,
+   "hash": "0xacdbb2f589cd38e18b5b8fba7de91aa9e742bd860f7194744aee743af56e87e2",
+   "version": 271405842,
+   "success": true,
+   "gas_used": 6317,
+   "gas_unit_price": 100,
+   "exec": 1446,
+   "io": 147,
+   "storage_octas": 472400,
+   "refund_octas": 0,
+   "total": 6317,
+   "writes": {
+    "resource": 4,
+    "table": 11,
+    "del": 0,
+    "total": 15
+   },
+   "chunksTouched": 15,
+   "chunksNew": 14,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 6317,
+    "diff": 0
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "anchor_batch(64)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 64,
+   "hash": "0xa00a48290efe299ffc32127afaf4545c15f582e3b548fe219b232e8ac141a2d4",
+   "version": 271405861,
+   "success": true,
+   "gas_used": 12557,
+   "gas_unit_price": 100,
+   "exec": 3341,
+   "io": 187,
+   "storage_octas": 903000,
+   "refund_octas": 0,
+   "total": 12557,
+   "writes": {
+    "resource": 4,
+    "table": 24,
+    "del": 0,
+    "total": 28
+   },
+   "chunksTouched": 40,
+   "chunksNew": 30,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 12558,
+    "diff": -1
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "anchor_batch(256)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 256,
+   "hash": "0x71fc361d9cad88b7459273490c062e257411bb79819f8312bd558351fa5de5b9",
+   "version": 271405880,
+   "success": true,
+   "gas_used": 12166,
+   "gas_unit_price": 100,
+   "exec": 5864,
+   "io": 217,
+   "storage_octas": 608600,
+   "refund_octas": 0,
+   "total": 12166,
+   "writes": {
+    "resource": 4,
+    "table": 31,
+    "del": 0,
+    "total": 35
+   },
+   "chunksTouched": 63,
+   "chunksNew": 16,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 12167,
+    "diff": -1
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "status_list::suspend",
+   "fn": "status_list::suspend",
+   "k": 1,
+   "hash": "0xdb27e22ae49a2c6ed5234ee9247ec65f913602d7ebe356234e0afd122ff1f4c8",
+   "version": 271405943,
+   "success": true,
+   "gas_used": 541,
+   "gas_unit_price": 100,
+   "exec": 351,
+   "io": 81,
+   "storage_octas": 10960,
+   "refund_octas": 0,
+   "total": 541,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 542,
+    "diff": -1
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "status_list::reinstate",
+   "fn": "status_list::reinstate",
+   "k": 1,
+   "hash": "0xc9f1f5a53ac0075e6fb0c1fbc88808da1453629c54b31b3fd8bd4b04ccc46990",
+   "version": 271405956,
+   "success": true,
+   "gas_used": 373,
+   "gas_unit_price": 100,
+   "exec": 292,
+   "io": 81,
+   "storage_octas": 0,
+   "refund_octas": 0,
+   "total": 373,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 0,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 373,
+    "diff": 0
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "status_list::revoke",
+   "fn": "status_list::revoke",
+   "k": 1,
+   "hash": "0x81ac084c44df03ed2b18bf88c3ab637efd7a1e6cb61b357cc066db0e4a3c714f",
+   "version": 271405965,
+   "success": true,
+   "gas_used": 520,
+   "gas_unit_price": 100,
+   "exec": 329,
+   "io": 81,
+   "storage_octas": 10960,
+   "refund_octas": 0,
+   "total": 520,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 520,
+    "diff": 0
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(16) issuer",
+   "fn": "status_list::revoke",
+   "k": 16,
+   "hash": "0x756768411ef261af6510ea95f29e9b6d23c520402b4e6644f6644f4765589f98",
+   "version": 271405980,
+   "success": true,
+   "gas_used": 5962,
+   "gas_unit_price": 100,
+   "exec": 1718,
+   "io": 102,
+   "storage_octas": 414240,
+   "refund_octas": 0,
+   "total": 5962,
+   "writes": {
+    "resource": 3,
+    "table": 9,
+    "del": 0,
+    "total": 12
+   },
+   "chunksTouched": 15,
+   "chunksNew": 15,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 5963,
+    "diff": -1
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(64) admin",
+   "fn": "status_list::revoke",
+   "k": 64,
+   "hash": "0xcaeaa87cfce81619bd7fbaa251416a4921a2dc69ae3c6278f55d8ec36b8ceda7",
+   "version": 271405991,
+   "success": true,
+   "gas_used": 13589,
+   "gas_unit_price": 100,
+   "exec": 4198,
+   "io": 142,
+   "storage_octas": 924920,
+   "refund_octas": 0,
+   "total": 13589,
+   "writes": {
+    "resource": 3,
+    "table": 22,
+    "del": 0,
+    "total": 25
+   },
+   "chunksTouched": 40,
+   "chunksNew": 30,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 13590,
+    "diff": -1
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(256) admin",
+   "fn": "status_list::revoke",
+   "k": 256,
+   "hash": "0xdfeefba234d49986ff13176750948154810c3e908b8120fd0834e41c6342e6c5",
+   "version": 271406008,
+   "success": true,
+   "gas_used": 14401,
+   "gas_unit_price": 100,
+   "exec": 8491,
+   "io": 168,
+   "storage_octas": 574240,
+   "refund_octas": 0,
+   "total": 14401,
+   "writes": {
+    "resource": 3,
+    "table": 28,
+    "del": 0,
+    "total": 31
+   },
+   "chunksTouched": 63,
+   "chunksNew": 18,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 14402,
+    "diff": -1
+   },
+   "issuer": "0xbbff4fe13068dc8f2cfe71913168d168fed0b84fecd307161d0a04757b9f3836"
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "revoke_issuer",
+   "fn": "authority::revoke_issuer",
+   "k": null,
+   "hash": "0xcda3878c302783a7c259955ed8d8c04b72135b0568320eda5f01c19656a6a47f",
+   "version": 271406103,
+   "success": true,
+   "gas_used": 289,
+   "gas_unit_price": 100,
+   "exec": 219,
+   "io": 60,
+   "storage_octas": 1040,
+   "refund_octas": 0,
+   "total": 289,
+   "writes": {
+    "resource": 3,
+    "table": 1,
+    "del": 0,
+    "total": 4
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 290,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 9,
+   "date": "2026-12-01",
+   "name": "admin_revoke_root",
+   "fn": "vc_anchor::admin_revoke_root",
+   "k": 4,
+   "hash": "0x1615af177deaafde1ce9c1eb02f74b52145f6e1f09c5f4373a3c174f8a3e583d",
+   "version": 271406116,
+   "success": true,
+   "gas_used": 296,
+   "gas_unit_price": 100,
+   "exec": 211,
+   "io": 78,
+   "storage_octas": 840,
+   "refund_octas": 0,
+   "total": 296,
+   "writes": {
+    "resource": 3,
+    "table": 1,
+    "del": 0,
+    "total": 4
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 298,
+    "diff": -2
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "bank_transfer(issuer)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xf1a244e834b090993931a4615d94331c81d7cad34481424c3b5a1f6dfd2fa43c",
+   "version": 271406159,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h1)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xd20c41c000d6b4efadd42b19147639ef98165ec43f178de2f9125b0d1b501a46",
+   "version": 271406166,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h2)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x64e5e226f627f2a9732631e5961a2c6dae599f77c68537a9cd51597815c3a9c4",
+   "version": 271406173,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h3)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xf52b8efc3651f597ac19dcdcece379f3cd57afe93f6cda0a18cea5c721f0b446",
+   "version": 271406180,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "bank_transfer(verifier)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xd62b3e98e5d154c56d862924227df38f2aa0bdc682cb562f927daad9eabe182a",
+   "version": 271406187,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x7f7582cc7f5410d13f29036e6e2e3562848ff84944f7a9681a9f1d083e861ece",
+   "version": 271406262,
+   "success": true,
+   "gas_used": 1207,
+   "gas_unit_price": 100,
+   "exec": 276,
+   "io": 56,
+   "storage_octas": 87560,
+   "refund_octas": 0,
+   "total": 1207,
+   "writes": {
+    "resource": 4,
+    "table": 5,
+    "del": 0,
+    "total": 9
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1208,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0xca8c8c2ecf23e122972737b0cc15e54003ccae0cef2e6b85e1109b1fba364908",
+   "version": 271406271,
+   "success": true,
+   "gas_used": 1010,
+   "gas_unit_price": 100,
+   "exec": 257,
+   "io": 56,
+   "storage_octas": 69680,
+   "refund_octas": 0,
+   "total": 1010,
+   "writes": {
+    "resource": 4,
+    "table": 5,
+    "del": 0,
+    "total": 9
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1010,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x0fa88716758608febfbbda3654da7c4474a63fd4ebcb5410589fa40a6114d5ab",
+   "version": 271406282,
+   "success": true,
+   "gas_used": 301,
+   "gas_unit_price": 100,
+   "exec": 231,
+   "io": 51,
+   "storage_octas": 1920,
+   "refund_octas": 0,
+   "total": 301,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 302,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x3d38718a6d3171c966158555254bc16d2e838049ac11f18cc0b5721a961c6adc",
+   "version": 271406291,
+   "success": true,
+   "gas_used": 743,
+   "gas_unit_price": 100,
+   "exec": 255,
+   "io": 53,
+   "storage_octas": 43560,
+   "refund_octas": 0,
+   "total": 743,
+   "writes": {
+    "resource": 4,
+    "table": 4,
+    "del": 0,
+    "total": 8
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 744,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "approve_issuer",
+   "fn": "authority::approve_issuer",
+   "k": null,
+   "hash": "0x2b23f77ed6b73067e74f525100bb87c73ab84379a67dc49e3bc69a2125336865",
+   "version": 271406408,
+   "success": true,
+   "gas_used": 472,
+   "gas_unit_price": 100,
+   "exec": 319,
+   "io": 84,
+   "storage_octas": 6880,
+   "refund_octas": 0,
+   "total": 472,
+   "writes": {
+    "resource": 4,
+    "table": 2,
+    "del": 0,
+    "total": 6
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 472,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "anchor_batch(1)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 1,
+   "hash": "0x6b406cd5bd08015a392e5c614746a9ae1df2b8cc0e4cd6ef4cf7194e07472c8c",
+   "version": 271406423,
+   "success": true,
+   "gas_used": 3340,
+   "gas_unit_price": 100,
+   "exec": 432,
+   "io": 134,
+   "storage_octas": 277480,
+   "refund_octas": 0,
+   "total": 3340,
+   "writes": {
+    "resource": 5,
+    "table": 8,
+    "del": 0,
+    "total": 13
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": true,
+   "crossCheck": {
+    "calc": 3341,
+    "diff": -1
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "anchor_batch(4)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 4,
+   "hash": "0xa0bb580f6b0a20afed10fceaf1e1ea53aa55acd14cb70e72b3e0d7b56534627b",
+   "version": 271406432,
+   "success": true,
+   "gas_used": 1667,
+   "gas_unit_price": 100,
+   "exec": 628,
+   "io": 130,
+   "storage_octas": 91040,
+   "refund_octas": 0,
+   "total": 1667,
+   "writes": {
+    "resource": 4,
+    "table": 5,
+    "del": 0,
+    "total": 9
+   },
+   "chunksTouched": 4,
+   "chunksNew": 4,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 1669,
+    "diff": -2
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "anchor_batch(16)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 16,
+   "hash": "0x02628e70e04ae5c7502da71471fce36bea2cc8434bea789db5830c7c65a9777a",
+   "version": 271406443,
+   "success": true,
+   "gas_used": 5626,
+   "gas_unit_price": 100,
+   "exec": 1391,
+   "io": 147,
+   "storage_octas": 408840,
+   "refund_octas": 0,
+   "total": 5626,
+   "writes": {
+    "resource": 4,
+    "table": 11,
+    "del": 0,
+    "total": 15
+   },
+   "chunksTouched": 15,
+   "chunksNew": 13,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 5627,
+    "diff": -1
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "anchor_batch(64)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 64,
+   "hash": "0xbf1c6169ac83c5cc8b50eeb8823ef452154592732fa9cff9f8bf818c4e271391",
+   "version": 271406462,
+   "success": true,
+   "gas_used": 12632,
+   "gas_unit_price": 100,
+   "exec": 3415,
+   "io": 188,
+   "storage_octas": 903000,
+   "refund_octas": 0,
+   "total": 12632,
+   "writes": {
+    "resource": 4,
+    "table": 24,
+    "del": 0,
+    "total": 28
+   },
+   "chunksTouched": 43,
+   "chunksNew": 31,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 12633,
+    "diff": -1
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "anchor_batch(256)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 256,
+   "hash": "0x30c040420c5e6e16d51a2435b2f4b5519a22404db1c729a3906f3fb763b0bc15",
+   "version": 271406481,
+   "success": true,
+   "gas_used": 11629,
+   "gas_unit_price": 100,
+   "exec": 5780,
+   "io": 215,
+   "storage_octas": 563440,
+   "refund_octas": 0,
+   "total": 11629,
+   "writes": {
+    "resource": 4,
+    "table": 31,
+    "del": 0,
+    "total": 35
+   },
+   "chunksTouched": 62,
+   "chunksNew": 15,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 11630,
+    "diff": -1
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "status_list::suspend",
+   "fn": "status_list::suspend",
+   "k": 1,
+   "hash": "0x83dc1b12697af86c69c1c681d065389b5d38c6eab655ddae8a007abf8dd95450",
+   "version": 271406544,
+   "success": true,
+   "gas_used": 542,
+   "gas_unit_price": 100,
+   "exec": 352,
+   "io": 81,
+   "storage_octas": 10960,
+   "refund_octas": 0,
+   "total": 542,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 543,
+    "diff": -1
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "status_list::reinstate",
+   "fn": "status_list::reinstate",
+   "k": 1,
+   "hash": "0xc990ec3e0ed62a938b7e02fd6049d67dce2f88f8689f39be4f86acac4119bae6",
+   "version": 271406559,
+   "success": true,
+   "gas_used": 372,
+   "gas_unit_price": 100,
+   "exec": 291,
+   "io": 81,
+   "storage_octas": 0,
+   "refund_octas": 0,
+   "total": 372,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 0,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 372,
+    "diff": 0
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "status_list::revoke",
+   "fn": "status_list::revoke",
+   "k": 1,
+   "hash": "0x20044e030498e4b3781e7141d6405df5e382548be2ea2465301f438d4c15ccac",
+   "version": 271406568,
+   "success": true,
+   "gas_used": 521,
+   "gas_unit_price": 100,
+   "exec": 330,
+   "io": 81,
+   "storage_octas": 10960,
+   "refund_octas": 0,
+   "total": 521,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 521,
+    "diff": 0
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(16) issuer",
+   "fn": "status_list::revoke",
+   "k": 16,
+   "hash": "0x533a18c3e8ccf391c3d6d4bad438ad0aaea283466afbe6b3543af44ec68fb88f",
+   "version": 271406583,
+   "success": true,
+   "gas_used": 5965,
+   "gas_unit_price": 100,
+   "exec": 1721,
+   "io": 102,
+   "storage_octas": 414240,
+   "refund_octas": 0,
+   "total": 5965,
+   "writes": {
+    "resource": 3,
+    "table": 9,
+    "del": 0,
+    "total": 12
+   },
+   "chunksTouched": 15,
+   "chunksNew": 15,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 5966,
+    "diff": -1
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(64) admin",
+   "fn": "status_list::revoke",
+   "k": 64,
+   "hash": "0x32d5cfbf2466f9817b5012e0f880f7ced90532395613197ed9ffe98ff650a490",
+   "version": 271406592,
+   "success": true,
+   "gas_used": 14178,
+   "gas_unit_price": 100,
+   "exec": 4367,
+   "io": 146,
+   "storage_octas": 966560,
+   "refund_octas": 0,
+   "total": 14178,
+   "writes": {
+    "resource": 3,
+    "table": 23,
+    "del": 0,
+    "total": 26
+   },
+   "chunksTouched": 43,
+   "chunksNew": 33,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 14179,
+    "diff": -1
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(256) admin",
+   "fn": "status_list::revoke",
+   "k": 256,
+   "hash": "0xb9fdc05e59c4fd62c3544bae65edadf7f7ecc50cc85182da4b8f059d0b1984b0",
+   "version": 271406609,
+   "success": true,
+   "gas_used": 13525,
+   "gas_unit_price": 100,
+   "exec": 8251,
+   "io": 168,
+   "storage_octas": 510680,
+   "refund_octas": 0,
+   "total": 13525,
+   "writes": {
+    "resource": 3,
+    "table": 28,
+    "del": 0,
+    "total": 31
+   },
+   "chunksTouched": 62,
+   "chunksNew": 15,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 13526,
+    "diff": -1
+   },
+   "issuer": "0xb9bbb8dd2f41dcefc2e49dc840263f3ae013dd66dc99f90487d87c5bfd9e66ff"
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "revoke_issuer",
+   "fn": "authority::revoke_issuer",
+   "k": null,
+   "hash": "0x67afe75ae49f0f410493954b1e484058a51bbd629313eea10e86d5c7bbbbd478",
+   "version": 271406702,
+   "success": true,
+   "gas_used": 311,
+   "gas_unit_price": 100,
+   "exec": 240,
+   "io": 61,
+   "storage_octas": 1040,
+   "refund_octas": 0,
+   "total": 311,
+   "writes": {
+    "resource": 3,
+    "table": 1,
+    "del": 0,
+    "total": 4
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 312,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 10,
+   "date": "2026-12-01",
+   "name": "admin_revoke_root",
+   "fn": "vc_anchor::admin_revoke_root",
+   "k": 4,
+   "hash": "0x3d9366823b3ffb68180dd11de9659a06b546acfd42f96cebc478c2349cbb7ded",
+   "version": 271406715,
+   "success": true,
+   "gas_used": 301,
+   "gas_unit_price": 100,
+   "exec": 214,
+   "io": 79,
+   "storage_octas": 840,
+   "refund_octas": 0,
+   "total": 301,
+   "writes": {
+    "resource": 3,
+    "table": 1,
+    "del": 0,
+    "total": 4
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 302,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "bank_transfer(issuer)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xcccfffb85b7c063a39c628cc549520bdd2d84d21cc220411acb349196b157716",
+   "version": 271406768,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h1)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xcf9e8e52f772912ae6e1ef4bf63f67249baa7956a5439e40ce10c2fcee8d51f8",
+   "version": 271406775,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h2)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x7d48d4b8bb46d8c835b0974e66681465e4f9487d1a6f2cffb22fe5cf0185d774",
+   "version": 271406782,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "bank_transfer(h3)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0xc522bcadd9da065954bbb98a1c850e1c7471b763e890e30e259141db971fe3a9",
+   "version": 271406789,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "bank_transfer(verifier)",
+   "fn": "aptos_account::transfer",
+   "k": null,
+   "hash": "0x4cf6f27d6e97e9ee9e85d45bbb51f30eccf2b81990dcdef147a73a7f4620d429",
+   "version": 271406796,
+   "success": true,
+   "gas_used": 1204,
+   "gas_unit_price": 100,
+   "exec": 116,
+   "io": 100,
+   "storage_octas": 98800,
+   "refund_octas": 0,
+   "total": 1204,
+   "writes": {
+    "resource": 5,
+    "table": 0,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1204,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x29ce7247a8e31eac1a61bccde9dbbb7bbc89a54e28780e372278284aea93d069",
+   "version": 271406871,
+   "success": true,
+   "gas_used": 424,
+   "gas_unit_price": 100,
+   "exec": 227,
+   "io": 49,
+   "storage_octas": 14880,
+   "refund_octas": 0,
+   "total": 424,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 425,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0xbdaaf2bfa57c10e556c5e8932f6f63a4471c8af81ba640f6f406c131f30749da",
+   "version": 271406880,
+   "success": true,
+   "gas_used": 1405,
+   "gas_unit_price": 100,
+   "exec": 289,
+   "io": 57,
+   "storage_octas": 105840,
+   "refund_octas": 0,
+   "total": 1405,
+   "writes": {
+    "resource": 4,
+    "table": 6,
+    "del": 0,
+    "total": 10
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 1405,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x219bff83c1c6c434be4ec222a556083166fa715fb7aeedfe367c2dd778866264",
+   "version": 271406891,
+   "success": true,
+   "gas_used": 450,
+   "gas_unit_price": 100,
+   "exec": 231,
+   "io": 51,
+   "storage_octas": 16800,
+   "refund_octas": 0,
+   "total": 450,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 450,
+    "diff": 0
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "register_did",
+   "fn": "did_registry::register_did",
+   "k": null,
+   "hash": "0x6bb7d681cead92a51093c2ef2b8ad042b748ce7592048d37fd7ba37c7998c366",
+   "version": 271406900,
+   "success": true,
+   "gas_used": 431,
+   "gas_unit_price": 100,
+   "exec": 233,
+   "io": 50,
+   "storage_octas": 14880,
+   "refund_octas": 0,
+   "total": 431,
+   "writes": {
+    "resource": 4,
+    "table": 3,
+    "del": 0,
+    "total": 7
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 432,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "approve_issuer",
+   "fn": "authority::approve_issuer",
+   "k": null,
+   "hash": "0x9767736d3df5f7229eb68f5e77384019aaadbe34da74c993f19c5e7065007a53",
+   "version": 271406955,
+   "success": true,
+   "gas_used": 488,
+   "gas_unit_price": 100,
+   "exec": 336,
+   "io": 84,
+   "storage_octas": 6880,
+   "refund_octas": 0,
+   "total": 488,
+   "writes": {
+    "resource": 4,
+    "table": 2,
+    "del": 0,
+    "total": 6
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 489,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "anchor_batch(1)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 1,
+   "hash": "0xfda906b7d9ff195b19533423af33f2855866521fa9519f02d7151c067f961cba",
+   "version": 271406970,
+   "success": true,
+   "gas_used": 3906,
+   "gas_unit_price": 100,
+   "exec": 464,
+   "io": 141,
+   "storage_octas": 330240,
+   "refund_octas": 0,
+   "total": 3906,
+   "writes": {
+    "resource": 5,
+    "table": 10,
+    "del": 0,
+    "total": 15
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": true,
+   "crossCheck": {
+    "calc": 3908,
+    "diff": -2
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "anchor_batch(4)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 4,
+   "hash": "0x03e1d3e368227534c3e289fb6798fd4ef57398b3644ba280821859e585cd4a51",
+   "version": 271406979,
+   "success": true,
+   "gas_used": 1604,
+   "gas_unit_price": 100,
+   "exec": 621,
+   "io": 129,
+   "storage_octas": 85480,
+   "refund_octas": 0,
+   "total": 1604,
+   "writes": {
+    "resource": 4,
+    "table": 5,
+    "del": 0,
+    "total": 9
+   },
+   "chunksTouched": 4,
+   "chunksNew": 4,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 1605,
+    "diff": -1
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "anchor_batch(16)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 16,
+   "hash": "0xc747542424bfde365a4361b311b195efded58cf9f71701ff7443f28df673424d",
+   "version": 271406990,
+   "success": true,
+   "gas_used": 5463,
+   "gas_unit_price": 100,
+   "exec": 1394,
+   "io": 146,
+   "storage_octas": 392320,
+   "refund_octas": 0,
+   "total": 5463,
+   "writes": {
+    "resource": 4,
+    "table": 11,
+    "del": 0,
+    "total": 15
+   },
+   "chunksTouched": 15,
+   "chunksNew": 13,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 5464,
+    "diff": -1
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "anchor_batch(64)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 64,
+   "hash": "0xff176500de537d2ea6d90af061c0c4c80a7f8891351038451271d80e8ab3fe4b",
+   "version": 271407009,
+   "success": true,
+   "gas_used": 13324,
+   "gas_unit_price": 100,
+   "exec": 3468,
+   "io": 190,
+   "storage_octas": 966560,
+   "refund_octas": 0,
+   "total": 13324,
+   "writes": {
+    "resource": 4,
+    "table": 25,
+    "del": 0,
+    "total": 29
+   },
+   "chunksTouched": 44,
+   "chunksNew": 32,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 13324,
+    "diff": 0
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "anchor_batch(256)",
+   "fn": "vc_anchor::anchor_batch",
+   "k": 256,
+   "hash": "0x2e0da1e8d4394e543d925b51ec6436285ef88e08837f341e1d42f60ffb964bdb",
+   "version": 271407034,
+   "success": true,
+   "gas_used": 11017,
+   "gas_unit_price": 100,
+   "exec": 5795,
+   "io": 215,
+   "storage_octas": 500720,
+   "refund_octas": 0,
+   "total": 11017,
+   "writes": {
+    "resource": 4,
+    "table": 31,
+    "del": 0,
+    "total": 35
+   },
+   "chunksTouched": 63,
+   "chunksNew": 14,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 11018,
+    "diff": -1
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "status_list::suspend",
+   "fn": "status_list::suspend",
+   "k": 1,
+   "hash": "0x250c9d1988c0fd63b85d7bd9a256589eac863f6138b52895212ee44200d9ba59",
+   "version": 271407097,
+   "success": true,
+   "gas_used": 540,
+   "gas_unit_price": 100,
+   "exec": 350,
+   "io": 81,
+   "storage_octas": 10960,
+   "refund_octas": 0,
+   "total": 540,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 541,
+    "diff": -1
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "status_list::reinstate",
+   "fn": "status_list::reinstate",
+   "k": 1,
+   "hash": "0xc3990a45cca63bbbcf2876d8f2a366cf51c63da53f58dabf82e7c2198008caaa",
+   "version": 271407110,
+   "success": true,
+   "gas_used": 372,
+   "gas_unit_price": 100,
+   "exec": 291,
+   "io": 81,
+   "storage_octas": 0,
+   "refund_octas": 0,
+   "total": 372,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 0,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 372,
+    "diff": 0
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "status_list::revoke",
+   "fn": "status_list::revoke",
+   "k": 1,
+   "hash": "0x29d732f22c62794d699740b6e6398d4fc4a74f6229f5b356177e1634dd3a3fcf",
+   "version": 271407121,
+   "success": true,
+   "gas_used": 518,
+   "gas_unit_price": 100,
+   "exec": 328,
+   "io": 81,
+   "storage_octas": 10960,
+   "refund_octas": 0,
+   "total": 518,
+   "writes": {
+    "resource": 3,
+    "table": 2,
+    "del": 0,
+    "total": 5
+   },
+   "chunksTouched": 1,
+   "chunksNew": 1,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 519,
+    "diff": -1
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(16) issuer",
+   "fn": "status_list::revoke",
+   "k": 16,
+   "hash": "0xa7e05266024be27b3daf50aab76b854a4e7c107a2f268a73cb7341541894ae06",
+   "version": 271407134,
+   "success": true,
+   "gas_used": 6019,
+   "gas_unit_price": 100,
+   "exec": 1775,
+   "io": 102,
+   "storage_octas": 414240,
+   "refund_octas": 0,
+   "total": 6019,
+   "writes": {
+    "resource": 3,
+    "table": 9,
+    "del": 0,
+    "total": 12
+   },
+   "chunksTouched": 15,
+   "chunksNew": 15,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 6020,
+    "diff": -1
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(64) admin",
+   "fn": "status_list::revoke",
+   "k": 64,
+   "hash": "0x2bd3b1036c4588fbab5c7f5f6d8703f67880cc2135c94c00d51de5493c492cb6",
+   "version": 271407145,
+   "success": true,
+   "gas_used": 14891,
+   "gas_unit_price": 100,
+   "exec": 4442,
+   "io": 148,
+   "storage_octas": 1030120,
+   "refund_octas": 0,
+   "total": 14891,
+   "writes": {
+    "resource": 3,
+    "table": 24,
+    "del": 0,
+    "total": 27
+   },
+   "chunksTouched": 44,
+   "chunksNew": 34,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 14892,
+    "diff": -1
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "status_list::revoke(256) admin",
+   "fn": "status_list::revoke",
+   "k": 256,
+   "hash": "0x5d585a3a0590c792767fb0749a86746e0525d6e16b4fbd42a2d907bdadc617a3",
+   "version": 271407162,
+   "success": true,
+   "gas_used": 12944,
+   "gas_unit_price": 100,
+   "exec": 8306,
+   "io": 168,
+   "storage_octas": 447120,
+   "refund_octas": 0,
+   "total": 12944,
+   "writes": {
+    "resource": 3,
+    "table": 28,
+    "del": 0,
+    "total": 31
+   },
+   "chunksTouched": 63,
+   "chunksNew": 14,
+   "firstForIssuer": false,
+   "crossCheck": {
+    "calc": 12946,
+    "diff": -2
+   },
+   "issuer": "0xa503ba17ecfc4ca19e526b74edff3eddef88022e864efadac3c5285c3e6c1f6e"
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "revoke_issuer",
+   "fn": "authority::revoke_issuer",
+   "k": null,
+   "hash": "0x22f84a7914a9090ab92c31f4797e4eefb74a2690ef106195d03a935c32686f97",
+   "version": 271407253,
+   "success": true,
+   "gas_used": 310,
+   "gas_unit_price": 100,
+   "exec": 240,
+   "io": 60,
+   "storage_octas": 1040,
+   "refund_octas": 0,
+   "total": 310,
+   "writes": {
+    "resource": 3,
+    "table": 1,
+    "del": 0,
+    "total": 4
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 311,
+    "diff": -1
+   },
+   "issuer": null
+  },
+  {
+   "round": 11,
+   "date": "2026-12-01",
+   "name": "admin_revoke_root",
+   "fn": "vc_anchor::admin_revoke_root",
+   "k": 4,
+   "hash": "0x1b3cbfe8889cc3f16fa01c1793ba88c737c9be1a4e1b3d1bac4b97bdc16404d5",
+   "version": 271407268,
+   "success": true,
+   "gas_used": 289,
+   "gas_unit_price": 100,
+   "exec": 211,
+   "io": 78,
+   "storage_octas": 0,
+   "refund_octas": 0,
+   "total": 289,
+   "writes": {
+    "resource": 3,
+    "table": 1,
+    "del": 0,
+    "total": 4
+   },
+   "chunksTouched": null,
+   "chunksNew": null,
+   "firstForIssuer": null,
+   "crossCheck": {
+    "calc": 289,
+    "diff": 0
+   },
+   "issuer": null
+  }
+ ]
+}

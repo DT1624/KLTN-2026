@@ -27,11 +27,11 @@ import * as L from "./lib.mjs";
 import { MOD, CFG, RAW, OUT } from "./config.mjs";
 import { sweep } from "./04-sweep.mjs";
 
-const PHASE = String(process.env.PHASE ?? process.argv.find((a) => /^([A-Ea-e]|[Aa]2)$/.test(a)) ?? "").toUpperCase();
+const PHASE = String(process.env.PHASE ?? process.argv.find((a) => /^([A-Ea-e]|[Aa][23])$/.test(a)) ?? "").toUpperCase();
 const ROOT_TRANSFER = process.env.ROOT_TRANSFER === "1";
 const EXPIRY_S = Number(process.env.EXPIRY_S ?? 75);
 const PHASES = ROOT_TRANSFER ? ["A", "B", "C", "D", "E"] : ["A", "B", "C", "D"];
-if (!PHASES.includes(PHASE) && PHASE !== "A2") {
+if (!PHASES.includes(PHASE) && PHASE !== "A2" && PHASE !== "A3") {
   console.error(`Dung: PHASE=${PHASES.join("|")}|A2 tsx ../scripts/live-eval/03-flows.mjs${ROOT_TRANSFER ? "" : "   (PHASE=E chi khi ROOT_TRANSFER=1)"}`);
   process.exit(2);
 }
@@ -84,7 +84,7 @@ if (PHASE === "A") {
   }
 } else {
   if (!S) { console.error("Chua co raw/flows-state.json: chay PHASE=A truoc."); process.exit(2); }
-  const prev = PHASE === "A2" ? "A" : PHASES[PHASES.indexOf(PHASE) - 1];
+  const prev = PHASE === "A2" || PHASE === "A3" ? "A" : PHASES[PHASES.indexOf(PHASE) - 1];
   if (!S.done?.includes(prev)) { console.error(`Pha ${prev} chua xong (done=${JSON.stringify(S.done)}): chay PHASE=${prev} truoc.`); process.exit(2); }
 }
 const stampFor = S?.stamp ?? L.stamp();
@@ -212,6 +212,30 @@ async function runFlowCase(id, descSuffix = "") {
   const c = flowCases()[id];
   const desc = c.desc + descSuffix;
   return c.sim ? simOk(id, c.group, desc, c.w, c.fn, c.args()) : ab(id, c.group, desc, c.w, c.fn, c.args(), c.code);
+}
+
+// ---------------------------------------------------------------- DOI DAC TA (goi 0xb791, 04/12/2026)
+// Dac ta: .run/agent/92-spec.md muc C (hop dong) va D1 (backend). authority::admin_revoke_did va vc_anchor::admin_revoke_root
+// CHI ROOT goi duoc (assert_is_root -> NOT_ROOT_ADMIN 0x3e9); POST /admin/batches/{root}/revoke va POST /admin/dids/{addr}/status
+// voi status=revoked tra 403 (thong diep chua root_admin) TRUOC 404/xac minh giao dich. Cac ca cu F1.13 va F5.16/F5.17 (admin
+// thu hoi duoc) la hanh vi cua hop dong CU, nen doi ky vong thanh: admin bi tu choi; viec thu hoi that do root lam (R12, R13 trong
+// root-plan), va hieu ung duoc kiem o pha B (B9).
+async function rootOnlyNegatives(A1, D4, lot) {
+  await ab("F1.13", "F1", "[doi dac ta C/D1] admin_revoke_did d4 -> NOT_ROOT_ADMIN (chi root)", A1, FN("auth", "admin_revoke_did"), [D4.address, reasonHex("do thu: thu hoi")], "0x3e9");
+  hcase("F1.13b", "F1", "[doi dac ta D1] POST /admin/dids/{d4}/status revoked boi admin -> 403 root_admin", await call("POST", `/admin/dids/${D4.address}/status`, { status: "revoked", reason: "do thu: thu hoi", txHash: bogusTx() }, A1.token), 403, /root_admin/);
+  await ab("F5.16", "F5", "[doi dac ta C] admin_revoke_root -> NOT_ROOT_ADMIN (chi root)", A1, FN("anchor", "admin_revoke_root"), [lot.root, reasonHex("do thu: thu hoi lo")], "0x3e9");
+  hcase("F5.16b", "F5", "[doi dac ta D1] POST /admin/batches/{root}/revoke boi admin -> 403 root_admin", await call("POST", `/admin/batches/${lot.root}/revoke`, { reason: "do thu: thu hoi lo", txHash: bogusTx() }, A1.token), 403, /root_admin/);
+  const g = await L.view(FN("anchor", "get_root"), [lot.root]);
+  C("F5.16c", "F5", "lo chua bi thu hoi sau khi admin bi tu choi (get_root.revoked=false)", "exists, revoked=false", JSON.stringify(g), g?.[0] === true && g?.[5] === false);
+}
+/** Luu phan CONG KHAI cua mot lo (khong khoa) de pha sau dung lai cho F6.8. */
+function compactLot(lot) {
+  return { root: lot.root, vcType: lot.vcType, indices: lot.indices, docs: [lot.docs[0]],
+    items: [{ merkleProof: lot.items[0].merkleProof, proofValue: lot.items[0].proofValue }], txHash: lot.txHash };
+}
+function planRootOps() {
+  addPlan("R12", "authority::admin_revoke_did", [`address:${W.d4.address}`, `hex:${reasonHex("do thu: root thu hoi DID d4")}`], "root thu hoi vinh vien DID d4 (admin khong con quyen nay)");
+  addPlan("R13", "vc_anchor::admin_revoke_root", [`hex:${S.lr.root}`, `hex:${reasonHex("do thu: root thu hoi lo")}`], "root thu hoi ca lo LR");
 }
 
 // ---------------------------------------------------------------- ke hoach root
@@ -370,14 +394,8 @@ async function phaseA() {
     const d3r = await tx("reactivate_own_did d3", D3, FN("did", "reactivate_own_did"), []);
     C("F1.12", group, "d3 tu mo lai DID cua minh", "ok", `tx=${d3r.ok}`, d3r.ok);
 
-    // d4: thu hoi vinh vien
-    const d4r = await tx("admin_revoke_did d4", A1, FN("auth", "admin_revoke_did"), [D4.address, reasonHex("do thu: thu hoi")]);
-    C("F1.13", group, "admin thu hoi DID d4", "ok", `tx=${d4r.ok} ${d4r.vm}`, d4r.ok);
-    await ab("F1.14", group, "set_status sau thu hoi: admin khoa lai -> DID_ALREADY_REVOKED", A1, FN("auth", "admin_suspend_did"), [D4.address, reasonHex("do thu")], "0x7d5");
-    await runFlowCase("F1.15");
-    await runFlowCase("F1.16");
-    await runFlowCase("F1.17");
-    await ab("F1.18", group, "admin mo DID da thu hoi (ghi nhan ma thuc te)", A1, FN("auth", "admin_reactivate_did"), [D4.address, reasonHex("do thu")], "0x7d5", { observe: true });
+    // d4: thu hoi vinh vien. DOI DAC TA: chi root thu hoi duoc (R12); F1.14-F1.18 chuyen sang pha B (B9) sau khi root thu hoi.
+    // F1.13 (am: admin bi tu choi) chay cung F5.16 trong khoi rootOnlyNegatives o phan lo.
 
     // d5: cap nhat tai lieu DID dung / sai version
     const cid2 = L.fakeCid();
@@ -477,13 +495,9 @@ async function phaseA() {
     const eff = await call("GET", `/issuer/credentials/${enc(vcS)}`, null, I1.token, { name: "GET /issuer/credentials/:vcId" });
     const sts = await chainStatus(I1.address, idxS);
     C("F5.15", group, "effective.status = revoked (thu hoi de len tam ngung) va chuoi: revoked=true", "revoked, revoked bit", `effective=${eff.d?.effective?.status} source=${eff.d?.effective?.source} chain=${JSON.stringify(sts)}`, eff.d?.effective?.status === "revoked" && sts?.[1] === true);
-    // admin_revoke_root lan 2
-    const rootRev = await tx("admin_revoke_root LR", A1, FN("anchor", "admin_revoke_root"), [LOTS.LR.root, reasonHex("do thu: thu hoi lo")]);
-    const pRoot = await call("POST", `/admin/batches/${LOTS.LR.root}/revoke`, { reason: "do thu: thu hoi lo", txHash: rootRev.hash }, A1.token);
-    C("F5.16", group, "admin_revoke_root lan 1 (tx + POST 200 revoked=true)", "ok, 200", `tx=${rootRev.ok} POST=${pRoot.status} revoked=${pRoot.d?.revoked}`, rootRev.ok && pRoot.status === 200 && pRoot.d?.revoked === true);
-    await ab("F5.17", group, "admin_revoke_root lan 2 -> ROOT_ALREADY_REVOKED", A1, FN("anchor", "admin_revoke_root"), [LOTS.LR.root, reasonHex("do thu")], "0xbcb");
-    const again = await call("POST", `/admin/batches/${LOTS.LR.root}/revoke`, { reason: "do thu: thu hoi lo", txHash: rootRev.hash }, A1.token);
-    OBS("F5.18", group, "phat lai POST /admin/batches/{root}/revoke cung txHash (goc da thu hoi tren chuoi)", `HTTP ${again.status} ${L.errText(again)}`);
+    // DOI DAC TA: admin_revoke_root chi root; thu hoi that o R13, kiem o pha B (B9). Ca am o day.
+    S.lr = compactLot(LOTS.LR);
+    await rootOnlyNegatives(A1, D4, LOTS.LR);
     // POST song song cung txHash
     const LP = await issueLot("LP (POST song song)", I1, [H1], { post: false });
     const body = { txHash: LP.txHash, root: LP.root, vcType: LP.vcType, items: LP.items };
@@ -523,10 +537,7 @@ async function phaseA() {
     const cvRev = await L.clientVerify(builtRev.payload);
     const gRev = L.groupStates(cvRev.report), fRev = L.failedChecks(cvRev.report);
     C("F6.7", group6, "VP chua VC DA THU HOI: nhom hieu luc DO, 'chưa bị thu hồi'", "validity=red", `groups=${JSON.stringify(gRev)} fails=${fRev.join(" | ")}`, gRev.validity === "red" && fRev.some((f) => /chưa bị thu hồi/.test(f)));
-    const builtRoot = await L.makePayload(call, H1, [L.entryOfLot(LOTS.LR, 0, I1)]);
-    const cvRoot = await L.clientVerify(builtRoot.payload);
-    const fRoot = L.failedChecks(cvRoot.report);
-    C("F6.8", group6, "VP chua VC thuoc lo bi admin_revoke_root: nhom hieu luc DO ('Gốc Merkle chưa bị thu hồi')", "validity=red", `groups=${JSON.stringify(L.groupStates(cvRoot.report))} fails=${fRoot.join(" | ")}`, L.groupStates(cvRoot.report).validity === "red" && fRoot.some((f) => /Gốc Merkle chưa bị thu hồi/.test(f)));
+    // F6.8 (VP chua VC thuoc lo bi root thu hoi) chuyen sang pha B (B9): lo chi bi thu hoi sau thao tac root R13.
   });
 
   // ------------------------------------------------ F4: cap lai am tinh (khong can root) + F8
@@ -610,14 +621,15 @@ async function phaseA() {
   });
 
   // ------------------------------------------------ ke hoach root
-  await section("A9 ke hoach thao tac root R1..R5", async () => {
+  await section("A9 ke hoach thao tac root R1..R5, R12, R13", async () => {
     const cid = L.utf8Hex(L.fakeCid()), hash = rndHash();
     addPlan("R1", "authority::grant_admin", [`address:${W.a2.address}`], "cap admin cho A2");
     addPlan("R2", "authority::grant_admin", [`address:${W.a3.address}`], "cap admin cho A3 (se bi thu hoi o pha B)");
     addPlan("R3", "authority::grant_admin", [`address:${W.a4.address}`], "cap admin cho A4 (DID se bi khoa o pha B)");
     addPlan("R4", "authority::approve_issuer", [`address:${W.p.address}`, "u64:33", `hex:${cid}`, `hex:${hash}`, "u64:0"], "cap issuer P mask 33 (1 + bit uy quyen 32) kem CID/hash uy quyen, vinh vien");
     addPlan("R5", "authority::grant_admin", [`address:${W.a5.address}`], "cap admin cho A5 (DID se bi thu hoi o pha B)");
-    C("A9.plan", "harness", "ghi ke hoach R1..R5 vao root-plan.jsonl", "5 dong", `${Object.keys(readPlan()).length} dong`, Object.keys(readPlan()).length >= 5);
+    planRootOps();
+    C("A9.plan", "harness", "ghi ke hoach R1..R5 + R12, R13 (doi dac ta) vao root-plan.jsonl", "7 dong", `${Object.keys(readPlan()).length} dong`, Object.keys(readPlan()).length >= 7);
   });
   S.done = [...new Set([...(S.done ?? []), "A"])];
   saveState();
@@ -682,6 +694,27 @@ async function phaseA2() {
   });
   S.a2Done = true;
   saveState();
+}
+
+// ================================================================ PHA A3
+// BU phan pha A da chay TRUOC khi bo do duoc doi theo dac ta 92 (chi root thu hoi DID/lo): F1.13 va F5.16 moi (am), tao lo LR
+// (cong khai, luu S.lr), ghi ke hoach R12/R13. Dung cac vi cua pha A. Pha A moi da gom san phan nay, nen A3 chi can cho trang thai cu.
+async function phaseA3() {
+  const { admin: A1, i1: I1, h1: H1, d4: D4 } = W;
+  await section("A3.0 preflight", async () => { await L.preflight(call); await login(A1); await login(I1); });
+  await section("A3.1 lo LR moi + ca am doi dac ta", async () => {
+    const LR = await issueLot("LR (A3)", I1, [H1]);
+    C("A3.1.lot", "harness", "lo LR: anchor_batch + POST /issuer/credentials", "201", String(LR.post.status), LR.post.status === 201);
+    S.lr = compactLot(LR);
+    await rootOnlyNegatives(A1, D4, LR);
+  });
+  await section("A3.2 ke hoach root R12, R13", async () => {
+    planRootOps();
+    C("A3.plan", "harness", "R12, R13 co trong root-plan.jsonl", "co", Object.keys(readPlan()).filter((k) => /^R1[23]$/.test(k)).join(","), !!readPlan().R12 && !!readPlan().R13);
+  });
+  S.done = [...new Set([...(S.done ?? []), "A3"])];
+  saveState();
+  announce("B");
 }
 
 // ================================================================ PHA B
@@ -878,6 +911,33 @@ async function phaseB() {
     C("F7.10", group, "H1 nhan VC moi qua hop thu mu, giai ma + tu kiem dung", "found 1, khong loi, subject.id = H1.did", `found=${sync.found} processed=${sync.processed} problems=${sync.problems.join("; ")} id=${got?.plain?.credentialSubject?.id}`, sync.found >= 1 && sync.problems.length === 0 && got?.plain?.credentialSubject?.id === H1.did && got?.ok === true);
   });
 
+  // ---------------- B8: hieu ung cua R12/R13 (doi dac ta: chi root thu hoi DID va ca lo)
+  if (readPlan().R12 && readPlan().R13) await section("B8 R12/R13: root thu hoi DID d4 va lo LR", async () => {
+    const { d4: D4, i1: I1v, h1: H1v } = W;
+    const ok = await verifyRootOps("root", ["R12", "R13"]);
+    const act = await vBool(FN("did", "has_active_did"), [D4.address]);
+    C("F1.13r", "F1", "root thu hoi DID d4: has_active_did(d4)=false (view)", "false", String(act), act === false && !!ok.R12);
+    await ab("F1.14", "F1", "set_status sau thu hoi: admin khoa lai -> DID_ALREADY_REVOKED", A1, FN("auth", "admin_suspend_did"), [D4.address, reasonHex("do thu")], "0x7d5");
+    await runFlowCase("F1.15");
+    await runFlowCase("F1.16");
+    await runFlowCase("F1.17");
+    await ab("F1.18", "F1", "admin mo DID da thu hoi (ghi nhan ma thuc te)", A1, FN("auth", "admin_reactivate_did"), [D4.address, reasonHex("do thu")], "0x7d5", { observe: true });
+    const lr = S.lr;
+    const g = await L.view(FN("anchor", "get_root"), [lr.root]);
+    C("F5.16r", "F5", "root thu hoi lo LR: get_root.revoked=true (view)", "exists, revoked=true", JSON.stringify(g), g?.[0] === true && g?.[5] === true && !!ok.R13);
+    const bits = [];
+    for (const ix of lr.indices) bits.push((await chainStatus(I1v.address, ix))?.[1] === true);
+    C("F5.16s", "F5", "moi chi so cua lo LR co bit thu hoi (status_list::get_status)", "tat ca true", JSON.stringify(bits), bits.length > 0 && bits.every(Boolean));
+    await ab("F5.17", "F5", "[doi dac ta C] admin_revoke_root lo da thu hoi: NOT_ROOT_ADMIN truoc ROOT_ALREADY_REVOKED (thu tu kiem: root truoc)", A1, FN("anchor", "admin_revoke_root"), [lr.root, reasonHex("do thu")], "0x3e9");
+    const lot = { ...lr, docs: lr.docs, items: lr.items };
+    const builtRoot = await L.makePayload(call, H1v, [L.entryOfLot(lot, 0, I1v)]);
+    const cvRoot = await L.clientVerify(builtRoot.payload);
+    const fRoot = L.failedChecks(cvRoot.report);
+    C("F6.8", "F6", "VP chua VC thuoc lo bi root thu hoi: nhom hieu luc DO ('Gốc Merkle chưa bị thu hồi')", "validity=red", `groups=${JSON.stringify(L.groupStates(cvRoot.report))} fails=${fRoot.join(" | ")}`, L.groupStates(cvRoot.report).validity === "red" && fRoot.some((f) => /Gốc Merkle chưa bị thu hồi/.test(f)));
+    const eff = await call("GET", `/issuer/credentials/${enc(lr.docs[0].id)}`, null, I1v.token, { name: "GET /issuer/credentials/:vcId" });
+    OBS("F5.16e", "F5", "backend: effective.status cua VC trong lo bi root thu hoi (CSDL chua doi: root khong co token trong bo do)", `HTTP ${eff.status} effective=${eff.d?.effective?.status} source=${eff.d?.effective?.source} db=${eff.d?.status}`);
+  });
+
   await section("B9 ke hoach root R6..R8", async () => {
     addPlan("R6", "authority::revoke_admin", [`address:${A3.address}`, `hex:${reasonHex("do thu: thu hoi admin A3")}`], "thu hoi quyen admin cua A3");
     addPlan("R7", "authority::admin_suspend_did", [`address:${A4.address}`, `hex:${reasonHex("do thu: khoa DID A4")}`], "root khoa DID cua admin A4");
@@ -906,7 +966,7 @@ async function phaseC() {
     const v = await vBool(FN("auth", "is_active_admin"), [A3.address]);
     C("F2.C1", group, "is_active_admin(A3) = false sau revoke_admin", "false", String(v), v === false && !!okOps.R6);
     await ab("F2.C2", group, "A3 (admin da thu hoi) suspend_issuer -> ADMIN_NOT_ACTIVE", A3, FN("auth", "suspend_issuer"), [I2.address, reasonHex("do thu")], "0x3f2");
-    await ab("F2.C3", group, "A3 admin_revoke_root -> ADMIN_NOT_ACTIVE", A3, FN("anchor", "admin_revoke_root"), [fakeRoot, reasonHex("do thu")], "0x3f2");
+    await ab("F2.C3", group, "A3 admin_revoke_root -> NOT_ROOT_ADMIN [doi dac ta C: admin_revoke_root chi root, assert_is_root chay dau tien => moi nguoi khong phai root nhan NOT_ROOT_ADMIN truoc cac kiem tra cu]", A3, FN("anchor", "admin_revoke_root"), [fakeRoot, reasonHex("do thu")], "0x3e9");
     await ab("F2.C4", group, "A3 approve_issuer (khong con la admin, khong phai issuer uy quyen) -> NOT_AUTHORIZED", A3, FN("auth", "approve_issuer"), [D1.address, "1", "0x", "0x", "0"], "0x3f3");
     await ab("F2.C5", group, "A3 reinstate (chi admin dang hoat dong) -> ADMIN_NOT_ACTIVE", A3, FN("sl", "reinstate"), [I1.address, ["1"], reasonHex("do thu")], "0x3f2");
     // backend: dang nhap roi doi cua so dem 5 s
@@ -920,7 +980,7 @@ async function phaseC() {
     hcase("F2.C8", group, "backend: A3 POST /admin/authority/issuers -> 403", await call("POST", "/admin/authority/issuers", { address: D1.address, vcTypeMask: 1, expiresAt: 0, txHash: bogusTx() }, A3.token), 403);
     // doi chung: A2 van la admin
     await login(A2);
-    await ab("F2.C9", group, "doi chung: A2 (con admin) admin_revoke_root goc khong ton tai -> ROOT_NOT_FOUND (qua duoc kiem quyen)", A2, FN("anchor", "admin_revoke_root"), [fakeRoot, reasonHex("do thu")], "0xbca");
+    await ab("F2.C9", group, "doi chung: A2 (con admin) admin_revoke_root goc khong ton tai -> NOT_ROOT_ADMIN [doi dac ta C: admin_revoke_root chi root, assert_is_root chay dau tien => moi nguoi khong phai root nhan NOT_ROOT_ADMIN truoc cac kiem tra cu]", A2, FN("anchor", "admin_revoke_root"), [fakeRoot, reasonHex("do thu")], "0x3e9");
     hcase("F2.C10", group, "doi chung: A2 GET /admin/overview -> 200", await call("GET", "/admin/overview", null, A2.token), 200);
   });
 
@@ -928,7 +988,7 @@ async function phaseC() {
     const group = "F2";
     const act = await vBool(FN("did", "has_active_did"), [A4.address]);
     C("F2.C11", group, "has_active_did(A4) = false sau admin_suspend_did cua root", "false", String(act), act === false && !!okOps.R7);
-    await ab("F2.C12", group, "A4 (DID bi khoa) admin_revoke_root -> DID_NOT_ACTIVE", A4, FN("anchor", "admin_revoke_root"), [fakeRoot, reasonHex("do thu")], "0x7d3");
+    await ab("F2.C12", group, "A4 (DID bi khoa) admin_revoke_root -> NOT_ROOT_ADMIN [doi dac ta C: admin_revoke_root chi root, assert_is_root chay dau tien => moi nguoi khong phai root nhan NOT_ROOT_ADMIN truoc cac kiem tra cu]", A4, FN("anchor", "admin_revoke_root"), [fakeRoot, reasonHex("do thu")], "0x3e9");
     await ab("F2.C13", group, "A4 admin_suspend_did -> DID_NOT_ACTIVE", A4, FN("auth", "admin_suspend_did"), [D1.address, reasonHex("do thu")], "0x7d3");
     await ab("F2.C14", group, "A4 tu mo DID do root khoa -> NOT_SELF_SUSPENDED", A4, FN("did", "reactivate_own_did"), [], "0x7da");
     await login(A4);
@@ -943,7 +1003,7 @@ async function phaseC() {
     C("F2.C17", group, "has_active_did(A5) = false sau admin_revoke_did cua root", "false", String(act), act === false && !!okOps.R8);
     const adm = await vBool(FN("auth", "is_active_admin"), [A5.address]);
     C("F2.C18", group, "is_active_admin(A5) = false (moi vai tro bi thu hoi cung DID)", "false", String(adm), adm === false);
-    await ab("F2.C19", group, "A5 admin_revoke_root -> DID_NOT_ACTIVE", A5, FN("anchor", "admin_revoke_root"), [fakeRoot, reasonHex("do thu")], "0x7d3");
+    await ab("F2.C19", group, "A5 admin_revoke_root -> NOT_ROOT_ADMIN [doi dac ta C: admin_revoke_root chi root, assert_is_root chay dau tien => moi nguoi khong phai root nhan NOT_ROOT_ADMIN truoc cac kiem tra cu]", A5, FN("anchor", "admin_revoke_root"), [fakeRoot, reasonHex("do thu")], "0x3e9");
     await ab("F2.C20", group, "A5 tu mo DID da thu hoi -> DID_NOT_SUSPENDED", A5, FN("did", "reactivate_own_did"), [], "0x7d4");
     await ab("F2.C21", group, "A5 dang ky DID lai -> DID_PERMANENTLY_REVOKED (vinh vien)", A5, FN("did", "register_did"), [L.utf8Hex(A5.did), L.utf8Hex(L.fakeCid()), rndHash()], "0x7dd");
     await login(A5);
@@ -976,7 +1036,7 @@ async function phaseD() {
     const act = await vBool(FN("did", "has_active_did"), [A4.address]);
     const adm = await vBool(FN("auth", "is_active_admin"), [A4.address]);
     C("F2.D1", group, "has_active_did(A4) = true va is_active_admin(A4) = true sau khi root mo DID", "true, true", `did=${act} admin=${adm}`, act === true && adm === true && !!okOps.R9);
-    await ab("F2.D2", group, "A4 admin_revoke_root goc khong ton tai -> ROOT_NOT_FOUND (qua duoc kiem quyen)", A4, FN("anchor", "admin_revoke_root"), [rndRoot(), reasonHex("do thu")], "0xbca");
+    await ab("F2.D2", group, "A4 admin_revoke_root goc khong ton tai -> NOT_ROOT_ADMIN [doi dac ta C: admin_revoke_root chi root, assert_is_root chay dau tien => moi nguoi khong phai root nhan NOT_ROOT_ADMIN truoc cac kiem tra cu]", A4, FN("anchor", "admin_revoke_root"), [rndRoot(), reasonHex("do thu")], "0x3e9");
     await login(A4);
     await call("GET", "/auth/me", null, A4.token); // dong bo vai tro theo chuoi
     const ok = await awaitRole(A4, "admin", 20_000);
@@ -1031,6 +1091,7 @@ try {
   else {
     loadWallets();
     if (PHASE === "A2") await phaseA2();
+    else if (PHASE === "A3") await phaseA3();
     else if (PHASE === "B") await phaseB();
     else if (PHASE === "C") await phaseC();
     else if (PHASE === "D") await phaseD();

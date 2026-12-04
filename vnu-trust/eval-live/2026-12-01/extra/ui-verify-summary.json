@@ -1,0 +1,239 @@
+{
+ "generatedAt": "2026-12-01T06:54:17.569Z",
+ "ui": "https://vnu-trust.vercel.app",
+ "runsTotal": 12,
+ "valid": 10,
+ "verify_ms": {
+  "n": 10,
+  "median": 4972,
+  "q1": 4916.25,
+  "q3": 5066.75,
+  "iqr": 150.5,
+  "min": 4877,
+  "max": 10501
+ },
+ "chainDown_ms": {
+  "n": 10,
+  "median": 1935.5,
+  "q1": 1898.5,
+  "q3": 1981.5,
+  "iqr": 83,
+  "min": 1853,
+  "max": 9984
+ },
+ "views": {
+  "n": 10,
+  "median": 7,
+  "q1": 7,
+  "q3": 7,
+  "iqr": 0,
+  "min": 7,
+  "max": 7
+ },
+ "runs": [
+  {
+   "run": 1,
+   "verifyOk": true,
+   "verifyMs": 10501,
+   "verifyNote": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}",
+   "chainDownOk": true,
+   "chainDownMs": 1891,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": true,
+   "issues": 0
+  },
+  {
+   "run": 2,
+   "verifyOk": false,
+   "verifyMs": 5060,
+   "verifyNote": "Chưa xác minh được đầy đủ với chuỗi {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Không kiểm được\"}",
+   "chainDownOk": true,
+   "chainDownMs": 1885,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": false,
+   "issues": 1
+  },
+  {
+   "run": 3,
+   "verifyOk": true,
+   "verifyMs": 5009,
+   "verifyNote": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}",
+   "chainDownOk": true,
+   "chainDownMs": 1898,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": true,
+   "issues": 0
+  },
+  {
+   "run": 4,
+   "verifyOk": true,
+   "verifyMs": 9801,
+   "verifyNote": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}",
+   "chainDownOk": true,
+   "chainDownMs": 2293,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": true,
+   "issues": 0
+  },
+  {
+   "run": 5,
+   "verifyOk": false,
+   "verifyMs": 4988,
+   "verifyNote": "Chưa xác minh được đầy đủ với chuỗi {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Không kiểm được\"}",
+   "chainDownOk": true,
+   "chainDownMs": 1913,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": false,
+   "issues": 1
+  },
+  {
+   "run": 6,
+   "verifyOk": true,
+   "verifyMs": 5086,
+   "verifyNote": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}",
+   "chainDownOk": true,
+   "chainDownMs": 1912,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": true,
+   "issues": 0
+  },
+  {
+   "run": 7,
+   "verifyOk": true,
+   "verifyMs": 4926,
+   "verifyNote": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}",
+   "chainDownOk": true,
+   "chainDownMs": 1987,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": true,
+   "issues": 0
+  },
+  {
+   "run": 8,
+   "verifyOk": true,
+   "verifyMs": 4906,
+   "verifyNote": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}",
+   "chainDownOk": true,
+   "chainDownMs": 1965,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": true,
+   "issues": 0
+  },
+  {
+   "run": 9,
+   "verifyOk": true,
+   "verifyMs": 4946,
+   "verifyNote": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}",
+   "chainDownOk": true,
+   "chainDownMs": 1959,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": true,
+   "issues": 0
+  },
+  {
+   "run": 10,
+   "verifyOk": true,
+   "verifyMs": 4913,
+   "verifyNote": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}",
+   "chainDownOk": true,
+   "chainDownMs": 9984,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": true,
+   "issues": 0
+  },
+  {
+   "run": 11,
+   "verifyOk": true,
+   "verifyMs": 4877,
+   "verifyNote": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}",
+   "chainDownOk": true,
+   "chainDownMs": 1900,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": true,
+   "issues": 0
+  },
+  {
+   "run": 12,
+   "verifyOk": true,
+   "verifyMs": 4998,
+   "verifyNote": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}",
+   "chainDownOk": true,
+   "chainDownMs": 1853,
+   "views": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_status_list": 3
+   },
+   "viewCount": 7,
+   "allRowsOk": true,
+   "issues": 0
+  }
+ ]
+}

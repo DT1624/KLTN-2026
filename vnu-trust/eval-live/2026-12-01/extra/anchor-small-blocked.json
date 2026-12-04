@@ -1,0 +1,3 @@
+{"date":"2026-12-01","blocked":true,"reason":"Moi issuer cua luot 1-11 da bi admin revoke_issuer o buoc T11 (01-round.mjs:401-410); get_info(addr)[5]=2=ROLE_REVOKED, is_active_issuer=false. Chua gui giao dich nao.",
+"checked":"r1..r11 issuer wallets; usedCount=341 hasList=true for r7..r11; balances ~0.756-0.758 MOVE each; bank 0.767458 MOVE (not spent)",
+"script":"scripts/live-eval/05-anchor-small.mjs (DRY=1 chay toi buoc loc don vi va dung, exit 2)"}

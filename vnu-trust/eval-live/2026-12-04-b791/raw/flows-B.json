@@ -1,0 +1,1884 @@
+{
+ "meta": {
+  "startedAt": "2026-12-04T01:05:41.661Z",
+  "api": "http://localhost:4031/api",
+  "pkg": "0xb791cff6795759b4a1689f8e3d9698422e91c92d0eae9a921c7915703afedaae",
+  "root": "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3",
+  "node": "v24.15.0",
+  "script": "03-flows",
+  "phase": "B",
+  "stamp": "20261204005833",
+  "rootTransfer": false,
+  "finishedAt": "2026-12-04T01:08:30.510Z",
+  "n429": 0,
+  "failed": 0
+ },
+ "steps": [],
+ "tx": [
+  {
+   "name": "approve_issuer x1 (A3)",
+   "ok": true,
+   "gas": 1084,
+   "ms": 898,
+   "msPost": 451,
+   "hash": "0x861cf78e3d23583fde70ffc58a782e2354b29f774f1b18a59881763083411e63",
+   "vm": "Executed successfully",
+   "expectFail": true,
+   "who": "fl-20261204005833-a3"
+  },
+  {
+   "name": "approve_issuer x1 (A2)",
+   "ok": false,
+   "gas": 342,
+   "ms": 1475,
+   "msPost": 1007,
+   "hash": "0xdef1522269031f28b15857ad6daad386b99d566bbe91f2e7f3ddea5ce9ddee66",
+   "vm": "Move abort in 0xb791cff6795759b4a1689f8e3d9698422e91c92d0eae9a921c7915703afedaae::authority: 0x3ec",
+   "expectFail": true,
+   "who": "fl-20261204005833-a2"
+  },
+  {
+   "name": "anchor_batch(1) LX (2 admin thu hoi)",
+   "ok": true,
+   "gas": 516,
+   "ms": 924,
+   "msPost": 466,
+   "hash": "0x5b8650f70c3f274040b497b8d9b4f15c2e1323d3b9df0c836c733559e2e8d51c",
+   "vm": "Executed successfully",
+   "who": "fl-20261204005833-i1"
+  },
+  {
+   "name": "status_list::revoke LX (A2)",
+   "ok": true,
+   "gas": 515,
+   "ms": 917,
+   "msPost": 463,
+   "hash": "0x2283df4756c4331a2f45e9b20f417b435c5d1f615392a96297c43ba91a830947",
+   "vm": "Executed successfully",
+   "expectFail": true,
+   "who": "fl-20261204005833-a2"
+  },
+  {
+   "name": "status_list::revoke LX (A3)",
+   "ok": true,
+   "gas": 341,
+   "ms": 908,
+   "msPost": 464,
+   "hash": "0xf3c586611021fdc6f2293335573e08ab4764f588fa67e142c080458ed2f637d6",
+   "vm": "Executed successfully",
+   "expectFail": true,
+   "who": "fl-20261204005833-a3"
+  },
+  {
+   "name": "approve_issuer S (P uy quyen)",
+   "ok": true,
+   "gas": 602,
+   "ms": 927,
+   "msPost": 468,
+   "hash": "0xad64f45068c86202234752aec46fd59a115c44c4268dfd2d47496b8600c9d0df",
+   "vm": "Executed successfully",
+   "who": "fl-20261204005833-p"
+  },
+  {
+   "name": "anchor_batch(2) LS1 (S)",
+   "ok": true,
+   "gas": 3487,
+   "ms": 1458,
+   "msPost": 998,
+   "hash": "0xa87d8bff39bd4fa39f5f7c14f99e13e4e74693098a5349e54d00ab2a09637c18",
+   "vm": "Executed successfully",
+   "who": "fl-20261204005833-s"
+  },
+  {
+   "name": "status_list::revoke (P xem xet VC cua S)",
+   "ok": true,
+   "gas": 593,
+   "ms": 918,
+   "msPost": 461,
+   "hash": "0x1f4a55e465f5c7a9072c6269078a1d8957da451f0eeb298bfb2ab6227a1e232b",
+   "vm": "Executed successfully",
+   "who": "fl-20261204005833-p"
+  },
+  {
+   "name": "vc_anchor::reissue (P cap lai VC cua S)",
+   "ok": true,
+   "gas": 4015,
+   "ms": 928,
+   "msPost": 465,
+   "hash": "0x508fa69e1ca1c2715bd1a8fa694fc8498870134ea76875812400766176c0c6f9",
+   "vm": "Executed successfully",
+   "who": "fl-20261204005833-p"
+  },
+  {
+   "name": "revoke_issuer S (P thu hoi sub-issuer)",
+   "ok": true,
+   "gas": 370,
+   "ms": 921,
+   "msPost": 464,
+   "hash": "0xa5400fc1eb7e55631864dbc9b692e30dbd226eca87b6f76396859197fb2c4c14",
+   "vm": "Executed successfully",
+   "who": "fl-20261204005833-p"
+  },
+  {
+   "name": "approve_issuer S2 (P uy quyen)",
+   "ok": true,
+   "gas": 624,
+   "ms": 926,
+   "msPost": 466,
+   "hash": "0x5d28d64019677967fe50d8f1e7a99863bfa9a7b89ad0e8f7a89a7cd04690f3a9",
+   "vm": "Executed successfully",
+   "who": "fl-20261204005833-p"
+  },
+  {
+   "name": "suspend_issuer fl-20261204005833-p",
+   "ok": true,
+   "gas": 297,
+   "ms": 920,
+   "msPost": 463,
+   "hash": "0x03f6796aa64d4709f2e59ea9074401f5fc32cba5f970113638af5b8f568d5136",
+   "vm": "Executed successfully",
+   "who": "admin"
+  },
+  {
+   "name": "reactivate_issuer fl-20261204005833-p",
+   "ok": true,
+   "gas": 291,
+   "ms": 1450,
+   "msPost": 994,
+   "hash": "0x2b02ca5b74687a15b971ba3abf66013d50fea5e8b1cb1063f71d41fc4061db40",
+   "vm": "Executed successfully",
+   "who": "admin"
+  },
+  {
+   "name": "revoke_issuer fl-20261204005833-p",
+   "ok": true,
+   "gas": 290,
+   "ms": 924,
+   "msPost": 467,
+   "hash": "0x7c163dad18e109c09ba3ec6321d3fe7ae8120579f0400493d725bcdab671876a",
+   "vm": "Executed successfully",
+   "who": "admin"
+  },
+  {
+   "name": "approve_issuer P (cap lai, mask 7)",
+   "ok": true,
+   "gas": 444,
+   "ms": 925,
+   "msPost": 466,
+   "hash": "0xba2a7103ab3de7ebde31183f4a463a21aa462618b548929217b2440f3ebd489c",
+   "vm": "Executed successfully",
+   "who": "admin"
+  },
+  {
+   "name": "anchor_batch(1) LH0 (VC cua H0)",
+   "ok": true,
+   "gas": 1699,
+   "ms": 1458,
+   "msPost": 998,
+   "hash": "0x84a4b3820b65d04cf4d7dd95b161a5270f4657953bfd892881c9a096dcd6eaf7",
+   "vm": "Executed successfully",
+   "who": "fl-20261204005833-i1"
+  },
+  {
+   "name": "suspend_own_did H0 (mat khoa -> khoa DID)",
+   "ok": true,
+   "gas": 178,
+   "ms": 920,
+   "msPost": 462,
+   "hash": "0x5e2f9a8fd7c2ffa519f755a2abf05bec569eebfe50f7f6c633b71d0d60c21028",
+   "vm": "Executed successfully",
+   "who": "fl-20261204005833-h0"
+  },
+  {
+   "name": "vc_anchor::reissue (cap lai cho vi moi H1)",
+   "ok": true,
+   "gas": 754,
+   "ms": 921,
+   "msPost": 463,
+   "hash": "0xbd24957c0f22ff3f35b200b6e603e6302aa6ffe829ca27115201923fbd679df7",
+   "vm": "Executed successfully",
+   "who": "fl-20261204005833-i1"
+  }
+ ],
+ "calls": [
+  {
+   "name": "preflight GET /health",
+   "method": "GET",
+   "status": 200,
+   "ms": 39.6,
+   "bytes": 134,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 5.5,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 481.4,
+   "bytes": 678,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 4.6,
+   "bytes": 403,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 490,
+   "bytes": 666,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 8.2,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 482.4,
+   "bytes": 666,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 8.7,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 475.5,
+   "bytes": 666,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 5.6,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 478.5,
+   "bytes": 666,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 9.4,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 710.8,
+   "bytes": 667,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 5.2,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 712,
+   "bytes": 667,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 8.3,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 708.1,
+   "bytes": 667,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 5.8,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 710,
+   "bytes": 668,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 8.6,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 726,
+   "bytes": 668,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 6,
+   "bytes": 404,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 710.9,
+   "bytes": 668,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 8.2,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 711.5,
+   "bytes": 668,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 8.4,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 716.3,
+   "bytes": 668,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me (poll vai tro)",
+   "method": "GET",
+   "status": 200,
+   "ms": 737.5,
+   "bytes": 643,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me (poll vai tro)",
+   "method": "GET",
+   "status": 200,
+   "ms": 717.2,
+   "bytes": 643,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me (poll vai tro)",
+   "method": "GET",
+   "status": 200,
+   "ms": 719.2,
+   "bytes": 642,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me (poll vai tro)",
+   "method": "GET",
+   "status": 200,
+   "ms": 713.2,
+   "bytes": 643,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers",
+   "method": "POST",
+   "status": 201,
+   "ms": 1982.9,
+   "bytes": 287,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers",
+   "method": "POST",
+   "status": 400,
+   "ms": 1722.1,
+   "bytes": 224,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers",
+   "method": "POST",
+   "status": 400,
+   "ms": 227.7,
+   "bytes": 165,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers",
+   "method": "POST",
+   "status": 201,
+   "ms": 476.4,
+   "bytes": 287,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 244.8,
+   "bytes": 147,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 201,
+   "ms": 714.7,
+   "bytes": 228,
+   "reqBytes": 3069,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/credentials/:vcId/revoke",
+   "method": "POST",
+   "status": 200,
+   "ms": 705,
+   "bytes": 1229,
+   "reqBytes": 101,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/credentials/:vcId/revoke",
+   "method": "POST",
+   "status": 409,
+   "ms": 246.9,
+   "bytes": 138,
+   "reqBytes": 101,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/admins",
+   "method": "POST",
+   "status": 403,
+   "ms": 478.2,
+   "bytes": 160,
+   "reqBytes": 158,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/admins/:hex/revoke",
+   "method": "POST",
+   "status": 403,
+   "ms": 236.9,
+   "bytes": 160,
+   "reqBytes": 97,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/root/propose",
+   "method": "POST",
+   "status": 403,
+   "ms": 239.1,
+   "bytes": 160,
+   "reqBytes": 158,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/root/cancel",
+   "method": "POST",
+   "status": 403,
+   "ms": 239.7,
+   "bytes": 160,
+   "reqBytes": 79,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers",
+   "method": "POST",
+   "status": 400,
+   "ms": 4,
+   "bytes": 125,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers",
+   "method": "POST",
+   "status": 400,
+   "ms": 2,
+   "bytes": 124,
+   "reqBytes": 188,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers",
+   "method": "POST",
+   "status": 400,
+   "ms": 1.8,
+   "bytes": 154,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me (poll vai tro)",
+   "method": "GET",
+   "status": 200,
+   "ms": 949.5,
+   "bytes": 642,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/delegation",
+   "method": "GET",
+   "status": 200,
+   "ms": 479.1,
+   "bytes": 168,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/sub-issuers",
+   "method": "POST",
+   "status": 201,
+   "ms": 707.8,
+   "bytes": 287,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me (poll vai tro)",
+   "method": "GET",
+   "status": 200,
+   "ms": 957.8,
+   "bytes": 643,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 249.1,
+   "bytes": 151,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 201,
+   "ms": 714.3,
+   "bytes": 276,
+   "reqBytes": 6098,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/review/:addr/credentials",
+   "method": "GET",
+   "status": 200,
+   "ms": 722.6,
+   "bytes": 2493,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/review/batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 706.7,
+   "bytes": 168,
+   "reqBytes": 182,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 244.5,
+   "bytes": 146,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials/:vcId/reissue/check",
+   "method": "POST",
+   "status": 200,
+   "ms": 494.2,
+   "bytes": 94,
+   "reqBytes": 2988,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials/:vcId/reissue",
+   "method": "POST",
+   "status": 201,
+   "ms": 948.3,
+   "bytes": 1199,
+   "reqBytes": 3066,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/sub-issuers",
+   "method": "POST",
+   "status": 403,
+   "ms": 241.8,
+   "bytes": 172,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/sub-issuers",
+   "method": "POST",
+   "status": 400,
+   "ms": 2.8,
+   "bytes": 169,
+   "reqBytes": 188,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/sub-issuers/:hex/status",
+   "method": "POST",
+   "status": 403,
+   "ms": 241,
+   "bytes": 143,
+   "reqBytes": 118,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/sub-issuers/:hex/status",
+   "method": "POST",
+   "status": 400,
+   "ms": 3.5,
+   "bytes": 129,
+   "reqBytes": 115,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/sub-issuers/:hex/status",
+   "method": "POST",
+   "status": 200,
+   "ms": 702.8,
+   "bytes": 286,
+   "reqBytes": 125,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/sub-issuers",
+   "method": "POST",
+   "status": 201,
+   "ms": 712.6,
+   "bytes": 287,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/status",
+   "method": "POST",
+   "status": 200,
+   "ms": 700.5,
+   "bytes": 287,
+   "reqBytes": 131,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/status",
+   "method": "POST",
+   "status": 200,
+   "ms": 474.4,
+   "bytes": 287,
+   "reqBytes": 132,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/status",
+   "method": "POST",
+   "status": 200,
+   "ms": 703.6,
+   "bytes": 287,
+   "reqBytes": 127,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers",
+   "method": "POST",
+   "status": 201,
+   "ms": 471.3,
+   "bytes": 287,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 246.1,
+   "bytes": 147,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 201,
+   "ms": 713.4,
+   "bytes": 228,
+   "reqBytes": 3069,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/identity-migrations",
+   "method": "POST",
+   "status": 409,
+   "ms": 477.2,
+   "bytes": 166,
+   "reqBytes": 210,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/identity-migrations",
+   "method": "POST",
+   "status": 201,
+   "ms": 480.5,
+   "bytes": 607,
+   "reqBytes": 210,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/identity-migrations",
+   "method": "POST",
+   "status": 409,
+   "ms": 2.6,
+   "bytes": 142,
+   "reqBytes": 210,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/holders/:addr/migration",
+   "method": "GET",
+   "status": 200,
+   "ms": 4.2,
+   "bytes": 607,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/credentials/:vcId/envelope",
+   "method": "GET",
+   "status": 200,
+   "ms": 2.6,
+   "bytes": 2472,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 243.8,
+   "bytes": 147,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 5.2,
+   "bytes": 1914,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials/:vcId/reissue",
+   "method": "POST",
+   "status": 201,
+   "ms": 706.3,
+   "bytes": 1199,
+   "reqBytes": 3066,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/credentials/:vcId",
+   "method": "GET",
+   "status": 200,
+   "ms": 483.8,
+   "bytes": 1334,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan",
+   "method": "GET",
+   "status": 200,
+   "ms": 1.6,
+   "bytes": 211,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/open-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 3.1,
+   "bytes": 3282,
+   "reqBytes": 137,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/ack-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 4.3,
+   "bytes": 250,
+   "reqBytes": 150,
+   "n429": 0
+  },
+  {
+   "name": "GET /entities/by-address/:hex",
+   "method": "GET",
+   "status": 200,
+   "ms": 3,
+   "bytes": 514,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/credentials/:vcId",
+   "method": "GET",
+   "status": 200,
+   "ms": 482.7,
+   "bytes": 1219,
+   "reqBytes": 0,
+   "n429": 0
+  }
+ ],
+ "verify": [],
+ "refs": {
+  "nodeStats": {
+   "n429": 0,
+   "retries": 0
+  }
+ },
+ "errors": [],
+ "cases": [
+  {
+   "id": "ROOT.R1",
+   "group": "root",
+   "desc": "R1: authority::grant_admin - cap admin cho A2",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=authority::grant_admin vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "ROOT.R2",
+   "group": "root",
+   "desc": "R2: authority::grant_admin - cap admin cho A3 (se bi thu hoi o pha B)",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=authority::grant_admin vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "ROOT.R3",
+   "group": "root",
+   "desc": "R3: authority::grant_admin - cap admin cho A4 (DID se bi khoa o pha B)",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=authority::grant_admin vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "ROOT.R4",
+   "group": "root",
+   "desc": "R4: authority::approve_issuer - cap issuer P mask 33 (1 + bit uy quyen 32) kem CID/hash uy quyen, vinh vien",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=authority::approve_issuer vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "ROOT.R5",
+   "group": "root",
+   "desc": "R5: authority::grant_admin - cap admin cho A5 (DID se bi thu hoi o pha B)",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=authority::grant_admin vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "B0.R1.view",
+   "group": "root",
+   "desc": "is_active_admin(fl-20261204005833-a2) = true (view)",
+   "kind": "check",
+   "expect": "true",
+   "actual": "true",
+   "ok": true
+  },
+  {
+   "id": "B0.R2.view",
+   "group": "root",
+   "desc": "is_active_admin(fl-20261204005833-a3) = true (view)",
+   "kind": "check",
+   "expect": "true",
+   "actual": "true",
+   "ok": true
+  },
+  {
+   "id": "B0.R3.view",
+   "group": "root",
+   "desc": "is_active_admin(fl-20261204005833-a4) = true (view)",
+   "kind": "check",
+   "expect": "true",
+   "actual": "true",
+   "ok": true
+  },
+  {
+   "id": "B0.R5.view",
+   "group": "root",
+   "desc": "is_active_admin(fl-20261204005833-a5) = true (view)",
+   "kind": "check",
+   "expect": "true",
+   "actual": "true",
+   "ok": true
+  },
+  {
+   "id": "B0.R4.view",
+   "group": "root",
+   "desc": "P: mask 33, active, duoc approve boi root, can_delegate=true",
+   "kind": "check",
+   "expect": "33, status 1, root, true",
+   "actual": "mask=33 status=1 by=0xede7f6b38c active=true can_delegate=true",
+   "ok": true
+  },
+  {
+   "id": "B0.role.fl-20261204005833-a2",
+   "group": "root",
+   "desc": "fl-20261204005833-a2: /auth/me dong bo vai tro admin theo chuoi",
+   "kind": "check",
+   "expect": "role=admin",
+   "actual": "role=admin",
+   "ok": true
+  },
+  {
+   "id": "B0.role.fl-20261204005833-a3",
+   "group": "root",
+   "desc": "fl-20261204005833-a3: /auth/me dong bo vai tro admin theo chuoi",
+   "kind": "check",
+   "expect": "role=admin",
+   "actual": "role=admin",
+   "ok": true
+  },
+  {
+   "id": "B0.role.fl-20261204005833-a4",
+   "group": "root",
+   "desc": "fl-20261204005833-a4: /auth/me dong bo vai tro admin theo chuoi",
+   "kind": "check",
+   "expect": "role=admin",
+   "actual": "role=admin",
+   "ok": true
+  },
+  {
+   "id": "B0.role.fl-20261204005833-a5",
+   "group": "root",
+   "desc": "fl-20261204005833-a5: /auth/me dong bo vai tro admin theo chuoi",
+   "kind": "check",
+   "expect": "role=admin",
+   "actual": "role=admin",
+   "ok": true
+  },
+  {
+   "id": "F2.1",
+   "group": "F2",
+   "desc": "hai admin cung cap mot issuer song song: dung MOT thanh cong",
+   "kind": "check",
+   "expect": "mot ok, mot that bai",
+   "actual": "A2 ok=false (Move abort in 0xb791cff6795759b4a1689f8e3d9698422e91c92d0eae9a921c7915703afedaae::authority: 0x3ec); A3 ok=true (Executed successfully)",
+   "ok": true
+  },
+  {
+   "id": "F2.2",
+   "group": "F2",
+   "desc": "giao dich thua cuoc abort ISSUER_ALREADY_EXISTS (0x3ec)",
+   "kind": "check",
+   "expect": "abort 0x3ec ISSUER_ALREADY_EXISTS",
+   "actual": "abort 0x3ec ISSUER_ALREADY_EXISTS: Move abort in 0xb791cff6795759b4a1689f8e3d9698422e91c92d0eae9a921c7915703afedaae::authority: 0x3ec",
+   "ok": true
+  },
+  {
+   "id": "F2.3",
+   "group": "F2",
+   "desc": "POST chi muc tx thang -> 201",
+   "kind": "check",
+   "expect": "HTTP 201",
+   "actual": "HTTP 201 {\"success\":true,\"data\":{\"address\":\"0x9e7cb3ccf7fcf4bb3a9b265d735a3ed3caa8abd8e8fd4e6fec78739ca38d4f1a\",\"txHash\":\"0x861cf78e3d23583fde70ffc58a782e2354b29f774f1b18a59881763083411e63\",\"appRole\":\"issuer\",\"notRegisteredInApp\"",
+   "ok": true,
+   "ms": 1983
+  },
+  {
+   "id": "F2.4",
+   "group": "F2",
+   "desc": "POST chi muc tx thua -> 400 (giao dich that bai tren chuoi)",
+   "kind": "check",
+   "expect": "HTTP 400 + /Giao dịch thất bại trên chuỗi/",
+   "actual": "HTTP 400 \"Giao dịch thất bại trên chuỗi: Move abort in 0xb791cff6795759b4a1689f8e3d9698422e91c92d0eae9a921c7915703afedaae::authority: 0x3ec\"",
+   "ok": true,
+   "ms": 1722
+  },
+  {
+   "id": "F2.5",
+   "group": "F2",
+   "desc": "admin KHAC POST txHash cua tx thang -> 400 (nguoi gui khong khop)",
+   "kind": "check",
+   "expect": "HTTP 400 + /Người gửi giao dịch không khớp/",
+   "actual": "HTTP 400 \"Người gửi giao dịch không khớp với tài khoản đang đăng nhập\"",
+   "ok": true,
+   "ms": 228
+  },
+  {
+   "id": "F2.6",
+   "group": "F8",
+   "desc": "phat lai POST approve_issuer cung txHash (chuoi: issuer van active, mask khop) - nghi 201 lan hai",
+   "kind": "observe",
+   "expect": "",
+   "actual": "HTTP 201 {\"success\":true,\"data\":{\"address\":\"0x9e7cb3ccf7fcf4bb3a9b265d735a3ed3caa8abd8e8fd4e6fec78739ca38d4f1a\",\"txHash\":\"0x861cf78e3d23583fde70ffc58a782e2354b29f774f1b18a59881763083411e63\",\"appRole\":\"issuer\",\"notRegisteredInApp\"",
+   "ok": null
+  },
+  {
+   "id": "F2.7",
+   "group": "F2",
+   "desc": "admin thu ba cap lai issuer da duoc cap -> ISSUER_ALREADY_EXISTS",
+   "kind": "check",
+   "expect": "abort 0x3ec ISSUER_ALREADY_EXISTS",
+   "actual": "abort 0x3ec ISSUER_ALREADY_EXISTS",
+   "ok": true,
+   "gas": 305
+  },
+  {
+   "id": "F2.8",
+   "group": "F2",
+   "desc": "hai admin cung thu hoi mot chi so: ca hai giao dich thanh cong, dung MOT co changed=[idx], mot skipped=[idx]",
+   "kind": "check",
+   "expect": "mot changed, mot skipped",
+   "actual": "A2 ok=true changed=[\"27374\"] skipped=[]; A3 ok=true changed=[] skipped=[\"27374\"]",
+   "ok": true
+  },
+  {
+   "id": "F2.9",
+   "group": "F2",
+   "desc": "POST thu hoi cua tx co `changed` -> 200",
+   "kind": "check",
+   "expect": "HTTP 200",
+   "actual": "HTTP 200 {\"success\":true,\"data\":{\"id\":\"ecf4baba-8e61-43cc-902d-b421e1181020\",\"vc_id\":\"urn:uuid:fd58fa91-f65e-470a-8849-55622ed3d9d5\",\"issuer_did\":\"did:vnu:0x1acff565b9140a2ab9a19afda8c2b9d245fe96f10d3eb0246bfcc03f46b451fa\",\"issue",
+   "ok": true,
+   "ms": 705
+  },
+  {
+   "id": "F2.10",
+   "group": "F2",
+   "desc": "POST thu hoi cua tx `skipped` (VC da thu hoi) -> 409",
+   "kind": "check",
+   "expect": "HTTP 409 + /đã bị thu hồi/",
+   "actual": "HTTP 409 \"VC đã bị thu hồi, không đổi được nữa\"",
+   "ok": true,
+   "ms": 247
+  },
+  {
+   "id": "F2.11",
+   "group": "F2",
+   "desc": "admin khoa DID cua admin khac -> PROTECTED_TARGET",
+   "kind": "check",
+   "expect": "abort 0x3fa PROTECTED_TARGET",
+   "actual": "abort 0x3fa PROTECTED_TARGET",
+   "ok": true,
+   "gas": 227
+  },
+  {
+   "id": "F2.12",
+   "group": "F2",
+   "desc": "admin khoa DID cua root -> PROTECTED_TARGET",
+   "kind": "check",
+   "expect": "abort 0x3fa PROTECTED_TARGET",
+   "actual": "abort 0x3fa PROTECTED_TARGET",
+   "ok": true,
+   "gas": 220
+  },
+  {
+   "id": "F2.13",
+   "group": "F2",
+   "desc": "admin goi grant_admin (chi root) -> NOT_ROOT_ADMIN",
+   "kind": "check",
+   "expect": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "actual": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "ok": true,
+   "gas": 103
+  },
+  {
+   "id": "F2.14",
+   "group": "F2",
+   "desc": "admin goi revoke_admin -> NOT_ROOT_ADMIN",
+   "kind": "check",
+   "expect": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "actual": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "ok": true,
+   "gas": 103
+  },
+  {
+   "id": "F2.15",
+   "group": "F2",
+   "desc": "admin goi propose_root -> NOT_ROOT_ADMIN",
+   "kind": "check",
+   "expect": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "actual": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "ok": true,
+   "gas": 103
+  },
+  {
+   "id": "F2.16",
+   "group": "F2",
+   "desc": "admin goi cancel_root_transfer -> NOT_ROOT_ADMIN",
+   "kind": "check",
+   "expect": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "actual": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "ok": true,
+   "gas": 103
+  },
+  {
+   "id": "F2.17",
+   "group": "F2",
+   "desc": "approve_issuer mask=0 -> INVALID_VC_TYPE",
+   "kind": "check",
+   "expect": "abort 0x3fc INVALID_VC_TYPE",
+   "actual": "abort 0x3fc INVALID_VC_TYPE",
+   "ok": true,
+   "gas": 103
+  },
+  {
+   "id": "F2.18",
+   "group": "F2",
+   "desc": "approve_issuer mask=64 -> INVALID_VC_TYPE",
+   "kind": "check",
+   "expect": "abort 0x3fc INVALID_VC_TYPE",
+   "actual": "abort 0x3fc INVALID_VC_TYPE",
+   "ok": true,
+   "gas": 103
+  },
+  {
+   "id": "F2.19",
+   "group": "F2",
+   "desc": "approve_issuer expires_at trong qua khu -> ISSUER_CAP_EXPIRED",
+   "kind": "check",
+   "expect": "abort 0x3f4 ISSUER_CAP_EXPIRED",
+   "actual": "abort 0x3f4 ISSUER_CAP_EXPIRED",
+   "ok": true,
+   "gas": 103
+  },
+  {
+   "id": "F2.20",
+   "group": "F2",
+   "desc": "admin cap bit uy quyen (mask 33) -> NOT_ROOT_ADMIN",
+   "kind": "check",
+   "expect": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "actual": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "ok": true,
+   "gas": 236
+  },
+  {
+   "id": "F2.21",
+   "group": "F2",
+   "desc": "approve_issuer cho dia chi khong co DID -> OWNER_NOT_EXISTS",
+   "kind": "check",
+   "expect": "abort 0x7d6 OWNER_NOT_EXISTS",
+   "actual": "abort 0x7d6 OWNER_NOT_EXISTS",
+   "ok": true,
+   "gas": 245
+  },
+  {
+   "id": "F2.22",
+   "group": "F2",
+   "desc": "admin POST /admin/authority/admins (chi root) -> 403",
+   "kind": "check",
+   "expect": "HTTP 403 + /root_admin/",
+   "actual": "HTTP 403 \"Chỉ root_admin trên chuỗi mới thực hiện được thao tác này\"",
+   "ok": true,
+   "ms": 478
+  },
+  {
+   "id": "F2.23",
+   "group": "F2",
+   "desc": "admin POST /admin/authority/admins/{a}/revoke -> 403",
+   "kind": "check",
+   "expect": "HTTP 403 + /root_admin/",
+   "actual": "HTTP 403 \"Chỉ root_admin trên chuỗi mới thực hiện được thao tác này\"",
+   "ok": true,
+   "ms": 237
+  },
+  {
+   "id": "F2.24",
+   "group": "F2",
+   "desc": "admin POST /admin/authority/root/propose -> 403",
+   "kind": "check",
+   "expect": "HTTP 403 + /root_admin/",
+   "actual": "HTTP 403 \"Chỉ root_admin trên chuỗi mới thực hiện được thao tác này\"",
+   "ok": true,
+   "ms": 239
+  },
+  {
+   "id": "F2.25",
+   "group": "F2",
+   "desc": "admin POST /admin/authority/root/cancel -> 403",
+   "kind": "check",
+   "expect": "HTTP 403 + /root_admin/",
+   "actual": "HTTP 403 \"Chỉ root_admin trên chuỗi mới thực hiện được thao tác này\"",
+   "ok": true,
+   "ms": 240
+  },
+  {
+   "id": "F2.26",
+   "group": "F2",
+   "desc": "POST /admin/authority/issuers mask=0 -> 400",
+   "kind": "check",
+   "expect": "HTTP 400 + /vcTypeMask/",
+   "actual": "HTTP 400 \"vcTypeMask: phải trong khoảng 1..63\"",
+   "ok": true,
+   "ms": 4
+  },
+  {
+   "id": "F2.27",
+   "group": "F2",
+   "desc": "POST /admin/authority/issuers mask=64 -> 400",
+   "kind": "check",
+   "expect": "HTTP 400 + /vcTypeMask/",
+   "actual": "HTTP 400 \"vcTypeMask: phải trong khoảng 1..63\"",
+   "ok": true,
+   "ms": 2
+  },
+  {
+   "id": "F2.28",
+   "group": "F2",
+   "desc": "POST /admin/authority/issuers expiresAt trong qua khu -> 400",
+   "kind": "check",
+   "expect": "HTTP 400 + /Thời điểm hết hạn/",
+   "actual": "HTTP 400 \"Thời điểm hết hạn phải ở tương lai (0 = vĩnh viễn)\"",
+   "ok": true,
+   "ms": 2
+  },
+  {
+   "id": "F4.1",
+   "group": "F4",
+   "desc": "P (mask 33): /issuer/delegation canDelegate=true, delegableMask=1",
+   "kind": "check",
+   "expect": "true, 1",
+   "actual": "canDelegate=true delegableMask=1",
+   "ok": true
+  },
+  {
+   "id": "F4.2",
+   "group": "F4",
+   "desc": "P cap sub-issuer S mask 1 (tx + POST /issuer/sub-issuers 201)",
+   "kind": "check",
+   "expect": "tx ok, 201",
+   "actual": "tx=true POST=201 {\"success\":true,\"data\":{\"address\":\"0x5074f0c661c0a3e46d4593ce53478015a250632a9e06cd84ed8bb1ece479c7b",
+   "ok": true
+  },
+  {
+   "id": "F4.3",
+   "group": "F4",
+   "desc": "get_info(S): approved_by = P, mask 1",
+   "kind": "check",
+   "expect": "P, 1",
+   "actual": "by=0x9bdbc80fb4 mask=1",
+   "ok": true
+  },
+  {
+   "id": "F4.4",
+   "group": "F4",
+   "desc": "S (sub-issuer) neo lo 2 VC + POST 201",
+   "kind": "check",
+   "expect": "201",
+   "actual": "POST=201",
+   "ok": true
+  },
+  {
+   "id": "F4.5",
+   "group": "F4",
+   "desc": "P xem VC cua S (/issuer/review/{S}/credentials)",
+   "kind": "check",
+   "expect": "200, co 2 VC cua lo",
+   "actual": "HTTP 200 n=2",
+   "ok": true
+  },
+  {
+   "id": "F4.6",
+   "group": "F4",
+   "desc": "P thu hoi VC cua S qua /issuer/review/batch",
+   "kind": "check",
+   "expect": "tx ok, 200, changed=[id]",
+   "actual": "tx=true POST=200 changed=[\"urn:uuid:18069d12-eb1a-499a-9943-551ebbda8ada\"]",
+   "ok": true
+  },
+  {
+   "id": "F4.7",
+   "group": "F4",
+   "desc": "P: POST .../reissue/check (VC cua S) -> 200 ok",
+   "kind": "check",
+   "expect": "HTTP 200",
+   "actual": "HTTP 200 {\"success\":true,\"data\":{\"ok\":true},\"error\":null,\"timestamp\":\"2026-12-04T01:07:48.612261795Z\"}",
+   "ok": true,
+   "ms": 494
+  },
+  {
+   "id": "F4.8",
+   "group": "F4",
+   "desc": "P cap lai VC cua S (reissue: tx + POST 201)",
+   "kind": "check",
+   "expect": "tx ok, 201",
+   "actual": "tx=true POST=201 ",
+   "ok": true
+  },
+  {
+   "id": "F4.9",
+   "group": "F4",
+   "desc": "chuoi: chi so cu cua S da bi thu hoi (ly do replaced)",
+   "kind": "check",
+   "expect": "revoked=true",
+   "actual": "[true,true,false]",
+   "ok": true
+  },
+  {
+   "id": "F4.10",
+   "group": "F4",
+   "desc": "S (khong co bit uy quyen) cap sub-sub -> CANNOT_DELEGATE",
+   "kind": "check",
+   "expect": "abort 0x3f9 CANNOT_DELEGATE",
+   "actual": "abort 0x3f9 CANNOT_DELEGATE",
+   "ok": true,
+   "gas": 407
+  },
+  {
+   "id": "F4.11",
+   "group": "F4",
+   "desc": "S POST /issuer/sub-issuers -> 403",
+   "kind": "check",
+   "expect": "HTTP 403 + /bit uỷ quyền/",
+   "actual": "HTTP 403 \"Quyền issuer của bạn không có bit uỷ quyền, hoặc đã hết hiệu lực\"",
+   "ok": true,
+   "ms": 242
+  },
+  {
+   "id": "F4.12",
+   "group": "F4",
+   "desc": "P cap mask ngoai mask cua minh (2) -> UNAUTHORIZED_VC_TYPE",
+   "kind": "check",
+   "expect": "abort 0x3f5 UNAUTHORIZED_VC_TYPE",
+   "actual": "abort 0x3f5 UNAUTHORIZED_VC_TYPE",
+   "ok": true,
+   "gas": 319
+  },
+  {
+   "id": "F4.13",
+   "group": "F4",
+   "desc": "P cap bit uy quyen (mask 33) -> NOT_ROOT_ADMIN",
+   "kind": "check",
+   "expect": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "actual": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "ok": true,
+   "gas": 324
+  },
+  {
+   "id": "F4.14",
+   "group": "F4",
+   "desc": "P POST /issuer/sub-issuers mask 33 -> 400",
+   "kind": "check",
+   "expect": "HTTP 400 + /1\\.\\.31/",
+   "actual": "HTTP 400 \"vcTypeMask: phải trong khoảng 1..31 (sub-issuer không nhận bit uỷ quyền)\"",
+   "ok": true,
+   "ms": 3
+  },
+  {
+   "id": "F4.15",
+   "group": "F4",
+   "desc": "P cap lai cho S dang active -> ISSUER_ALREADY_EXISTS",
+   "kind": "check",
+   "expect": "abort 0x3ec ISSUER_ALREADY_EXISTS",
+   "actual": "abort 0x3ec ISSUER_ALREADY_EXISTS",
+   "ok": true,
+   "gas": 426
+  },
+  {
+   "id": "F4.16",
+   "group": "F4",
+   "desc": "P POST /issuer/sub-issuers/{addr khong phai sub cua P}/status -> 403",
+   "kind": "check",
+   "expect": "HTTP 403 + /không phải sub-issuer do bạn cấp/",
+   "actual": "HTTP 403 \"Địa chỉ này không phải sub-issuer do bạn cấp\"",
+   "ok": true,
+   "ms": 241
+  },
+  {
+   "id": "F4.17",
+   "group": "F4",
+   "desc": "P doi trang thai sub-issuer thanh 'active' -> 400 (chi suspended/revoked)",
+   "kind": "check",
+   "expect": "HTTP 400 + /suspended hoặc revoked/",
+   "actual": "HTTP 400 \"status: phải là suspended hoặc revoked\"",
+   "ok": true,
+   "ms": 3
+  },
+  {
+   "id": "F4.18",
+   "group": "F4",
+   "desc": "P kich hoat lai sub-issuer (chi admin) -> ADMIN_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x3f2 ADMIN_NOT_ACTIVE",
+   "actual": "abort 0x3f2 ADMIN_NOT_ACTIVE",
+   "ok": true,
+   "gas": 212
+  },
+  {
+   "id": "F4.19",
+   "group": "F4",
+   "desc": "P thu hoi sub-issuer S (tx + POST 200)",
+   "kind": "check",
+   "expect": "tx ok, 200",
+   "actual": "tx=true POST=200",
+   "ok": true
+  },
+  {
+   "id": "F4.20",
+   "group": "F4",
+   "desc": "S da bi thu hoi anchor_batch -> ISSUER_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x3ee ISSUER_NOT_ACTIVE",
+   "actual": "abort 0x3ee ISSUER_NOT_ACTIVE",
+   "ok": true,
+   "gas": 285
+  },
+  {
+   "id": "F4.21",
+   "group": "F4",
+   "desc": "P cap lai S sau khi S bi thu hoi (version 2 qua uy quyen) -> NOT_AUTHORIZED",
+   "kind": "check",
+   "expect": "abort 0x3f3 NOT_AUTHORIZED",
+   "actual": "abort 0x3f3 NOT_AUTHORIZED",
+   "ok": true,
+   "gas": 438
+  },
+  {
+   "id": "F4.22",
+   "group": "F4",
+   "desc": "P cap sub-issuer S2",
+   "kind": "check",
+   "expect": "tx ok, 201",
+   "actual": "tx=true POST=201",
+   "ok": true
+  },
+  {
+   "id": "F4.23",
+   "group": "F4",
+   "desc": "S2 anchor_batch (mo phong) khi P hop le",
+   "kind": "check",
+   "expect": "mo phong thanh cong",
+   "actual": "thanh cong, gas 3907",
+   "ok": true,
+   "gas": 3907
+  },
+  {
+   "id": "F4.24",
+   "group": "F4",
+   "desc": "A1 tam ngung P",
+   "kind": "check",
+   "expect": "tx ok + 200",
+   "actual": "tx=true POST=200",
+   "ok": true
+  },
+  {
+   "id": "F4.25",
+   "group": "F4",
+   "desc": "P tam ngung => S2 anchor_batch -> DELEGATOR_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x3fb DELEGATOR_NOT_ACTIVE",
+   "actual": "abort 0x3fb DELEGATOR_NOT_ACTIVE",
+   "ok": true,
+   "gas": 437
+  },
+  {
+   "id": "F4.26",
+   "group": "F4",
+   "desc": "A1 kich hoat lai P",
+   "kind": "check",
+   "expect": "tx ok + 200",
+   "actual": "tx=true POST=200",
+   "ok": true
+  },
+  {
+   "id": "F4.27",
+   "group": "F4",
+   "desc": "P kich hoat lai => S2 anchor_batch (mo phong) lai duoc",
+   "kind": "check",
+   "expect": "mo phong thanh cong",
+   "actual": "thanh cong, gas 3964",
+   "ok": true,
+   "gas": 3964
+  },
+  {
+   "id": "F4.28",
+   "group": "F4",
+   "desc": "A1 thu hoi P",
+   "kind": "check",
+   "expect": "tx ok + 200",
+   "actual": "tx=true POST=200",
+   "ok": true
+  },
+  {
+   "id": "F4.29",
+   "group": "F4",
+   "desc": "P bi thu hoi => S2 anchor_batch -> DELEGATOR_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x3fb DELEGATOR_NOT_ACTIVE",
+   "actual": "abort 0x3fb DELEGATOR_NOT_ACTIVE",
+   "ok": true,
+   "gas": 437
+  },
+  {
+   "id": "F4.30",
+   "group": "F4",
+   "desc": "A1 cap lai P (ban ghi moi, mask 7)",
+   "kind": "check",
+   "expect": "tx ok + 201",
+   "actual": "tx=true POST=201",
+   "ok": true
+  },
+  {
+   "id": "F4.31",
+   "group": "F4",
+   "desc": "P duoc cap lai => S2 VAN chet (lien ket tro ban ghi cu) -> DELEGATOR_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x3fb DELEGATOR_NOT_ACTIVE",
+   "actual": "abort 0x3fb DELEGATOR_NOT_ACTIVE",
+   "ok": true,
+   "gas": 378
+  },
+  {
+   "id": "F7.1",
+   "group": "F7",
+   "desc": "H0 co 1 VC (I1 cap, POST 201)",
+   "kind": "check",
+   "expect": "201",
+   "actual": "POST=201",
+   "ok": true
+  },
+  {
+   "id": "F7.2",
+   "group": "F7",
+   "desc": "ghi chuyen vi khi ví cu con DID hoat dong -> 409",
+   "kind": "check",
+   "expect": "HTTP 409 + /vẫn có DID hoạt động/",
+   "actual": "HTTP 409 \"Ví cũ vẫn có DID hoạt động — khoá hoặc thu hồi DID cũ trước\"",
+   "ok": true,
+   "ms": 477
+  },
+  {
+   "id": "F7.3",
+   "group": "F7",
+   "desc": "H0 tu khoa DID",
+   "kind": "check",
+   "expect": "tx ok, has_active_did=false",
+   "actual": "tx=true active=false",
+   "ok": true
+  },
+  {
+   "id": "F7.4",
+   "group": "F7",
+   "desc": "admin ghi chuyen vi H0 -> H1 -> 201",
+   "kind": "check",
+   "expect": "HTTP 201",
+   "actual": "HTTP 201 {\"success\":true,\"data\":{\"id\":1,\"old_address\":\"0x04d2bdbe35f54a0751fc26193a55cb02228c4b49fe97ce718ab22f4621bd05d0\",\"new_address\":\"0x4e7d80b0c169687fbb90887c7e61927c3532223497622dfcfd479a5db3fd5e01\",\"old_did\":\"did:vnu:0x04",
+   "ok": true,
+   "ms": 480
+  },
+  {
+   "id": "F7.5",
+   "group": "F7",
+   "desc": "ghi chuyen vi lan hai -> 409",
+   "kind": "check",
+   "expect": "HTTP 409 + /đã được chuyển/",
+   "actual": "HTTP 409 \"Ví cũ này đã được chuyển sang một ví khác\"",
+   "ok": true,
+   "ms": 3
+  },
+  {
+   "id": "F7.6",
+   "group": "F7",
+   "desc": "issuer I1 tra duoc vi moi cua H0 (GET /issuer/holders/{H0}/migration)",
+   "kind": "check",
+   "expect": "200, new_address = H1",
+   "actual": "HTTP 200 new=0x4e7d80b0c169",
+   "ok": true
+  },
+  {
+   "id": "F7.7",
+   "group": "F7",
+   "desc": "issuer giai ma duoc phong bi VC cu (la nguoi nhan role issuer)",
+   "kind": "check",
+   "expect": "credentialSubject.id = H0.did",
+   "actual": "did:vnu:0x04d2bdbe35f54a0751fc26193a55cb02228c4b49fe97ce718ab22f4621bd05d0",
+   "ok": true
+  },
+  {
+   "id": "F7.8",
+   "group": "F7",
+   "desc": "I1 cap lai VC cho H1 (reissue: tx + POST 201)",
+   "kind": "check",
+   "expect": "tx ok, 201",
+   "actual": "tx=true POST=201 ",
+   "ok": true
+  },
+  {
+   "id": "F7.9",
+   "group": "F7",
+   "desc": "VC cu: effective revoked, replaced_by_vc_id tro VC moi",
+   "kind": "check",
+   "expect": "revoked + replaced",
+   "actual": "effective=revoked replaced_by=urn:uuid:95f71757-0c",
+   "ok": true
+  },
+  {
+   "id": "F7.10",
+   "group": "F7",
+   "desc": "H1 nhan VC moi qua hop thu mu, giai ma + tu kiem dung",
+   "kind": "check",
+   "expect": "found 1, khong loi, subject.id = H1.did",
+   "actual": "found=1 processed=1 problems= id=did:vnu:0x4e7d80b0c169687fbb90887c7e61927c3532223497622dfcfd479a5db3fd5e01",
+   "ok": true
+  },
+  {
+   "id": "ROOT.R12",
+   "group": "root",
+   "desc": "R12: authority::admin_revoke_did - root thu hoi vinh vien DID d4 (admin khong con quyen nay)",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=authority::admin_revoke_did vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "ROOT.R13",
+   "group": "root",
+   "desc": "R13: vc_anchor::admin_revoke_root - root thu hoi ca lo LR",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=vc_anchor::admin_revoke_root vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "F1.13r",
+   "group": "F1",
+   "desc": "root thu hoi DID d4: has_active_did(d4)=false (view)",
+   "kind": "check",
+   "expect": "false",
+   "actual": "false",
+   "ok": true
+  },
+  {
+   "id": "F1.14",
+   "group": "F1",
+   "desc": "set_status sau thu hoi: admin khoa lai -> DID_ALREADY_REVOKED",
+   "kind": "check",
+   "expect": "abort 0x7d5 DID_ALREADY_REVOKED",
+   "actual": "abort 0x7d5 DID_ALREADY_REVOKED",
+   "ok": true,
+   "gas": 257
+  },
+  {
+   "id": "F1.15",
+   "group": "F1",
+   "desc": "d4 dang ky DID lai -> DID_PERMANENTLY_REVOKED",
+   "kind": "check",
+   "expect": "abort 0x7dd DID_PERMANENTLY_REVOKED",
+   "actual": "abort 0x7dd DID_PERMANENTLY_REVOKED",
+   "ok": true,
+   "gas": 215
+  },
+  {
+   "id": "F1.16",
+   "group": "F1",
+   "desc": "d4 cap nhat tai lieu DID da thu hoi -> DID_NOT_ACTIVE",
+   "kind": "check",
+   "expect": "abort 0x7d3 DID_NOT_ACTIVE",
+   "actual": "abort 0x7d3 DID_NOT_ACTIVE",
+   "ok": true,
+   "gas": 157
+  },
+  {
+   "id": "F1.17",
+   "group": "F1",
+   "desc": "d4 tu mo DID da thu hoi -> DID_NOT_SUSPENDED",
+   "kind": "check",
+   "expect": "abort 0x7d4 DID_NOT_SUSPENDED",
+   "actual": "abort 0x7d4 DID_NOT_SUSPENDED",
+   "ok": true,
+   "gas": 156
+  },
+  {
+   "id": "F1.18",
+   "group": "F1",
+   "desc": "admin mo DID da thu hoi (ghi nhan ma thuc te)",
+   "kind": "observe",
+   "expect": "abort 0x7d5 DID_ALREADY_REVOKED",
+   "actual": "abort 0x7d5 DID_ALREADY_REVOKED",
+   "ok": null
+  },
+  {
+   "id": "F5.16r",
+   "group": "F5",
+   "desc": "root thu hoi lo LR: get_root.revoked=true (view)",
+   "kind": "check",
+   "expect": "exists, revoked=true",
+   "actual": "[true,\"0x1acff565b9140a2ab9a19afda8c2b9d245fe96f10d3eb0246bfcc03f46b451fa\",\"1\",\"1\",\"1796346297\",true,\"1796346336\"]",
+   "ok": true
+  },
+  {
+   "id": "F5.16s",
+   "group": "F5",
+   "desc": "moi chi so cua lo LR co bit thu hoi (status_list::get_status)",
+   "kind": "check",
+   "expect": "tat ca true",
+   "actual": "[true]",
+   "ok": true
+  },
+  {
+   "id": "F5.17",
+   "group": "F5",
+   "desc": "[doi dac ta C] admin_revoke_root lo da thu hoi: NOT_ROOT_ADMIN truoc ROOT_ALREADY_REVOKED (thu tu kiem: root truoc)",
+   "kind": "check",
+   "expect": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "actual": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "ok": true,
+   "gas": 103
+  },
+  {
+   "id": "F6.8",
+   "group": "F6",
+   "desc": "VP chua VC thuoc lo bi root thu hoi: nhom hieu luc DO ('Gốc Merkle chưa bị thu hồi')",
+   "kind": "check",
+   "expect": "validity=red",
+   "actual": "groups={\"integrity\":\"green\",\"issuer\":\"green\",\"validity\":\"red\"} fails=validity:Gốc Merkle chưa bị thu hồi | validity:Văn bằng chưa bị thu hồi",
+   "ok": true
+  },
+  {
+   "id": "F5.16e",
+   "group": "F5",
+   "desc": "backend: effective.status cua VC trong lo bi root thu hoi (CSDL chua doi: root khong co token trong bo do)",
+   "kind": "observe",
+   "expect": "",
+   "actual": "HTTP 200 effective=revoked source=chain db=active",
+   "ok": null
+  },
+  {
+   "id": "B9.plan",
+   "group": "harness",
+   "desc": "ke hoach R6..R8",
+   "kind": "check",
+   "expect": "3 dong moi",
+   "actual": "10 dong tong",
+   "ok": true
+  }
+ ]
+}

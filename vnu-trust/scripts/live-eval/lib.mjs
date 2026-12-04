@@ -18,7 +18,7 @@ import { canonicalize, sha3_256Hex, signMessage } from "../../frontend/src/lib/w
 import { signingMessage, hexToBytes } from "../../frontend/src/lib/bcs";
 import { buildTree, leafOf } from "../../frontend/src/lib/merkle";
 import { verifyPayload } from "../../frontend/src/lib/verify";
-import { sealForInbox, decryptCredential, ackSecretOf, inboxTagFromEpk, encryptShare, decryptShare, checkCredential } from "../../frontend/src/lib/vcCrypto";
+import { sealForInbox, decryptCredential, ackSecretOf, ackSecretFromEpk, inboxTagFromEpk, encryptShare, decryptShare, checkCredential } from "../../frontend/src/lib/vcCrypto";
 import { vcIdHash } from "../../frontend/src/lib/vcid";
 
 // @noble nam trong node_modules cua frontend: nap qua createRequire de khong phai chep tep (xem scripts/lib.sh).
@@ -476,6 +476,20 @@ export function makeViews(counter = { n: 0, waitMs: 0, rtt: [], by: {} }) {
       const r = await q(`${MOD.auth}::is_active_issuer`, [address]);
       return Array.isArray(r) && typeof r[0] === "boolean" ? r[0] : null;
     },
+    /**
+     * Goi hop dong 0xb791 (92-spec C1/F3): verify.ts doi them ChainViews.getRootIndices. Thieu ham nay thi phep "Chi so thuoc dung lo
+     * da neo" khong chay duoc va nhom hieu luc luon 'unknown'. Tra [] cho goc chua neo; sai dinh dang => null (giong chainViews()).
+     */
+    async getRootIndices(root) {
+      const r = await q(`${MOD.anchor}::get_root_indices`, [String(root).toLowerCase()]);
+      if (!Array.isArray(r) || !Array.isArray(r[0])) return null;
+      const out = [];
+      for (const x of r[0]) {
+        if ((typeof x !== "string" && typeof x !== "number") || !/^\d+$/.test(String(x))) return null;
+        out.push(Number(x));
+      }
+      return out;
+    },
   };
 }
 
@@ -613,7 +627,7 @@ export async function inboxEnd(call) {
  */
 export async function syncHolder(call, w, vault, cursor, { expect, since, timeoutMs = 90_000, maxProcess = Infinity }) {
   const key = { address: w.address, privateKey: w.priv };
-  const mine = new Map(); // tag -> seq da thay
+  const mine = new Map(); // tag -> {seq, epk} da thay
   const done = new Set();
   const out = { found: 0, processed: 0, firstSeenMs: null, allSeenMs: null, problems: [], items: [] };
   while (now() - since < timeoutMs) {
@@ -621,7 +635,7 @@ export async function syncHolder(call, w, vault, cursor, { expect, since, timeou
     const items = (r.status === 200 ? r.d?.items : null) ?? [];
     for (const it of items) {
       if (inboxTagFromEpk(it.epk, key) === it.tag && !mine.has(it.tag)) {
-        mine.set(it.tag, it.seq);
+        mine.set(it.tag, { seq: it.seq, epk: it.epk });
         if (out.firstSeenMs == null) out.firstSeenMs = now() - since;
       }
     }
@@ -634,26 +648,39 @@ export async function syncHolder(call, w, vault, cursor, { expect, since, timeou
     out.found = mine.size;
     if (mine.size >= expect) { out.allSeenMs = now() - since; }
     // Xu ly cac muc da thay, toi da maxProcess.
-    for (const [tag] of mine) {
-      if (done.has(tag) || out.processed >= maxProcess) continue;
-      done.add(tag);
-      const g = await call("GET", `/inbox/${tag}`, null, null, { name: "GET /inbox/:tag" });
-      if (g.status !== 200) { out.problems.push(`GET /inbox/${tag.slice(0, 10)}: ${g.status}`); continue; }
-      const { envelope, meta } = g.d;
-      const ackSecret = ackSecretOf(envelope, key);
-      if (!ackSecret) { out.problems.push(`phong bi ${meta?.vcId}: khong mo duoc bang vi nay`); continue; }
-      secret(ackSecret);
-      const t1 = now();
-      let plain;
-      try { plain = await decryptCredential(envelope, key); } catch (e) { out.problems.push(`giai ma ${meta?.vcId}: ${e.message}`); continue; }
-      const msDecrypt = now() - t1;
-      const probs = checkCredential(plain, { vcId: meta.vcId, contentHash: meta.contentHash, holderDid: w.did, vcIdHash: vcIdHash(meta.vcId), statusIndex: meta.statusIndex }, envelope);
-      if (probs.length) out.problems.push(`${meta.vcId}: ${probs.join("; ")}`);
-      vault.set(meta.vcId, { plain, meta, ok: probs.length === 0 });
-      const a = await call("POST", `/inbox/${tag}/ack`, { ackSecret, keep: false }, null, { name: "POST /inbox/:tag/ack" });
-      if (a.status !== 200) out.problems.push(`ack ${tag.slice(0, 10)}: ${a.status} ${errText(a)}`);
-      out.processed++;
-      out.items.push({ vcId: meta.vcId, tag, msGet: g.ms, msDecrypt, msAck: a.ms });
+    // Dac ta doi 03/12/2026 (A1, .run/agent/89-spec.md S1): GET /inbox/{tag} bo; holder tu tinh ackSecret tu epk cua scan
+    // (ackSecretFromEpk), mo theo lo POST /inbox/open-batch (<= 50), roi ack theo lo POST /inbox/ack-batch.
+    const todo = [...mine].filter(([tag]) => !done.has(tag)).slice(0, Math.max(0, maxProcess - out.processed));
+    for (let i = 0; i < todo.length; i += 50) {
+      const chunk = todo.slice(i, i + 50).map(([tag, v]) => ({ tag, ackSecret: ackSecretFromEpk(v.epk, key) }));
+      for (const c of chunk) done.add(c.tag);
+      const g = await call("POST", "/inbox/open-batch", { items: chunk }, null, { name: "POST /inbox/open-batch" });
+      if (g.status !== 200) { out.problems.push(`open-batch: ${g.status} ${errText(g)}`); continue; }
+      const toAck = [];
+      for (const res of g.d?.items ?? []) {
+        const tag = res.tag;
+        if (res.status !== "ok") { out.problems.push(`open-batch ${tag.slice(0, 10)}: ${res.status}`); continue; }
+        const { envelope, meta } = res;
+        const ackSecret = ackSecretOf(envelope, key);
+        if (!ackSecret) { out.problems.push(`phong bi ${meta?.vcId}: khong mo duoc bang vi nay`); continue; }
+        secret(ackSecret);
+        const t1 = now();
+        let plain;
+        try { plain = await decryptCredential(envelope, key); } catch (e) { out.problems.push(`giai ma ${meta?.vcId}: ${e.message}`); continue; }
+        const msDecrypt = now() - t1;
+        const probs = checkCredential(plain, { vcId: meta.vcId, contentHash: meta.contentHash, holderDid: w.did, vcIdHash: vcIdHash(meta.vcId), statusIndex: meta.statusIndex }, envelope);
+        if (probs.length) out.problems.push(`${meta.vcId}: ${probs.join("; ")}`);
+        vault.set(meta.vcId, { plain, meta, ok: probs.length === 0 });
+        toAck.push({ tag, ackSecret, keep: false });
+        out.items.push({ vcId: meta.vcId, tag, msGet: g.ms, msDecrypt, msAck: null });
+      }
+      if (toAck.length) {
+        const a = await call("POST", "/inbox/ack-batch", { items: toAck }, null, { name: "POST /inbox/ack-batch" });
+        if (a.status !== 200) out.problems.push(`ack-batch: ${a.status} ${errText(a)}`);
+        else for (const res of a.d?.items ?? []) if (res.status !== "ok") out.problems.push(`ack ${res.tag.slice(0, 10)}: ${res.status}`);
+        for (const it of out.items) if (it.msAck === null && toAck.some((x) => x.tag === it.tag)) it.msAck = a.ms;
+        out.processed += toAck.length;
+      }
     }
     if (mine.size >= expect && (out.processed >= Math.min(expect, maxProcess))) break;
     await sleep(600);

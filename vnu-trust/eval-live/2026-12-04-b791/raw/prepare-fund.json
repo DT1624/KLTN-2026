@@ -1,0 +1,142 @@
+{
+ "meta": {
+  "startedAt": "2026-12-04T00:57:58.065Z",
+  "api": "http://localhost:4031/api",
+  "pkg": "0xb791cff6795759b4a1689f8e3d9698422e91c92d0eae9a921c7915703afedaae",
+  "root": "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3",
+  "node": "v24.15.0",
+  "script": "00-prepare",
+  "mode": "fund",
+  "finishedAt": "2026-12-04T00:58:04.659Z",
+  "n429": 0,
+  "failed": 0
+ },
+ "steps": [
+  {
+   "name": "preflight: /health go + verifyOnChain=true + get_root_admin == ROOT",
+   "ok": true,
+   "ms": null,
+   "status": 200,
+   "msg": ""
+  },
+  {
+   "name": "bank co so du",
+   "ok": true,
+   "ms": null,
+   "status": null,
+   "msg": "5.0000 MOVE"
+  },
+  {
+   "name": "admin: POST /entities/register",
+   "ok": true,
+   "ms": 41,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"27fe6046-c8f5-4d08-be31-7fcda7ee3a2c\",\"address\":\"0x9af56ec6b87af3ee1569cdbbdeea7aa15dadc97986d7720fc2ff1958df8e23b7\",\"public_key_hex\":\"0x1b6848082ce5885109479b68ac56be578480f1df4293c97896304"
+  },
+  {
+   "name": "admin: dang nhap",
+   "ok": true,
+   "ms": 749,
+   "status": 200,
+   "msg": "cho nhip 0 ms"
+  },
+  {
+   "name": "admin: ghim DID doc (Pinata)",
+   "ok": true,
+   "ms": 6,
+   "status": 201,
+   "msg": "bafkreislueujjvxrdd2pgv5l73efyzmyimbil3rezg6mr4u2jmop4ehlm2"
+  },
+  {
+   "name": "admin: POST /did/save",
+   "ok": true,
+   "ms": 495,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"e462dd7e-7f93-466d-8298-22882f26643a\",\"entity_id\":\"27fe6046-c8f5-4d08-be31-7fcda7ee3a2c\",\"did\":\"did:vnu:0x9af56ec6b87af3ee1569cdbbdeea7aa15dadc97986d7720fc2ff1958df8e23b7\",\"document_cid\":\"ba"
+  }
+ ],
+ "tx": [
+  {
+   "name": "bank_transfer(admin 0.3 MOVE)",
+   "ok": true,
+   "gas": 1204,
+   "ms": 1436,
+   "msPost": 985,
+   "hash": "0x1b8454a8606ea6c8b8ea4123b08fb1ee98c79696aff6b85f40be166058940c49",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "register_did",
+   "ok": true,
+   "gas": 430,
+   "ms": 1463,
+   "msPost": 1013,
+   "hash": "0xb2d4f81fc7347fcb67b1c1285077124d8e475ad20ca46540458e2a45c7d7c708",
+   "vm": "Executed successfully",
+   "who": "admin"
+  }
+ ],
+ "calls": [
+  {
+   "name": "preflight GET /health",
+   "method": "GET",
+   "status": 200,
+   "ms": 34.4,
+   "bytes": 134,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /entities/register",
+   "method": "POST",
+   "status": 201,
+   "ms": 41.5,
+   "bytes": 532,
+   "reqBytes": 278,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 8.8,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 740.1,
+   "bytes": 680,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /ipfs/pin (DID doc)",
+   "method": "POST",
+   "status": 201,
+   "ms": 5.9,
+   "bytes": 252,
+   "reqBytes": 719,
+   "n429": 0
+  },
+  {
+   "name": "POST /did/save",
+   "method": "POST",
+   "status": 201,
+   "ms": 495,
+   "bytes": 1334,
+   "reqBytes": 1026,
+   "n429": 0
+  }
+ ],
+ "verify": [],
+ "refs": {
+  "bank": "0xf295d538013b30372c91cf156a6ba4144d38666cd3fb7ad94875fc59ebf87222",
+  "admin": "0x9af56ec6b87af3ee1569cdbbdeea7aa15dadc97986d7720fc2ff1958df8e23b7"
+ },
+ "errors": [],
+ "cases": []
+}

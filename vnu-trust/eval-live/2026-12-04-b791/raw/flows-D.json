@@ -1,0 +1,131 @@
+{
+ "meta": {
+  "startedAt": "2026-12-04T01:10:09.250Z",
+  "api": "http://localhost:4031/api",
+  "pkg": "0xb791cff6795759b4a1689f8e3d9698422e91c92d0eae9a921c7915703afedaae",
+  "root": "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3",
+  "node": "v24.15.0",
+  "script": "03-flows",
+  "phase": "D",
+  "stamp": "20261204005833",
+  "rootTransfer": false,
+  "finishedAt": "2026-12-04T01:10:14.773Z",
+  "n429": 0,
+  "failed": 0
+ },
+ "steps": [],
+ "tx": [],
+ "calls": [
+  {
+   "name": "preflight GET /health",
+   "method": "GET",
+   "status": 200,
+   "ms": 32.8,
+   "bytes": 134,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 4,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 483.3,
+   "bytes": 666,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me",
+   "method": "GET",
+   "status": 200,
+   "ms": 715.8,
+   "bytes": 643,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me (poll vai tro)",
+   "method": "GET",
+   "status": 200,
+   "ms": 714.6,
+   "bytes": 643,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /admin/overview",
+   "method": "GET",
+   "status": 200,
+   "ms": 706.5,
+   "bytes": 257,
+   "reqBytes": 0,
+   "n429": 0
+  }
+ ],
+ "verify": [],
+ "refs": {
+  "nodeStats": {
+   "n429": 0,
+   "retries": 0
+  }
+ },
+ "errors": [],
+ "cases": [
+  {
+   "id": "ROOT.R9",
+   "group": "root",
+   "desc": "R9: authority::admin_reactivate_did - root mo lai DID cua admin A4 (do root khoa)",
+   "kind": "check",
+   "expect": "tren chuoi: thanh cong, nguoi gui = root, dung ham + tham so",
+   "actual": "success=true sender=0xede7f6b38c fn=authority::admin_reactivate_did vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "F2.D1",
+   "group": "F2",
+   "desc": "has_active_did(A4) = true va is_active_admin(A4) = true sau khi root mo DID",
+   "kind": "check",
+   "expect": "true, true",
+   "actual": "did=true admin=true",
+   "ok": true
+  },
+  {
+   "id": "F2.D2",
+   "group": "F2",
+   "desc": "A4 admin_revoke_root goc khong ton tai -> NOT_ROOT_ADMIN [doi dac ta C: admin_revoke_root chi root, assert_is_root chay dau tien => moi nguoi khong phai root nhan NOT_ROOT_ADMIN truoc cac kiem tra cu]",
+   "kind": "check",
+   "expect": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "actual": "abort 0x3e9 NOT_ROOT_ADMIN",
+   "ok": true,
+   "gas": 103
+  },
+  {
+   "id": "F2.D3",
+   "group": "F2",
+   "desc": "backend: vai tro CSDL cua A4 sau khi duoc mo DID (dong bo bang /auth/me)",
+   "kind": "observe",
+   "expect": "",
+   "actual": "role admin=true",
+   "ok": null
+  },
+  {
+   "id": "F2.D4",
+   "group": "F2",
+   "desc": "backend: A4 GET /admin/overview -> 200 (co lai quyen)",
+   "kind": "check",
+   "expect": "HTTP 200",
+   "actual": "HTTP 200 {\"success\":true,\"data\":{\"inApp\":{\"admin\":3,\"holder\":8,\"issuer\":6},\"issuerDrift\":2,\"onChain\":{\"admins\":5,\"issuers\":8,\"rootAdmin\":\"0xede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3\"}},\"error\":null,\"timestam",
+   "ok": true,
+   "ms": 707
+  }
+ ]
+}
