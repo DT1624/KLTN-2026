@@ -10,6 +10,10 @@ import { Section, Alert, Mono, Spinner, Empty, Field, Row, RoleStatusBadge } fro
 import TxProgress, { SignSheet } from "../components/ChainTx";
 import GasPanel from "../components/GasPanel";
 import Rosette from "../components/Rosette";
+import Pager from "../components/Pager";
+
+/** Số quản trị viên mỗi trang (limit gửi lên máy chủ). */
+const ADMINS_PAGE = 50;
 
 interface RoleRow {
   address: string;
@@ -160,9 +164,10 @@ function AdminListCard() {
   const [target, setTarget] = useState("");
   const [reason, setReason] = useState("");
 
+  const [page, setPage] = useState(0);
   const admins = useQuery({
-    queryKey: ["admin", "admins"],
-    queryFn: () => api.get<RoleRow[]>("/admin/admins"),
+    queryKey: ["admin", "admins", "page", page],
+    queryFn: () => api.get<RoleRow[]>(`/admin/admins?limit=${ADMINS_PAGE}&offset=${page * ADMINS_PAGE}`),
   });
 
   const revoke = () =>
@@ -184,9 +189,12 @@ function AdminListCard() {
     <Section title="Quản trị viên hiện có"
       description="Thu hồi quyền có hiệu lực ngay trên chuỗi; bản ghi cũ vẫn giữ để truy vết.">
       {admins.isLoading && <Spinner />}
-      {!admins.isLoading && !admins.data?.length && (
+      {!admins.isLoading && !admins.data?.length && page === 0 && (
         <Empty title="Chưa có quản trị viên nào"
           hint="Cấp quyền cho quản trị viên đầu tiên bằng biểu mẫu ở trên." />
+      )}
+      {!admins.isLoading && !admins.data?.length && page > 0 && (
+        <Alert tone="info">Không còn quản trị viên ở trang này.</Alert>
       )}
 
       {!!admins.data?.length && (
@@ -217,6 +225,7 @@ function AdminListCard() {
           </table>
         </div>
       )}
+      <Pager page={page} hasNext={(admins.data?.length ?? 0) >= ADMINS_PAGE} onPage={setPage} />
 
       {(target || tx.step !== "idle") && (
         <SignSheet tx={tx} className="mt-5">

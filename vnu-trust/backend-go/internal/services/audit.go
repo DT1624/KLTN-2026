@@ -49,6 +49,7 @@ const (
 	AuditIssuerSuspended    = "authority.issuer_suspended"
 	AuditIssuerActive       = "authority.issuer_active"
 	AuditIssuerRevoked      = "authority.issuer_revoked"
+	AuditIssuerRenewed      = "issuer.renew"
 	AuditProposeRoot        = "authority.propose_root"
 	AuditAcceptRoot         = "authority.accept_root"
 	AuditCancelRootTransfer = "authority.cancel_root_transfer"

@@ -122,8 +122,15 @@ if (OFFLINE) {
   // ĐẶC TẢ ĐỔI Ở GĐ4 (DESIGN_HOLDER_CUSTODY D3/D6): tuyến holder đọc VC theo tài khoản đã bỏ; hộp thư công khai,
   // quyền đọc = biết thẻ (ngẫu nhiên 128 bit), quyền ack = biết ackSecret. B8-T3 thành hai phép bên dưới.
   const wrongTag = "0x" + "ab".repeat(16);
-  const t3a = await call("GET", `/inbox/${wrongTag}`, null, other.token);
-  check("B8-T3a (GĐ4) thẻ hộp thư sai → 404 'Không tìm thấy hộp thư'", t3a.status === 404 && /Không tìm thấy hộp thư/.test(errOf(t3a)), `${t3a.status} ${errOf(t3a)}`);
+  // Đặc tả đổi 03/12/2026 (A1): GET /inbox/{tag} bỏ. Thẻ sai nay là status not_found trong open-batch (HTTP 200);
+  // biết thẻ mà thiếu ackSecret đúng thì forbidden và KHÔNG lộ phong bì/meta.
+  const t3a0 = await call("POST", "/inbox/open-batch", { items: [{ tag: wrongTag, ackSecret: seal.ackSecret }] }, other.token);
+  check("B8-T3a (GĐ4/A1) thẻ hộp thư sai → open-batch status not_found", t3a0.status === 200 && t3a0.data?.data?.items?.[0]?.status === "not_found", `${t3a0.status} ${JSON.stringify(t3a0.data).slice(0, 120)}`);
+  const t3a1 = await call("POST", "/inbox/open-batch", { items: [{ tag: seal.inboxTag, ackSecret: "0x" + "cd".repeat(32) }] }, other.token);
+  check("B8-T3a2 (A1) biết thẻ nhưng sai ackSecret → forbidden, không lộ envelope/meta/contentHash",
+    t3a1.status === 200 && t3a1.data?.data?.items?.[0]?.status === "forbidden" && !/envelope|meta|contentHash/.test(JSON.stringify(t3a1.data?.data?.items?.[0])), `${t3a1.status} ${JSON.stringify(t3a1.data).slice(0, 160)}`);
+  const t3a2 = await call("GET", `/inbox/${seal.inboxTag}`, null, other.token);
+  check("B8-T3a3 (A1) tuyến GET /inbox/{tag} đã bỏ → 404 'Không có tuyến', không lộ meta", t3a2.status === 404 && /Không có tuyến/.test(errOf(t3a2)) && !/contentHash/.test(JSON.stringify(t3a2.data)), `${t3a2.status} ${errOf(t3a2)}`);
   const t3b = await call("POST", `/inbox/${seal.inboxTag}/ack`, { ackSecret: "0x" + "cd".repeat(32), keep: false }, other.token);
   check("B8-T3b (GĐ4) ack sai bí mật → 403 'Bí mật xác nhận không đúng'", t3b.status === 403 && /Bí mật xác nhận không đúng/.test(errOf(t3b)), `${t3b.status} ${errOf(t3b)}`);
   const t3c = await call("POST", `/inbox/${seal.inboxTag}/ack`, { ackSecret: seal.ackSecret, keep: false });

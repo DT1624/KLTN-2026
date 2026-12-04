@@ -358,15 +358,22 @@ export async function getEnvelopeFor(vcId: string, did: string): Promise<unknown
   return row.envelope;
 }
 
-export async function listByIssuer(issuerDid: string, status?: VcStatus): Promise<CredentialRow[]> {
+export async function listByIssuer(
+  issuerDid: string,
+  status?: VcStatus,
+  limit = 50,
+  offset = 0,
+): Promise<CredentialRow[]> {
   return status
     ? query<CredentialRow>(
-        `SELECT ${CRED_COLS} FROM credentials WHERE issuer_did = $1 AND status = $2 ORDER BY issued_at DESC`,
-        [issuerDid, status],
+        `SELECT ${CRED_COLS} FROM credentials WHERE issuer_did = $1 AND status = $2
+          ORDER BY issued_at DESC, vc_id LIMIT $3 OFFSET $4`,
+        [issuerDid, status, limit, offset],
       )
     : query<CredentialRow>(
-        `SELECT ${CRED_COLS} FROM credentials WHERE issuer_did = $1 ORDER BY issued_at DESC`,
-        [issuerDid],
+        `SELECT ${CRED_COLS} FROM credentials WHERE issuer_did = $1
+          ORDER BY issued_at DESC, vc_id LIMIT $2 OFFSET $3`,
+        [issuerDid, limit, offset],
       );
 }
 

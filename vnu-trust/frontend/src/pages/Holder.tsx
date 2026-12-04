@@ -16,12 +16,19 @@ import { explorerTxUrl } from "../lib/chain";
 import { Section, Ledger, StatusBadge, Alert, Spinner, Empty, Mono, Badge } from "../components/ui";
 import { SplitPane } from "../components/Tabs";
 import Rosette from "../components/Rosette";
+import Pager from "../components/Pager";
 
 /** Hộp thư được kiểm lại mỗi 5 phút khi trang đang mở. */
 const SYNC_EVERY_MS = 5 * 60_000;
 
 /** Máy chủ từ chối bản trình bày quá 20 văn bằng. */
 const MAX_SHARE_VCS = 20;
+
+/** Số văn bằng mỗi trang trong két. */
+const VAULT_PAGE = 20;
+
+/** Số liên kết chia sẻ mỗi trang (limit gửi lên máy chủ). */
+const SHARES_PAGE = 20;
 
 /** Bản ghi trong két → dạng Credential để dùng lại giao diện danh sách; trạng thái do chuỗi quyết định. */
 function credentialOfRecord(r: VaultRecord, st: EffectiveStatus): Credential {
@@ -62,9 +69,10 @@ export default function Holder() {
   const [qr, setQr] = useState<{ url: string; link: string; expiresAt: string } | null>(null);
   const [err, setErr] = useState("");
 
+  const [sharePage, setSharePage] = useState(0);
   const shares = useQuery({
-    queryKey: ["holder", "shares"],
-    queryFn: () => api.get<ShareToken[]>("/holder/shares"),
+    queryKey: ["holder", "shares", sharePage],
+    queryFn: () => api.get<ShareToken[]>(`/holder/shares?limit=${SHARES_PAGE}&offset=${sharePage * SHARES_PAGE}`),
   });
 
   // GĐ4: danh sách văn bằng CHỈ đến từ két trên thiết bị. Máy chủ không biết văn bằng nào của ai;
@@ -77,19 +85,25 @@ export default function Holder() {
   });
   const records = local.data ?? [];
 
-  // Mỗi bản ghi được giải mã và tự kiểm với hash neo + bằng chứng Merkle.
-  const ids = records.map((r) => r.vcId).join(",");
+  // Phân trang trên két cục bộ: chỉ trang đang xem mới được giải mã và hỏi chuỗi.
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(records.length / VAULT_PAGE));
+  const curPage = Math.min(page, pages - 1);
+  const pageRecords = records.slice(curPage * VAULT_PAGE, (curPage + 1) * VAULT_PAGE);
+
+  // Mỗi bản ghi của trang được giải mã và tự kiểm với hash neo + bằng chứng Merkle.
+  const ids = pageRecords.map((r) => r.vcId).join(",");
   const opened = useQuery({
-    queryKey: ["holder", "opened", ids, wallet?.address],
+    queryKey: ["holder", "opened", curPage, ids, wallet?.address],
     queryFn: async () => {
       const out = new Map<string, OpenedCredential | { error: string }>();
-      await Promise.all(records.map(async (r) => {
+      await Promise.all(pageRecords.map(async (r) => {
         try { out.set(r.vcId, await openRecord(r, wallet!)); }
         catch (e) { out.set(r.vcId, { error: (e as Error).message }); }
       }));
       return out;
     },
-    enabled: !!wallet && records.length > 0, staleTime: Infinity,
+    enabled: !!wallet && pageRecords.length > 0, staleTime: Infinity,
   });
   const plainOf = (id: string) => {
     const o = opened.data?.get(id);
@@ -98,18 +112,18 @@ export default function Holder() {
 
   // Trạng thái hiệu lực: hỏi chuỗi. Không đọc được ⇒ "Không kiểm được".
   const statuses = useQuery({
-    queryKey: ["holder", "status", ids],
+    queryKey: ["holder", "status", curPage, ids],
     queryFn: async () => {
       const views = chainViews();
       const readStatus = statusReader(views);
       const out = new Map<string, EffectiveStatus>();
-      await Promise.all(records.map(async (r) => {
+      await Promise.all(pageRecords.map(async (r) => {
         try { out.set(r.vcId, await statusOfMeta(r.meta, views, readStatus)); }
         catch { out.set(r.vcId, "unknown"); }
       }));
       return out;
     },
-    enabled: records.length > 0, staleTime: 30_000,
+    enabled: pageRecords.length > 0, staleTime: 30_000,
   });
   const statusOf = (id: string): EffectiveStatus => statuses.data?.get(id) ?? "unknown";
 
@@ -152,8 +166,11 @@ export default function Holder() {
   useEffect(() => {
     if (!vault) return;
     void sync();
-    const t = setInterval(() => { void sync(); }, SYNC_EVERY_MS);
-    return () => clearInterval(t);
+    // Tab ẩn thì không đồng bộ; tab hiện lại thì đồng bộ một lần.
+    const t = setInterval(() => { if (!document.hidden) void sync(); }, SYNC_EVERY_MS);
+    const onVisible = () => { if (!document.hidden) void sync(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vault]);
 
@@ -259,15 +276,25 @@ export default function Holder() {
       if (picked.length > MAX_SHARE_VCS) throw new Error(`Mỗi lần chia sẻ tối đa ${MAX_SHARE_VCS} văn bằng`);
       const selected = records.filter((r) => picked.includes(r.vcId));
 
+      // Văn bằng đã chọn ở trang khác chưa có trong `opened`: giải mã theo yêu cầu.
+      const plains = new Map<string, Record<string, unknown>>();
+      for (const r of selected) {
+        let plain = plainOf(r.vcId);
+        if (!plain) {
+          try {
+            const o = await openRecord(r, wallet);
+            if (o.problems.length === 0) plain = o.plain;
+          } catch { /* báo lỗi bên dưới */ }
+        }
+        if (!plain) throw new Error(`Chưa giải mã được (hoặc văn bằng lỗi): ${r.vcId}`);
+        plains.set(r.vcId, plain);
+      }
+
       const vp = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
         type: ["VerifiablePresentation"],
         holder: wallet.did,
-        verifiableCredential: selected.map((r) => {
-          const plain = plainOf(r.vcId);
-          if (!plain) throw new Error(`Chưa giải mã được (hoặc văn bằng lỗi): ${r.vcId}`);
-          return plain;
-        }),
+        verifiableCredential: selected.map((r) => plains.get(r.vcId)!),
         created: new Date().toISOString(),
       };
 
@@ -289,7 +316,7 @@ export default function Holder() {
         holderProof: proofValue,
         holderPublicKeyHex: wallet.publicKeyHex,
         evidence: selected.map((r) => {
-          const plain = plainOf(r.vcId);
+          const plain = plains.get(r.vcId);
           const m = r.meta;
           return {
             vcId: typeof plain?.id === "string" ? plain.id : r.vcId,
@@ -349,7 +376,8 @@ export default function Holder() {
       </div>
     );
   }
-  const list: Credential[] = records.map((r) => credentialOfRecord(r, statusOf(r.vcId)));
+  // Chỉ trang đang xem có trạng thái từ chuỗi; số "còn hiệu lực" cũng chỉ tính trên trang này.
+  const list: Credential[] = pageRecords.map((r) => credentialOfRecord(r, statusOf(r.vcId)));
 
   const active = list.filter((c) => (c.effective?.status ?? c.status) === "active");
 
@@ -414,19 +442,20 @@ export default function Holder() {
       <header>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Văn bằng của tôi</h1>
         <p className="text-muted mt-2 max-w-prose">
-          {list.length} văn bằng trên thiết bị này, {active.length} còn hiệu lực.
+          {records.length} văn bằng trên thiết bị này
+          {records.length > 0 && `, ${active.length} còn hiệu lực trong trang đang xem`}.
         </p>
       </header>
 
       {list.length > 0 && (
         <Ledger items={[
-          { label: "Còn hiệu lực", value: active.length },
-          { label: "Tổng văn bằng", value: list.length },
-          ...(shares.data ? [{ label: "Liên kết đang mở", value: openShares }] : []),
+          { label: "Còn hiệu lực (trang này)", value: active.length },
+          { label: "Tổng văn bằng", value: records.length },
+          ...(shares.data ? [{ label: "Liên kết đang mở (trang này)", value: openShares }] : []),
         ]} />
       )}
 
-      {list.length === 0 ? (
+      {records.length === 0 ? (
         <Empty title="Chưa có văn bằng nào trên thiết bị này"
           hint="Khi đơn vị đào tạo cấp văn bằng cho DID của bạn, văn bằng sẽ về qua hộp thư và hiện ở đây. Đổi máy thì nhập tệp sao lưu ở phần Két bên dưới."
           action={<Link to="/account" className="btn-secondary">Xem DID của tôi</Link>} />
@@ -470,7 +499,9 @@ export default function Holder() {
                         <p className="text-sm text-muted">
                           {statuses.isFetching && !statuses.data
                             ? "Đang kiểm tra trạng thái trên chuỗi…"
-                            : "Không kiểm được trạng thái trên chuỗi lúc này (không phải là còn hiệu lực). Thử tải lại sau."}
+                            : !c.merkle_root || c.status_index == null
+                              ? "Bản ghi thiếu gốc Merkle hoặc chỉ số trạng thái nên không kiểm được trên chuỗi (không phải là còn hiệu lực)."
+                              : "Nút chuỗi không trả lời lúc này (không phải là còn hiệu lực). Thử tải lại sau."}
                         </p>
                       )}
                       {!selectable && st !== "unknown" && (
@@ -517,6 +548,8 @@ export default function Holder() {
               );
             })}
 
+            <Pager page={curPage} pages={pages} hasNext={curPage < pages - 1} onPage={setPage} />
+
             <Section title="Liên kết đã chia sẻ" description="Bạn có thể thu hồi liên kết bất cứ lúc nào.">
               {shares.data?.length ? (
                 <div className="overflow-x-auto">
@@ -550,6 +583,7 @@ export default function Holder() {
               ) : (
                 <Empty title="Chưa chia sẻ lần nào" hint="Chọn văn bằng ở trên để tạo liên kết." />
               )}
+              <Pager page={sharePage} hasNext={(shares.data?.length ?? 0) >= SHARES_PAGE} onPage={setSharePage} />
             </Section>
           </div>
         </SplitPane>

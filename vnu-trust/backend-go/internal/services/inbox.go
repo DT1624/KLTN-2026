@@ -65,33 +65,39 @@ type InboxMeta struct {
 	AnchorTxHash  *string    `json:"anchorTxHash"`
 }
 
-// InboxEntry là phản hồi GET /inbox/{tag}.
+// InboxEntry là phong bì + siêu dữ liệu của một mục open-batch (envelope, meta).
 type InboxEntry struct {
 	Envelope json.RawMessage `json:"envelope"`
 	Meta     InboxMeta       `json:"meta"`
 }
 
-// InboxByTag đọc phong bì và siêu dữ liệu theo thẻ; không có → 404.
-func (s *Store) InboxByTag(ctx context.Context, tag string) (*InboxEntry, error) {
+// InboxOpenRow đọc phong bì, siêu dữ liệu và ack_hash theo thẻ (cho open-batch). Không có thẻ →
+// (nil, "", nil): mục đó là not_found, không phải lỗi. ack_hash NULL → chuỗi rỗng.
+func (s *Store) InboxOpenRow(ctx context.Context, tag string) (*InboxEntry, string, error) {
 	var env []byte
 	var m InboxMeta
+	var ack *string
 	err := s.DB.Pool.QueryRow(ctx,
-		`SELECT e.envelope, c.vc_id, c.issuer_address, c.issuer_did, c.vc_type, c.issued_at, c.expires_at,
+		`SELECT e.envelope, e.ack_hash, c.vc_id, c.issuer_address, c.issuer_did, c.vc_type, c.issued_at, c.expires_at,
 		        c.status_index, c.merkle_root, c.merkle_proof, c.content_hash, c.proof_value, c.anchor_tx_hash
 		   FROM vc_envelopes e JOIN credentials c ON c.vc_id = e.vc_id
-		  WHERE e.inbox_tag = $1`, tag).Scan(&env, &m.VCID, &m.IssuerAddress, &m.IssuerDID, &m.VCType,
+		  WHERE e.inbox_tag = $1`, tag).Scan(&env, &ack, &m.VCID, &m.IssuerAddress, &m.IssuerDID, &m.VCType,
 		&m.IssuedAt, &m.ExpiresAt, &m.StatusIndex, &m.MerkleRoot, &m.MerkleProof, &m.ContentHash,
 		&m.ProofValue, &m.AnchorTxHash)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, httpx.NotFound("Không tìm thấy hộp thư")
+		return nil, "", nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if m.MerkleProof == nil {
 		m.MerkleProof = []string{}
 	}
-	return &InboxEntry{Envelope: json.RawMessage(env), Meta: m}, nil
+	want := ""
+	if ack != nil {
+		want = *ack
+	}
+	return &InboxEntry{Envelope: json.RawMessage(env), Meta: m}, want, nil
 }
 
 // InboxAckHash trả ack_hash của phong bì theo thẻ; không có → 404.

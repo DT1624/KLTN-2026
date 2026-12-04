@@ -19,6 +19,7 @@ import { Section, StatusBadge, RoleStatusBadge, Alert, Spinner, Empty, Mono, Led
 import { TabBar, TabPanel, useTabs } from "../components/Tabs";
 import TxProgress, { SignSheet } from "../components/ChainTx";
 import GasPanel from "../components/GasPanel";
+import Pager from "../components/Pager";
 import ReviewPanel from "../components/ReviewPanel";
 import { openRecord, sealCredential } from "../lib/vcStore";
 import { openVault, type VaultRecord } from "../lib/vault";
@@ -703,6 +704,9 @@ function IssueCard() {
   );
 }
 
+/** Số văn bằng đã cấp mỗi trang (limit gửi lên máy chủ). */
+const ISSUED_PAGE = 50;
+
 /** Danh sách văn bằng đã cấp, kèm thao tác tạm ngưng / thu hồi tự ký. */
 function IssuedList({ onNew }: { onNew: () => void }) {
   const qc = useQueryClient();
@@ -713,9 +717,10 @@ function IssuedList({ onNew }: { onNew: () => void }) {
   const [kind, setKind] = useState<"revoke" | "suspend">("suspend");
   const { wallet } = useWallet();
 
+  const [page, setPage] = useState(0);
   const list = useQuery({
-    queryKey: ["issuer", "credentials"],
-    queryFn: () => api.get<Credential[]>("/issuer/credentials"),
+    queryKey: ["issuer", "credentials", page],
+    queryFn: () => api.get<Credential[]>(`/issuer/credentials?limit=${ISSUED_PAGE}&offset=${page * ISSUED_PAGE}`),
   });
   // GĐ4: máy chủ không biết người nhận; cột "Người nhận" ghép từ két của đơn vị cấp trên thiết bị này.
   const held = useQuery({
@@ -746,6 +751,14 @@ function IssuedList({ onNew }: { onNew: () => void }) {
   };
 
   if (list.isLoading) return <Spinner />;
+  if (!list.data?.length && page > 0) {
+    return (
+      <Section title="Văn bằng đã cấp">
+        <Alert tone="info">Không còn văn bằng ở trang này.</Alert>
+        <Pager page={page} hasNext={false} onPage={setPage} />
+      </Section>
+    );
+  }
   if (!list.data?.length) {
     return (
       <Empty title="Chưa cấp văn bằng nào"
@@ -804,6 +817,7 @@ function IssuedList({ onNew }: { onNew: () => void }) {
           </tbody>
         </table>
       </div>
+      <Pager page={page} hasNext={list.data.length >= ISSUED_PAGE} onPage={setPage} />
 
       {target && (
         <SignSheet tx={tx} className="mt-5">

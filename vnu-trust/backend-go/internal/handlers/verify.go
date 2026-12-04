@@ -582,11 +582,11 @@ func (a *API) VerifyAndRecord(w http.ResponseWriter, r *http.Request) error {
 
 func (a *API) VerifyHistory(w http.ResponseWriter, r *http.Request) error {
 	c := middleware.ClaimsFrom(r.Context())
-	limit, err := queryInt(r, "limit", 50, 1, 200)
+	limit, offset, err := pageParams(r)
 	if err != nil {
 		return err
 	}
-	rows, err := a.Store.VerificationHistory(r.Context(), c.Address, limit)
+	rows, err := a.Store.VerificationHistory(r.Context(), c.Address, limit, offset)
 	if err != nil {
 		return err
 	}

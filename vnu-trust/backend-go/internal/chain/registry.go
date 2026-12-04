@@ -84,6 +84,7 @@ func (c *Client) EntryReactivateIssuer() string {
 	return c.Module("authority") + "::reactivate_issuer"
 }
 func (c *Client) EntryRevokeIssuer() string { return c.Module("authority") + "::revoke_issuer" }
+func (c *Client) EntryRenewIssuer() string  { return c.Module("authority") + "::renew_issuer" }
 
 // Chuyển quyền root là HAI BƯỚC: root đề cử, người nhận tự ký chấp nhận. Hàm
 // transfer_root một bước đã bị bỏ — chuyển nhầm sang địa chỉ không ai giữ khoá

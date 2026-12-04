@@ -174,6 +174,10 @@ func (a *API) IssuerStats(w http.ResponseWriter, r *http.Request) error {
 
 func (a *API) IssuerCredentials(w http.ResponseWriter, r *http.Request) error {
 	c := middleware.ClaimsFrom(r.Context())
+	limit, offset, err := pageParams(r, "status")
+	if err != nil {
+		return err
+	}
 	// Bộ lọc ?status trước đây bị BỎ QUA ở bản Go (bản TS có lọc) — L-05.
 	status := r.URL.Query().Get("status")
 	switch status {
@@ -181,7 +185,7 @@ func (a *API) IssuerCredentials(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return httpx.BadRequest("status: phải là active, suspended, expired hoặc revoked")
 	}
-	rows, err := a.Store.VCsByIssuer(r.Context(), c.DID, status)
+	rows, err := a.Store.VCsByIssuer(r.Context(), c.DID, status, limit, offset)
 	if err != nil {
 		return err
 	}
@@ -1047,7 +1051,11 @@ func (a *API) CreatePresentation(w http.ResponseWriter, r *http.Request) error {
 
 func (a *API) HolderShares(w http.ResponseWriter, r *http.Request) error {
 	c := middleware.ClaimsFrom(r.Context())
-	rows, err := a.Store.SharesByHolder(r.Context(), c.DID)
+	limit, offset, err := pageParams(r)
+	if err != nil {
+		return err
+	}
+	rows, err := a.Store.SharesByHolder(r.Context(), c.DID, limit, offset)
 	if err != nil {
 		return err
 	}

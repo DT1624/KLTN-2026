@@ -142,13 +142,14 @@ func TestQueryInt(t *testing.T) {
 	get := func(q string) (int, error) {
 		return queryInt(httptest.NewRequest("GET", "/x"+q, nil), "limit", 20, 1, 100)
 	}
-	for q, want := range map[string]int{"": 20, "?limit=": 20, "?limit=1": 1, "?limit=100": 100, "?limit=50": 50, "?other=7": 20} {
+	for q, want := range map[string]int{"": 20, "?limit=1": 1, "?limit=100": 100, "?limit=50": 50, "?other=7": 20} {
 		if n, err := get(q); err != nil || n != want {
 			t.Errorf("%q: %d %v, mong %d", q, n, err, want)
 		}
 	}
+	// Đặc tả đổi (vòng 89, S1/S2): "?limit=" rỗng nay là 400 ở cả hai backend (trước đây Go rơi về mặc định).
 	// Sai hoặc ngoài khoảng ⇒ 400 (giống zod bên TypeScript, L-05), KHÔNG lặng lẽ thay bằng mặc định.
-	for _, q := range []string{"?limit=0", "?limit=101", "?limit=100000", "?limit=-1", "?limit=abc", "?limit=1.5", "?limit=%201"} {
+	for _, q := range []string{"?limit=", "?limit=0", "?limit=101", "?limit=100000", "?limit=-1", "?limit=abc", "?limit=1.5", "?limit=%201"} {
 		_, err := get(q)
 		mustErr(t, err, 400, "limit: phải là số nguyên trong khoảng 1..100")
 	}

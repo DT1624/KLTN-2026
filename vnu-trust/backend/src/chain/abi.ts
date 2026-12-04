@@ -29,6 +29,8 @@ export const ENTRY = {
   suspendIssuer: `${MODULE.authority}::suspend_issuer`,
   reactivateIssuer: `${MODULE.authority}::reactivate_issuer`,
   revokeIssuer: `${MODULE.authority}::revoke_issuer`,
+  // Gia hạn tại chỗ (C5): (issuer: address, expires_at: u64).
+  renewIssuer: `${MODULE.authority}::renew_issuer`,
 
   // Chuyển quyền root là HAI BƯỚC: root đề cử, người nhận tự ký chấp nhận.
   // Hàm `transfer_root` một bước đã bị bỏ — chuyển nhầm sang địa chỉ không ai

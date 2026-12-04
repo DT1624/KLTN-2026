@@ -139,25 +139,6 @@ if (mine.length) {
 const sc0 = await call("GET", "/inbox/scan?after=abc");
 check("(2) after khong phai so => 400", sc0.status === 400, errOf(sc0));
 
-// --- (3) tai theo tag ---
-const T = seals[0];
-const get = await call("GET", `/inbox/${T.inboxTag}`);
-const g = get.data?.data;
-check("(3) GET /inbox/{tag} khong dang nhap => 200 va co envelope + meta", get.status === 200 && !!g?.envelope && !!g?.meta, errOf(get));
-check("(3) envelope tra ve dung phong bi da cap (kid holder = tag)",
-  g?.envelope?.recipients?.find((r) => r.role === "holder")?.kid === T.inboxTag, "");
-const metaKeys = ["vcId", "issuerAddress", "issuerDid", "vcType", "issuedAt", "expiresAt", "statusIndex", "merkleRoot", "merkleProof", "contentHash", "proofValue", "anchorTxHash"];
-check("(3) meta co du 12 truong D3", metaKeys.every((k) => g?.meta && k in g.meta), `thieu: ${metaKeys.filter((k) => !(g?.meta && k in g.meta)).join(",")}`);
-check("(3) meta.vcId / issuerAddress dung", g?.meta?.vcId === b.vcIds[0] && g?.meta?.issuerAddress === issuer.address, `vcId=${g?.meta?.vcId}`);
-const body3 = JSON.stringify(get.data ?? {});
-check("(3) Phan hoi KHONG co truong holder* va khong chua dia chi/DID holder",
-  get.status === 200 && !/holder_?(did|address)/i.test(body3) && !body3.includes(holder.address.slice(2)) && !body3.includes(holder.did), "");
-const gNone = await call("GET", `/inbox/0x${"0".repeat(32)}`);
-check("(3) Tag la (dung dinh dang) => 404 nghiep vu (khong phai thieu tuyen)", gNone.status === 404 && !noRoute(gNone), errOf(gNone));
-const gBad = await call("GET", `/inbox/${holder.address}`);
-check("(3) Tag sai dinh dang (dia chi vi 256 bit) => 400", gBad.status === 400, errOf(gBad));
-
-// --- (4) ack ---
 const row = (tag) => {
   const r = sql(`SELECT coalesce(delivered_at::text,'NULL')||'|'||coalesce(purge_after::text,'NULL')||'|'||` +
     `coalesce((purge_after BETWEEN now() + interval '29 days 23 hours' AND now() + interval '30 days 1 hour')::text,'false') FROM vc_envelopes WHERE inbox_tag = '${tag}'`);
@@ -165,6 +146,96 @@ const row = (tag) => {
   const [d, p, inWin] = r.out.split("|");
   return { d, p, inWin: inWin === "true" };
 };
+// --- (3) mo theo tag ---
+// DAC TA DOI 03/12/2026 (A1, .run/agent/89-spec.md S1): GET /inbox/{tag} BO (ai biet tag cung doc duoc meta/contentHash);
+// thay bang POST /inbox/open-batch, khoa bang ackSecret: moi muc {tag, ackSecret} -> ok(+envelope+meta) | not_found | forbidden.
+const T = seals[0];
+const open = (items, extra) => call("POST", "/inbox/open-batch", { items, ...extra });
+const callRaw = async (p, raw) => {
+  const r = await fetch(API + p, { method: "POST", headers: { "content-type": "application/json" }, body: raw });
+  return { status: r.status, data: await r.json().catch(() => null) };
+};
+const itemsOf = (r) => r.data?.data?.items;
+const get = await open([{ tag: T.inboxTag, ackSecret: T.ackSecret }]);
+const g = itemsOf(get)?.[0];
+check("(3) POST /inbox/open-batch khong dang nhap, ackSecret dung => 200, status ok, co envelope + meta",
+  get.status === 200 && g?.status === "ok" && g?.tag === T.inboxTag && !!g?.envelope && !!g?.meta, errOf(get));
+check("(3) envelope tra ve dung phong bi da cap (kid holder = tag)",
+  g?.envelope?.recipients?.find((r) => r.role === "holder")?.kid === T.inboxTag, "");
+const metaKeys = ["vcId", "issuerAddress", "issuerDid", "vcType", "issuedAt", "expiresAt", "statusIndex", "merkleRoot", "merkleProof", "contentHash", "proofValue", "anchorTxHash"];
+check("(3) meta co du 12 truong D3 va KHONG them truong nao khac", metaKeys.every((k) => g?.meta && k in g.meta) && Object.keys(g?.meta ?? {}).length === 12,
+  `thieu: ${metaKeys.filter((k) => !(g?.meta && k in g.meta)).join(",")}; co: ${Object.keys(g?.meta ?? {}).join(",")}`);
+check("(3) meta.vcId / issuerAddress / merkleRoot / statusIndex dung", g?.meta?.vcId === b.vcIds[0] && g?.meta?.issuerAddress === issuer.address && g?.meta?.merkleRoot === b.root && g?.meta?.statusIndex === idx[0],
+  `vcId=${g?.meta?.vcId}`);
+const body3 = JSON.stringify(get.data ?? {});
+check("(3) Phan hoi KHONG co truong holder* va khong chua dia chi/DID holder",
+  get.status === 200 && !/holder_?(did|address)/i.test(body3) && !body3.includes(holder.address.slice(2)) && !body3.includes(holder.did), "");
+// Tuyen cu da bo: 404 "Khong co tuyen" (bai hoc #2: khac 404 nghiep vu "Khong tim thay hop thu")
+const oldGet = await call("GET", `/inbox/${T.inboxTag}`);
+check("(3) GET /inbox/{tag} (tuyen cu) => 404 'Khong co tuyen' va KHONG lo meta/contentHash", noRoute(oldGet) && !/contentHash|envelope/.test(JSON.stringify(oldGet.data ?? "")), errOf(oldGet));
+const oldGet2 = await call("GET", `/inbox/${holder.address}`);
+check("(3) GET /inbox/{dia chi vi} => 404 'Khong co tuyen' (khong con 400 theo dinh dang the)", noRoute(oldGet2), errOf(oldGet2));
+const gNone = await open([{ tag: `0x${"0".repeat(32)}`, ackSecret: T.ackSecret }]);
+check("(3) Tag la (dung dinh dang) => 200, status not_found, khong co envelope/meta", gNone.status === 200 && itemsOf(gNone)?.[0]?.status === "not_found" && !("envelope" in itemsOf(gNone)[0]) && !("meta" in itemsOf(gNone)[0]), errOf(gNone));
+const gBad = await open([{ tag: holder.address, ackSecret: T.ackSecret }]);
+check("(3) Tag sai dinh dang (dia chi vi 256 bit) => 400", gBad.status === 400 && /tag/.test(msg(gBad)), errOf(gBad));
+
+// --- (3b) open-batch: hinh dang than (moi ca 400 phai la 400 vi DUNG ly do, khong vi tuyen khong ton tai) ---
+console.log("\n  -- open-batch: kiem hinh dang than --");
+const okItem = { tag: T.inboxTag, ackSecret: T.ackSecret };
+const tagN = (i) => "0x" + i.toString(16).padStart(32, "0");
+const bad400 = async (name, resP, re) => {
+  const r = await resP;
+  check(`(3b) ${name} => 400`, r.status === 400 && !noRoute(r) && (re ? re.test(msg(r)) : true), errOf(r));
+};
+await bad400("than la mang (khong phai object)", callRaw("/inbox/open-batch", "[]"));
+await bad400("than la chuoi", callRaw("/inbox/open-batch", '"x"'));
+await bad400("than la null", callRaw("/inbox/open-batch", "null"));
+await bad400("than rong {} (thieu items)", callRaw("/inbox/open-batch", "{}"));
+await bad400("items khong phai mang", callRaw("/inbox/open-batch", JSON.stringify({ items: "x" })));
+await bad400("items la object", callRaw("/inbox/open-batch", JSON.stringify({ items: okItem })));
+await bad400("truong la o than (thua)", open([okItem], { thua: 1 }), /thua/);
+await bad400("items rong (0 phan tu)", open([]));
+await bad400("51 phan tu (tran 50)", open(Array.from({ length: 51 }, (_, i) => ({ tag: tagN(i + 1), ackSecret: T.ackSecret }))));
+await bad400("phan tu thieu ackSecret", open([{ tag: T.inboxTag }]), /ackSecret/);
+await bad400("phan tu thieu tag", open([{ ackSecret: T.ackSecret }]), /tag/);
+await bad400("phan tu ackSecret sai dinh dang", open([{ tag: T.inboxTag, ackSecret: "khong-phai-hex" }]), /ackSecret/);
+await bad400("phan tu tag viet hoa", open([{ tag: T.inboxTag.toUpperCase().replace("0X", "0x"), ackSecret: T.ackSecret }]), /tag/);
+await bad400("phan tu co truong la (keep)", open([{ ...okItem, keep: true }]), /keep/);
+await bad400("phan tu la null", open([null]));
+await bad400("phan tu la chuoi", open(["x"]));
+await bad400("tag trung trong cung yeu cau", open([okItem, { tag: seals[1].inboxTag, ackSecret: seals[1].ackSecret }, okItem]));
+const mixed = await open([okItem, { tag: tagN(7), ackSecret: "sai" }]);
+check("(3b) 1 phan tu sai dinh dang lam hong CA yeu cau (400, khong tra ket qua tung phan)", mixed.status === 400 && !itemsOf(mixed), errOf(mixed));
+const r50 = await open(Array.from({ length: 50 }, (_, i) => ({ tag: tagN(i + 1), ackSecret: T.ackSecret })));
+check("(3b) dung 50 phan tu (bien tren) => 200, 50 ket qua not_found", r50.status === 200 && itemsOf(r50)?.length === 50 && itemsOf(r50).every((x) => x.status === "not_found"), errOf(r50));
+
+// --- (3c) ket qua tung phan tu doc lap, dung thu tu gui ---
+console.log("\n  -- open-batch: ket qua tung phan tu --");
+const ord = await open([
+  { tag: seals[2].inboxTag, ackSecret: seals[2].ackSecret },   // ok
+  { tag: tagN(0xdead), ackSecret: T.ackSecret },                // not_found
+  { tag: seals[0].inboxTag, ackSecret: seals[1].ackSecret },    // forbidden (bi mat cua phong bi KHAC)
+  { tag: seals[1].inboxTag, ackSecret: seals[1].ackSecret },    // ok
+]);
+const oi = itemsOf(ord) ?? [];
+check("(3c) thu tu ket qua = thu tu gui; status [ok, not_found, forbidden, ok]",
+  ord.status === 200 && oi.map((x) => x.status).join() === "ok,not_found,forbidden,ok" &&
+  oi.map((x) => x.tag).join() === [seals[2].inboxTag, tagN(0xdead), seals[0].inboxTag, seals[1].inboxTag].join(), errOf(ord) + " " + oi.map((x) => x.status));
+check("(3c) muc ok dung phong bi + meta cua DUNG tag (khong lan sang muc khac)",
+  oi[0]?.meta?.vcId === b.vcIds[2] && oi[3]?.meta?.vcId === b.vcIds[1] &&
+  oi[0]?.envelope?.recipients?.find((r) => r.role === "holder")?.kid === seals[2].inboxTag, `${oi[0]?.meta?.vcId} ${oi[3]?.meta?.vcId}`);
+check("(3c) forbidden / not_found KHONG lo envelope, meta, contentHash",
+  [oi[1], oi[2]].every((x) => x && !("envelope" in x) && !("meta" in x)) && !/contentHash/.test(JSON.stringify([oi[1], oi[2]])), JSON.stringify([oi[1], oi[2]]));
+const rev = await open([...oi.map((x, i) => ({ tag: x.tag, ackSecret: [seals[2], T, seals[1], seals[1]][i].ackSecret })).reverse()]);
+check("(3c) dao thu tu gui => ket qua cung dao theo",
+  rev.status === 200 && itemsOf(rev)?.map((x) => x.status).join() === "ok,forbidden,not_found,ok" && itemsOf(rev)?.[0]?.tag === seals[1].inboxTag, errOf(rev));
+const sec0 = await open([{ tag: seals[0].inboxTag, ackSecret: "0x" + "00".repeat(32) }]);
+check("(3c) ackSecret toan 0 (dung dinh dang, sai gia tri) => forbidden, khong phai 400", sec0.status === 200 && itemsOf(sec0)?.[0]?.status === "forbidden", errOf(sec0));
+const stateOpen = row(seals[0].inboxTag);
+check("(3c) open-batch KHONG doi trang thai (delivered_at van NULL ke ca khi mo ok)", stateOpen.d === "NULL" && stateOpen.p === "NULL", stateOpen.error ?? `${stateOpen.d}|${stateOpen.p}`);
+
+// --- (4) ack ---
 const ack = (tag, secret, keep) => call("POST", `/inbox/${tag}/ack`, { ackSecret: secret, keep });
 const wrong = "0x" + "11".repeat(32);
 const before = row(T.inboxTag);
@@ -196,8 +267,66 @@ const rk = row(seals[1].inboxTag);
 check("(4) keep=true ngay lan ack dau => purge_after NULL, delivered_at NOT NULL", k1.status === 200 && rk.p === "NULL" && rk.d !== "NULL", `${errOf(k1)}; ${rk.d} | ${rk.p}`);
 const cross = await ack(seals[2].inboxTag, T.ackSecret, false);
 check("(4) Bi mat cua phong bi KHAC => 403", cross.status === 403, errOf(cross));
-const stillThere = await call("GET", `/inbox/${T.inboxTag}`);
-check("(4) Sau ack, phong bi van tai duoc (chua den han don)", stillThere.status === 200, errOf(stillThere));
+// Dac ta doi 03/12/2026 (A1): doc lai bang open-batch thay cho GET /inbox/{tag} da bo.
+const stillThere = await open([{ tag: T.inboxTag, ackSecret: T.ackSecret }]);
+check("(4) Sau ack, phong bi van mo duoc (chua den han don)", stillThere.status === 200 && itemsOf(stillThere)?.[0]?.status === "ok", errOf(stillThere));
+
+// --- (4b) ack-batch (S1, dac ta 03/12/2026): ngu nghia tung phan tu = ack don; hinh dang than kiem nhu open-batch ---
+console.log("\n  -- ack-batch --");
+const ackB = (items, extra) => call("POST", "/inbox/ack-batch", { items, ...extra });
+const ai = (s, keep = false) => ({ tag: s.inboxTag, ackSecret: s.ackSecret, keep });
+const abad = async (name, resP, re) => {
+  const r = await resP;
+  check(`(4b) ack-batch: ${name} => 400`, r.status === 400 && !noRoute(r) && (re ? re.test(msg(r)) : true), errOf(r));
+};
+await abad("than la mang", callRaw("/inbox/ack-batch", "[]"));
+await abad("than rong {}", callRaw("/inbox/ack-batch", "{}"));
+await abad("truong la o than", ackB([ai(seals[2])], { thua: 1 }), /thua/);
+await abad("items rong", ackB([]));
+await abad("51 phan tu", ackB(Array.from({ length: 51 }, (_, i) => ({ tag: tagN(i + 1), ackSecret: T.ackSecret, keep: false }))));
+await abad("phan tu thieu keep (nhu ack don)", ackB([{ tag: seals[2].inboxTag, ackSecret: seals[2].ackSecret }]), /keep/);
+await abad("keep khong phai boolean", ackB([{ ...ai(seals[2]), keep: "true" }]), /keep/);
+await abad("ackSecret sai dinh dang", ackB([{ ...ai(seals[2]), ackSecret: "khong-phai-hex" }]), /ackSecret/);
+await abad("tag sai dinh dang", ackB([{ ...ai(seals[2]), tag: holder.address }]), /tag/);
+await abad("phan tu co truong la", ackB([{ ...ai(seals[2]), thua: 1 }]), /thua/);
+await abad("tag trung", ackB([ai(seals[2]), ai(seals[2], true)]));
+const abMixed = await ackB([ai(seals[2]), { ...ai(seals[1]), ackSecret: "sai" }]);
+check("(4b) 1 phan tu sai dinh dang => 400 CA yeu cau va KHONG ack phan tu hop le", abMixed.status === 400 && row(seals[2].inboxTag).d === "NULL", errOf(abMixed) + " " + row(seals[2].inboxTag).d);
+const s0b = row(seals[0].inboxTag), s1b = row(seals[1].inboxTag);
+const abr = await ackB([ai(seals[2], false), { tag: tagN(0xbeef), ackSecret: T.ackSecret, keep: false }, { tag: seals[0].inboxTag, ackSecret: seals[1].ackSecret, keep: true }, ai(seals[1], false)]);
+const abi = itemsOf(abr) ?? [];
+check("(4b) ack-batch ket qua theo thu tu gui: [ok, not_found, forbidden, ok]",
+  abr.status === 200 && abi.map((x) => x.status).join() === "ok,not_found,forbidden,ok" && abi[0]?.tag === seals[2].inboxTag && abi[3]?.tag === seals[1].inboxTag, errOf(abr) + " " + JSON.stringify(abi).slice(0, 200));
+const s2a = row(seals[2].inboxTag), s0a = row(seals[0].inboxTag), s1a = row(seals[1].inboxTag);
+check("(4b) muc ok keep=false: delivered_at NOT NULL, purge_after ~ now + 30 ngay (nhu ack don)", s2a.d !== "NULL" && s2a.inWin, `${s2a.d} | ${s2a.p} | ${s2a.inWin}`);
+check("(4b) muc forbidden KHONG doi trang thai (keep=true bi tu choi: purge_after cua seals[0] giu nguyen)", s0a.d === s0b.d && s0a.p === s0b.p, `${s0b.p} -> ${s0a.p}`);
+check("(4b) muc ok tat giu ho (seals[1]: keep true -> false) dat lai purge_after ~ now + 30 ngay, delivered_at giu nguyen", s1b.p === "NULL" && s1a.inWin && s1a.d === s1b.d, `${s1b.p} -> ${s1a.p}; ${s1b.d} -> ${s1a.d}`);
+const abk = await ackB([ai(seals[2], true)]);
+const s2k = row(seals[2].inboxTag);
+check("(4b) goi lai (idempotent) keep=true => ok, purge_after NULL, delivered_at khong doi", abk.status === 200 && itemsOf(abk)?.[0]?.status === "ok" && s2k.p === "NULL" && s2k.d === s2a.d, `${errOf(abk)}; ${s2a.d} -> ${s2k.d} | ${s2k.p}`);
+const abAfter = await open([{ tag: seals[2].inboxTag, ackSecret: seals[2].ackSecret }]);
+check("(4b) sau ack-batch phong bi van mo duoc bang open-batch", itemsOf(abAfter)?.[0]?.status === "ok", errOf(abAfter));
+
+// --- (4c) bien 50 cua ack-batch; (4d) ke chi co tag (tu scan), khong co ackSecret, khong thu duoc gi tu moi phan hoi cong khai ---
+console.log("\n  -- bien ack-batch + ke tan cong chi co tag --");
+const ab50 = await ackB(Array.from({ length: 50 }, (_, i) => ({ tag: tagN(i + 0x1000), ackSecret: T.ackSecret, keep: false })));
+check("(4c) ack-batch dung 50 phan tu (bien tren) => 200, 50 ket qua not_found", ab50.status === 200 && itemsOf(ab50)?.length === 50 && itemsOf(ab50).every((x) => x.status === "not_found"), errOf(ab50));
+const secretsOf = b.items.flatMap((it) => [it.contentHash, it.proofValue, ...(it.merkleProof ?? [])]).filter(Boolean);
+const leaks = (r) => { const t = JSON.stringify(r.data ?? ""); return secretsOf.filter((x) => t.includes(x)).length + (/"(contentHash|merkleProof|proofValue|content_hash|proof_value)"/.test(t) ? 1 : 0); };
+const scanAll = await call("GET", "/inbox/scan?after=0&limit=500");
+const scanTags = (Array.isArray(scanAll.data?.data) ? scanAll.data.data : scanAll.data?.data?.items ?? []).filter((x) => seals.some((z) => z.inboxTag === x.tag));
+check("(4d) scan cong khai tra duoc tag cua cac phong bi (tien de cua ke tan cong)", scanTags.length === seals.length, `${scanTags.length}/${seals.length}`);
+const zero = "0x" + "00".repeat(T.ackSecret.replace(/^0x/, "").length / 2);
+const atk = [];
+atk.push(["scan", scanAll]);
+atk.push(["open-batch ackSecret sai", await open(scanTags.map((x) => ({ tag: x.tag, ackSecret: zero })))]);
+atk.push(["open-batch bi mat cua phong bi khac", await open(scanTags.map((x, i) => ({ tag: x.tag, ackSecret: seals[(i + 1) % seals.length].ackSecret })))]);
+atk.push(["ack-batch ackSecret sai", await ackB(scanTags.map((x) => ({ tag: x.tag, ackSecret: zero, keep: true })))]);
+atk.push(["ack don ackSecret sai", await ack(scanTags[0].tag, zero, true)]);
+atk.push(["GET /inbox/{tag} (tuyen cu)", await call("GET", `/inbox/${scanTags[0].tag}`)]);
+atk.push(["open-batch 400 (thieu ackSecret)", await open([{ tag: scanTags[0].tag }])]);
+for (const [name, r] of atk) check(`(4d) ${name}: than khong chua ContentHash/merkleProof/proofValue (${r.status})`, leaks(r) === 0, `${leaks(r)} dau hieu ro ri: ${JSON.stringify(r.data).slice(0, 160)}`);
+check("(4d) open-batch ackSecret sai: moi muc forbidden, khong envelope/meta", itemsOf(atk[1][1])?.every((x) => x.status === "forbidden" && !("envelope" in x) && !("meta" in x)), JSON.stringify(itemsOf(atk[1][1])).slice(0, 160));
 
 // --- (5) luoc do + tuyen cu ---
 const col = sql(`SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns WHERE table_name='credentials' AND column_name IN ('holder_did','holder_address')`);

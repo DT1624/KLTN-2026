@@ -56,18 +56,36 @@ interface InboxRow {
   anchor_tx_hash: string | null;
 }
 
-/** Phong bì + siêu dữ liệu công khai của văn bằng (không có gì về holder). Tag lạ → 404. */
-export async function getInbox(tag: string) {
-  const row = await queryOne<InboxRow>(
-    `SELECT e.envelope, c.vc_id, c.issuer_address, c.issuer_did, c.vc_type, c.issued_at,
+/** SHA3-256(32 byte thô của ackSecret) có bằng ack_hash đã lưu không (so hằng thời gian). */
+function ackMatches(ackHash: string | null, ackSecret: string): boolean {
+  const got = createHash("sha3-256").update(Buffer.from(ackSecret.slice(2), "hex")).digest();
+  const want = ackHash && ACK_SECRET_RE.test(ackHash) ? Buffer.from(ackHash.slice(2), "hex") : null;
+  return !!want && want.length === got.length && timingSafeEqual(got, want);
+}
+
+export type InboxOpenResult =
+  | { tag: string; status: "ok"; envelope: unknown; meta: Record<string, unknown> }
+  | { tag: string; status: "not_found" | "forbidden" };
+
+/**
+ * Mở một phong bì (vòng 89, S1): tag không có → not_found; SHA3-256(ackSecret) ≠ ack_hash →
+ * forbidden; còn lại ok + phong bì + siêu dữ liệu công khai (không có gì về holder).
+ * Không đổi trạng thái.
+ */
+export async function openInbox(tag: string, ackSecret: string): Promise<InboxOpenResult> {
+  const row = await queryOne<InboxRow & { ack_hash: string | null }>(
+    `SELECT e.envelope, e.ack_hash, c.vc_id, c.issuer_address, c.issuer_did, c.vc_type, c.issued_at,
             c.expires_at, c.status_index, c.merkle_root, c.merkle_proof, c.content_hash,
             c.proof_value, c.anchor_tx_hash
        FROM vc_envelopes e JOIN credentials c ON c.vc_id = e.vc_id
       WHERE e.inbox_tag = $1`,
     [tag],
   );
-  if (!row) throw notFound("Không tìm thấy hộp thư");
+  if (!row) return { tag, status: "not_found" };
+  if (!ackMatches(row.ack_hash, ackSecret)) return { tag, status: "forbidden" };
   return {
+    tag,
+    status: "ok",
     envelope: row.envelope,
     meta: {
       vcId: row.vc_id,
@@ -101,9 +119,7 @@ export async function ackInbox(
     [tag],
   );
   if (!row) throw notFound("Không tìm thấy hộp thư");
-  const got = createHash("sha3-256").update(Buffer.from(ackSecret.slice(2), "hex")).digest();
-  const want = row.ack_hash && ACK_SECRET_RE.test(row.ack_hash) ? Buffer.from(row.ack_hash.slice(2), "hex") : null;
-  if (!want || want.length !== got.length || !timingSafeEqual(got, want)) {
+  if (!ackMatches(row.ack_hash, ackSecret)) {
     throw forbidden("Bí mật xác nhận không đúng");
   }
   const upd = await queryOne<{ delivered_at: Date; purge_after: Date | null }>(

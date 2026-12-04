@@ -13,7 +13,7 @@ import { authorityStats, getRootAdmin, isActiveAdmin, isActiveIssuer } from "../
 import * as authority from "../services/authority.service.js";
 import * as review from "../services/review.service.js";
 import { zBatchBody } from "./issuer.routes.js";
-import { zAddress, zHash32, zTxHash, zPagination, zStatusReason } from "../utils/validate.js";
+import { zAddress, zHash32, zTxHash, zPagination, zStatusReason, zPage, zMerkleRootQuery } from "../utils/validate.js";
 
 /** Thân yêu cầu chung của mọi thao tác quản trị quyền: lý do + mã giao dịch. */
 const zReasonTx = z.object({
@@ -192,7 +192,12 @@ router.post("/dids/:address/status", async (req, res, next) => {
 /** Mọi VC do một issuer cấp — để xem xét sau khi issuer bị thu hồi. */
 router.get("/issuers/:address/credentials", async (req, res, next) => {
   try {
-    sendOk(res, await withEffective(await review.listIssuedBy(zAddress.parse(param(req.params, "address")))));
+    const address = zAddress.parse(param(req.params, "address"));
+    const { limit, offset, merkleRoot } = zPage
+      .extend({ merkleRoot: zMerkleRootQuery.optional() })
+      .strict()
+      .parse(req.query);
+    sendOk(res, await withEffective(await review.listIssuedBy(address, limit, offset, merkleRoot)));
   } catch (e) {
     next(e);
   }
@@ -324,6 +329,21 @@ router.post("/authority/issuers/:address/status", async (req, res, next) => {
       .parse(req.body);
     const actor = await requireByAddress(req.user!.address);
     sendOk(res, await authority.setIssuerStatus(actor, address, status, reason, txHash));
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** Gia hạn đơn vị cấp tại chỗ (authority::renew_issuer); hợp đồng quyết định ai được gia hạn. */
+router.post("/authority/issuers/:address/renew", async (req, res, next) => {
+  try {
+    const address = zAddress.parse(param(req.params, "address"));
+    const { expiresAt, txHash } = z
+      .object({ expiresAt: z.number().int().min(1, "expiresAt: phải là số nguyên giây Unix >= 1"), txHash: zTxHash })
+      .strict()
+      .parse(req.body);
+    const actor = await requireByAddress(req.user!.address);
+    sendOk(res, await authority.renewIssuer(actor, address, expiresAt, txHash));
   } catch (e) {
     next(e);
   }

@@ -69,6 +69,7 @@ export const ENTRY = {
   suspendIssuer: `${MODULE.authority}::suspend_issuer`,
   reactivateIssuer: `${MODULE.authority}::reactivate_issuer`,
   revokeIssuer: `${MODULE.authority}::revoke_issuer`,
+  renewIssuer: `${MODULE.authority}::renew_issuer`,
 
   proposeRoot: `${MODULE.authority}::propose_root`,
   acceptRoot: `${MODULE.authority}::accept_root`,
@@ -105,6 +106,8 @@ export const VIEW = {
   /** (used, revoked, suspended) của một chỉ số trong danh sách trạng thái của đơn vị cấp. */
   getStatus: `${MODULE.statusList}::get_status`,
   getStatusList: `${MODULE.statusList}::get_status_list`,
+  /** Mọi chỉ số trạng thái của một lô đã neo (vector<u64>); gốc chưa neo ⇒ []. */
+  getRootIndices: `${MODULE.vcAnchor}::get_root_indices`,
 } as const;
 
 // ---------- Mã hoá tham số ----------
@@ -140,7 +143,7 @@ export function reasonProblem(s: string): string | null {
 // ---------- Gọi fullnode ----------
 
 class ChainError extends Error {
-  constructor(message: string, public readonly detail?: unknown) {
+  constructor(message: string, public readonly detail?: unknown, public readonly status?: number) {
     super(message);
     this.name = "ChainError";
   }
@@ -229,7 +232,7 @@ async function node<T>(path: string, init?: RequestInit): Promise<T> {
       typeof body === "object" && body && "message" in body
         ? String((body as { message: unknown }).message)
         : `Fullnode trả lỗi ${res.status}`;
-    throw new ChainError(msg, body);
+    throw new ChainError(msg, body, res.status);
   }
   return body as T;
 }
@@ -550,12 +553,13 @@ export const ABORT_MESSAGES: Record<number, string> = {
   1013: "Loại văn bằng vượt quá phạm vi được uỷ quyền",
   1014: "Không có đề cử root nào đang chờ",
   1015: "Ví này không phải địa chỉ đang được đề cử làm root",
-  1016: "Một địa chỉ không được vừa là admin vừa là đơn vị cấp bằng",
+  1016: "Một địa chỉ không được vừa là admin vừa là đơn vị cấp bằng, và không được cấp quyền cho địa chỉ đang được đề cử làm root",
   1017: "Quyền cấp bằng này không có bit uỷ quyền",
   1018: "Không được tác động lên DID của root hoặc admin khác",
   1019: "Đơn vị uỷ quyền cho bạn không còn hiệu lực — liên hệ admin",
-  1020: "Loại văn bằng không hợp lệ: mỗi văn bằng đúng một loại, phạm vi quyền phải khác rỗng",
+  1020: "Loại văn bằng không hợp lệ: mỗi văn bằng đúng một trong 1, 2, 4, 8, 16; phạm vi quyền phải khác rỗng",
   1021: "Không thể đề cử địa chỉ này làm root",
+  1023: "Địa chỉ root khởi tạo không hợp lệ (không được là 0x0)",
   2001: "Chuỗi DID này đã được đăng ký",
   2002: "Không tìm thấy DID",
   2003: "DID của địa chỉ này đang không hoạt động",

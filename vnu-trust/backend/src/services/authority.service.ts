@@ -43,7 +43,7 @@ export interface AuthorityActionResult {
  * này chủ yếu để chế độ VERIFY_ONCHAIN=false không trở thành cửa sau — lúc đó
  * không có giao dịch nào để xác minh cả.
  */
-async function assertRootAuthority(actor: EntityRow): Promise<void> {
+export async function assertRootAuthority(actor: EntityRow): Promise<void> {
   if (OFFLINE) {
     if (actor.role !== "root") {
       throw forbidden("Chỉ tài khoản root mới thực hiện được thao tác này");
@@ -239,6 +239,56 @@ export async function setIssuerStatus(
   });
 }
 
+/**
+ * Gia hạn đơn vị cấp tại chỗ (authority::renew_issuer, C5). Ai được gia hạn do hợp đồng
+ * quyết định (người cấp vai trò); backend xác minh giao dịch (hàm, người gửi, [issuer,
+ * expires_at]) rồi hỏi lại chuỗi: bản ghi phải active và hạn đúng bằng hạn vừa gia hạn (409).
+ */
+export async function renewIssuer(
+  actor: EntityRow,
+  target: string,
+  expiresAt: number,
+  txHash: string,
+): Promise<AuthorityActionResult> {
+  if (expiresAt * 1000 <= Date.now()) {
+    throw badRequest("Thời điểm hết hạn phải ở tương lai");
+  }
+  return applyAuthorityTx({
+    actor,
+    target,
+    txHash,
+    expectedFunction: ENTRY.renewIssuer,
+    newRole: null,
+    auditAction: "issuer.renew",
+    detail: { expiresAt },
+    args: [{ address: normalizeAddress(target) }, { u64: expiresAt }],
+    beforeSync: async () => {
+      if (OFFLINE) return;
+      const info = await getRoleInfo(target);
+      if (!info || info.status !== "active" || info.expiresAt !== expiresAt) {
+        throw conflict(
+          `Trên chuỗi vai trò của địa chỉ này đang "${info?.status ?? "không có"}", hạn ${info?.expiresAt ?? 0}, không khớp thao tác — giao dịch đã cũ`,
+        );
+      }
+    },
+  });
+}
+
+/** Issuer cha gia hạn sub-issuer do CHÍNH MÌNH cấp (cùng rào với setSubIssuerStatus). */
+export async function renewSubIssuer(
+  actor: EntityRow,
+  target: string,
+  expiresAt: number,
+  txHash: string,
+): Promise<AuthorityActionResult> {
+  if (OFFLINE) throw forbidden("Chế độ không nối chuỗi không xác định được quan hệ uỷ quyền");
+  const parent = await getDelegator(target);
+  if (parent !== normalizeAddress(actor.address)) {
+    throw forbidden("Địa chỉ này không phải sub-issuer do bạn cấp");
+  }
+  return renewIssuer(actor, target, expiresAt, txHash);
+}
+
 // ---------------------------------------------------------------------------
 // Uỷ quyền: issuer có bit VC_DELEGATION cấp và quản lý sub-issuer (M-02, R-04)
 // ---------------------------------------------------------------------------
@@ -345,6 +395,9 @@ export async function moderateDid(
   reason: string,
   txHash: string,
 ) {
+  // 92: thu hồi DID (vĩnh viễn) chỉ root; khoá/mở vẫn cho admin. Rào đứng ngay sau kiểm hình dạng,
+  // trước mọi truy vấn và trước xác minh giao dịch.
+  if (next === "revoked") await assertRootAuthority(actor);
   const addr = normalizeAddress(target);
   const entity = await getByAddress(addr);
   if (OFFLINE) {

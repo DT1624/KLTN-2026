@@ -8,7 +8,11 @@ import { sha3_256Hex } from "../../lib/wallet";
 import { VC_TYPES, maskLabel } from "../../lib/constants";
 import { Section, Alert, Mono, Badge, RoleStatusBadge, Spinner, Empty, Field } from "../../components/ui";
 import TxProgress, { SignSheet } from "../../components/ChainTx";
+import Pager from "../../components/Pager";
 import type { RoleRow } from "./OverviewTab";
+
+/** Số đơn vị cấp bằng mỗi trang (limit gửi lên máy chủ). */
+const PAGE = 50;
 
 /**
  * Phê duyệt và quản lý đơn vị cấp bằng.
@@ -20,9 +24,10 @@ import type { RoleRow } from "./OverviewTab";
  *  - issuer từng bị thu hồi thì phê duyệt lại được, bản ghi cũ giữ làm vết kiểm toán.
  */
 export default function IssuersTab() {
+  const [page, setPage] = useState(0);
   const issuers = useQuery({
-    queryKey: ["admin", "issuers"],
-    queryFn: () => api.get<RoleRow[]>("/admin/issuers"),
+    queryKey: ["admin", "issuers", page],
+    queryFn: () => api.get<RoleRow[]>(`/admin/issuers?limit=${PAGE}&offset=${page * PAGE}`),
   });
 
   return (
@@ -31,11 +36,15 @@ export default function IssuersTab() {
       <Section title="Đơn vị cấp bằng"
         description="Trạng thái đọc trực tiếp từ chuỗi, không phải từ vai trò khai trong ứng dụng.">
         {issuers.isLoading && <Spinner />}
-        {!issuers.isLoading && !issuers.data?.length && (
+        {!issuers.isLoading && !issuers.data?.length && page > 0 && (
+          <Alert tone="info">Không còn đơn vị cấp bằng ở trang này.</Alert>
+        )}
+        {!issuers.isLoading && !issuers.data?.length && page === 0 && (
           <Empty title="Chưa có đơn vị cấp bằng nào"
             hint="Phê duyệt đơn vị đầu tiên bằng biểu mẫu ở trên." />
         )}
         {!!issuers.data?.length && <IssuerTable rows={issuers.data} />}
+        <Pager page={page} hasNext={(issuers.data?.length ?? 0) >= PAGE} onPage={setPage} />
       </Section>
     </div>
   );
@@ -171,9 +180,35 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
   const [target, setTarget] = useState<RoleRow | null>(null);
   const [reason, setReason] = useState("");
   const [lastStatus, setLastStatus] = useState<IssuerStatus>("suspended");
+  const [renewing, setRenewing] = useState<RoleRow | null>(null);
+  const [newExpiry, setNewExpiry] = useState("");
+  const [lastWasRenew, setLastWasRenew] = useState(false);
+  const title = () => (lastWasRenew ? "Đã gia hạn đơn vị cấp bằng" : okTitle(lastStatus));
+  const newExpiryUnix = newExpiry ? Math.floor(new Date(newExpiry).getTime() / 1000) : 0;
+
+  // Gia hạn tại chỗ (authority::renew_issuer): giữ nguyên mặt nạ và trạng thái, chỉ đổi hạn.
+  const renew = () => {
+    if (!renewing) return;
+    const addr = renewing.address;
+    setLastWasRenew(true);
+    void tx.run({
+      fn: ENTRY.renewIssuer,
+      args: [addr, u64Arg(newExpiryUnix)],
+      index: async (out) => {
+        const r = await api.post(
+          `/admin/authority/issuers/${encodeURIComponent(addr)}/renew`,
+          { expiresAt: newExpiryUnix, txHash: out.hash },
+        );
+        setRenewing(null); setNewExpiry("");
+        qc.invalidateQueries({ queryKey: ["admin"] });
+        return r;
+      },
+    });
+  };
 
   const change = (status: IssuerStatus) => {
     if (!target) return;
+    setLastWasRenew(false);
     setLastStatus(status);
     const fn =
       status === "suspended" ? ENTRY.suspendIssuer
@@ -212,8 +247,13 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
                 <td className="text-right">
                   <button type="button" className="btn-secondary"
                     aria-label={`Đổi trạng thái của ${r.label}`}
-                    onClick={() => { setTarget(r); setReason(""); tx.reset(); }}>
+                    onClick={() => { setTarget(r); setReason(""); setRenewing(null); tx.reset(); }}>
                     Đổi trạng thái
+                  </button>{" "}
+                  <button type="button" className="btn-secondary"
+                    aria-label={`Gia hạn của ${r.label}`}
+                    onClick={() => { setRenewing(r); setNewExpiry(""); setTarget(null); tx.reset(); }}>
+                    Gia hạn
                   </button>
                 </td>
               </tr>
@@ -222,7 +262,29 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
         </table>
       </div>
 
-      {target ? (
+      {renewing ? (
+        <div className="mt-5">
+          <SignSheet tx={tx}>
+            <div className="space-y-4">
+              <div>
+                <p>Gia hạn của <strong>{renewing.label}</strong></p>
+                <Mono value={renewing.address} />
+              </div>
+              <Field label="Hạn mới (giờ địa phương)" value={newExpiry} onChange={setNewExpiry}
+                type="datetime-local"
+                hint="Phải sau hạn hiện tại; mặt nạ loại văn bằng và trạng thái giữ nguyên." />
+              <div className="flex flex-wrap gap-3">
+                <button className="btn-primary" type="button"
+                  disabled={newExpiryUnix <= 0 || tx.busy}
+                  onClick={renew}>Ký và gia hạn</button>
+                <button className="btn-quiet" type="button"
+                  onClick={() => { setRenewing(null); setNewExpiry(""); }}>Đóng</button>
+              </div>
+            </div>
+            <div className="mt-4"><TxProgress tx={tx} okTitle={title()} /></div>
+          </SignSheet>
+        </div>
+      ) : target ? (
         <div className="mt-5">
           <SignSheet tx={tx}>
             <div className="space-y-4">
@@ -250,11 +312,11 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
                 này. Bản ghi cũ ở lại trên chuỗi làm vết kiểm toán.
               </p>
             </div>
-            <div className="mt-4"><TxProgress tx={tx} okTitle={okTitle(lastStatus)} /></div>
+            <div className="mt-4"><TxProgress tx={tx} okTitle={title()} /></div>
           </SignSheet>
         </div>
       ) : (
-        <div className="mt-4"><TxProgress tx={tx} okTitle={okTitle(lastStatus)} /></div>
+        <div className="mt-4"><TxProgress tx={tx} okTitle={title()} /></div>
       )}
     </>
   );

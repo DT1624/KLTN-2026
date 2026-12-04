@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dot bien cho vault.ts / verify.ts. Chay TUAN TU. Moi dot bien: sua tam tren tep that,
+"""Dot bien cho vault.ts / verify.ts / chain.ts / inbox.ts / vcCrypto.ts. Chay TUAN TU. Moi dot bien: sua tam tren tep that,
 chay test, khooi phuc tu ban sao trong bo nho, doi chieu sha256. Dung: python3 frontend/scripts/frontend-mutation.py [ten...]"""
 import hashlib, os, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -16,10 +16,10 @@ M = [
  ("f_verify_no_revoked_bit", "verify.ts", "verify-check", [('add("validity", "Văn bằng chưa bị thu hồi", !st.revoked,', 'add("validity", "Văn bằng chưa bị thu hồi", true,')]),
  # GD4 (hop thu mu). g: muc holder dung dia chi lam kid; h: bo so tag cuc bo; i1/i2: ack khong sau put thanh cong; j: keep co dinh true.
  ("g_seal_holder_kid_is_address", "vcCrypto.ts", "inbox-check", [("      kid = k.tag;", "      kid = normAddr(r.address);")]),
- ("h_inbox_no_local_tag_match", "inbox.ts", "inbox-check", [("if (!tag || inboxTagFromEpk(it.epk, key) !== tag) return true;", "if (!tag) return true;")]),
+ ("h_inbox_no_local_tag_match", "inbox.ts", "inbox-check", [("if (!tag || inboxTagFromEpk(it.epk, key) !== tag) return; // không phải của ví này: không gọi mạng", "if (!tag) return;")]),
  ("i1_inbox_ack_ignores_put_failure", "inbox.ts", "inbox-check", [('await vault.put("holder", meta.vcId, envelope, vm);', 'await vault.put("holder", meta.vcId, envelope, vm).catch(() => {});')]),
- ("i2_inbox_ack_before_put", "inbox.ts", "inbox-check", [('    try {\n      if (!(await vault.get("holder", meta.vcId))) {', '    await fetchJson("POST", `/inbox/${tag}/ack`, { ackSecret, keep: opts.keep }).catch(() => {});\n    try {\n      if (!(await vault.get("holder", meta.vcId))) {')]),
- ("j_inbox_keep_always_true", "inbox.ts", "inbox-check", [("{ ackSecret, keep: opts.keep }", "{ ackSecret, keep: true }")]),
+ ("i2_inbox_ack_before_put", "inbox.ts", "inbox-check", [('            await vault.put("holder", meta.vcId, envelope, vm);', '            await fetchJson("POST", "/inbox/ack-batch", { items: [{ tag: c.tag, ackSecret: c.ackSecret, keep: opts.keep }] }).catch(() => {});\n            await vault.put("holder", meta.vcId, envelope, vm);')]),
+ ("j_inbox_keep_always_true", "inbox.ts", "inbox-check", [("{ tag: c.tag, ackSecret: c.ackSecret, keep: opts.keep }", "{ tag: c.tag, ackSecret: c.ackSecret, keep: true }")]),
  # TASK 76 (xac minh doc ca dai bit). k1: quay ve get_status tung chi so (lo chi so cho fullnode); k2: dai sai do dai van duoc nhan;
  # k3: bo dem (moi van bang goi lai dai bit).
  ("k1_verify_back_to_get_status", "verify.ts", "verify-bitstring-check", [("(V.getStatusList ?? V.getStatus!.replace(/::get_status$/, \"::get_status_list\"))", "V.getStatus!")]),
@@ -28,6 +28,27 @@ M = [
  # TASK 76 (gioi han thoi gian fullnode). l1: bo race (chi dua vao abort); l2: bo timer.
  ("l1_chain_no_race_only_abort", "chain.ts", "chain-timeout-check", [("      timedOut = true;\n      finish();\n      ctl.abort();\n      reject(new ChainTimeout(`${who} không phản hồi sau ${Number((ms / 1000).toFixed(1))} giây`));", "      timedOut = true;\n      ctl.abort();")]),
  ("l2_chain_no_timer", "chain.ts", "chain-timeout-check", [("    }, ms);\n    if (outer) {", "    }, 1e9);\n    if (outer) {")]),
+ # TASK 90.9 (hop thu theo lo, verify). m1: bo kiem ackSecretOf(envelope)===ackSecret sau khi mo; m2: BATCH 50 -> 1; m3: bo so evidence.vcType voi root.vcType;
+ # m4: phep DID don vi cap thanh bat buoc (bo advisory); m5: bo FAST_FAIL_MS (o day chi duoc ghi neu audit85/verify-check bat).
+ ("m1_inbox_no_ackSecret_recheck", "inbox.ts", "inbox-check", [("if (ackSecretOf(envelope, key) !== c.ackSecret) {", "if (false) {")]),
+ ("m2_inbox_batch_1", "inbox.ts", "inbox-check", [("const BATCH = 50;", "const BATCH = 1;")]),
+ ("m3_verify_no_evidence_vctype_eq", "verify.ts", "verify-audit85-check", [("const evOk = Number(e.vcType) === Number(root.vcType);", "const evOk = true;")]),
+ ("m4_verify_issuer_did_not_advisory", "verify.ts", "verify-audit85-check", [('"DID đơn vị cấp còn hoạt động", t.passed, t.detail, { advisory: true, vcId });', '"DID đơn vị cấp còn hoạt động", t.passed, t.detail, { vcId });')]),
+ ("m5_verify_no_fast_fail", "verify.ts", "verify-audit85-check", [("const FAST_FAIL_MS = 2000;", "const FAST_FAIL_MS = 1e9;")]),
+ # 92.8 (spec F3): phep "Chi so thuoc dung lo da neo" (nhom validity, KHONG advisory, doc get_root_indices MOT lan moi goc, KHONG gui chi so cho nut).
+ # n1: go phep (luon dat); n2: thanh advisory (khong anh huong overallValid); n3: gui chi so van bang cho nut (goi get_status_list voi
+ # purpose = chi so: moi doi so /view bi quet trong W1); n4: khong dem theo goc (moi van bang goi lai).
+ ("n1_verify_indices_always_in_root", "verify.ts", "verify-batch-index-check", [("const inRoot = rootIdx.includes(sIdx);", "const inRoot = true;")]),
+ ("n2_verify_indices_advisory", "verify.ts", "verify-batch-index-check", [('(văn bằng có thể bị neo lại vào gốc khác).", ex);', '(văn bằng có thể bị neo lại vào gốc khác).", { ...ex, advisory: true });'), ('"Không đọc được chuỗi để kiểm chỉ số thuộc lô đã neo.", ex);', '"Không đọc được chuỗi để kiểm chỉ số thuộc lô đã neo.", { ...ex, advisory: true });')]),
+ ("n3_verify_sends_index_to_node", "verify.ts", "verify-batch-index-check", [("const rootIdx = await getIndices(e.merkleRoot);", "const rootIdx = await getIndices(e.merkleRoot);\n    await views.getStatusList(issuerAddr, sIdx as 0).catch(() => null);")]),
+ ("n4_verify_no_indices_cache", "verify.ts", "verify-batch-index-check", [("let v = indicesCache.get(r);", "let v: Promise<number[] | null> | undefined;")]),
+ ("n5_verify_indices_null_is_ok", "verify.ts", "verify-batch-index-check", [('add("validity", "Chỉ số thuộc đúng lô đã neo", null, "Không đọc được chuỗi để kiểm chỉ số thuộc lô đã neo.", ex);', 'add("validity", "Chỉ số thuộc đúng lô đã neo", true, "Không đọc được chuỗi để kiểm chỉ số thuộc lô đã neo.", ex);')]),
+ # 96.4 (cau dao chainDown trong chainViews). o1: bo thoat sau sleep; o2: khong bat cau dao khi het luot thu (chi khi nut treo);
+ # o3: bat cau dao ngay o loi dau tien (ca doi chung 429 phai do); o4: khong tat cau dao khi co loi goi thanh cong.
+ ("o1_chaindown_no_exit_after_sleep", "verify.ts", "verify-chaindown-check", [("        if (chainDown) return null; // lời gọi khác đã kết luận chuỗi bị chặn: không gọi thêm\n", "")]),
+ ("o2_chaindown_not_on_exhausted_retries", "verify.ts", "verify-chaindown-check", [("if (slow || (retry && attempt >= RETRY_WAIT_MS.length)) chainDown = true;", "if (slow) chainDown = true;")]),
+ ("o3_chaindown_on_first_error", "verify.ts", "verify-chaindown-check", [("if (slow || (retry && attempt >= RETRY_WAIT_MS.length)) chainDown = true;", "chainDown = true;")]),
+ ("o4_chaindown_never_reset", "verify.ts", "verify-chaindown-check", [("          chainDown = false; // nút đã trả lời: các lời gọi sau thử lại bình thường\n", "")]),
 ]
 sha = lambda b: hashlib.sha256(b).hexdigest()
 want = sys.argv[1:]

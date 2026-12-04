@@ -81,6 +81,23 @@ export const zStatusReason = z
   .min(2)
   .refine((s) => Buffer.byteLength(s, "utf8") <= 64, "Lý do dài tối đa 64 byte (UTF-8)");
 
+const zDecimal = (name: string) => z.string().regex(/^[0-9]+$/, `${name} phải là số nguyên thập phân`).transform(Number);
+
+/**
+ * Phân trang của các tuyến danh sách (vòng 89, S2): `limit` 1..100 (mặc định 50), `offset`
+ * 0..2147483647 (mặc định 0); chỉ nhận chữ số thập phân (rỗng, âm, thập phân, `1e2` ⇒ 400);
+ * khoá truy vấn lạ ⇒ 400. Tuyến cần thêm bộ lọc thì `.extend({...}).strict()`.
+ */
+export const zPage = z
+  .object({
+    limit: zDecimal("limit").pipe(z.number().int().min(1).max(100)).default("50"),
+    offset: zDecimal("offset").pipe(z.number().int().min(0).max(2147483647)).default("0"),
+  })
+  .strict();
+
+/** Gốc Merkle trong query: 0x + 64 hex chữ thường (đúng dạng đã lưu). */
+export const zMerkleRootQuery = z.string().regex(/^0x[0-9a-f]{64}$/, "merkleRoot phải là 0x + 64 ký tự hex thường");
+
 export const zPagination = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),

@@ -126,12 +126,23 @@ func (s *Store) listVCsOrdered(ctx context.Context, where, order string, args ..
 	return out, rows.Err()
 }
 
-// VCsByIssuer — status rỗng là mọi trạng thái.
-func (s *Store) VCsByIssuer(ctx context.Context, did, status string) ([]db.Credential, error) {
+// listVCsPage: như listVCsOrdered nhưng có LIMIT/OFFSET, thứ tự ổn định (thời gian giảm dần, rồi vc_id).
+// args được chép sang lát mới (không append vào lát của người gọi).
+func (s *Store) listVCsPage(ctx context.Context, where string, limit, offset int, args ...any) ([]db.Credential, error) {
+	n := len(args)
+	all := make([]any, 0, n+2)
+	all = append(all, args...)
+	all = append(all, limit, offset)
+	order := "issued_at DESC, vc_id LIMIT $" + strconv.Itoa(n+1) + " OFFSET $" + strconv.Itoa(n+2)
+	return s.listVCsOrdered(ctx, where, order, all...)
+}
+
+// VCsByIssuer — status rỗng là mọi trạng thái. Phân trang limit/offset.
+func (s *Store) VCsByIssuer(ctx context.Context, did, status string, limit, offset int) ([]db.Credential, error) {
 	if status != "" {
-		return s.listVCs(ctx, "issuer_did = $1 AND status = $2", did, status)
+		return s.listVCsPage(ctx, "issuer_did = $1 AND status = $2", limit, offset, did, status)
 	}
-	return s.listVCs(ctx, "issuer_did = $1", did)
+	return s.listVCsPage(ctx, "issuer_did = $1", limit, offset, did)
 }
 
 // SaveVCItem là một văn bằng trong lô cấp (gói v2): chuỗi chỉ biết gốc Merkle và chỉ số;
@@ -308,7 +319,7 @@ func (s *Store) StatusIndexesOf(ctx context.Context, issuer string) ([]int, erro
 
 // EnvelopeFor là phong bì mã hoá của văn bằng, chỉ cho issuer CỦA văn bằng đó (so DID).
 // Không phải chủ (hoặc phong bì đã bị dọn) thì 404 như văn bằng không tồn tại. GĐ4: holder
-// không còn đọc qua tuyến có đăng nhập — dùng hộp thư (InboxByTag).
+// không còn đọc qua tuyến có đăng nhập — dùng hộp thư (InboxOpenRow).
 func (s *Store) EnvelopeFor(ctx context.Context, vcID, did string) (json.RawMessage, error) {
 	var env []byte
 	err := s.DB.Pool.QueryRow(ctx,

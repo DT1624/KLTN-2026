@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type ResolvedDid } from "../../lib/api";
 import { maskLabel } from "../../lib/constants";
-import { useChainTx } from "../../hooks/useChain";
+import { useAuthorityRoot, useChainTx } from "../../hooks/useChain";
 import { ENTRY, bytesArg } from "../../lib/chain";
 import {
   Card, Section, Alert, Mono, Badge, Field, Row,
@@ -128,6 +128,8 @@ function CheckAddressCard() {
 function ModerateDidCard() {
   const qc = useQueryClient();
   const tx = useChainTx();
+  // Thu hồi DID là vĩnh viễn nên chỉ root làm được (đặc tả F1); admin chỉ khoá / mở khoá.
+  const callerIsRoot = useAuthorityRoot().data?.callerIsRoot ?? false;
   const [address, setAddress] = useState("");
   const [reason, setReason] = useState("");
   const [did, setDid] = useState<ResolvedDid | null>(null);
@@ -188,11 +190,13 @@ function ModerateDidCard() {
                 onClick={() => act("suspended")}>Ký và khoá DID</button>
               <button className="btn-primary" type="button" disabled={!ready || did.status !== "suspended"}
                 onClick={() => act("active")}>Ký và mở khoá DID</button>
-              <button className="btn-danger" type="button" disabled={!ready || did.status === "revoked"}
-                onClick={() => act("revoked")}>Ký và thu hồi DID</button>
+              {callerIsRoot && (
+                <button className="btn-danger" type="button" disabled={!ready || did.status === "revoked"}
+                  onClick={() => act("revoked")}>Ký và thu hồi DID</button>
+              )}
             </div>
             <p className="text-sm text-muted max-w-prose">
-              Thu hồi là vĩnh viễn và thu hồi luôn quyền quản trị viên hoặc đơn vị cấp bằng của địa chỉ
+              Thu hồi (chỉ quản trị gốc làm được) là vĩnh viễn và thu hồi luôn quyền quản trị viên hoặc đơn vị cấp bằng của địa chỉ
               này, đưa địa chỉ về vai trò người học. Văn bằng đã cấp không tự mất hiệu lực; nếu có gian
               lận, thu hồi riêng ở tab Văn bằng. DID do chính chủ tự khoá thì quản trị viên không mở
               thay được; quản trị viên khoá đè lên thì chủ không tự mở được nữa.

@@ -82,9 +82,12 @@ const vc = batch.docs[0];
 check("Issuer cấp lô 1 VC (gốc Merkle + chữ ký + phong bì)", issue.status === 201 && issue.data?.data?.count === 1 && issue.data?.data?.vcIds?.[0] === vcId && issue.data?.data?.root === batch.root,
   `HTTP ${issue.status} ${issue.status !== 201 ? JSON.stringify(issue.data).slice(0,160) : ""}`);
 // Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D3): /holder/credentials/:id/envelope đã bỏ; holder lấy phong bì ở hộp thư công khai theo thẻ.
-const envRes = await call("GET", `/inbox/${batch.seals[0].inboxTag}`);
-check("P3: phong bì ở hộp thư (theo thẻ) là bản mã — không lộ mã SV, tên văn bằng",
-  envRes.status === 200 && envRes.data?.data?.envelope?.aad === `vnu-vc:${sha3(vcId)}` && !/21020123|Công nghệ/.test(JSON.stringify(envRes.data)), `HTTP ${envRes.status}`);
+// Đặc tả đổi 03/12/2026 (A1, .run/agent/89-spec.md S1): GET /inbox/{tag} bỏ; mở bằng POST /inbox/open-batch kèm ackSecret.
+// envRes giữ hình dạng cũ {status, data:{data:{envelope, meta}}} để các phép kiểm bên dưới không đổi.
+const openRes = await call("POST", "/inbox/open-batch", { items: [{ tag: batch.seals[0].inboxTag, ackSecret: batch.seals[0].ackSecret }] });
+const envRes = { status: openRes.status, data: { data: openRes.data?.data?.items?.[0] } };
+check("P3: phong bì ở hộp thư (mở theo thẻ + ackSecret) là bản mã — không lộ mã SV, tên văn bằng",
+  envRes.status === 200 && envRes.data?.data?.status === "ok" && envRes.data?.data?.envelope?.aad === `vnu-vc:${sha3(vcId)}` && !/21020123|Công nghệ/.test(JSON.stringify(envRes.data)), `HTTP ${envRes.status}`);
 check("GĐ4: phong bì không chứa địa chỉ/DID người nhận",
   !JSON.stringify(envRes.data).includes(holder.address) && !JSON.stringify(envRes.data).includes(holder.did));
 check("P3: máy chủ không lưu và không trả nội dung văn bằng dạng rõ",
@@ -105,13 +108,13 @@ const stats1 = await call("GET", "/issuer/stats", null, issuer.token);
 check("Thống kê issuer đúng", stats1.data?.data?.active === 1, JSON.stringify(stats1.data?.data));
 
 // Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D3): GET /holder/credentials đã bỏ (két nằm trên thiết bị holder);
-// phần "meta" (chỉ số trạng thái + gốc Merkle + bằng chứng) lấy từ GET /inbox/{tag}.
+// phần "meta" (chỉ số trạng thái + gốc Merkle + bằng chứng) lấy từ POST /inbox/open-batch.
 const wallet = await call("GET", "/holder/credentials", null, holder.token);
 check("GĐ4: GET /holder/credentials đã bỏ → 404 'Không có tuyến'", wallet.status === 404 && /Không có tuyến/.test(JSON.stringify(wallet.data)), `HTTP ${wallet.status}`);
 const meta = envRes.data?.data?.meta;
 check("Hộp thư trả meta: chỉ số trạng thái + gốc Merkle + bằng chứng, không còn ipfs_cid/on_chain_vc_id",
   meta?.vcId === vcId && meta.statusIndex === batch.indices[0] && meta.merkleRoot === batch.root && Array.isArray(meta.merkleProof)
-  && !("ipfsCid" in meta) && !("onChainVcId" in meta), JSON.stringify(meta).slice(0, 120));
+  && !("ipfsCid" in meta) && !("onChainVcId" in meta), JSON.stringify(meta ?? null).slice(0, 120));
 
 console.log("\n=== 4. Holder tạo bản trình bày và chia sẻ ===");
 const vp = { "@context": ["https://www.w3.org/2018/credentials/v1"], type: ["VerifiablePresentation"],

@@ -8,14 +8,15 @@
  *
  * Tệp này KHÔNG đọc import.meta.env ở cấp module và không import ./api tĩnh, để chạy được dưới Node.
  */
-import { ackSecretOf, inboxTagOf, inboxTagFromEpk, type VcEnvelope } from "./vcCrypto";
+import { ackSecretOf, ackSecretFromEpk, inboxTagOf, inboxTagFromEpk, type VcEnvelope } from "./vcCrypto";
 import type { Vault, VaultMeta, VaultWallet } from "./vault";
 import type { InboxScanItem, InboxScanResponse, InboxMetaResponse } from "./api";
 
 const PAGE = 200;
-const PARALLEL = 8;
+const BATCH = 50; // trần số phần tử mỗi lời gọi open-batch / ack-batch
 
 export interface InboxFetched { envelope: VcEnvelope; meta: InboxMetaResponse }
+interface BatchOpenItem { tag: string; status: "ok" | "not_found" | "forbidden"; envelope?: VcEnvelope; meta?: InboxMetaResponse }
 
 /** Gọi API hộp thư. Mặc định dùng lớp api của giao diện (nạp lười để không kéo import.meta.env vào module). */
 export type FetchJson = <T>(method: "GET" | "POST", path: string, body?: unknown) => Promise<T>;
@@ -25,10 +26,6 @@ const defaultFetchJson: FetchJson = async <T>(method: "GET" | "POST", path: stri
   return method === "GET" ? api.get<T>(path) : api.post<T>(path, body);
 };
 
-const statusOf = (e: unknown): number | null => {
-  const s = (e as { status?: unknown } | null)?.status;
-  return typeof s === "number" ? s : null;
-};
 const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // ---------- Trạng thái trên thiết bị ----------
@@ -81,46 +78,90 @@ export async function syncInbox(
   let after = cursor;
   let blocked = false;
 
-  const handle = async (it: InboxScanItem): Promise<boolean> => {
-    const tag = it.tag;
-    if (!tag || inboxTagFromEpk(it.epk, key) !== tag) return true; // không phải của ví này: không gọi mạng
-    let got: InboxFetched;
-    try {
-      got = await fetchJson<InboxFetched>("GET", `/inbox/${tag}`);
-    } catch (e) {
-      if (statusOf(e) === 404) return true; // không phải của ví này (hoặc đã bị dọn)
-      failed.push({ reason: `Không tải được phong bì: ${msgOf(e)}` });
-      return false;
-    }
-    const { envelope, meta } = got;
-    const ackSecret = ackSecretOf(envelope, key);
-    if (!ackSecret) {
-      failed.push({ vcId: meta?.vcId, reason: "Phong bì không mở được bằng ví này" });
-      return false;
-    }
-    try {
-      if (!(await vault.get("holder", meta.vcId))) {
-        const vm: VaultMeta = {
-          issuerAddress: meta.issuerAddress, issuerDid: meta.issuerDid,
-          holderDid: wallet.did, holderAddress: wallet.address,
-          vcType: meta.vcType, issuedAt: meta.issuedAt, expiresAt: meta.expiresAt,
-          statusIndex: meta.statusIndex, merkleRoot: meta.merkleRoot, merkleProof: meta.merkleProof ?? [],
-          contentHash: meta.contentHash, proofValue: meta.proofValue, anchorTxHash: meta.anchorTxHash,
-        };
-        await vault.put("holder", meta.vcId, envelope, vm);
-        received++;
+  /** Xử lý một trang scan theo lô; trả về, theo từng mục, đã xong (true) hay còn lỗi (false). */
+  const handlePage = async (items: InboxScanItem[]): Promise<boolean[]> => {
+    const ok: boolean[] = items.map(() => true);
+    const cand: { i: number; tag: string; ackSecret: string }[] = [];
+    items.forEach((it, i) => {
+      const tag = it.tag;
+      if (!tag || inboxTagFromEpk(it.epk, key) !== tag) return; // không phải của ví này: không gọi mạng
+      const ackSecret = ackSecretFromEpk(it.epk, key);
+      if (!ackSecret) { failed.push({ reason: "Không tính được bí mật xác nhận cho mục hộp thư" }); ok[i] = false; return; }
+      cand.push({ i, tag, ackSecret });
+    });
+
+    const toAck: { i: number; tag: string; ackSecret: string; vcId: string }[] = [];
+    for (let s = 0; s < cand.length; s += BATCH) {
+      const chunk = cand.slice(s, s + BATCH);
+      let res: BatchOpenItem[];
+      try {
+        const r = await fetchJson<{ items: BatchOpenItem[] }>("POST", "/inbox/open-batch", {
+          items: chunk.map((c) => ({ tag: c.tag, ackSecret: c.ackSecret })),
+        });
+        res = r.items ?? [];
+      } catch (e) {
+        failed.push({ reason: `Không tải được phong bì: ${msgOf(e)}` });
+        for (const c of chunk) ok[c.i] = false;
+        continue;
       }
-    } catch (e) {
-      failed.push({ vcId: meta.vcId, reason: msgOf(e) });
-      return false;
+      const byTag = new Map(res.map((x) => [x.tag, x] as const));
+      for (const c of chunk) {
+        const got = byTag.get(c.tag);
+        if (!got) { failed.push({ reason: "Máy chủ không trả kết quả cho một mục hộp thư" }); ok[c.i] = false; continue; }
+        if (got.status === "not_found") continue; // đã bị dọn
+        if (got.status !== "ok" || !got.envelope || !got.meta) {
+          failed.push({ reason: "Máy chủ từ chối mở một phong bì (bí mật xác nhận không khớp)" });
+          ok[c.i] = false;
+          continue;
+        }
+        const { envelope, meta } = got;
+        if (ackSecretOf(envelope, key) !== c.ackSecret) {
+          failed.push({ vcId: meta.vcId, reason: "Phong bì không mở được bằng ví này" });
+          ok[c.i] = false;
+          continue;
+        }
+        try {
+          if (!(await vault.get("holder", meta.vcId))) {
+            const vm: VaultMeta = {
+              issuerAddress: meta.issuerAddress, issuerDid: meta.issuerDid,
+              holderDid: wallet.did, holderAddress: wallet.address,
+              vcType: meta.vcType, issuedAt: meta.issuedAt, expiresAt: meta.expiresAt,
+              statusIndex: meta.statusIndex, merkleRoot: meta.merkleRoot, merkleProof: meta.merkleProof ?? [],
+              contentHash: meta.contentHash, proofValue: meta.proofValue, anchorTxHash: meta.anchorTxHash,
+            };
+            await vault.put("holder", meta.vcId, envelope, vm);
+            received++;
+          }
+        } catch (e) {
+          failed.push({ vcId: meta.vcId, reason: msgOf(e) });
+          ok[c.i] = false;
+          continue;
+        }
+        toAck.push({ ...c, vcId: meta.vcId });
+      }
     }
-    try {
-      await fetchJson("POST", `/inbox/${tag}/ack`, { ackSecret, keep: opts.keep });
-    } catch (e) {
-      failed.push({ vcId: meta.vcId, reason: `Đã cất vào két nhưng chưa xác nhận được với máy chủ: ${msgOf(e)}` });
-      return false;
+
+    for (let s = 0; s < toAck.length; s += BATCH) {
+      const chunk = toAck.slice(s, s + BATCH);
+      try {
+        const r = await fetchJson<{ items: { tag: string; status: string }[] }>("POST", "/inbox/ack-batch", {
+          items: chunk.map((c) => ({ tag: c.tag, ackSecret: c.ackSecret, keep: opts.keep })),
+        });
+        const byTag = new Map((r.items ?? []).map((x) => [x.tag, x.status] as const));
+        for (const c of chunk) {
+          const st = byTag.get(c.tag);
+          if (st === "ok" || st === "not_found") continue;
+          failed.push({ vcId: c.vcId, reason: "Đã cất vào két nhưng chưa xác nhận được với máy chủ" });
+          ok[c.i] = false;
+        }
+      } catch (e) {
+        for (const c of chunk) {
+          failed.push({ vcId: c.vcId, reason: `Đã cất vào két nhưng chưa xác nhận được với máy chủ: ${msgOf(e)}` });
+          ok[c.i] = false;
+        }
+      }
     }
-    return true;
+    return ok;
   };
 
   for (;;) {
@@ -128,10 +169,7 @@ export async function syncInbox(
     const items = [...(page.items ?? [])].sort((a, b) => a.seq - b.seq);
     if (items.length === 0) break;
 
-    const ok: boolean[] = [];
-    for (let i = 0; i < items.length; i += PARALLEL) {
-      ok.push(...(await Promise.all(items.slice(i, i + PARALLEL).map(handle))));
-    }
+    const ok = await handlePage(items);
     for (let i = 0; i < items.length; i++) {
       if (!ok[i]) blocked = true;
       if (!blocked) cursor = items[i]!.seq;
@@ -156,6 +194,7 @@ export async function reackAll(
 ): Promise<ReackResult> {
   const key = keyOf(wallet);
   const out: ReackResult = { acked: 0, gone: 0, failed: [] };
+  const todo: { vcId: string; tag: string; ackSecret: string }[] = [];
   for (const rec of await vault.list("holder")) {
     const tag = inboxTagOf(rec.envelope, key);
     const ackSecret = ackSecretOf(rec.envelope, key);
@@ -163,12 +202,23 @@ export async function reackAll(
       out.failed.push({ vcId: rec.vcId, reason: "Phong bì trong két không có mục holder của ví này" });
       continue;
     }
+    todo.push({ vcId: rec.vcId, tag, ackSecret });
+  }
+  for (let s = 0; s < todo.length; s += BATCH) {
+    const chunk = todo.slice(s, s + BATCH);
     try {
-      await fetchJson("POST", `/inbox/${tag}/ack`, { ackSecret, keep });
-      out.acked++;
+      const r = await fetchJson<{ items: { tag: string; status: string }[] }>("POST", "/inbox/ack-batch", {
+        items: chunk.map((c) => ({ tag: c.tag, ackSecret: c.ackSecret, keep })),
+      });
+      const byTag = new Map((r.items ?? []).map((x) => [x.tag, x.status] as const));
+      for (const c of chunk) {
+        const st = byTag.get(c.tag);
+        if (st === "ok") out.acked++;
+        else if (st === "not_found") out.gone++;
+        else out.failed.push({ vcId: c.vcId, reason: st ? "Máy chủ từ chối xác nhận (bí mật không khớp)" : "Máy chủ không trả kết quả cho mục này" });
+      }
     } catch (e) {
-      if (statusOf(e) === 404) out.gone++;
-      else out.failed.push({ vcId: rec.vcId, reason: msgOf(e) });
+      for (const c of chunk) out.failed.push({ vcId: c.vcId, reason: msgOf(e) });
     }
   }
   return out;

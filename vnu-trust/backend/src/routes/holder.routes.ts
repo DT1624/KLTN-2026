@@ -6,7 +6,7 @@ import {
 import { requireByAddress } from "../services/entity.service.js";
 import { requireAuth } from "../middleware/auth.js";
 import { sendOk, param } from "../utils/http.js";
-import { zDid, zHash32 } from "../utils/validate.js";
+import { zDid, zHash32, zPage } from "../utils/validate.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -48,7 +48,8 @@ router.post("/presentations", async (req, res, next) => {
 
 router.get("/shares", async (req, res, next) => {
   try {
-    sendOk(res, await listShareTokens(req.user!.did));
+    const { limit, offset } = zPage.parse(req.query);
+    sendOk(res, await listShareTokens(req.user!.did, limit, offset));
   } catch (e) {
     next(e);
   }

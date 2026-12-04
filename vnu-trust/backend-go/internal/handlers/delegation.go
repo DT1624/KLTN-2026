@@ -208,6 +208,42 @@ func (a *API) SubIssuerStatus(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// SubIssuerRenew — issuer cha gia hạn sub-issuer do chính mình cấp (cùng kiểm cha như SubIssuerStatus).
+func (a *API) SubIssuerRenew(w http.ResponseWriter, r *http.Request) error {
+	address, err := httpx.Address(r.PathValue("address"), "address")
+	if err != nil {
+		return err
+	}
+	expiresAt, txHash, err := parseRenewBody(r)
+	if err != nil {
+		return err
+	}
+	actor, err := a.actor(r)
+	if err != nil {
+		return err
+	}
+	if a.Chain.Offline() {
+		return httpx.Forbidden("Chế độ không nối chuỗi không xác định được quan hệ uỷ quyền")
+	}
+	me, err := chain.NormalizeAddress(actor.Address)
+	if err != nil {
+		return err
+	}
+	parent, err := a.Chain.GetDelegator(r.Context(), address)
+	if err != nil {
+		return err
+	}
+	if parent != me {
+		return httpx.Forbidden("Địa chỉ này không phải sub-issuer do bạn cấp")
+	}
+	res, err := a.renewIssuer(r, actor, address, expiresAt, txHash)
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, http.StatusOK, res)
+	return nil
+}
+
 // AdminDIDStatus — admin khoá / mở / thu hồi DID của một địa chỉ. Thu hồi DID
 // trên chuỗi thu hồi luôn vai trò admin/issuer (M-01), nên chỉ mục hạ về holder.
 func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
@@ -243,6 +279,12 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx := r.Context()
+	// D1: chuyển DID sang revoked chỉ root; 403 sau kiểm hình dạng, trước xác minh giao dịch.
+	if body.Status == "revoked" {
+		if err := a.assertRootAuthority(ctx, actor); err != nil {
+			return err
+		}
+	}
 	entity, _ := a.Store.EntityByAddress(ctx, address)
 	if a.Chain.Offline() && entity != nil {
 		if entity.Role == "root" {

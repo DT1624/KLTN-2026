@@ -7,6 +7,11 @@
 // - Ham chua ho tro => success:false, vm_status "MOCK_UNSUPPORTED: <ham>" (khong gia vo thanh cong).
 // - Tuyen dieu khien: POST /v1/__ctl {failViews, hangViews, badEncode, ...}; GET /v1/__txs (nhat ky + unsupported).
 //   (v2, 70.8: them vc_anchor, status_list, uy quyen 2 cap, can_delegate, view xac minh, cac co loi chuoi.)
+// 92.2 (dac ta 03/12/2026, goi publish): fullnode theo hop dong MOI - roots luu `indices`; admin_revoke_root va
+//   admin_revoke_did CHI root (1001, kiem root TRUOC); thu hoi goc lat bit moi chi so cua lo va phat RootRevokedEvent
+//   roi StatusChangedEvent (dung thu tu vc_anchor.move); view get_root_indices; vc_type chi 1,2,4,8,16 (1020);
+//   approve_issuer/grant_admin chan pending_root (1016); renew_issuer; change() revoke chi so dang tam ngung xoa bit
+//   tam ngung (C2). KHONG con view get_dids/get_owners (chua tung co trong nut gia).
 import http from "node:http";
 import { signingMessage, hexToBytes } from "../frontend/src/lib/bcs.ts";
 import { privateKeyFromMnemonic } from "../frontend/src/lib/mnemonic.ts";
@@ -159,7 +164,7 @@ function statusChange(caller, issuer, indices, reason, action) {
   for (const s of indices) {
     const i = Number(s);
     if (canApply(l, action, i)) {
-      if (action === 0) l.revoked.add(i); else if (action === 1) l.suspended.add(i); else l.suspended.delete(i);
+      if (action === 0) { l.revoked.add(i); l.suspended.delete(i); } else if (action === 1) l.suspended.add(i); else l.suspended.delete(i); // C2: revoke xoa bit tam ngung
       changed.push(String(i));
     } else skipped.push(String(i));
   }
@@ -170,7 +175,8 @@ const assertActiveIssuerFor = (issuer, vcType) => {
   const e = issuerError(issuer, now()); if (e) A(e < 2000 ? "authority" : "did_registry", e);
   if ((cur(S.d.issuers, issuer).vc_type_mask & vcType) !== vcType) A("authority", 1013);
 };
-const singleType = (t) => { t = Number(t); return t !== 0 && (t & 63) === t && (t & (t - 1)) === 0; };
+// C3 (L-4): dung MOT trong 1,2,4,8,16. Bit 32 chi la quyen uy quyen trong mat na vai tro, khong phai loai van bang.
+const singleType = (t) => [1, 2, 4, 8, 16].includes(Number(t));
 
 // ---------------- he qua tung ham entry ----------------
 const FN = {
@@ -194,6 +200,7 @@ const FN = {
   "authority::grant_admin"(s, [admin]) {
     assertRoot(s); admin = full(admin); assertDidActive(admin);
     if (admin === S.d.root || isLive(S.d.issuers, admin)) A("authority", 1016);
+    if (S.d.pending !== ZERO && admin === S.d.pending) A("authority", 1016); // C4 (L-2)
     if (isLive(S.d.admins, admin)) A("authority", 1003);
     addRole(S.d.admins, admin, newRole(admin, nextVersion(S.d.admins, admin), s, 0, "0x", "0x", 0));
     return [ev("authority", "AdminGrantedEvent", { to: short(admin), by: short(s), at: String(now()) })];
@@ -227,6 +234,7 @@ const FN = {
     if ((needProof || hashB.length) && hashB.length !== 32) A("errors", 4001);
     assertDidActive(issuer);
     if (issuer === S.d.root || isLive(S.d.admins, issuer)) A("authority", 1016);
+    if (S.d.pending !== ZERO && issuer === S.d.pending) A("authority", 1016); // C4 (L-2)
     if (isLive(S.d.issuers, issuer)) A("authority", 1004);
     const version = nextVersion(S.d.issuers, issuer);
     if (byDel && version !== 1) A("authority", 1011);
@@ -238,6 +246,25 @@ const FN = {
   "authority::suspend_issuer"(s, [i, r]) { return issuerStatus(s, i, r, 3); },
   "authority::reactivate_issuer"(s, [i, r]) { return issuerStatus(s, i, r, 1); },
   "authority::revoke_issuer"(s, [i, r]) { return issuerStatus(s, i, r, 2); },
+  // C5 (L-3): gia han tai cho. Nguoi goi = admin/root, hoac cha hien hanh cua cap duoi; ban ghi phai ACTIVE (ke ca da het han);
+  // han moi > now, > han cu (han cu 0 = vo han => khong gia han duoc), cap duoi <= han cha; giu nguyen id, mat na, phien ban.
+  "authority::renew_issuer"(s, [issuer, expires]) {
+    issuer = full(issuer); expires = Number(expires); const t = now();
+    const e = adminError(s);
+    if (e !== OK && !(isCurrentParent(s, issuer) && ownIssuerError(s, t) === OK)) A(e < 2000 ? "authority" : "did_registry", e);
+    const r = cur(S.d.issuers, issuer); if (!r) A("authority", 1005);
+    if (r.status === 2) A("authority", 1008);
+    if (r.status !== 1) A("authority", 1006);
+    if (!(expires > t) || r.expires_at === 0 || !(expires > r.expires_at)) A("authority", 1012);
+    const pid = S.d.parent.get(issuer);
+    if (pid !== undefined) {
+      if (parentError(pid, t) !== OK) A("authority", 1019); // delegator_not_active
+      const par = [...S.d.issuers.values()].flat().find((x) => x.id === pid);
+      if (par && par.expires_at !== 0 && expires > par.expires_at) A("authority", 1012);
+    }
+    r.expires_at = expires;
+    return [ev("authority", "IssuerRenewedEvent", { issuer: short(issuer), by: short(s), expires_at: String(expires), at: String(t) })];
+  },
   "authority::propose_root"(s, [n]) {
     assertRoot(s); n = full(n);
     if (n === ZERO || n === s) A("authority", 1021);
@@ -264,6 +291,7 @@ const FN = {
     return setDidStatus(t, 1, s, r);
   },
   "authority::admin_revoke_did"(s, [t, r]) {
+    assertRoot(s); // 03/12/2026 (D1): CHI root, kiem truoc assertCanModerate
     assertCanModerate(s, t); const out = setDidStatus(t, 3, s, r); t = full(t);
     const ad = cur(S.d.admins, t); if (ad && ad.status !== 2) { setRoleStatus(ad, 2, r); out.push(ev("authority", "AdminRevokedEvent", { to: short(t), by: short(s), reason: r, at: String(now()) })); }
     const is = cur(S.d.issuers, t); if (is && is.status !== 2) { setRoleStatus(is, 2, r); out.push(ev("authority", "IssuerStatusChangedEvent", { issuer: short(t), by: short(s), new_status: 2, reason: r, at: String(now()) })); }
@@ -272,19 +300,19 @@ const FN = {
   "vc_anchor::anchor_batch"(s, [root, vcType, indices]) {
     root = String(root).toLowerCase();
     if (u8(root).length !== 32) A("errors", 4001);
-    if (!singleType(vcType)) A("authority", 1020);
+    if (!singleType(vcType)) A("vc_anchor", 1020);
     assertBatch(indices);
     if (S.d.roots.has(root)) A("vc_anchor", 3017);
     assertActiveIssuerFor(s, Number(vcType));
     markUsed(s, indices);
-    S.d.roots.set(root, { issuer: s, vc_type: Number(vcType), count: indices.length, anchored_at: now(), revoked: false, revoked_at: 0, revoked_by: ZERO, reason: "0x" });
+    S.d.roots.set(root, { issuer: s, vc_type: Number(vcType), count: indices.length, anchored_at: now(), revoked: false, revoked_at: 0, revoked_by: ZERO, reason: "0x", indices: indices.map(Number) });
     S.d.rootCount++;
     return [ev("vc_anchor", "VCBatchAnchoredEvent", { root, issuer: short(s), vc_type: String(vcType), count: String(indices.length), indices: indices.map(String), at: String(now()) })];
   },
   "vc_anchor::reissue"(s, [root, vcType, newIndex, oldIssuer, oldIndex]) {
     root = String(root).toLowerCase(); oldIssuer = full(oldIssuer);
     if (u8(root).length !== 32) A("errors", 4001);
-    if (!singleType(vcType)) A("authority", 1020);
+    if (!singleType(vcType)) A("vc_anchor", 1020);
     if (S.d.roots.has(root)) A("vc_anchor", 3017);
     assertActiveIssuerFor(s, Number(vcType));
     if (!(oldIssuer === s || isCurrentParent(s, oldIssuer))) A("status_list", 3025);
@@ -295,18 +323,27 @@ const FN = {
     l.revoked.add(oi); l.version++; l.updated = now();
     const e1 = ev("status_list", "StatusChangedEvent", { issuer: short(oldIssuer), action: 0, changed: [String(oi)], skipped: [], reason: "0x7265706c61636564", by: short(s), at: String(now()) });
     markUsed(s, [newIndex]);
-    S.d.roots.set(root, { issuer: s, vc_type: Number(vcType), count: 1, anchored_at: now(), revoked: false, revoked_at: 0, revoked_by: ZERO, reason: "0x" });
+    S.d.roots.set(root, { issuer: s, vc_type: Number(vcType), count: 1, anchored_at: now(), revoked: false, revoked_at: 0, revoked_by: ZERO, reason: "0x", indices: [Number(newIndex)] });
     S.d.rootCount++;
     return [e1,
       ev("vc_anchor", "VCBatchAnchoredEvent", { root, issuer: short(s), vc_type: String(vcType), count: "1", indices: [String(newIndex)], at: String(now()) }),
       ev("vc_anchor", "VCReissuedEvent", { root, issuer: short(s), new_index: String(newIndex), old_issuer: short(oldIssuer), old_index: String(oi), at: String(now()) })];
   },
+  // CHI root (1001, kiem TRUOC moi kiem khac); thu hoi goc lat bit "thu hoi" cua moi chi so trong lo (xoa luon bit tam ngung)
+  // va phat RootRevokedEvent TRUOC, StatusChangedEvent SAU (vc_anchor.move: emit roi status_list::revoke_batch_for_root).
   "vc_anchor::admin_revoke_root"(s, [root, reason]) {
-    root = String(root).toLowerCase(); assertAdminActive(s); assertReason(reason);
+    root = String(root).toLowerCase(); assertRoot(s); assertReason(reason);
     const r = S.d.roots.get(root); if (!r) A("vc_anchor", 3018);
     if (r.revoked) A("vc_anchor", 3019);
     Object.assign(r, { revoked: true, revoked_at: now(), revoked_by: s, reason });
-    return [ev("vc_anchor", "RootRevokedEvent", { root, issuer: short(r.issuer), by: short(s), reason, at: String(now()) })];
+    const out = [ev("vc_anchor", "RootRevokedEvent", { root, issuer: short(r.issuer), by: short(s), reason, at: String(now()) })];
+    const l = listOf(r.issuer, false); const changed = [], skipped = [];
+    for (const i of r.indices) {
+      if (canApply(l, 0, i)) { l.suspended.delete(i); l.revoked.add(i); changed.push(String(i)); } else skipped.push(String(i));
+    }
+    l.version++; l.updated = now();
+    out.push(ev("status_list", "StatusChangedEvent", { issuer: short(r.issuer), action: 0, changed, skipped, reason, by: short(s), at: String(now()) }));
+    return out;
   },
   "status_list::revoke"(s, [i, ix, r]) { return statusChange(s, i, ix, r, 0); },
   "status_list::suspend"(s, [i, ix, r]) { return statusChange(s, i, ix, r, 1); },
@@ -336,6 +373,8 @@ const VIEWS = {
   },
   "vc_anchor::root_count": () => [String(S.d.rootCount)],
   "vc_anchor::get_root": ([root]) => { const r = S.d.roots.get(String(root).toLowerCase()); if (!r) return [false, short(ZERO), "0", "0", "0", false, "0"]; return [true, short(r.issuer), String(r.vc_type), String(r.count), String(r.anchored_at), r.revoked, String(r.revoked_at)]; },
+  // C1: thay index_in_root (hoi tung chi so lam lo van bang cu the cho nut day du). Goc chua neo => []. vector<u64> = mang chuoi.
+  "vc_anchor::get_root_indices": ([root]) => { const r = S.d.roots.get(String(root).toLowerCase()); return [r ? r.indices.map(String) : []]; },
   "vc_anchor::is_index_used": ([i, n]) => [!!listOf(i)?.used.has(Number(n))],
   "status_list::get_status": ([i, n]) => { const l = listOf(i); n = Number(n); return l ? [l.used.has(n), l.revoked.has(n), l.suspended.has(n)] : [false, false, false]; },
   "status_list::get_list_meta": ([i]) => { const l = listOf(i); return l ? [true, String(l.used.size), String(l.revoked.size), String(l.suspended.size), String(l.version), String(l.updated)] : [false, "0", "0", "0", "0", "0"]; },
@@ -357,6 +396,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && p === "/estimate_gas_price") return send(res, 200, { gas_estimate: 100, deprioritized_gas_estimate: 100, prioritized_gas_estimate: 100 });
     if (req.method === "GET" && p === "/__txs") return send(res, 200, { log: S.log, faucetMints: S.faucetMints, viewCalls: S.viewCalls, unsupported: [...S.unsupported], ctl: S.ctl });
     if (req.method === "POST" && p === "/__ctl") { Object.assign(S.ctl, JSON.parse(await readBody(req))); return send(res, 200, S.ctl); }
+    // 90.6: gieo truc tiep mot lo da neo (goc + chi so 'used') de pha 3 dung du lieu lon ma khong ky hang tram giao dich.
+    // Cung ket qua nhu anchor_batch thanh cong (markUsed + roots), khong kiem quyen; chi dung trong bo test.
+    if (req.method === "POST" && p === "/__seed") {
+      const b = JSON.parse(await readBody(req)); const root = String(b.root).toLowerCase();
+      if (u8(root).length !== 32 || S.d.roots.has(root)) return send(res, 400, { message: "seed: goc sai hoac da co" });
+      try { markUsed(b.issuer, b.indices); } catch (e) { return send(res, 400, { message: "seed: " + e.message }); }
+      S.d.roots.set(root, { issuer: full(b.issuer), vc_type: Number(b.vcType), count: b.indices.length, anchored_at: now(), revoked: false, revoked_at: 0, revoked_by: ZERO, reason: "0x", indices: b.indices.map(Number) });
+      S.d.rootCount++;
+      return send(res, 200, { ok: true, count: b.indices.length });
+    }
     let m;
     if (req.method === "GET" && (m = p.match(/^\/accounts\/(0x[0-9a-fA-F]+)$/))) {
       const a = acct(m[1]); if (!a.exists) return send(res, 404, { message: "Account not found", error_code: "account_not_found" });
@@ -413,7 +462,7 @@ const server = http.createServer(async (req, res) => {
       const hash = "0x" + hex(sha3_256(new Uint8Array([...msg, ...hexToBytes(sig.signature)])));
       S.txs.set(hash, { type: "user_transaction", version: String(S.version), hash, sender: short(sender), success, vm_status: vm, gas_used: "10",
         payload: { type: "entry_function_payload", function: `${short(addr)}::${mod}::${name}`, type_arguments: [], arguments: t.payload.arguments }, events });
-      S.log.push({ fn: `${mod}::${name}`, sender, success, vm });
+      S.log.push({ fn: `${mod}::${name}`, sender, success, vm, args: t.payload.arguments });
       return send(res, 202, { hash, sender: short(sender), sequence_number: t.sequence_number, type: "pending_transaction" });
     }
     if (req.method === "GET" && (m = p.match(/^\/transactions\/by_hash\/(0x[0-9a-f]+)$/))) {

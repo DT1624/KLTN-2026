@@ -124,10 +124,10 @@ export async function revokeShareToken(token: string, holderDid: string, actor: 
   await record(actor, "share.revoke", row.vp_id);
 }
 
-export async function listShareTokens(holderDid: string): Promise<ShareTokenRow[]> {
+export async function listShareTokens(holderDid: string, limit = 50, offset = 0): Promise<ShareTokenRow[]> {
   return query<ShareTokenRow>(
-    "SELECT * FROM share_tokens WHERE holder_did = $1 ORDER BY created_at DESC",
-    [holderDid],
+    "SELECT * FROM share_tokens WHERE holder_did = $1 ORDER BY created_at DESC, token LIMIT $2 OFFSET $3",
+    [holderDid, limit, offset],
   );
 }
 
@@ -454,9 +454,9 @@ export async function saveVerification(
   );
 }
 
-export async function verificationHistory(verifierAddress: string, limit = 50) {
+export async function verificationHistory(verifierAddress: string, limit = 50, offset = 0) {
   return query(
-    "SELECT * FROM verifications WHERE verifier_address = $1 ORDER BY created_at DESC LIMIT $2",
-    [verifierAddress, limit],
+    "SELECT * FROM verifications WHERE verifier_address = $1 ORDER BY created_at DESC, id LIMIT $2 OFFSET $3",
+    [verifierAddress, limit, offset],
   );
 }

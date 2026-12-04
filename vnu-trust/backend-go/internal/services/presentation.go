@@ -171,9 +171,10 @@ func (s *Store) PurgeExpiredShareBlobs(ctx context.Context) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
-func (s *Store) SharesByHolder(ctx context.Context, did string) ([]db.ShareToken, error) {
+func (s *Store) SharesByHolder(ctx context.Context, did string, limit, offset int) ([]db.ShareToken, error) {
 	rows, err := s.DB.Pool.Query(ctx,
-		`SELECT `+shareCols+` FROM share_tokens WHERE holder_did = $1 ORDER BY created_at DESC`, did)
+		`SELECT `+shareCols+` FROM share_tokens WHERE holder_did = $1
+		  ORDER BY created_at DESC, token LIMIT $2 OFFSET $3`, did, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -245,10 +246,10 @@ type VerificationRow struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
-func (s *Store) VerificationHistory(ctx context.Context, verifier string, limit int) ([]VerificationRow, error) {
+func (s *Store) VerificationHistory(ctx context.Context, verifier string, limit, offset int) ([]VerificationRow, error) {
 	rows, err := s.DB.Pool.Query(ctx,
 		`SELECT id, vp_id, overall_valid, report, created_at FROM verifications
-		  WHERE verifier_address = $1 ORDER BY created_at DESC LIMIT $2`, verifier, limit)
+		  WHERE verifier_address = $1 ORDER BY created_at DESC, id LIMIT $2 OFFSET $3`, verifier, limit, offset)
 	if err != nil {
 		return nil, err
 	}

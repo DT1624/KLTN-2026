@@ -3,6 +3,9 @@
 // verifyPayload chay tren du lieu THAT (chu ky ed25519 that, cay Merkle that, VC dung cau truc vcBuild.buildCredential)
 // va ChainViews GIA CO TRANG THAI (bai hoc #32): ban do goc, bit trang thai, tap DID active, tap issuer active.
 // Gia tri vcType lay tu constants.move: 1 cu nhan / 2 thac si / 4 tien si (degree), 8 bang diem, 16 chung chi vi mo.
+// 92.2 (dac ta 03/12/2026, F3): them phep "Chi so thuoc dung lo da neo" (nhom validity, KHONG advisory). verify.ts doc
+// get_root_indices(R) MOT lan moi goc (ChainViews.getRootIndices, TRA number[] | null) roi kiem cuc bo; view khong tra loi =>
+// khong dat; KHONG gui chi so cho nut. Gia dinh ten giao dien: ChainViews.getRootIndices(root) va ten phep "Chỉ số thuộc đúng lô đã neo".
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
@@ -38,15 +41,21 @@ interface World {
   bits: Map<string, Statebits>;
   activeDids: Set<string>;
   activeIssuers: Set<string>;
-  nullFor: Set<"getRoot" | "getStatus" | "hasActiveDid" | "isActiveIssuer">; // "getStatus" = getStatusList tra null (ten giu de kich ban khong doi)
+  /** Chi so cua tung lo tren chuoi (get_root_indices). Goc khong co o day => [] (nhu hop dong: goc chua neo => []). */
+  rootIndices: Map<string, number[]>;
+  nullFor: Set<"getRoot" | "getStatus" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices">; // "getStatus" = getStatusList tra null (ten giu de kich ban khong doi)
+  /** Moi loi goi toi view mock (ten + doi so), de kiem "khong gui chi so cho nut" va "mot loi goi moi goc". */
+  calls: Array<{ fn: string; args: unknown[] }>;
 }
 const bitKey = (issuer: string, idx: number) => `${issuer}#${idx}`;
 function views(w: World): ChainViews {
   return {
-    getRoot: async (r) => (w.nullFor.has("getRoot") ? null : w.roots.get(r) ?? { exists: false, issuer: "0x0", vcType: 0, revoked: false }),
+    getRoot: async (r) => (w.calls.push({ fn: "getRoot", args: [r] }), w.nullFor.has("getRoot") ? null : w.roots.get(r) ?? { exists: false, issuer: "0x0", vcType: 0, revoked: false }),
+    getRootIndices: async (r: string) => (w.calls.push({ fn: "getRootIndices", args: [r] }), w.nullFor.has("getRootIndices") ? null : [...(w.rootIndices.get(r) ?? [])]),
     // Giao dien ChainViews doi theo dac ta 75: doc CA dai bit (16384 byte, bit BSL: chi so i = byte i>>3, mask 0x80>>(i&7))
     // thay vi get_status tung chi so. Chi doi cach mock cung cap du lieu; ky vong ngu nghia cua cac ca KHONG doi.
     getStatusList: async (i, purpose) => {
+      w.calls.push({ fn: "getStatusList", args: [i, purpose] });
       if (w.nullFor.has("getStatus")) return null;
       const out = new Uint8Array(16384);
       const key = purpose === 0 ? "revoked" : purpose === 1 ? "suspended" : "used";
@@ -60,7 +69,7 @@ function views(w: World): ChainViews {
     },
     hasActiveDid: async (a) => (w.nullFor.has("hasActiveDid") ? null : w.activeDids.has(a)),
     isActiveIssuer: async (a) => (w.nullFor.has("isActiveIssuer") ? null : w.activeIssuers.has(a)),
-  };
+  } as ChainViews; // getRootIndices: giao dien moi (92.2); ep kieu de tsc khong bat loi khi ChainViews chua co ham do
 }
 
 // ---------- kich ban: lo 2 VC cung mot goc, dung cau truc buildCredential ----------
@@ -96,6 +105,8 @@ function scenario(): Scn {
   const payload = { v: 2, vp, holderProof: signMessage(holder, canonicalize(vp)), holderPublicKeyHex: holder.publicKeyHex, evidence };
   const world: World = {
     roots: new Map([[root, { exists: true, issuer: issuer.address, vcType: 1, revoked: false }]]),
+    rootIndices: new Map([[root, [5, 6]]]),
+    calls: [],
     bits: new Map(vcs.map((_, i) => [bitKey(issuer.address, 5 + i), { used: true, revoked: false, suspended: false }])),
     activeDids: new Set([issuer.address, holder.address]),
     activeIssuers: new Set([issuer.address]),
@@ -103,6 +114,11 @@ function scenario(): Scn {
   };
   return { payload, world, issuer, holder, vcs, evidence, other };
 }
+/** Dang ky mot goc moi tren chuoi gia: ton tai, cua issuer, loai 1, va get_root_indices = [5, 6] (hai chi so cua lo goc). */
+const setRoot = (s: Scn, root: string, indices: number[] = [5, 6]) => {
+  s.world.roots.set(root, { exists: true, issuer: s.issuer.address, vcType: 1, revoked: false });
+  s.world.rootIndices.set(root, [...indices]);
+};
 /** Ky lai vp sau khi sua (de chu ky holder van dung, chi con loi nghiep vu duoc kiem). */
 const resign = (s: Scn) => { s.payload.holderProof = signMessage(s.holder, canonicalize(s.payload.vp)); };
 
@@ -150,7 +166,14 @@ async function main() {
   await expectBad("Goc khong ton tai tren chuoi", ["issuer"], (s) => { s.world.roots.clear(); });
   await expectBad("Goc cua issuer khac", ["issuer"], (s) => { for (const v of s.world.roots.values()) v.issuer = s.other.address; });
   await expectBad("vcType goc khac loai VC (bang diem 8 vs VNUDegreeCredential)", ["issuer"], (s) => { for (const v of s.world.roots.values()) v.vcType = 8; });
-  await expectBad("DID issuer khong active", ["issuer"], (s) => { s.world.activeDids.delete(s.issuer.address); });
+  // Dac ta doi 03/12/2026 (A3, phan bien): DID don vi cap khong active la CANH BAO (advisory), khong lam hong overallValid
+  // (van bang da neo truoc do van hop le; cung nhom voi "Don vi cap con duoc tin cay"). Truoc day test nay doi overallValid=false.
+  {
+    const s = scenario(); s.world.activeDids.delete(s.issuer.address); const r = await run(s);
+    const c = r.checks.filter((x) => x.name === "DID đơn vị cấp còn hoạt động");
+    check("DID issuer khong active => phep advisory passed=false (A3: canh bao)", c.length > 0 && c.every((x) => x.advisory === true && x.passed === false), JSON.stringify(c));
+    check("DID issuer khong active => overallValid=true (A3: khong lam hong ket luan)", r.overallValid === true, String(r.overallValid));
+  }
 
   // ----- validity -----
   await expectBad("Goc bi thu hoi", ["validity"], (s) => { for (const v of s.world.roots.values()) v.revoked = true; });
@@ -165,7 +188,7 @@ async function main() {
     s.payload.vp.verifiableCredential[0] = vc;
     for (let i = 0; i < 2; i++) { s.payload.evidence[i].merkleRoot = root; s.payload.evidence[i].merkleProof = proofs[i]; }
     s.payload.evidence[0].proofValue = signMessage(s.issuer, canonicalize(vc));
-    s.world.roots.set(root, { exists: true, issuer: s.issuer.address, vcType: 1, revoked: false });
+    setRoot(s, root);
     resign(s);
   });
   const rebuildWith = (s: Scn, extra: Record<string, unknown>) => {
@@ -174,7 +197,7 @@ async function main() {
     s.payload.vp.verifiableCredential[0] = vc;
     for (let i = 0; i < 2; i++) { s.payload.evidence[i].merkleRoot = root; s.payload.evidence[i].merkleProof = proofs[i]; }
     s.payload.evidence[0].proofValue = signMessage(s.issuer, canonicalize(vc));
-    s.world.roots.set(root, { exists: true, issuer: s.issuer.address, vcType: 1, revoked: false });
+    setRoot(s, root);
     resign(s);
   };
   await expectBad("validUntil da qua", ["validity"], (s) => rebuildWith(s, { validUntil: iso(NOW - 1000) }));
@@ -195,10 +218,88 @@ async function main() {
     s.payload.vp.holder = s.issuer.did; s.payload.holderPublicKeyHex = s.issuer.publicKeyHex;
     for (let i = 0; i < 2; i++) { s.payload.evidence[i].merkleRoot = root; s.payload.evidence[i].merkleProof = proofs[i]; }
     s.payload.evidence[0].proofValue = signMessage(s.issuer, canonicalize(vc));
-    s.world.roots.set(root, { exists: true, issuer: s.issuer.address, vcType: 1, revoked: false });
+    setRoot(s, root);
     s.payload.holderProof = signMessage(s.issuer, canonicalize(s.payload.vp));
   });
   await expectBad("DID holder khong active", ["validity"], (s) => { s.world.activeDids.delete(s.holder.address); });
+
+  // ----- 92.2 F3: "Chi so thuoc dung lo da neo" (nhom validity, khong advisory) -----
+  const IDX = "Chỉ số thuộc đúng lô đã neo";
+  const idxChecks = (r: ClientReport) => r.checks.filter((c) => c.name === IDX);
+  {
+    const s = scenario(); const r = await run(s); const c = idxChecks(r);
+    check("F3: hop le (2 VC cung goc) => co dung 2 phep 'Chi so thuoc dung lo da neo' (moi VC mot phep), nhom validity",
+      c.length === 2 && c.every((x) => x.group === "validity"), JSON.stringify(c));
+    check("F3: phep do KHONG advisory va passed=true khi chi so nam trong lo", c.length === 2 && c.every((x) => x.advisory !== true && x.passed === true), JSON.stringify(c));
+    check("F3: moi VC co phep gan vcId", s.vcs.every((v) => c.some((x) => x.vcId === v.id)));
+    check("F3: hop le van overallValid=true (phep moi khong lam hong ca hop le)", r.overallValid === true, String(r.overallValid));
+  }
+  {
+    // Chi so ngoai lo: chuoi noi lo chi co [5]; VC thu hai (chi so 6) khong thuoc lo => hong dung phep nay, overallValid=false.
+    const s = scenario(); for (const k of s.world.rootIndices.keys()) s.world.rootIndices.set(k, [5]);
+    const r = await run(s); const c = idxChecks(r);
+    const bad = c.filter((x) => x.passed === false);
+    check("F3: chi so 6 ngoai lo (lo chi co [5]) => dung 1 phep passed=false gan vcId cua VC thu hai", bad.length === 1 && bad[0]!.vcId === s.vcs[1].id && bad[0]!.group === "validity" && bad[0]!.advisory !== true, JSON.stringify(c));
+    check("F3: chi so ngoai lo => overallValid=false", r.overallValid === false, String(r.overallValid));
+    const others = r.checks.filter((x) => x.passed !== true && x.name !== IDX);
+    check("F3: chi phep 'Chi so thuoc dung lo da neo' hong (khong hong vi ly do khac) => ky vong hong DUNG LY DO", others.length === 0, JSON.stringify(others));
+  }
+  {
+    // Lo rong (view tra []): moi chi so ngoai lo.
+    const s = scenario(); for (const k of s.world.rootIndices.keys()) s.world.rootIndices.set(k, []);
+    const r = await run(s);
+    check("F3: get_root_indices tra [] => overallValid=false (khong coi lo rong la hop le)", r.overallValid === false && idxChecks(r).every((x) => x.passed === false), JSON.stringify(idxChecks(r)));
+  }
+  {
+    // View loi: khong bao gio dat. Theo quy uoc cua verify.ts, "chuoi khong tra loi" la passed=null, overallValid khong phai true.
+    const s = scenario(); s.world.nullFor.add("getRootIndices"); const r = await run(s); const c = idxChecks(r);
+    check("F3: get_root_indices loi (null) => moi phep 'Chi so thuoc dung lo' passed khac true (khong dat)", c.length === 2 && c.every((x) => x.passed !== true && x.advisory !== true), JSON.stringify(c));
+    check("F3: get_root_indices loi => overallValid khac true", r.overallValid !== true, String(r.overallValid));
+    check("F3: get_root_indices loi => khong phep nao khac chuyen thanh false (chi phep nay khong dat)",
+      r.checks.filter((x) => x.passed !== true && x.name !== IDX).length === 0, JSON.stringify(r.checks.filter((x) => x.passed !== true && x.name !== IDX)));
+  }
+  {
+    // View NEM loi (khac tra null): cung la khong tra loi.
+    const s = scenario(); const w = s.world; const v = views(w) as any; v.getRootIndices = async () => { throw new Error("mang loi"); };
+    let r: ClientReport | null = null; try { r = await verifyPayload(s.payload, v, NOW); } catch { r = null; }
+    check("F3: get_root_indices NEM loi => verifyPayload khong nem, overallValid khac true, co phep khong dat", r !== null && r.overallValid !== true && idxChecks(r).some((x) => x.passed !== true), JSON.stringify(r && idxChecks(r)));
+  }
+  {
+    // Memo theo goc: 2 VC cung goc => dung 1 loi goi get_root_indices.
+    const s = scenario(); await run(s);
+    const n = s.world.calls.filter((x) => x.fn === "getRootIndices").length;
+    check("F3: 2 VC cung mot goc => DUNG 1 loi goi get_root_indices (memo theo goc)", n === 1, `getRootIndices=${n}`);
+    check("F3: loi goi get_root_indices chi mang goc (khong mang chi so nao)", s.world.calls.filter((x) => x.fn === "getRootIndices").every((x) => x.args.length === 1 && x.args[0] === s.evidence[0].merkleRoot), JSON.stringify(s.world.calls.filter((x) => x.fn === "getRootIndices")));
+    // Moi doi so cua moi loi goi view: khong co chi so trang thai (5 hoac 6) duoi bat ky dang nao (so, chuoi).
+    const leak = s.world.calls.filter((c) => c.args.some((a) => ["5", "6"].includes(String(a))));
+    check("F3: KHONG loi goi view nao chua chi so trang thai (5/6) lam doi so (nut day du khong biet van bang nao dang kiem)", leak.length === 0, JSON.stringify(leak));
+  }
+  {
+    // Hai VC khac goc => moi goc mot loi goi.
+    const s = scenario(); const vc2 = buildVc(s.issuer, s.holder.did, 7);
+    const t1 = buildTree([leafOf(sha3_256Hex(vc2))]);
+    s.payload.vp.verifiableCredential.push(vc2);
+    s.payload.evidence.push({ vcId: (vc2 as any).id, issuerAddress: s.issuer.address, issuerPublicKeyHex: s.issuer.publicKeyHex, vcType: 1, statusIndex: 7, merkleRoot: t1.root, merkleProof: t1.proofs[0]!, proofValue: signMessage(s.issuer, canonicalize(vc2)) });
+    setRoot(s, t1.root, [7]); s.world.bits.set(bitKey(s.issuer.address, 7), { used: true, revoked: false, suspended: false }); resign(s);
+    const r = await run(s); const n = s.world.calls.filter((x) => x.fn === "getRootIndices").length;
+    check("F3: 3 VC thuoc 2 goc khac nhau => DUNG 2 loi goi get_root_indices, hop le", n === 2 && r.overallValid === true, `n=${n} overall=${r.overallValid}`);
+  }
+  {
+    // Tan cong M-1/B2: la cu (VC chi so 5) bi neo LAI vao goc moi R2 co chi so MOI [9]. Bit 5 van "da cap, chua thu hoi" (la VC cua lo goc cu
+    // con hieu luc), merkleProof dung R2, issuer ky dung. Chi phep 'Chi so thuoc dung lo da neo' phat hien: chi so 5 khong thuoc R2.
+    const s = scenario();
+    // R2 phai KHAC goc cu: them mot la phu.
+    const extra = leafOf("0x" + "cd".repeat(32));
+    const r2 = buildTree([leafOf(sha3_256Hex(s.vcs[0])), extra]);
+    s.payload.evidence[0].merkleRoot = r2.root; s.payload.evidence[0].merkleProof = r2.proofs[0];
+    s.payload.vp.verifiableCredential = [s.vcs[0]]; s.payload.evidence = [s.payload.evidence[0]]; resign(s);
+    setRoot(s, r2.root, [9]); // R2 neo lai la cu nhung chi so moi [9]; bit 5 con nguyen "used, khong thu hoi"
+    const r = await run(s);
+    const failed = r.checks.filter((x) => x.passed !== true && !x.advisory);
+    check("F3 tan cong M-1/B2: la cu neo lai vao goc moi (chi so moi [9]) => overallValid=false", r.overallValid === false, String(r.overallValid));
+    check("F3 tan cong M-1/B2: hong DUNG phep 'Chi so thuoc dung lo da neo' (merkle, chu ky, goc, bit deu dat)",
+      failed.length === 1 && failed[0]!.name === IDX && failed[0]!.passed === false && failed[0]!.group === "validity", JSON.stringify(failed));
+  }
 
   // ----- advisory -----
   {
@@ -213,7 +314,8 @@ async function main() {
     const s = scenario(); s.world.nullFor.add(view); const r = await run(s);
     if (view === "isActiveIssuer") {
       check("isActiveIssuer=null (advisory) => khong lam overallValid doi: khong phai false", r.overallValid !== false, String(r.overallValid));
-      check("isActiveIssuer=null => phep advisory passed=null, khong coi la dat", r.checks.some((c) => c.advisory && c.passed === null) && !r.checks.some((c) => c.advisory && c.passed === true));
+      check("isActiveIssuer=null => phep advisory passed=null, khong coi la dat", r.checks.some((c) => c.advisory && c.passed === null && c.name === "Đơn vị cấp còn được tin cậy") && !r.checks.some((c) => c.name === "Đơn vị cấp còn được tin cậy" && c.passed === true));
+      // 03/12/2026 (A3): phep "DID don vi cap con hoat dong" nay cung la advisory va van passed=true khi isActiveIssuer=null, nen khong con kiem chung theo moi advisory.
       continue;
     }
     check(`${view}=null => overallValid=null (khong phai true/false)`, r.overallValid === null, String(r.overallValid));

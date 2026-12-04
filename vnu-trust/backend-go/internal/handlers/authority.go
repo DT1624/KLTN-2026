@@ -484,6 +484,78 @@ func (a *API) setIssuerStatus(r *http.Request, actor *db.Entity, address, status
 		map[string]any{"reason": reason}, nil, a.expectRoleStatus(r.Context(), address, status, -1))
 }
 
+type renewBody struct {
+	ExpiresAt int64  `json:"expiresAt"`
+	TxHash    string `json:"txHash"`
+}
+
+// parseRenewBody đọc thân strict {expiresAt, txHash}: expiresAt chỉ là số nguyên JSON, >= 1 (400).
+func parseRenewBody(r *http.Request) (int64, string, error) {
+	var body renewBody
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		return 0, "", err
+	}
+	if body.ExpiresAt < 1 {
+		return 0, "", httpx.BadRequest("expiresAt: phải là số nguyên giây Unix >= 1")
+	}
+	txHash, err := httpx.TxHash(body.TxHash, "txHash")
+	if err != nil {
+		return 0, "", err
+	}
+	return body.ExpiresAt, txHash, nil
+}
+
+// AuthorityIssuerRenew — gia hạn đơn vị cấp tại chỗ (authority::renew_issuer, C5). Ai được gia
+// hạn do hợp đồng quyết định. Khớp TypeScript renewIssuer.
+func (a *API) AuthorityIssuerRenew(w http.ResponseWriter, r *http.Request) error {
+	address, err := httpx.Address(r.PathValue("address"), "address")
+	if err != nil {
+		return err
+	}
+	expiresAt, txHash, err := parseRenewBody(r)
+	if err != nil {
+		return err
+	}
+	actor, err := a.actor(r)
+	if err != nil {
+		return err
+	}
+	res, err := a.renewIssuer(r, actor, address, expiresAt, txHash)
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, http.StatusOK, res)
+	return nil
+}
+
+// renewIssuer: hạn ở tương lai (400) → xác minh giao dịch [issuer, expires_at] → hỏi lại chuỗi:
+// vai trò phải active và hạn đúng bằng expiresAt (409) → audit issuer.renew.
+// CSDL không có cột hạn của vai trò nên không ghi gì ngoài audit.
+func (a *API) renewIssuer(r *http.Request, actor *db.Entity, address string, expiresAt int64, txHash string) (*authorityResult, error) {
+	if expiresAt*1000 <= time.Now().UnixMilli() {
+		return nil, httpx.BadRequest("Thời điểm hết hạn phải ở tương lai")
+	}
+	ctx := r.Context()
+	return a.applyAuthorityTxArgs(r, actor, address, txHash,
+		a.Chain.EntryRenewIssuer(), "", services.AuditIssuerRenewed,
+		map[string]any{"expiresAt": expiresAt},
+		[]chain.Arg{chain.ArgAddress(address), chain.ArgU64(expiresAt)},
+		func() error {
+			if a.Chain.Offline() {
+				return nil
+			}
+			info := a.Chain.RoleInfo(ctx, address)
+			if info == nil || info.Status != "active" || info.ExpiresAt != expiresAt {
+				got, exp := "không có", int64(0)
+				if info != nil {
+					got, exp = info.Status, info.ExpiresAt
+				}
+				return httpx.Conflict("Trên chuỗi vai trò của địa chỉ này đang \"%s\", hạn %d, không khớp thao tác — giao dịch đã cũ", got, exp)
+			}
+			return nil
+		})
+}
+
 // AuthorityProposeRoot — bước 1 của chuyển quyền root.
 func (a *API) AuthorityProposeRoot(w http.ResponseWriter, r *http.Request) error {
 	var body addressTxBody

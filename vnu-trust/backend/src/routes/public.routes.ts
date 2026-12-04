@@ -4,7 +4,7 @@ import { lookup } from "../services/resolver.service.js";
 import { pinJSON, canonicalize, fetchJSON } from "../services/ipfs.service.js";
 import { zCid } from "../utils/validate.js";
 import { isPublicPinned } from "../services/envelope.service.js";
-import { AppError, notFound } from "../utils/errors.js";
+import { AppError, notFound, badRequest } from "../utils/errors.js";
 
 /** Giới hạn một lần ghim — khớp maxPinBytes bên Go. */
 const MAX_PIN_BYTES = 256 * 1024;
@@ -18,7 +18,7 @@ import { ttlCache } from "../utils/ttl-cache.js";
 import { zAddress } from "../utils/validate.js";
 import { parsePurpose, statusListCredential } from "../services/status.service.js";
 import {
-  scanInbox, getInbox, ackInbox, INBOX_TAG_RE, ACK_SECRET_RE,
+  scanInbox, openInbox, ackInbox, INBOX_TAG_RE, ACK_SECRET_RE,
 } from "../services/inbox.service.js";
 
 const router = Router();
@@ -139,11 +139,73 @@ router.get("/inbox/scan", async (req, res, next) => {
   }
 });
 
-/** Tải phong bì + siêu dữ liệu theo tag. Sai định dạng 400; không có 404. */
-router.get("/inbox/:tag", async (req, res, next) => {
+const zAckSecret = z.string().regex(ACK_SECRET_RE, "ackSecret phải là 0x + 64 ký tự hex thường");
+
+/** Số phần tử tối đa của một lô hộp thư (open-batch, ack-batch). */
+const MAX_INBOX_BATCH = 50;
+
+/** Thân open-batch: 1..50 mục `{tag, ackSecret}`, không trường lạ; sai bất kỳ mục nào → 400 cả yêu cầu. */
+const zOpenBatchBody = z
+  .object({
+    items: z.array(z.object({ tag: zInboxTag, ackSecret: zAckSecret }).strict()).min(1).max(MAX_INBOX_BATCH),
+  })
+  .strict();
+
+/** Thân ack-batch: như open-batch, mỗi mục thêm `keep` (bắt buộc, như ack đơn). */
+const zAckBatchBody = z
+  .object({
+    items: z
+      .array(z.object({ tag: zInboxTag, ackSecret: zAckSecret, keep: z.boolean() }).strict())
+      .min(1)
+      .max(MAX_INBOX_BATCH),
+  })
+  .strict();
+
+function rejectDuplicateTags(items: { tag: string }[]): void {
+  if (new Set(items.map((i) => i.tag)).size !== items.length) {
+    throw badRequest("items: có tag trùng lặp trong cùng yêu cầu");
+  }
+}
+
+/**
+ * Mở theo lô (thay GET /inbox/:tag, đã bỏ): thân → số phần tử → định dạng từng mục → tag trùng
+ * (mọi lỗi này 400 cả yêu cầu); rồi từng mục độc lập, theo thứ tự gửi: ok | not_found | forbidden.
+ * Luôn HTTP 200.
+ */
+router.post("/inbox/open-batch", async (req, res, next) => {
   try {
-    const tag = zInboxTag.parse(param(req.params, "tag"));
-    sendOk(res, await getInbox(tag));
+    const { items } = zOpenBatchBody.parse(req.body);
+    rejectDuplicateTags(items);
+    const out = [];
+    for (const it of items) out.push(await openInbox(it.tag, it.ackSecret));
+    sendOk(res, { items: out });
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** Xác nhận theo lô: kiểm hình dạng như open-batch; từng mục có ngữ nghĩa của ack đơn. Luôn HTTP 200. */
+router.post("/inbox/ack-batch", async (req, res, next) => {
+  try {
+    const { items } = zAckBatchBody.parse(req.body);
+    rejectDuplicateTags(items);
+    const out = [];
+    for (const it of items) {
+      try {
+        const r = await ackInbox(it.tag, it.ackSecret, it.keep);
+        out.push({
+          tag: it.tag,
+          status: "ok",
+          deliveredAt: r.deliveredAt.toISOString(),
+          purgeAfter: r.purgeAfter ? r.purgeAfter.toISOString() : null,
+        });
+      } catch (e) {
+        if (e instanceof AppError && e.status === 404) out.push({ tag: it.tag, status: "not_found" });
+        else if (e instanceof AppError && e.status === 403) out.push({ tag: it.tag, status: "forbidden" });
+        else throw e;
+      }
+    }
+    sendOk(res, { items: out });
   } catch (e) {
     next(e);
   }

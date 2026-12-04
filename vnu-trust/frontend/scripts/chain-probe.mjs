@@ -186,7 +186,9 @@ console.log("\n=== Dịch mã abort (mô phỏng accept_root, KHÔNG gửi lên 
 // lại ở đây thì hai bản sẽ trôi khỏi nhau. Bảng cũ bắt theo TÊN lỗi và ghi
 // nhầm mã root là 0x1f4, mà vm_status thật không hề kèm tên.
 const chainSrc = readFileSync(join(root, "frontend", "src", "lib", "chain.ts"), "utf8");
-const reSrc = /raw\.match\(\/(.+?)\/i\)/.exec(chainSrc)?.[1];
+// Chỉ lấy regex trong thân moveAbortCode (readableVmStatus có raw.match khác đứng trước).
+const abortFn = /export function moveAbortCode\([\s\S]*?\n\}/.exec(chainSrc)?.[0] ?? "";
+const reSrc = /raw\.match\(\/(.+?)\/i\)/.exec(abortFn)?.[1];
 const abortRe = reSrc ? new RegExp(reSrc, "i") : null;
 const mapBody = /ABORT_MESSAGES[^{]*\{([\s\S]*?)\n\};/.exec(chainSrc)?.[1] ?? "";
 const uiCodes = [...mapBody.matchAll(/^\s*(\d+):/gm)].map((m) => Number(m[1]));

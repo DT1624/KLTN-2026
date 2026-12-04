@@ -8,6 +8,7 @@ import {
 import { OFFLINE } from "../chain/offline.js";
 import { bitAt } from "../utils/merkle.js";
 import { record } from "./audit.service.js";
+import { assertRootAuthority } from "./authority.service.js";
 import {
   requireByVcId, assertItemsOffChain, assertAnchoredEvent, assertRootOnChain, insertCredential,
   CRED_COLS, type IssueItem,
@@ -60,20 +61,32 @@ function canApply(vc: CredentialRow, target: "suspended" | "revoked"): boolean {
 }
 
 /** Danh sách VC do một issuer cấp — để cấp trên xem xét (C2). */
-export async function listIssuedBy(issuerAddress: string): Promise<CredentialRow[]> {
+export async function listIssuedBy(
+  issuerAddress: string,
+  limit = 50,
+  offset = 0,
+  merkleRoot?: string,
+): Promise<CredentialRow[]> {
   return query<CredentialRow>(
-    `SELECT ${CRED_COLS} FROM credentials WHERE issuer_address = $1 ORDER BY status_index NULLS LAST, issued_at`,
-    [normalizeAddress(issuerAddress)],
+    `SELECT ${CRED_COLS} FROM credentials
+      WHERE issuer_address = $1 AND ($2::text IS NULL OR merkle_root = $2)
+      ORDER BY issued_at DESC, vc_id LIMIT $3 OFFSET $4`,
+    [normalizeAddress(issuerAddress), merkleRoot ?? null, limit, offset],
   );
 }
 
 /** Issuer cha xem VC của sub-issuer: chỉ khi `sub` đúng là sub-issuer của mình. */
-export async function listSubIssuerVcs(parent: EntityRow, sub: string): Promise<CredentialRow[]> {
+export async function listSubIssuerVcs(
+  parent: EntityRow,
+  sub: string,
+  limit = 50,
+  offset = 0,
+): Promise<CredentialRow[]> {
   const subAddr = normalizeAddress(sub);
   if ((await getDelegator(subAddr)) !== parent.address) {
     throw forbidden("Địa chỉ này không phải sub-issuer do bạn cấp");
   }
-  return listIssuedBy(subAddr);
+  return listIssuedBy(subAddr, limit, offset);
 }
 
 /**
@@ -379,10 +392,10 @@ export async function batchInfoOf(row: Pick<CredentialRow, "merkle_root">): Prom
 }
 
 /**
- * Admin thu hồi CẢ LÔ (vc_anchor::admin_revoke_root). Thứ tự: gốc có trong CSDL (404) →
- * giao dịch (hàm, người gửi, đối số) → sự kiện RootRevokedEvent khớp gốc (400) → V2: trên
- * chuỗi gốc phải đã thu hồi (409) → audit. Không đổi status từng hàng: hiệu lực của VC
- * đã đọc get_root.
+ * Root thu hồi CẢ LÔ (vc_anchor::admin_revoke_root). Thứ tự: root trên chuỗi (403) → gốc có
+ * trong CSDL (404) → giao dịch (hàm, người gửi, đối số) → sự kiện RootRevokedEvent khớp gốc
+ * (400) → V2: trên chuỗi gốc phải đã thu hồi (409) → đặt status='revoked' mọi hàng cùng gốc
+ * (D2) → audit.
  */
 export async function adminRevokeRoot(
   actor: EntityRow,
@@ -390,6 +403,8 @@ export async function adminRevokeRoot(
   reason: string,
   txHash: string,
 ): Promise<{ root: string; revoked: true; count: number }> {
+  // 92 (D1): thu hồi cả lô chỉ root; 403 đứng sau kiểm hình dạng, trước 404 và xác minh giao dịch.
+  await assertRootAuthority(actor);
   const cnt = await queryOne<{ n: string }>("SELECT count(*)::text AS n FROM credentials WHERE merkle_root = $1", [root]);
   const count = Number(cnt?.n ?? 0);
   if (count === 0) throw notFound("Không tìm thấy lô văn bằng");
@@ -410,6 +425,12 @@ export async function adminRevokeRoot(
       throw conflict("Trên chuỗi gốc này chưa bị thu hồi — giao dịch đã cũ");
     }
   }
+  // D2: gốc đã xác minh thu hồi => mọi hàng cùng gốc (chưa thu hồi) ghi 'revoked' trong chỉ mục.
+  await query(
+    `UPDATE credentials SET status = 'revoked', status_reason = $2, status_tx_hash = $3, updated_at = now()
+      WHERE merkle_root = $1 AND status <> 'revoked'`,
+    [root, reason, txHash],
+  );
   await record(actor.address, "vc.revoke_root", root, { reason, txHash, count });
   return { root, revoked: true, count };
 }

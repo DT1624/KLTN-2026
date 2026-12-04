@@ -49,7 +49,7 @@ const GROUPS: Array<{ id: CheckGroup; title: string }> = [
 
 /** Kết luận chính: do CHÍNH TRÌNH DUYỆT này tính, hỏi thẳng chuỗi; máy chủ chỉ là đối chiếu phụ. */
 function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef: React.RefObject<HTMLHeadingElement> }) {
-  const { client, server, serverErr, legacy, vp, evidence } = result;
+  const { client, server, serverErr, legacy, vp } = result;
   const vcs = Array.isArray(vp.verifiableCredential) ? (vp.verifiableCredential as unknown[]) : [];
   const disagree = client !== null && client.overallValid !== null && server !== null
     && server.overallValid !== client.overallValid;
@@ -67,7 +67,9 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
               <Rosette seed={id} size={56} />
               <div className="min-w-0 flex-1">
                 <h3 className="text-base font-semibold">
-                  {credentialTitle(isRecord(v) ? v : null, evidence[i]?.vcType ?? 0)}
+                  {client?.vcTypeByVcId?.[id] !== undefined
+                    ? credentialTitle(isRecord(v) ? v : null, client.vcTypeByVcId[id]!)
+                    : "Văn bằng (chưa xác nhận loại trên chuỗi)"}
                 </h3>
                 {issuer && <p className="mt-1 text-sm text-muted">Cấp bởi <Mono value={issuer} /></p>}
                 {!Number.isNaN(from) && (
@@ -185,6 +187,7 @@ export default function Verify() {
   const [token, setToken] = useState(routeToken ? `${routeToken}${routeKey ? `#k=${routeKey}` : ""}` : "");
   const [result, setResult] = useState<VerifyResult | null>(null);
   const [err, setErr] = useState("");
+  const [askServer, setAskServer] = useState(false);
   const serverVerdictRef = useRef<HTMLHeadingElement>(null);
 
   const preview = useQuery({
@@ -242,7 +245,12 @@ export default function Verify() {
       let server: VerificationReport | null = null;
       let serverErr: string | null = null;
       try {
-        server = await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}${canRecord ? "/record" : ""}`, { vp });
+        // Mặc định KHÔNG gửi bản trình bày (bản rõ) lên máy chủ; chỉ gửi khi người xác minh bật tuỳ chọn.
+        if (askServer) {
+          server = await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}${canRecord ? "/record" : ""}`, { vp });
+        } else if (!client) {
+          throw new Error("Liên kết tạo bằng phiên bản cũ, chỉ máy chủ kiểm được: hãy bật “Gửi bản trình bày lên máy chủ để lấy báo cáo tham khảo”.");
+        }
       } catch (e) {
         serverErr = e instanceof ApiError && e.status === 410
           ? "Liên kết đã hết hạn hoặc đã bị người giữ văn bằng thu hồi; nội dung đã bị xoá khỏi máy chủ."
@@ -285,6 +293,10 @@ export default function Verify() {
             {run.isPending ? "Đang xác minh…" : "Xác minh"}
           </button>
         </form>
+        <label className="mt-3 flex items-start gap-2 text-sm text-muted">
+          <input type="checkbox" className="mt-1" checked={askServer} onChange={(e) => setAskServer(e.target.checked)} />
+          <span>Gửi bản trình bày lên máy chủ để lấy báo cáo tham khảo (mặc định tắt: bản trình bày chỉ được kiểm trong trình duyệt)</span>
+        </label>
 
         {preview.isError && (
           <div className="mt-4"><Alert tone="bad" title="Liên kết không dùng được">

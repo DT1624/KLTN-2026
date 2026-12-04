@@ -12,7 +12,7 @@ import * as authority from "../services/authority.service.js";
 import * as review from "../services/review.service.js";
 import { freeStatusIndices } from "../services/status.service.js";
 import { MAX_BATCH_ITEMS, MAX_MERKLE_PROOF, STATUS_LIST_SIZE } from "../chain/abi.js";
-import { zAddress, zHash32, zTxHash, zVcType, zStatusReason } from "../utils/validate.js";
+import { zAddress, zHash32, zTxHash, zVcType, zStatusReason, zPage } from "../utils/validate.js";
 
 const router = Router();
 router.use(requireAuth, requireRole("issuer"));
@@ -87,11 +87,11 @@ router.get("/stats", async (req, res, next) => {
 
 router.get("/credentials", async (req, res, next) => {
   try {
-    const status = z
-      .enum(["active", "suspended", "expired", "revoked"])
-      .optional()
-      .parse(req.query.status);
-    sendOk(res, await withEffective(await listByIssuer(req.user!.did, status)));
+    const { status, limit, offset } = zPage
+      .extend({ status: z.enum(["active", "suspended", "expired", "revoked"]).optional() })
+      .strict()
+      .parse(req.query);
+    sendOk(res, await withEffective(await listByIssuer(req.user!.did, status, limit, offset)));
   } catch (e) {
     next(e);
   }
@@ -288,6 +288,21 @@ router.post("/sub-issuers/:address/status", async (req, res, next) => {
   }
 });
 
+/** Gia hạn sub-issuer do chính mình cấp (authority::renew_issuer). */
+router.post("/sub-issuers/:address/renew", async (req, res, next) => {
+  try {
+    const address = zAddress.parse(param(req.params, "address"));
+    const { expiresAt, txHash } = z
+      .object({ expiresAt: z.number().int().min(1, "expiresAt: phải là số nguyên giây Unix >= 1"), txHash: zTxHash })
+      .strict()
+      .parse(req.body);
+    const actor = await requireByAddress(req.user!.address);
+    sendOk(res, await authority.renewSubIssuer(actor, address, expiresAt, txHash));
+  } catch (e) {
+    next(e);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // C2: issuer cha xem xét văn bằng do sub-issuer của mình cấp.
 // ---------------------------------------------------------------------------
@@ -295,8 +310,9 @@ router.post("/sub-issuers/:address/status", async (req, res, next) => {
 router.get("/review/:address/credentials", async (req, res, next) => {
   try {
     const address = zAddress.parse(param(req.params, "address"));
+    const { limit, offset } = zPage.parse(req.query);
     const actor = await requireByAddress(req.user!.address);
-    sendOk(res, await withEffective(await review.listSubIssuerVcs(actor, address)));
+    sendOk(res, await withEffective(await review.listSubIssuerVcs(actor, address, limit, offset)));
   } catch (e) {
     next(e);
   }

@@ -139,9 +139,17 @@ async function mkItem(seq: number, to: ReturnType<typeof wallet>, o: { badMerkle
   };
   return { seq, tag: sl.inboxTag, epk: sl.envelope.recipients.find((r) => r.role === "holder")!.epk, envelope: sl.envelope, meta, ackSecret: sl.ackSecret };
 }
-// May chu gia: scan tra items theo `after`; GET /inbox/{tag}; POST ack. Ghi lai moi lan goi.
-function mkServer(items: Srv[], fail: Record<string, number> = {}, ackFail: Record<string, number> = {}) {
+// May chu gia: scan tra items theo `after`; mo/ack theo lo. Ghi lai moi lan goi.
+// DAC TA DOI 03/12/2026 (A1, .run/agent/89-spec.md S1): GET /inbox/{tag} bo; mo bang POST /inbox/open-batch {items:[{tag, ackSecret}]}
+// (ackSecret SAI => forbidden, tag la => not_found, tung phan tu doc lap), ack bang POST /inbox/ack-batch {items:[{tag, ackSecret, keep}]}.
+// Mock VAN nhan tuyen cu (GET /inbox/{tag}, POST /inbox/{tag}/ack) de MA CU chay den het va do duoc SO LOI GOI (do, khong sap).
+// `fail[tag]` = ma loi cua muc do: o open-batch thanh status "forbidden" (muc loi, khong phai ca lo hong); o tuyen cu la loi HTTP.
+// `ackFail[tag]` = 404 -> muc not_found; ma khac -> ca lo ack-batch nem loi HTTP (khong co status "loi" rieng trong dac ta).
+function mkServer(items: Srv[], fail: Record<string, number> = {}, ackFail: Record<string, number> = {}, gone: string[] = []) {
+  // gone: tag con trong scan nhung da bi don khoi kho (open/ack tra not_found)
+  const find = (tag: string) => (gone.includes(tag) ? undefined : items.find((i) => i.tag === tag));
   const log: { m: string; path: string; body?: any }[] = [];
+  const events: { k: "open" | "ack"; tag: string }[] = [];
   const fetchJson = async (m: "GET" | "POST", path: string, body?: unknown): Promise<any> => {
     log.push({ m, path, body });
     if (m === "GET" && path.startsWith("/inbox/scan")) {
@@ -149,16 +157,46 @@ function mkServer(items: Srv[], fail: Record<string, number> = {}, ackFail: Reco
       const its = items.filter((i) => i.seq > after).map((i) => ({ seq: i.seq, epk: i.epk, tag: i.tag }));
       return { items: its, next: its.length ? its[its.length - 1]!.seq : null };
     }
+    if (m === "POST" && path === "/inbox/open-batch") {
+      const req = (body as { items: { tag: string; ackSecret: string }[] }).items;
+      if (!Array.isArray(req) || req.length < 1 || req.length > 50) throw stat(400);
+      return { items: req.map((r) => {
+        const it = find(r.tag);
+        if (!it) return { tag: r.tag, status: "not_found" };
+        if (fail[r.tag] || it.ackSecret !== r.ackSecret) return { tag: r.tag, status: "forbidden" };
+        events.push({ k: "open", tag: r.tag });
+        return { tag: r.tag, status: "ok", envelope: it.envelope, meta: it.meta };
+      }) };
+    }
+    if (m === "POST" && path === "/inbox/ack-batch") {
+      const req = (body as { items: { tag: string; ackSecret: string; keep: boolean }[] }).items;
+      if (!Array.isArray(req) || req.length < 1 || req.length > 50) throw stat(400);
+      for (const r of req) if (ackFail[r.tag] && ackFail[r.tag] !== 404) throw stat(ackFail[r.tag]!);
+      return { items: req.map((r) => {
+        const it = find(r.tag);
+        if (!it || ackFail[r.tag] === 404) return { tag: r.tag, status: "not_found" };
+        if (it.ackSecret !== r.ackSecret) return { tag: r.tag, status: "forbidden" };
+        events.push({ k: "ack", tag: r.tag });
+        return { tag: r.tag, status: "ok" };
+      }) };
+    }
     const mm = path.match(/^\/inbox\/(0x[0-9a-f]{32})(\/ack)?$/);
     if (!mm) throw stat(404);
     const tag = mm[1]!;
-    const it = items.find((i) => i.tag === tag);
+    const it = find(tag);
     if (!it) throw stat(404);
-    if (m === "GET") { if (fail[tag]) throw stat(fail[tag]!); return { envelope: it.envelope, meta: it.meta }; }
+    if (m === "GET") { if (fail[tag]) throw stat(fail[tag]!); events.push({ k: "open", tag }); return { envelope: it.envelope, meta: it.meta }; }
     if (ackFail[tag]) throw stat(ackFail[tag]!);
+    events.push({ k: "ack", tag });
     return { ok: true };
   };
-  return { fetchJson, log, gets: () => log.filter((l) => l.m === "GET" && !l.path.startsWith("/inbox/scan")), acks: () => log.filter((l) => l.m === "POST") };
+  // gets()/acks() chuan hoa ve "moi muc": muc mo (open-batch hoac GET cu) va muc ack (ack-batch hoac ack don cu)
+  const gets = () => log.flatMap((l) => l.m === "POST" && l.path === "/inbox/open-batch" ? (l.body.items as any[]).map((i) => ({ path: `/inbox/${i.tag}`, body: i }))
+    : l.m === "GET" && !l.path.startsWith("/inbox/scan") ? [{ path: l.path, body: undefined }] : []);
+  const acks = () => log.flatMap((l) => l.m === "POST" && l.path === "/inbox/ack-batch" ? (l.body.items as any[]).map((i) => ({ path: `/inbox/${i.tag}/ack`, body: { ackSecret: i.ackSecret, keep: i.keep } }))
+    : l.m === "POST" && /\/ack$/.test(l.path) ? [{ path: l.path, body: l.body }] : []);
+  const calls = () => log.filter((l) => !l.path.startsWith("/inbox/scan")).length; // so LOI GOI mang (khong tinh quet)
+  return { fetchJson, log, events, gets, acks, calls };
 }
 const cur = (w: { address: string }) => ls.get(`vnu-inbox:${w.address.toLowerCase()}`);
 
@@ -172,13 +210,13 @@ const HW = mkW(hw);
   let puts = 0; const origPut = vault.put.bind(vault); vault.put = (async (...a: any[]) => { puts++; return (origPut as any)(...a); }) as any;
   const r = await IB.syncInbox(HW, vault, { keep: true, fetchJson: srv.fetchJson as any });
   check("(a) ket qua: received=1, failed=0", r.received === 1 && r.failed.length === 0, JSON.stringify(r));
-  check("(a) dung 1 lan GET /inbox/{tag}, la tag cua muc khop (khong goi mang cho muc khong khop)",
+  check("(a) mo dung 1 muc, la tag cua muc khop (khong goi mang cho muc khong khop)",
     srv.gets().length === 1 && srv.gets()[0]!.path === `/inbox/${A.tag}`, srv.gets().map((g) => g.path).join(","));
   check("(a) dung 1 vault.put, ban nam trong ket", puts === 1 && (await vault.list("holder")).length === 1 && !!(await vault.get("holder", A.meta.vcId)));
   check("(a) dung 1 POST ack, ackSecret dung va keep == true (gia tri truyen vao)",
     srv.acks().length === 1 && srv.acks()[0]!.path === `/inbox/${A.tag}/ack` && srv.acks()[0]!.body.keep === true && srv.acks()[0]!.body.ackSecret === A.ackSecret, JSON.stringify(srv.acks()[0]?.body));
-  const ai = srv.log.findIndex((l) => l.m === "POST"), gi = srv.log.findIndex((l) => l.m === "GET" && l.path === `/inbox/${A.tag}`);
-  check("(a) thu tu: GET ban khop truoc ack", gi >= 0 && gi < ai);
+  const ai = srv.events.findIndex((e) => e.k === "ack"), gi = srv.events.findIndex((e) => e.k === "open" && e.tag === A.tag);
+  check("(a) thu tu: mo ban khop truoc ack", gi >= 0 && gi < ai);
 
   console.log("\n=== (b) con tro = seq cuoi; lan sau gui after dung; keep=false ===");
   check("(b) con tro vnu-inbox:<dia chi> = '12' (seq cuoi cua trang)", cur(HW) === "12", `v=${cur(HW)}`);
@@ -193,15 +231,20 @@ const HW = mkW(hw);
   check("(b) keep khong bi co dinh: hai lan goi cho hai gia tri khac nhau", IB_keep === false && srv.acks()[0]!.body.keep === true);
 }
 
-console.log("\n=== (c) GET ban khop loi => con tro dung truoc muc loi ===");
+console.log("\n=== (c) luu ket loi o muc Y => con tro dung truoc muc loi ===");
+// Doi 03/12/2026 (A1): truoc day (c) lam GET muc Y tra 500; mo theo lo khong con loi theo tung muc o tang HTTP, nen gay loi
+// o buoc luu ket (cung la mot dang "muc loi"), khong phu thuoc giao thuc. Y.tag khong lien quan toi tuyen mang.
 const hw3 = wallet(); const HW3 = mkW(hw3);
 let c3: { X: Srv; Y: Srv; Z: Srv; vault: any };
 {
   const X = await mkItem(1, hw3), Y = await mkItem(2, hw3), Z = await mkItem(3, hw3);
-  const srv = mkServer([X, Y, Z], { [Y.tag]: 500 });
+  const srv = mkServer([X, Y, Z]);
   const vault = VT.openVault(HW3, VT.memoryVaultStore());
+  const origPut = vault.put.bind(vault);
+  vault.put = (async (...a: any[]) => { if (a[1] === Y.meta.vcId) throw new Error("loi luu ket gia lap"); return (origPut as any)(...a); }) as any;
   const r = await IB.syncInbox(HW3, vault, { keep: true, fetchJson: srv.fetchJson as any });
   check("(c) co 1 loi, con tro = '1' (dung truoc muc Y)", r.failed.length === 1 && cur(HW3) === "1", `failed=${r.failed.length} cursor=${cur(HW3)}`);
+  vault.put = origPut as any;
   const srv2 = mkServer([X, Y, Z]);
   const r2 = await IB.syncInbox(HW3, vault, { keep: true, fetchJson: srv2.fetchJson as any });
   check("(c) lan sau thu lai tu Y: scan after=1, het loi, con tro = '3', ket du 3 ban",
@@ -231,7 +274,67 @@ console.log("\n=== (e) reackAll ===");
   check("(e) 404 => gone=1, khong tinh la loi; acked=2, failed=0", r.gone === 1 && r.acked === 2 && r.failed.length === 0, JSON.stringify(r));
   const srv3 = mkServer([X, Y, Z], {}, { [Z.tag]: 500 });
   const r3 = await IB.reackAll(HW3, vault, false, srv3.fetchJson as any);
-  check("(e) loi 500 => tinh la failed (khong nuot), keep=false duoc gui", r3.failed.length === 1 && r3.gone === 0 && srv3.acks().every((a) => a.body.keep === false), JSON.stringify(r3));
+  check("(e) loi 500 => tinh la failed (khong nuot; ack theo lo thi ca lo loi nen >= 1), keep=false duoc gui", r3.failed.length >= 1 && r3.gone === 0 && srv3.acks().every((a) => a.body.keep === false), JSON.stringify(r3));
+}
+
+
+// ---------- S1 (03/12/2026): do SO LOI GOI MANG. Ma cu: ~2N (1 GET + 1 ack moi muc); moi: <= 2*ceil(N/50) + so trang scan + 2 ----------
+console.log("\n=== (g) 120 muc khop vi => so loi goi mang theo lo ===");
+const N = 120;
+const hw5 = wallet(); const HW5 = mkW(hw5);
+const items5: Srv[] = [];
+for (let i = 0; i < N; i++) items5.push(await mkItem(100 + i, hw5));
+let vault5: any;
+{
+  const srv = mkServer(items5);
+  vault5 = VT.openVault(HW5, VT.memoryVaultStore());
+  const r = await IB.syncInbox(HW5, vault5, { keep: false, fetchJson: srv.fetchJson as any });
+  const scanPages = srv.log.filter((l) => l.path.startsWith("/inbox/scan")).length;
+  const budget = 2 * Math.ceil(N / 50) + scanPages + 2;
+  check(`(g) nhan du ${N}, khong loi, du ${N} muc duoc ack`, r.received === N && r.failed.length === 0 && srv.acks().length === N && (await vault5.list("holder")).length === N, `received=${r.received} failed=${r.failed.length} acks=${srv.acks().length}`);
+  check(`(g) tong loi goi mang <= 2*ceil(N/50) + so trang scan + 2 = ${budget} (cu ~${2 * N + scanPages})`, srv.log.length <= budget, `thuc te=${srv.log.length} (scan=${scanPages})`);
+  const batchSizes = srv.log.filter((l) => l.m === "POST").map((l) => (l.body?.items?.length ?? 1) as number);
+  check("(g) moi loi goi POST mang <= 50 muc (tran cua tuyen lo)", batchSizes.length > 0 && batchSizes.every((n) => n >= 1 && n <= 50), batchSizes.join(","));
+  check("(g) khong con goi tuyen cu GET /inbox/{tag} hay POST /inbox/{tag}/ack", srv.log.every((l) => l.path.startsWith("/inbox/scan") || l.path === "/inbox/open-batch" || l.path === "/inbox/ack-batch"), [...new Set(srv.log.map((l) => l.path.replace(/0x[0-9a-f]{32}/, "{tag}")))].slice(0, 4).join(" "));
+  check("(g) ack keep=false cho moi muc, ackSecret dung", srv.acks().every((a) => a.body.keep === false) && items5.every((it) => srv.acks().some((a) => a.path === `/inbox/${it.tag}/ack` && a.body.ackSecret === it.ackSecret)));
+}
+
+console.log("\n=== (h) forbidden / not_found trong lo khong lam hong cac muc khac ===");
+{
+  const hw6 = wallet(); const HW6 = mkW(hw6);
+  const P = await mkItem(1, hw6), Q = await mkItem(2, hw6), R2 = await mkItem(3, hw6), S2 = await mkItem(4, hw6);
+  const srv = mkServer([P, Q, R2, S2], { [Q.tag]: 403 }, {}, [S2.tag]);
+  const vault = VT.openVault(HW6, VT.memoryVaultStore());
+  const r = await attempt(() => IB.syncInbox(HW6, vault, { keep: true, fetchJson: srv.fetchJson as any }));
+  check("(h) sync khong nem loi, P va R duoc luu vao ket", !r.err && (await vault.get("holder", P.meta.vcId)) !== null && (await vault.get("holder", R2.meta.vcId)) !== null, r.err ?? "");
+  check("(h) Q (forbidden) va S (not_found) KHONG vao ket", !(await vault.get("holder", Q.meta.vcId)) && !(await vault.get("holder", S2.meta.vcId)));
+  check("(h) chi ack P va R (khong ack muc khong mo duoc)", srv.acks().map((a) => a.path).sort().join() === [`/inbox/${P.tag}/ack`, `/inbox/${R2.tag}/ack`].sort().join(), srv.acks().map((a) => a.path.slice(7, 17)).join());
+  check("(h) not_found khong bi tinh la loi (nhu 404 cu); toi da 1 loi (forbidden)", (r.v?.failed.length ?? 99) <= 1 && r.v?.received === 2, JSON.stringify(r.v));
+  check("(h) mo ca bon muc bang MOT loi goi open-batch", srv.log.filter((l) => l.path === "/inbox/open-batch").length === 1);
+}
+
+console.log("\n=== (h2) may chu tra status ok nhung phong bi khong phai cua vi nay: phai bi tu choi o phia trinh duyet ===");
+{
+  // Mock tra "ok" cho tag cua X nhung kem phong bi niem phong cho VI KHAC (meta cua X). Phep so ackSecretOf(envelope)===ackSecret
+  // (inbox.ts, sau khi mo) la hang rao duy nhat chan viec cat phong bi sai vao ket; thieu no thi ket nhan envelope la hoac loi o buoc khac.
+  const hwA = wallet(), hwB = wallet(); const HWA = mkW(hwA);
+  const X = await mkItem(1, hwA), Y = await mkItem(2, hwB);
+  const forged = { ...X, envelope: Y.envelope };
+  const srv = mkServer([forged]);
+  const vault = VT.openVault(HWA, VT.memoryVaultStore());
+  const r = await attempt(() => IB.syncInbox(HWA, vault, { keep: true, fetchJson: srv.fetchJson as any }));
+  check("(h2) loi 'Phong bi khong mo duoc bang vi nay' (dung ly do), received=0", !r.err && r.v?.received === 0 && (r.v?.failed ?? []).some((f: any) => /Phong bì không mở được bằng ví này/.test(f.reason)), JSON.stringify(r.v ?? r.err));
+  check("(h2) ket KHONG nhan phong bi sai va KHONG ack", (await vault.get("holder", X.meta.vcId)) === null && srv.acks().length === 0);
+}
+
+console.log("\n=== (i) reackAll theo lo ===");
+{
+  const srv = mkServer(items5);
+  const r = await IB.reackAll(HW5, vault5, true, srv.fetchJson as any);
+  const budget = Math.ceil(N / 50);
+  check(`(i) reackAll ${N} muc: acked=${N}, gone=0, failed=0`, r.acked === N && r.gone === 0 && r.failed.length === 0, JSON.stringify(r));
+  check(`(i) so loi goi mang <= ceil(N/50) = ${budget} (cu ${N})`, srv.log.length <= budget, `thuc te=${srv.log.length}`);
+  check("(i) moi muc duoc ack voi keep=true va ackSecret dung", srv.acks().length === N && srv.acks().every((a) => a.body.keep === true) && items5.every((it) => srv.acks().some((a) => a.path === `/inbox/${it.tag}/ack` && a.body.ackSecret === it.ackSecret)));
 }
 
 console.log("\n=== (f) getEscrow / setEscrow ===");

@@ -156,10 +156,10 @@ MUTATIONS = [
      '  if (keys === "alg,ct,iv,v") return true;\n  if (keys === "aad,alg,ct,iv,recipients,v") return false;\n'),
     # GD4 (59.3): hop thu mu, phong bi theo thu tu Go, 5b khong tu cap, tran 20 VC cua ban trinh bay.
     ("TS-gd4-ack-hash", "inbox-TS", "backend/src/services/inbox.service.ts",
-     "  if (!want || want.length !== got.length || !timingSafeEqual(got, want)) {", "  if (false) {"),
+     "  if (!ackMatches(row.ack_hash, ackSecret)) {", "  if (false) {"),  # vong 90: ack don dung ackMatches (so hang thoi gian)
     ("G-gd4-ack-hash", "inbox-Go", "backend-go/internal/handlers/inbox.go",
-     "\tif subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {",
-     "\tif subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 && false {"),
+     "\tif !ackSecretMatches(secret, want) {",
+     "\tif !ackSecretMatches(secret, want) && false {"),  # vong 90: ack don dung ackSecretMatches
     ("TS-gd4-kid-not-tag", "mock-TS", "backend/src/services/envelope.service.ts",
      '      if (!INBOX_TAG_RE.test(rawKid)) throw badRequest("Phong bì không hợp lệ: kid phải là địa chỉ hoặc nhãn hộp thư");',
      "      void 0;"),
@@ -251,6 +251,32 @@ MUTATIONS = [
      '    remember(result.cid, json);\n    try {\n      await query(\n        "INSERT INTO ipfs_objects (cid, content) VALUES ($1, $2) ON CONFLICT (cid) DO NOTHING",\n        [result.cid, JSON.stringify(json)],\n      );\n    } catch (err) {\n      logger.warn({ err, cid: result.cid }, "Không lưu được bản sao nội dung đã ghim vào CSDL");\n    }\n', "    void result;\n"),
     ("G-pin-writethrough", "pin-Go", "backend-go/internal/services/ipfs.go",
      '\ts.mu.Lock()\n\ts.cache[pr.IpfsHash] = cacheEntry{at: time.Now(), body: content}\n\ts.mu.Unlock()\n\tif s.pool != nil {\n\t\tif _, err := s.pool.Exec(ctx,\n\t\t\t`INSERT INTO ipfs_objects (cid, content) VALUES ($1, $2) ON CONFLICT (cid) DO NOTHING`,\n\t\t\tpr.IpfsHash, raw); err != nil {\n\t\t\tslog.Warn("không lưu được bản sao nội dung đã ghim vào CSDL", "err", err, "cid", pr.IpfsHash)\n\t\t}\n\t}\n\treturn &PinResult{CID: pr.IpfsHash, URL', '\treturn &PinResult{CID: pr.IpfsHash, URL'),
+    # 92.8 (04/12/2026): D1 (thu hoi lo / DID->revoked chi root), D2 (UPDATE credentials khi thu hoi goc), tuyen gia han (C5/F4).
+    # Rao nao cung phai co ca tx-binding (fullnode gia co trang thai) chuyen do khi go rao.
+    ("TS-d1-batch-root", "mock-TS", TS_REVIEW,
+     "  await assertRootAuthority(actor);\n  const cnt = await queryOne", "  const cnt = await queryOne"),
+    ("G-d1-batch-root", "mock-Go", GO_REVIEW,
+     "\tif err := a.assertRootAuthority(ctx, actor); err != nil {\n\t\treturn err\n\t}\n\tcount, err := a.Store.CountByMerkleRoot",
+     "\tcount, err := a.Store.CountByMerkleRoot"),
+    ("TS-d1-did-root", "mock-TS", "backend/src/services/authority.service.ts",
+     '  if (next === "revoked") await assertRootAuthority(actor);\n', ""),
+    ("G-d1-did-root", "mock-Go", "backend-go/internal/handlers/delegation.go",
+     '\tif body.Status == "revoked" {\n\t\tif err := a.assertRootAuthority(ctx, actor); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n', ""),
+    ("TS-d2-update", "mock-TS", TS_REVIEW,
+     "      WHERE merkle_root = $1 AND status <> 'revoked'`,\n    [root, reason, txHash],", "      WHERE merkle_root = $1 AND false`,\n    [root, reason, txHash],"),
+    ("G-d2-update", "mock-Go", "backend-go/internal/services/review.go",
+     "\t\t  WHERE merkle_root = $1 AND status <> 'revoked'`, root, reason, txHash)", "\t\t  WHERE merkle_root = $1 AND false`, root, reason, txHash)"),
+    # Tuyen gia han: sua RIENG cho renew_issuer (ham chung giu nguyen) nen chi ca gia han cua tx-binding bat duoc.
+    ("TS-renew-sender", "mock-TS", TS_CLIENT,
+     "  if (normalizeAddress(tx.sender) !== normalizeAddress(opts.expectedSender)) {",
+     '  if (!opts.expectedFunction.endsWith("::renew_issuer") && normalizeAddress(tx.sender) !== normalizeAddress(opts.expectedSender)) {'),
+    ("G-renew-sender", "mock-Go", GO_CLIENT,
+     "\tif got != want {\n\t\treturn nil, httpx.BadRequest(\"Người gửi giao dịch không khớp",
+     "\tif got != want && !strings.HasSuffix(expectedFn, \"::renew_issuer\") {\n\t\treturn nil, httpx.BadRequest(\"Người gửi giao dịch không khớp"),
+    ("TS-renew-recheck", "mock-TS", "backend/src/services/authority.service.ts",
+     'if (!info || info.status !== "active" || info.expiresAt !== expiresAt) {', "if (false) {"),
+    ("G-renew-recheck", "mock-Go", "backend-go/internal/handlers/authority.go",
+     'if info == nil || info.Status != "active" || info.ExpiresAt != expiresAt {', "if false {"),
 ]
 
 

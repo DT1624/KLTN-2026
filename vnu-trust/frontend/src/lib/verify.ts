@@ -35,6 +35,8 @@ export interface ChainViews {
   getStatusList(issuer: string, purpose: 0 | 1 | 2): Promise<Uint8Array | null>;
   hasActiveDid(address: string): Promise<boolean | null>;
   isActiveIssuer(address: string): Promise<boolean | null>;
+  /** Mọi chỉ số trạng thái của một lô đã neo (vc_anchor::get_root_indices); gốc chưa neo ⇒ []; không đọc được ⇒ null. Đối số chỉ có gốc. */
+  getRootIndices(root: string): Promise<number[] | null>;
 }
 
 export type CheckGroup = "integrity" | "issuer" | "validity";
@@ -49,6 +51,8 @@ export interface ClientCheck {
 export interface ClientReport {
   overallValid: boolean | null;
   checks: ClientCheck[];
+  /** Loại văn bằng lấy từ CHUỖI (root.vcType), không phải từ bằng chứng do người giữ tự khai. */
+  vcTypeByVcId: Record<string, number>;
 }
 
 // Tên loại VC theo bit vcType (khớp constants.move). Chép từ vcBuild.ts (vcKindOf + TYPE_NAME):
@@ -100,6 +104,7 @@ export function statusReader(
 
 export async function verifyPayload(p: SharePayload, views: ChainViews, now: number = Date.now()): Promise<ClientReport> {
   const checks: ClientCheck[] = [];
+  const vcTypeByVcId: Record<string, number> = {};
   const add = (
     group: CheckGroup,
     name: string,
@@ -112,12 +117,18 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
 
   // Gọi view an toàn: ném lỗi cũng coi là null (chuỗi không trả lời).
   const rootCache = new Map<string, Promise<Awaited<ReturnType<ChainViews["getRoot"]>>>>();
+  const indicesCache = new Map<string, Promise<number[] | null>>();
   const didCache = new Map<string, Promise<boolean | null>>();
   const issuerCache = new Map<string, Promise<boolean | null>>();
   const safe = <T>(f: () => Promise<T | null>): Promise<T | null> => f().catch(() => null);
   const getRoot = (r: string) => {
     let v = rootCache.get(r);
     if (!v) rootCache.set(r, (v = safe(() => views.getRoot(r))));
+    return v;
+  };
+  const getIndices = (r: string) => {
+    let v = indicesCache.get(r);
+    if (!v) indicesCache.set(r, (v = safe(async () => views.getRootIndices(r))));
     return v;
   };
   const hasDid = (a: string) => {
@@ -240,15 +251,21 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
       add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", who,
         who ? "Người neo gốc trên chuỗi chính là đơn vị cấp ghi trong văn bằng." : "Gốc Merkle trên chuỗi do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.", ex);
       const types = Array.isArray(vc.type) ? vc.type : [];
-      const kindOk = types.includes(typeNameOf(Number(root.vcType)));
+      vcTypeByVcId[vcId] = Number(root.vcType);
+      const nameOk = types.includes(typeNameOf(Number(root.vcType)));
+      const evOk = Number(e.vcType) === Number(root.vcType);
+      const kindOk = nameOk && evOk;
       add("issuer", "Loại văn bằng khớp loại đã neo", kindOk,
-        kindOk ? "Loại văn bằng khớp loại đã khai khi neo." : "Loại văn bằng trong nội dung khác loại đã khai khi neo gốc.", ex);
+        kindOk ? "Loại văn bằng khớp loại đã khai khi neo."
+          : !evOk ? "Loại văn bằng người giữ khai trong bằng chứng khác loại đã neo trên chuỗi."
+            : "Loại văn bằng trong nội dung khác loại đã khai khi neo gốc.", ex);
     }
 
     if (issuerAddr) {
       const t = triState(await hasDid(issuerAddr), "DID đơn vị cấp đang hoạt động trên chuỗi.",
-        "DID đơn vị cấp không còn hoạt động trên chuỗi.", "Không đọc được chuỗi để kiểm DID đơn vị cấp.");
-      add("issuer", "DID đơn vị cấp còn hoạt động", t.passed, t.detail, ex);
+        "DID đơn vị cấp không còn hoạt động trên chuỗi; văn bằng đã neo trước đó vẫn có thể hợp lệ, cần cấp trên xem xét.",
+        "Không đọc được chuỗi để kiểm DID đơn vị cấp.");
+      add("issuer", "DID đơn vị cấp còn hoạt động", t.passed, t.detail, { advisory: true, vcId });
       const a = triState(await isIssuer(issuerAddr), "Đơn vị cấp vẫn đang được cấp trên tin cậy.",
         "Đơn vị cấp đã bị tạm ngưng hoặc thu hồi quyền; văn bằng thật đã cấp trước đó vẫn có thể còn hiệu lực, cần cấp trên xem xét.",
         "Không đọc được chuỗi để kiểm quyền đơn vị cấp.");
@@ -281,6 +298,16 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
         st.suspended ? "Văn bằng đang bị tạm ngưng." : "Văn bằng không bị tạm ngưng.", ex);
     }
 
+    // Chỉ số phải thuộc đúng lô đã neo: đọc cả danh sách chỉ số của gốc (không gửi chỉ số nào cho nút), kiểm cục bộ.
+    const rootIdx = await getIndices(e.merkleRoot);
+    if (rootIdx === null) {
+      add("validity", "Chỉ số thuộc đúng lô đã neo", null, "Không đọc được chuỗi để kiểm chỉ số thuộc lô đã neo.", ex);
+    } else {
+      const inRoot = rootIdx.includes(sIdx);
+      add("validity", "Chỉ số thuộc đúng lô đã neo", inRoot,
+        inRoot ? "Chỉ số trạng thái nằm trong danh sách chỉ số của lô đã neo." : "Chỉ số trạng thái không thuộc lô đã neo (văn bằng có thể bị neo lại vào gốc khác).", ex);
+    }
+
     const cs = Array.isArray(vc.credentialStatus) ? vc.credentialStatus : [];
     const idxOk = cs.length > 0 && cs.every((s) => isObj(s) && Number(s.statusListIndex) === Number(e.statusIndex));
     add("validity", "Chỉ số trạng thái khớp bằng chứng", idxOk,
@@ -309,38 +336,118 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     : core.some((c) => c.passed === null)
       ? null
       : true;
-  return { overallValid, checks };
+  return { overallValid, checks, vcTypeByVcId };
 }
 
 const toU = (x: unknown): number => Number(x);
 
 /** Bọc `view()` của chain.ts. Không cấu hình chuỗi hoặc lỗi mạng ⇒ null, không ném. */
 export function chainViews(): ChainViews {
-  const call = async (pick: "getRoot" | "getStatusList" | "hasActiveDid" | "isActiveIssuer", args: unknown[]): Promise<unknown[] | null> => {
+  // Tối đa 3 lời gọi view đồng thời tới fullnode (nút công khai giới hạn tần suất).
+  const MAX_INFLIGHT = 3;
+  let inflight = 0;
+  const waiting: Array<() => void> = [];
+  let chainDown = false; // cầu dao của instance này (một lần xác minh)
+  const acquire = (): Promise<void> =>
+    inflight < MAX_INFLIGHT ? (inflight++, Promise.resolve()) : new Promise<void>((ok) => waiting.push(ok));
+  const release = () => {
+    const next = waiting.shift();
+    if (next) next(); // chuyển nguyên suất cho người chờ
+    else inflight--;
+  };
+  const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+  const RETRY_WAIT_MS = [300, 700, 1500];
+  const FAST_FAIL_MS = 2000; // lỗi đến sau mốc này coi là nút treo, không thử lại
+  // Thử lại khi 429 (mã HTTP chain.ts gắn vào ChainError, hoặc thông điệp) và lỗi mạng; abort Move / 4xx khác / hết giờ thì không.
+  const retryable = (e: unknown): boolean => {
+    // Mã HTTP do chain.ts gắn vào ChainError: 429 luôn thử lại, kể cả khi thông điệp không nhắc "429".
+    if ((e as { status?: unknown } | null)?.status === 429) return true;
+    const m = e instanceof Error ? e.message : String(e);
+    return /429|too many|rate.?limit|Không kết nối được fullnode|failed to fetch|networkerror/i.test(m);
+  };
+  const call = async (pick: "getRoot" | "getStatusList" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices", args: unknown[]): Promise<unknown[] | null> => {
     try {
       const c = await import("./chain");
       if (!c.chainConfigured()) return null;
       // Dùng VIEW.getStatusList nếu chain.ts đã khai; chưa thì dựng tên từ VIEW.getStatus (cùng module status_list).
       const V = c.VIEW as Record<string, string>;
       const fn = pick === "getStatusList" ? (V.getStatusList ?? V.getStatus!.replace(/::get_status$/, "::get_status_list")) : V[pick]!;
-      const r = await c.view<unknown[]>(fn, args);
-      return Array.isArray(r) ? r : null;
+      for (let attempt = 0; ; attempt++) {
+        await acquire();
+        const t0 = Date.now();
+        try {
+          const r = await c.view<unknown[]>(fn, args);
+          chainDown = false; // nút đã trả lời: các lời gọi sau thử lại bình thường
+          return Array.isArray(r) ? r : null;
+        } catch (e) {
+          // Chỉ thử lại lỗi đến NHANH (429, bị chặn CORS). Lỗi sau một lần treo lâu là nút không trả lời:
+          // thử lại sẽ nhân thời gian chờ của người xác minh.
+          const slow = Date.now() - t0 > FAST_FAIL_MS;
+          const retry = retryable(e);
+          // Cầu dao: một lời gọi hết lượt thử mà vẫn lỗi retryable, hoặc nút treo ⇒ chuỗi bị chặn.
+          if (slow || (retry && attempt >= RETRY_WAIT_MS.length)) chainDown = true;
+          if (chainDown || !retry || attempt >= RETRY_WAIT_MS.length) return null;
+        } finally {
+          release();
+        }
+        await sleep(RETRY_WAIT_MS[attempt]! + Math.floor(Math.random() * 100));
+        if (chainDown) return null; // lời gọi khác đã kết luận chuỗi bị chặn: không gọi thêm
+      }
     } catch {
       return null;
     }
   };
+  // Gom getRoot theo gốc trong một instance: các lời gọi song song cùng gốc dùng chung một Promise.
+  const rootMemo = new Map<string, Promise<Awaited<ReturnType<ChainViews["getRoot"]>>>>();
+  const indicesMemo = new Map<string, Promise<number[] | null>>();
   const hashArgOf = async (hex: string) => (await import("./chain")).hashArg(hex);
   return {
-    async getRoot(root) {
-      let arg: string;
-      try {
-        arg = await hashArgOf(root);
-      } catch {
-        return null;
+    getRoot(root) {
+      const k = root.toLowerCase();
+      let v = rootMemo.get(k);
+      if (!v) {
+        v = (async () => {
+          let arg: string;
+          try {
+            arg = await hashArgOf(root);
+          } catch {
+            return null;
+          }
+          const r = await call("getRoot", [arg]);
+          if (!r || r.length < 6) return null;
+          return { exists: r[0] === true, issuer: String(r[1]), vcType: toU(r[2]), revoked: r[5] === true };
+        })();
+        rootMemo.set(k, v);
+        // Không đệm kết quả null: lần hỏi sau (ví dụ tải lại) được thử lại.
+        void v.then((x) => { if (x === null && rootMemo.get(k) === v) rootMemo.delete(k); });
       }
-      const r = await call("getRoot", [arg]);
-      if (!r || r.length < 6) return null;
-      return { exists: r[0] === true, issuer: String(r[1]), vcType: toU(r[2]), revoked: r[5] === true };
+      return v;
+    },
+    getRootIndices(root) {
+      const k = root.toLowerCase();
+      let v = indicesMemo.get(k);
+      if (!v) {
+        v = (async () => {
+          let arg: string;
+          try {
+            arg = await hashArgOf(root);
+          } catch {
+            return null;
+          }
+          const r = await call("getRootIndices", [arg]);
+          // vector<u64> = mảng chuỗi số nguyên không âm trong phần tử đầu; sai dạng ⇒ null (không đạt).
+          if (!r || !Array.isArray(r[0])) return null;
+          const out: number[] = [];
+          for (const x of r[0] as unknown[]) {
+            if ((typeof x !== "string" && typeof x !== "number") || !/^\d+$/.test(String(x))) return null;
+            out.push(Number(x));
+          }
+          return out;
+        })();
+        indicesMemo.set(k, v);
+        void v.then((x) => { if (x === null && indicesMemo.get(k) === v) indicesMemo.delete(k); });
+      }
+      return v;
     },
     async getStatusList(issuer, purpose) {
       // purpose là u8 của view: gửi dạng số (bài học #17).

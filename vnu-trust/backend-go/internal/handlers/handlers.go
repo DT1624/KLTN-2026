@@ -3,7 +3,10 @@ package handlers
 
 import (
 	"context"
+	"math"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -37,16 +40,40 @@ func New(cfg *config.Config, st *services.Store, cc *chain.Client, ip *services.
 // queryInt đọc tham số số nguyên. Giá trị sai hoặc ngoài khoảng trả 400 — giống
 // zod bên TypeScript. Trước đây lặng lẽ thay bằng mặc định: cùng ?limit=100000
 // mà TS trả 400 còn Go trả 200 (L-05).
+//
+// Khoá có mặt nhưng rỗng (?limit=) là 400, không rơi về mặc định (đồng bộ với TS, vòng 89).
 func queryInt(r *http.Request, key string, def, min, max int) (int, error) {
-	raw := r.URL.Query().Get(key)
-	if raw == "" {
+	q := r.URL.Query()
+	if !q.Has(key) {
 		return def, nil
 	}
-	n, err := strconv.Atoi(raw)
+	n, err := strconv.Atoi(q.Get(key))
 	if err != nil || n < min || n > max {
 		return 0, httpx.BadRequest("%s: phải là số nguyên trong khoảng %d..%d", key, min, max)
 	}
 	return n, nil
+}
+
+// reLowerRoot: gốc Merkle ở dạng duy nhất 0x + 64 hex chữ thường (như được lưu trong CSDL).
+var reLowerRoot = regexp.MustCompile(`^0x[0-9a-f]{64}$`)
+
+// pageParams đọc ?limit=&offset= cho các tuyến danh sách (S2, vòng 89): limit mặc định 50, trần
+// 100; offset 0..MaxInt32. Khoá truy vấn lạ (ngoài extra) → 400, trả TRƯỚC khi kiểm limit/offset.
+func pageParams(r *http.Request, extra ...string) (limit, offset int, err error) {
+	for k := range r.URL.Query() {
+		if k != "limit" && k != "offset" && !slices.Contains(extra, k) {
+			return 0, 0, httpx.BadRequest("Tham số không được nhận: %s", k)
+		}
+	}
+	limit, err = queryInt(r, "limit", 50, 1, 100)
+	if err != nil {
+		return 0, 0, err
+	}
+	offset, err = queryInt(r, "offset", 0, 0, math.MaxInt32)
+	if err != nil {
+		return 0, 0, err
+	}
+	return limit, offset, nil
 }
 
 // Health báo trạng thái máy chủ. verifyOnChain nói rõ có đang kiểm chứng trên

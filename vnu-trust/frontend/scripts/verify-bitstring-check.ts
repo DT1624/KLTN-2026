@@ -23,7 +23,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 type Mode = "ok" | "short" | "nothex" | "http500";
 interface Lists { revoked: Uint8Array; suspended: Uint8Array; used: Uint8Array }
 const chainState = new Map<string, Lists>(); // issuer -> dai bit
-const roots = new Map<string, { issuer: string; vcType: number }>();
+const roots = new Map<string, { issuer: string; vcType: number; indices: number[] }>();
 const activeDids = new Set<string>(), activeIssuers = new Set<string>();
 let calls: Array<{ fn: string; args: unknown[] }> = [];
 let mode: Record<number, Mode> = {}; // purpose -> che do loi
@@ -44,6 +44,8 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     calls.push({ fn: name, args });
     const out = (v: unknown) => res.end(JSON.stringify(v));
     if (name === "get_root") { const r = roots.get(String(args[0])); return out(r ? [true, r.issuer, r.vcType, "2", "1", false, "0"] : [false, "0x0", 0, "0", "0", false, "0"]); }
+    // 92.2 (F3): get_root_indices(root) tra ca danh sach chi so cua lo (vector<u64> = mang chuoi); goc la => [].
+    if (name === "get_root_indices") return out([(roots.get(String(args[0]))?.indices ?? []).map(String)]);
     if (name === "has_active_did") return out([activeDids.has(String(args[0]))]);
     if (name === "is_active_issuer") return out([activeIssuers.has(String(args[0]))]);
     if (name === "get_status") {
@@ -114,7 +116,7 @@ function setup(specs: Spec[]) {
     activeDids.add(sp.issuer.address); activeIssuers.add(sp.issuer.address);
     const mine = sp.indices.map((i) => buildVc(sp.issuer, holder.did, i));
     const { root, proofs } = buildTree(mine.map((v) => leafOf(sha3_256Hex(v))));
-    roots.set(root, { issuer: sp.issuer.address, vcType: 1 });
+    roots.set(root, { issuer: sp.issuer.address, vcType: 1, indices: sp.indices });
     mine.forEach((v, k) => {
       vcs.push(v); idxOf.set(v.id, { issuer: sp.issuer.address, idx: sp.indices[k]! });
       evidence.push({ vcId: v.id, issuerAddress: sp.issuer.address, issuerPublicKeyHex: sp.issuer.publicKeyHex, vcType: 1,

@@ -57,7 +57,9 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/verify/share/{token}", httpx.Handler(a.VerifyShare))
 	// GĐ4 (D3): hộp thư mù — KHÔNG đăng nhập; chỉ nhận thẻ (tag) và bí mật ack, không nhận danh tính.
 	mux.Handle("GET /api/inbox/scan", httpx.Handler(a.InboxScan))
-	mux.Handle("GET /api/inbox/{tag}", httpx.Handler(a.InboxGet))
+	// Vòng 89 (S1): bỏ GET /api/inbox/{tag} (ai biết thẻ cũng đọc được meta); mở/xác nhận theo lô, khoá bằng ackSecret.
+	mux.Handle("POST /api/inbox/open-batch", httpx.Handler(a.InboxOpenBatch))
+	mux.Handle("POST /api/inbox/ack-batch", httpx.Handler(a.InboxAckBatch))
 	mux.Handle("POST /api/inbox/{tag}/ack", httpx.Handler(a.InboxAck))
 
 	// --- Cần đăng nhập ---
@@ -89,6 +91,7 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/issuer/delegation", role(a.IssuerDelegation, "issuer"))
 	mux.Handle("POST /api/issuer/sub-issuers", role(a.ApproveSubIssuer, "issuer"))
 	mux.Handle("POST /api/issuer/sub-issuers/{address}/status", role(a.SubIssuerStatus, "issuer"))
+	mux.Handle("POST /api/issuer/sub-issuers/{address}/renew", role(a.SubIssuerRenew, "issuer"))
 
 	// --- Holder ---
 	// GĐ4 (D3): /holder/credentials* đã bỏ (rơi vào tuyến 404 cuối); holder đọc văn bằng qua hộp thư.
@@ -145,6 +148,8 @@ func (a *API) Routes() http.Handler {
 		onchain(a.AuthorityApproveIssuer, "admin", "admin", "root"))
 	mux.Handle("POST /api/admin/authority/issuers/{address}/status",
 		onchain(a.AuthorityIssuerStatus, "admin", "admin", "root"))
+	mux.Handle("POST /api/admin/authority/issuers/{address}/renew",
+		onchain(a.AuthorityIssuerRenew, "admin", "admin", "root"))
 	mux.Handle("POST /api/admin/authority/root/propose", onchain(a.AuthorityProposeRoot, "admin", "admin", "root"))
 	mux.Handle("POST /api/admin/authority/root/cancel",
 		onchain(a.AuthorityCancelRootTransfer, "admin", "admin", "root"))

@@ -187,6 +187,18 @@ export function inboxTagFromEpk(epk: string, wallet: Wallet): string | null {
   }
 }
 
+/** Bí mật xác nhận ("0x" + 64 hex) ứng với một `epk` và khoá của ví này (cùng giá trị ackSecretOf); không dẫn ra được ⇒ null. */
+export function ackSecretFromEpk(epk: string, wallet: Wallet): string | null {
+  try {
+    const e = unb64(epk);
+    if (e.length !== 32) return null;
+    const shared = x25519.getSharedSecret(edwardsToMontgomeryPriv(wallet.privateKey), e);
+    return inboxKeys(shared, e).ackSecret;
+  } catch {
+    return null;
+  }
+}
+
 /** Bí mật xác nhận ("0x" + 64 hex) mà holder tự tính lại được, hoặc null. */
 export function ackSecretOf(env: VcEnvelope, wallet: Wallet): string | null {
   return findHolderEntry(env, wallet)?.ackSecret ?? null;

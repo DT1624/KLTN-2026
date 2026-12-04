@@ -5,6 +5,7 @@ import {
 } from "../services/vp.service.js";
 import { requireAuth } from "../middleware/auth.js";
 import { sendOk, param } from "../utils/http.js";
+import { zPage } from "../utils/validate.js";
 
 const router = Router();
 
@@ -53,8 +54,8 @@ router.post("/share/:token/record", requireAuth,
 router.get("/history", requireAuth,
   async (req, res, next) => {
     try {
-      const limit = z.coerce.number().int().min(1).max(200).default(50).parse(req.query.limit ?? 50);
-      sendOk(res, await verificationHistory(req.user!.address, limit));
+      const { limit, offset } = zPage.parse(req.query);
+      sendOk(res, await verificationHistory(req.user!.address, limit, offset));
     } catch (e) {
       next(e);
     }

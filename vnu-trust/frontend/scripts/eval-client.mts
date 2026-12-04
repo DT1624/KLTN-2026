@@ -112,12 +112,14 @@ for (const n of [1, 2, 4, 8, 16, 32, 64, 128, 256, 1024, 4096]) {
 
 // ============================================================== thế giới chuỗi giả có trạng thái
 type Bits = { used: boolean; revoked: boolean; suspended: boolean };
-interface World { roots: Map<string, { exists: boolean; issuer: string; vcType: number; revoked: boolean }>; bits: Map<string, Bits>; activeDids: Set<string>; activeIssuers: Set<string> }
+interface World { roots: Map<string, { exists: boolean; issuer: string; vcType: number; revoked: boolean; indices?: number[] }>; bits: Map<string, Bits>; activeDids: Set<string>; activeIssuers: Set<string> }
 const bk = (i: string, n: number) => `${i}#${n}`;
 function viewsOf(w: World, delay = 0, counter?: { n: number }): ChainViews {
   const d = async <T>(v: T) => { if (counter) counter.n++; if (delay) await sleep(delay); return v; };
   return {
     getRoot: (r) => d(w.roots.get(r) ?? { exists: false, issuer: "0x0", vcType: 0, revoked: false }),
+    // 92.8 (spec C1/F3): vc_anchor::get_root_indices; goc chua neo => [] (khong tra null: view van tra loi duoc).
+    getRootIndices: (r) => d(w.roots.get(r)?.indices ?? []),
     // Giao dien ChainViews doi theo dac ta 75: doc ca dai bit (16384 byte, bit BSL) thay vi get_status tung chi so.
     getStatusList: (i, purpose) => {
       const out = new Uint8Array(16384);
@@ -143,7 +145,7 @@ function scenario(k: number, subject: Record<string, unknown> = {}) {
   const vp: any = { "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: vcs, created: iso(NOW) };
   const payload: any = { v: 2, vp, holderProof: signMessage(holder, canonicalize(vp)), holderPublicKeyHex: holder.publicKeyHex, evidence };
   const world: World = {
-    roots: new Map([[root, { exists: true, issuer: issuer.address, vcType: 1, revoked: false }]]),
+    roots: new Map([[root, { exists: true, issuer: issuer.address, vcType: 1, revoked: false, indices: Array.from({ length: k }, (_, i) => base + i) }]]),
     bits: new Map(vcs.map((_, i) => [bk(issuer.address, base + i), { used: true, revoked: false, suspended: false }])),
     activeDids: new Set([issuer.address, holder.address]), activeIssuers: new Set([issuer.address]),
   };
@@ -181,7 +183,7 @@ const classes: { id: string; label: string; expect: "invalid" | "valid"; mutate:
   { id: "T8", label: "Văn bằng đã bị thu hồi", expect: "invalid", mutate: (s) => { s.world.bits.get(bk(s.issuer.address, s.base))!.revoked = true; } },
   { id: "T9", label: "Văn bằng đang bị tạm ngưng", expect: "invalid", mutate: (s) => { s.world.bits.get(bk(s.issuer.address, s.base))!.suspended = true; } },
   { id: "T10", label: "Cả lô bị thu hồi (lộ khoá đơn vị cấp)", expect: "invalid", mutate: (s) => { s.world.roots.get(s.root)!.revoked = true; } },
-  { id: "T11", label: "Văn bằng đã hết hạn", expect: "invalid", mutate: (s) => { s.payload.vp.verifiableCredential[0].validUntil = iso(NOW - 1000); /* sửa nội dung => cấp lại hợp lệ */ const vc = s.payload.vp.verifiableCredential; const { root, proofs } = buildTree(vc.map((v: any) => leafOf(sha3_256Hex(v)))); s.world.roots.set(root, { exists: true, issuer: s.issuer.address, vcType: 1, revoked: false }); vc.forEach((v: any, i: number) => { s.payload.evidence[i].merkleRoot = root; s.payload.evidence[i].merkleProof = proofs[i]; s.payload.evidence[i].proofValue = signMessage(s.issuer, canonicalize(v)); }); resign(s); } },
+  { id: "T11", label: "Văn bằng đã hết hạn", expect: "invalid", mutate: (s) => { s.payload.vp.verifiableCredential[0].validUntil = iso(NOW - 1000); /* sửa nội dung => cấp lại hợp lệ */ const vc = s.payload.vp.verifiableCredential; const { root, proofs } = buildTree(vc.map((v: any) => leafOf(sha3_256Hex(v)))); s.world.roots.set(root, { exists: true, issuer: s.issuer.address, vcType: 1, revoked: false, indices: s.world.roots.get(s.root)?.indices }); vc.forEach((v: any, i: number) => { s.payload.evidence[i].merkleRoot = root; s.payload.evidence[i].merkleProof = proofs[i]; s.payload.evidence[i].proofValue = signMessage(s.issuer, canonicalize(v)); }); resign(s); } },
   { id: "T12", label: "DID người giữ đã bị khoá", expect: "invalid", mutate: (s) => { s.world.activeDids.delete(s.holder.address); } },
   { id: "T13", label: "Chỉ số trạng thái trong bằng chứng lệch văn bằng", expect: "invalid", mutate: (s) => { s.payload.evidence[0].statusIndex = s.base + 50; } },
   { id: "T14", label: "Đơn vị cấp bị tạm ngưng sau khi cấp", expect: "valid", mutate: (s) => { s.world.activeIssuers.delete(s.issuer.address); } },

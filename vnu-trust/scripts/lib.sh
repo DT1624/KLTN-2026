@@ -55,8 +55,12 @@ start_db() {
   if ! docker exec "$PG_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1; then
     (cd "$ROOT" && docker compose up -d >/dev/null 2>&1) || { err "không bật được Postgres (Docker đang chạy chưa?)"; return 1; }
   fi
+  # Chờ qua TCP (-h 127.0.0.1), KHÔNG qua socket: với volume mới, image postgres chạy một server TẠM chỉ nghe
+  # socket để nạp docker-entrypoint-initdb.d (schema.sql), rồi tắt nó và bật server thật. Chờ qua socket thì
+  # báo "sẵn sàng" ngay trên server tạm => lệnh psql kế tiếp bị cắt ("terminating connection due to
+  # administrator command"). Gặp trên CI (runner luôn có volume mới); máy nhà volume đã có nên không lộ.
   for _ in $(seq 1 30); do
-    docker exec "$PG_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1 && { ok "Postgres sẵn sàng"; return 0; }
+    docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USER" >/dev/null 2>&1 && { ok "Postgres sẵn sàng"; return 0; }
     sleep 1
   done
   err "Postgres không sẵn sàng"; return 1

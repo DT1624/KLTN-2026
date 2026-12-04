@@ -36,6 +36,7 @@ export type AuditAction =
   | "authority.issuer_suspended"
   | "authority.issuer_active"
   | "authority.issuer_revoked"
+  | "issuer.renew"
   | "authority.propose_root"
   | "authority.accept_root"
   | "authority.cancel_root_transfer";

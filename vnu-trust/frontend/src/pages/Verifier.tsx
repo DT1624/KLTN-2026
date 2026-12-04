@@ -1,9 +1,14 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, type VerificationReport } from "../lib/api";
 import { useTitle } from "../hooks/useTitle";
 import { Section, Alert, Spinner, Empty, Badge, Mono } from "../components/ui";
 import { ValidityMeter } from "../components/charts";
+import Pager from "../components/Pager";
+
+/** Số lần xác minh mỗi trang (limit gửi lên máy chủ). */
+const PAGE = 50;
 
 interface HistoryRow {
   id: string; vp_id: string; overall_valid: boolean;
@@ -12,9 +17,10 @@ interface HistoryRow {
 
 export default function Verifier() {
   useTitle("Lịch sử xác minh của tôi");
+  const [page, setPage] = useState(0);
   const history = useQuery({
-    queryKey: ["verifier", "history"],
-    queryFn: () => api.get<HistoryRow[]>("/verify/history"),
+    queryKey: ["verifier", "history", page],
+    queryFn: () => api.get<HistoryRow[]>(`/verify/history?limit=${PAGE}&offset=${page * PAGE}`),
   });
 
   const rows = history.data ?? [];
@@ -37,13 +43,14 @@ export default function Verifier() {
       )}
 
       {rows.length > 0 && (
-        <Section title="Tỉ lệ hợp lệ">
+        <Section title="Tỉ lệ hợp lệ" description="Tính trên các lần xác minh của trang đang xem.">
           <ValidityMeter total={rows.length} valid={valid} />
         </Section>
       )}
 
       <Section title="Các lần xác minh">
         {history.isLoading ? <Spinner /> : rows.length ? (
+          <>
           <div className="overflow-x-auto">
             <table className="table">
               <thead>
@@ -61,6 +68,13 @@ export default function Verifier() {
               </tbody>
             </table>
           </div>
+          <Pager page={page} hasNext={rows.length >= PAGE} onPage={setPage} />
+          </>
+        ) : page > 0 ? (
+          <>
+            <Alert tone="info">Không còn lần xác minh nào ở trang này.</Alert>
+            <Pager page={page} hasNext={false} onPage={setPage} />
+          </>
         ) : history.isError ? null : (
           <Empty title="Chưa có lần xác minh nào"
             hint="Khi bạn xác minh một liên kết người học gửi, kết quả sẽ được lưu ở đây."

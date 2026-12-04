@@ -65,7 +65,7 @@ try {
     rec("S0.1", "6 vi moi (AD,B,H,H3,C,V) + DID cho 5 vi (V khong DID)", "5 register_did thanh cong", `${(await txOk("did_registry::register_did"))} (gom ca pha 1 neu da chay)`, ADDR.V && ADDR.AD);
   });
   await seg("S0-root", async () => {
-    A.R = await H.newActor(browser, "R"); await H.restoreWallet(A.R, ROOT_MNEMONIC.split(" "));
+    A.R = await H.newActor(browser, "R"); await H.restoreWallet(A.R, ROOT_MNEMONIC.split(" ")); ADDR.R = await H.myAddress(A.R.page);
     await spaGo(A.R.page, "/root");
     await A.R.page.getByLabel("Địa chỉ ví").fill(ADDR.AD);
     await A.R.page.getByRole("button", { name: "Ký và cấp quyền quản trị viên" }).click();
@@ -196,7 +196,11 @@ try {
     }
   });
   await seg("S4-verifier-co-vi", async () => {
-    await H.relogin(A.V); await A.V.page.goto(links.M); await A.V.page.getByRole("button", { name: "Xác minh", exact: true }).click(); await A.V.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh/ }).first().waitFor({ timeout: 60000 });
+    await H.relogin(A.V); await A.V.page.goto(links.M);
+    // 85.6 (A2, dac ta doi 03/12/2026): mac dinh KHONG gui ban trinh bay len may chu, nen khong co /record. Muon co lich su
+    // thi nguoi xac minh phai bat tuy chon "Gui ban trinh bay len may chu".
+    await A.V.page.getByRole("checkbox").check();
+    await A.V.page.getByRole("button", { name: "Xác minh", exact: true }).click(); await A.V.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh/ }).first().waitFor({ timeout: 60000 });
     await sleep(2000); await spaGo(A.V.page, "/verifier"); await sleep(1500);
     const t = await body(A.V.page); const rows = await A.V.page.locator("tbody tr").count();
     rec("S4.3", "verifier co vi mo lien ket roi xem /verifier: co lich su, ket qua 'Hop le'", ">=1 dong, 'Hop le'", `dong=${rows}; hopLe=${/Hợp lệ/.test(t)}`, rows >= 1 && /Hợp lệ/.test(t));
@@ -309,18 +313,131 @@ try {
     const v = await verifyLink(browser, links.M);
     rec("S7.5", "xac minh lai VC bi admin thu hoi: khong 'that', 'Hieu luc' Khong dat", "Khong dat", `${v.verdict} | ${gs(v)}`, !isThat(v) && v.groups["Hiệu lực văn bằng"] === "Không đạt");
   });
-  await seg("S7-admin-thu-hoi-lo", async () => {
-    await spaGo(A.AD.page, "/admin?tab=van-bang"); await sleep(800);
-    await A.AD.page.getByLabel("Mã văn bằng").fill(vcIds.T);
-    await A.AD.page.getByRole("button", { name: "Tra văn bằng" }).click(); await sleep(2500);
-    const key = (await A.AD.page.getByText(/Gõ lại 8 ký tự đầu của gốc/).innerText().catch(() => "")).match(/\(([0-9a-fx]+)\)/i)?.[1];
-    await A.AD.page.getByLabel(/^Lý do \(bắt buộc/).fill("Khoá đơn vị cấp bị lộ");
-    if (key) await A.AD.page.getByLabel(/Gõ lại 8 ký tự đầu/).fill(key);
-    const btn = A.AD.page.getByRole("button", { name: "Ký và thu hồi cả lô" });
+  // ===== S7.6-S7.12: lo van bang theo dac ta MOI (03/12/2026, goi publish). Truoc day admin thu hoi lo bang 2 buoc (status_list::revoke
+  // cho moi chi so roi admin_revoke_root) va S7.7 do cac tx phu. Nay: CHI ROOT thu hoi lo, MOT giao dich, hop dong tu lat moi bit;
+  // admin thuong chi "Tam ngung ca lo" (status_list::suspend voi chi so lay tu get_root_indices, khong phu thuoc CSDL).
+  // GIA DINH GIAO DIEN (fixer theo): CredentialsTab (tab 'Van bang') sau khi tra van bang:
+  //   - nut thu hoi lo ten "Ký và thu hồi cả lô" CHI hien cho root (callerIsRoot); admin thuong KHONG thay;
+  //   - nut "Tạm ngưng cả lô" (khop /tạm ngưng cả lô/i, hien cho admin va root), dung o truong "Lý do (bắt buộc...)" co san; neu giao
+  //     dien doi them o "Gõ lại 8 ký tự đầu" thi test cung dien; thanh cong hien "Đã tạm ngưng cả lô";
+  //   - IdentitiesTab: nut "Ký và thu hồi DID" CHI hien cho root; admin thuong chi thay "Ký và khoá DID" / "Ký và mở khoá DID".
+  const BATCH_OK = /Đã thu hồi cả lô|Gốc này đã bị thu hồi/;
+  const rootOfKey = async (key) => {
+    const L = (await H.chainLog()).log;
+    const anc = L.find((l) => l.fn === "vc_anchor::anchor_batch" && l.success && String(l.args[0]).toLowerCase().replace(/^0x/, "").startsWith(String(key).toLowerCase().replace(/^0x/, "")));
+    return anc ? { root: String(anc.args[0]).toLowerCase(), indices: (anc.args[2] ?? []).map(String), issuer: anc.sender } : null;
+  };
+  const lookupT = async (who) => {
+    await spaGo(who.page, "/admin?tab=van-bang"); await sleep(800);
+    await who.page.getByLabel("Mã văn bằng").fill(vcIds.T);
+    await who.page.getByRole("button", { name: "Tra văn bằng" }).click(); await sleep(2500);
+  };
+  let batchT = null; // {root, indices, issuer} cua lo chua van bang T
+  await seg("S7-admin-khong-co-nut-thu-hoi-lo", async () => {
+    await lookupT(A.AD);
+    const txt = await body(A.AD.page);
+    // Goc lo lay tu dong "Gốc Merkle" tren man hinh (hien >= 8 ky tu hex dau); goc day du suy ra tu giao dich anchor_batch tren fullnode gia.
+    const key = (txt.match(/Gốc Merkle[\s\S]{0,40}?(0x[0-9a-f]{8,64})/i) ?? [])[1] ?? (txt.match(/Gõ lại 8 ký tự đầu của gốc[^(]*\(([0-9a-fx]+)\)/i) ?? [])[1];
+    batchT = key ? await rootOfKey(key) : null;
+    const hasRevokeBtn = await A.AD.page.getByRole("button", { name: /thu hồi cả lô/i }).count();
+    const hasSuspendBtn = await A.AD.page.getByRole("button", { name: /tạm ngưng cả lô/i }).count();
+    rec("S7.6", "admin THUONG tra lo cua van bang T: KHONG thay nut thu hoi lo, CO nut 'Tam ngung ca lo' (dac ta F1)",
+      "0 nut /thu hoi ca lo/; >=1 nut /tam ngung ca lo/; suy ra duoc goc lo tu chuoi", `nutThuHoiLo=${hasRevokeBtn}; nutTamNgungLo=${hasSuspendBtn}; goc=${batchT?.root?.slice(0, 12) ?? "-"}`,
+      hasRevokeBtn === 0 && hasSuspendBtn >= 1 && !!batchT);
+    await inspect(A.AD, "admin-lo-khong-nut-thu-hoi");
+  });
+  await seg("S7-admin-tam-ngung-lo", async () => {
+    if (!batchT) throw new Error("khong biet goc lo T (S7.6 hong)");
+    await lookupT(A.AD);
+    await A.AD.page.getByLabel(/^Lý do \(bắt buộc/).fill("Rà soát cả lô");
+    const kb = A.AD.page.getByLabel(/Gõ lại 8 ký tự đầu/); if (await kb.count()) await kb.fill(batchT.root.slice(2, 10));
+    const before = (await txAll("status_list::suspend", ADDR.AD)).length;
+    const btn = A.AD.page.getByRole("button", { name: /tạm ngưng cả lô/i }).first();
+    // 92.8: tien de cu "moi bit tam ngung = true" SAI: lo T da co 1 van bang bi issuer THU HOI o S6.1 va hop dong BO QUA chi so
+    // da thu hoi khi suspend (status_list can_apply: suspend chi ap cho chi so chua thu hoi). Ky vong dung = [da tam ngung truoc] || [chua thu hoi].
+    const pre = []; for (const i of batchT.indices) { const g = await H.view("status_list::get_status", [batchT.issuer, i]); pre.push({ revoked: g[1] === true, suspended: g[2] === true }); }
+    const en = await btn.isEnabled().catch(() => false);
+    // 92.11: cho lan tra lai (refresh) sau giao dich xong roi moi kiem banner con hien thi (bat dot bien "luon reset"; visible() don le co the thay banner truoc khi tra lai xoa no)
+    const refetch = en ? A.AD.page.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/admin/credentials/") && r.status() === 200, { timeout: 40000 }).then(() => true, () => false) : Promise.resolve(false);
+    if (en) await btn.click();
+    const refetched = await refetch; await sleep(1500);
+    const ok = en && refetched && await visible(A.AD.page.getByText(/Đã tạm ngưng cả lô/i), 5000);
+    const txs = (await txAll("status_list::suspend", ADDR.AD)).slice(before).filter((l) => l.success);
+    const sent = txs.flatMap((l) => (l.args[1] ?? []).map(String)).sort((x, y) => Number(x) - Number(y));
+    const onChain = ((await H.view("vc_anchor::get_root_indices", [batchT.root]))[0] ?? []).map(String);
+    const bits = []; for (const i of batchT.indices) bits.push((await H.view("status_list::get_status", [batchT.issuer, i]))[2]);
+    rec("S7.7", "admin 'Tam ngung ca lo': DUNG 1 giao dich status_list::suspend gui DU chi so = get_root_indices (khong lay tu CSDL); bit tam ngung = true het",
+      "1 tx suspend cua AD; chi so gui == get_root_indices(goc) == chi so cua anchor_batch; get_status.suspended = true moi chi so",
+      `nutBat=${en}; ui=${ok}; txSuspend=${txs.length}; gui=${sent.length}/${onChain.length} khop=${JSON.stringify(sent) === JSON.stringify(onChain)}; viewDungAnchor=${JSON.stringify(onChain) === JSON.stringify(batchT.indices)}; bitSuspended=${JSON.stringify(bits)}; truoc=${JSON.stringify(pre)}`,
+      en && ok && txs.length === 1 && onChain.length >= 1 && JSON.stringify(sent) === JSON.stringify(onChain) && JSON.stringify(onChain) === JSON.stringify(batchT.indices) && bits.every((b, k) => b === (pre[k].suspended || !pre[k].revoked)));
+    await inspect(A.AD, "admin-tam-ngung-lo");
+  });
+  await seg("S7-root-thu-hoi-lo", async () => {
+    if (!batchT) throw new Error("khong biet goc lo T (S7.6 hong)");
+    await lookupT(A.R);
+    const key = (await A.R.page.getByText(/Gõ lại 8 ký tự đầu của gốc/).innerText().catch(() => "")).match(/\(([0-9a-fx]+)\)/i)?.[1];
+    await A.R.page.getByLabel(/^Lý do \(bắt buộc/).fill("Khoá đơn vị cấp bị lộ");
+    if (key) await A.R.page.getByLabel(/Gõ lại 8 ký tự đầu/).fill(key);
+    const btn = A.R.page.getByRole("button", { name: "Ký và thu hồi cả lô" });
     const en = await btn.isEnabled().catch(() => false); if (en) await btn.click();
-    const ok = en && await visible(A.AD.page.getByText(/Đã thu hồi cả lô|Gốc này đã bị thu hồi/), 40000);
-    rec("S7.6", "admin thu hoi CA LO (admin_revoke_root) sau khi go lai 8 ky tu dau cua goc", "nut bat khi go dung; fullnode co admin_revoke_root thanh cong", `key=${key}; nutBat=${en}; ui=${ok}; tx=${await txOk("vc_anchor::admin_revoke_root", ADDR.AD)}`, en && (await txOk("vc_anchor::admin_revoke_root", ADDR.AD)) === 1);
-    await inspect(A.AD, "admin-thu-hoi-lo");
+    const ok = en && await visible(A.R.page.getByText(BATCH_OK), 40000);
+    const L = (await H.chainLog()).log;
+    const rr = L.filter((l) => l.fn === "vc_anchor::admin_revoke_root" && l.success && String(l.args[0]).toLowerCase() === batchT.root);
+    const revAfterSuspend = L.filter((l) => l.fn === "status_list::revoke" && l.success && String(l.args[0]).toLowerCase().replace(/^0x0*/, "") === batchT.issuer.replace(/^0x0*/, "") && (l.args[1] ?? []).some((x) => batchT.indices.includes(String(x))));
+    rec("S7.8", "root thu hoi lo: DUNG MOT giao dich (admin_revoke_root), KHONG co status_list::revoke phu nao cho chi so cua lo",
+      "nut bat; 1 admin_revoke_root cua root; 0 status_list::revoke chua chi so lo; UI 'Da thu hoi ca lo'",
+      `nutBat=${en}; ui=${ok}; txRevokeRoot=${rr.length} bởi root=${rr.every((l) => l.sender === ADDR.R)}; revokePhu=${revAfterSuspend.length}`,
+      en && ok && rr.length === 1 && rr[0].sender === ADDR.R && revAfterSuspend.length === 0);
+    // Moi bit lo = revoked KE CA bit dang tam ngung (S7.7 da tam ngung het), va hop dong xoa bit tam ngung (revoke_batch_for_root).
+    const st = []; for (const i of batchT.indices) st.push(await H.view("status_list::get_status", [batchT.issuer, i]));
+    const gr = await H.view("vc_anchor::get_root", [batchT.root]);
+    rec("S7.9", "sau khi root thu hoi lo: MOI chi so cua lo co revoked=true, suspended=false (hop dong xoa bit tam ngung), get_root.revoked=true",
+      "N chi so lo (tu anchor_batch); get_status = [used, revoked=true, suspended=false] het; get_root[5]=true",
+      `N=${batchT.indices.length}; revoked=${st.filter((x) => x[1] === true).length}; suspended=${st.filter((x) => x[2] === true).length}; get_root.revoked=${gr[5]}`,
+      batchT.indices.length >= 1 && st.every((x) => x[1] === true && x[2] === false) && gr[5] === true);
+    await inspect(A.R, "root-thu-hoi-lo");
+  });
+  await seg("S7-admin-khong-co-nut-thu-hoi-DID", async () => {
+    await spaGo(A.AD.page, "/admin?tab=danh-tinh"); await sleep(800);
+    const mod = (pg) => pg.locator("section").filter({ has: pg.getByRole("heading", { name: "Kiểm duyệt DID" }) }); // tab co nhieu truong 'Dia chi vi': chi lay the 'Kiem duyet DID'
+    await mod(A.AD.page).getByLabel("Địa chỉ ví").fill(ADDR.H3);
+    await mod(A.AD.page).getByRole("button", { name: "Tra DID" }).click(); await sleep(2000);
+    const revokeBtn = await mod(A.AD.page).getByRole("button", { name: "Ký và thu hồi DID" }).count();
+    const suspendBtn = await mod(A.AD.page).getByRole("button", { name: "Ký và khoá DID" }).count();
+    await spaGo(A.R.page, "/admin?tab=danh-tinh"); await sleep(800);
+    await mod(A.R.page).getByLabel("Địa chỉ ví").fill(ADDR.H3);
+    await mod(A.R.page).getByRole("button", { name: "Tra DID" }).click(); await sleep(2000);
+    const rootRevokeBtn = await mod(A.R.page).getByRole("button", { name: "Ký và thu hồi DID" }).count();
+    rec("S7.10", "admin THUONG khong thay 'Ky va thu hoi DID' (chi co khoa/mo khoa); root thay du (dac ta F1)",
+      "admin: thu hoi=0, khoa>=1; root: thu hoi>=1", `admin thuHoi=${revokeBtn} khoa=${suspendBtn}; root thuHoi=${rootRevokeBtn}`, revokeBtn === 0 && suspendBtn >= 1 && rootRevokeBtn >= 1);
+    await inspect(A.AD, "admin-DID-khong-nut-thu-hoi");
+  });
+  await seg("S7-gia-han-don-vi-cap", async () => {
+    // Gia han don vi cap (C5/F4): root duyet don vi X co han ngan, admin AD gia han, giu nguyen mask/trang thai, han moi > han cu.
+    const soon = (days) => { const d = new Date(Date.now() + days * 86400_000); const p = (n) => String(n).padStart(2, "0"); return { local: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`, unix: Math.floor(new Date(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`).getTime() / 1000) }; };
+    A.X = await H.newActor(browser, "X"); await H.createWallet(A.X, "P2 Issuer X"); ADDR.X = await H.myAddress(A.X.page);
+    if (!(await H.registerDid(A.X))) throw new Error("DID X khong dang ky duoc");
+    const e1 = soon(2), e2 = soon(30);
+    await spaGo(A.R.page, "/admin?tab=cap-bang");
+    await A.R.page.getByLabel(/Địa chỉ ví đơn vị/).fill(ADDR.X);
+    await A.R.page.getByLabel(/Hạn uỷ quyền/).fill(e1.local);
+    await A.R.page.getByRole("button", { name: "Ký và phê duyệt" }).click();
+    const ap = await visible(A.R.page.getByText("Đã phê duyệt đơn vị cấp bằng"), 40000);
+    const i0 = await H.view("authority::get_info", [ADDR.X]);
+    await H.relogin(A.AD); await spaGo(A.AD.page, "/admin?tab=cap-bang"); await sleep(1500);
+    const btn = A.AD.page.getByRole("button", { name: "Gia hạn của P2 Issuer X" });
+    const has = await btn.count();
+    if (has) { await btn.click(); await sleep(500); }
+    await A.AD.page.getByLabel(/Hạn mới/).fill(e2.local).catch(() => {});
+    await A.AD.page.getByRole("button", { name: "Ký và gia hạn" }).click().catch(() => {});
+    const ok = await visible(A.AD.page.getByText(/Đã gia hạn đơn vị cấp/), 40000);
+    const i1 = await H.view("authority::get_info", [ADDR.X]);
+    const n = (await txAll("authority::renew_issuer", ADDR.AD)).filter((l) => l.success).length;
+    rec("S7.11", "admin gia han don vi cap X (han 2 ngay -> 30 ngay): 1 giao dich renew_issuer; han moi dung; mask va trang thai giu nguyen",
+      "nut 'Gia han cua P2 Issuer X'; UI 'Da gia han don vi cap'; get_info: han = e2, mask khong doi, status 1; 1 renew_issuer thanh cong",
+      `nut=${has}; ui=${ok}; han ${i0[4]} -> ${i1[4]} (mong ${e2.unix}); mask ${i0[1]} -> ${i1[1]}; status ${i0[5]} -> ${i1[5]}; tx=${n}; duyet=${ap}`,
+      ap && has === 1 && ok && n === 1 && String(i1[4]) === String(e2.unix) && i1[1] === i0[1] && i1[5] === 1 && Number(i1[4]) > Number(i0[4]));
+    await inspect(A.AD, "admin-gia-han");
   });
 
   // ======================= S8 loi bat buoc =======================

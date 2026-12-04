@@ -32,12 +32,21 @@ TOMTAT.md
 # Báo cáo: file build và bản sao lưu
 KLTN_TranAnhDuong_22028334/out/
 KLTN_TranAnhDuong_22028334/out_v2/
+KLTN_TranAnhDuong_22028334/out_v3/
+KLTN_TranAnhDuong_22028334/build_docx/
 KLTN_TranAnhDuong_22028334/.backup-*/
 KLTN_TranAnhDuong_22028334/source/table/_unused/
 *.aux
 *.bbl
 *.blg
 *.synctex.gz
+*.toc
+*.lof
+*.lot
+*.out
+*.fls
+*.fdb_latexmk
+*.xdv
 *.fdb_latexmk
 *.fls
 *.toc

@@ -14,11 +14,13 @@
 name: CI
 
 on:
+  # GitHub chỉ đọc workflow ở .github/workflows của gốc repo, nên tệp phải nằm đây; bộ lọc dưới đây
+  # giới hạn CI vào mã vnu-trust/ (khoá luận, *.md và mọi thứ ngoài vnu-trust/ không kích hoạt).
   push:
     branches: [main]
-    paths-ignore: ["KLTN_TranAnhDuong_22028334/**", "**/*.md"]
+    paths: ["vnu-trust/**", "!vnu-trust/**/*.md", ".github/workflows/ci.yml"]
   pull_request:
-    paths-ignore: ["KLTN_TranAnhDuong_22028334/**", "**/*.md"]
+    paths: ["vnu-trust/**", "!vnu-trust/**/*.md", ".github/workflows/ci.yml"]
   schedule:
     - cron: "0 19 * * 0" # 02:00 thứ Hai giờ Việt Nam
   workflow_dispatch:
@@ -48,14 +50,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: vnu-trust/backend-go/go.mod
           cache-dependency-path: vnu-trust/backend-go/go.sum
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -64,7 +66,7 @@ jobs:
             vnu-trust/frontend/package-lock.json
 
       # Thư viện Move (framework Movement, ~550 MB) tải về ~/.move ở lần đầu.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.move
           key: move-deps-${{ hashFiles('vnu-trust/contracts-v2/Move.toml') }}
@@ -136,7 +138,7 @@ jobs:
 
       - name: Lưu log khi đỏ
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: static-logs
           path: vnu-trust/.run/test-logs/
@@ -151,14 +153,14 @@ jobs:
       # Chuỗi thật chỉ khi chạy theo lịch hoặc chạy tay.
       SKIP_LIVE_CHAIN: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: vnu-trust/backend-go/go.mod
           cache-dependency-path: vnu-trust/backend-go/go.sum
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -189,7 +191,7 @@ jobs:
 
       - name: Lưu log khi đỏ
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: integration-logs
           path: |
@@ -212,13 +214,13 @@ jobs:
       group: deploy-production
       cancel-in-progress: false # không cắt ngang một lượt deploy đang gọi hook
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       # Mọi push lên main qua CI xanh => deploy CẢ HAI (Render đúng commit này, Vercel đầu nhánh), không
       # xét tệp nào đổi, để hai bên luôn chạy cùng một commit đã kiểm. Chạy tay (Run workflow) cũng vậy.
-      # Commit chỉ sửa khoá luận hoặc *.md không chạy CI (paths-ignore) nên cũng không deploy — mã không đổi.
+      # Commit không đụng mã vnu-trust/ (khoá luận, *.md) không chạy CI (bộ lọc paths) nên cũng không deploy.
       - name: Xác định phần cần triển khai
         id: plan
         working-directory: .

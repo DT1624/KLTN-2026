@@ -283,8 +283,8 @@ func (a *API) AdminBatch(w http.ResponseWriter, r *http.Request) error {
 // AdminRevokeRoot: admin thu hồi CẢ LÔ (vc_anchor::admin_revoke_root). Thứ tự (mã lỗi): gốc trên
 // đường dẫn (400) → thân {reason, txHash} (400) → actor → gốc có trong CSDL (404) → giao dịch
 // (hàm, người gửi, đối số) → sự kiện RootRevokedEvent khớp gốc (400) → V2: trên chuỗi gốc phải
-// đã thu hồi (409) → audit vc.revoke_root. Không đổi status từng hàng: hiệu lực của VC đã đọc
-// get_root. Giống adminRevokeRoot bên TypeScript (review.service.ts).
+// đã thu hồi (409) → UPDATE credentials.status='revoked' mọi hàng cùng gốc (D2) → audit
+// vc.revoke_root. D1: chỉ root (403) ngay sau actor, trước 404. Giống adminRevokeRoot bên TypeScript (review.service.ts).
 func (a *API) AdminRevokeRoot(w http.ResponseWriter, r *http.Request) error {
 	root, err := httpx.Hash32(r.PathValue("root"), "root")
 	if err != nil {
@@ -310,6 +310,10 @@ func (a *API) AdminRevokeRoot(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx := r.Context()
+	// D1: chỉ root thu hồi được cả lô; 403 sau kiểm hình dạng, trước 404 và xác minh giao dịch.
+	if err := a.assertRootAuthority(ctx, actor); err != nil {
+		return err
+	}
 	count, err := a.Store.CountByMerkleRoot(ctx, root)
 	if err != nil {
 		return err
@@ -339,6 +343,10 @@ func (a *API) AdminRevokeRoot(w http.ResponseWriter, r *http.Request) error {
 			return httpx.Conflict("Trên chuỗi gốc này chưa bị thu hồi — giao dịch đã cũ")
 		}
 	}
+	// D2: gốc đã thu hồi trên chuỗi thì mọi hàng cùng gốc trong chỉ mục cũng 'revoked'.
+	if err := a.Store.RevokeByMerkleRoot(ctx, root, reason, txHash); err != nil {
+		return err
+	}
 	a.Store.Audit(ctx, actor.Address, services.AuditVCRevokeRoot, &root,
 		map[string]any{"reason": reason, "txHash": txHash, "count": count})
 	httpx.OK(w, http.StatusOK, map[string]any{"root": root, "revoked": true, "count": count})
@@ -356,7 +364,18 @@ func (a *API) AdminIssuerCredentials(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	rows, err := a.Store.VCsByIssuerAddress(r.Context(), addr)
+	limit, offset, err := pageParams(r, "merkleRoot")
+	if err != nil {
+		return err
+	}
+	merkleRoot := ""
+	if r.URL.Query().Has("merkleRoot") {
+		merkleRoot = r.URL.Query().Get("merkleRoot")
+		if !reLowerRoot.MatchString(merkleRoot) {
+			return httpx.BadRequest("merkleRoot: phải là 0x + 64 ký tự hex chữ thường")
+		}
+	}
+	rows, err := a.Store.VCsByIssuerAddress(r.Context(), addr, merkleRoot, limit, offset)
 	if err != nil {
 		return err
 	}
@@ -367,6 +386,11 @@ func (a *API) AdminIssuerCredentials(w http.ResponseWriter, r *http.Request) err
 // ParentReviewCredentials: issuer cha xem VC của sub-issuer của mình.
 func (a *API) ParentReviewCredentials(w http.ResponseWriter, r *http.Request) error {
 	addr, err := httpx.Address(r.PathValue("address"), "address")
+	if err != nil {
+		return err
+	}
+	// Tham số bị kiểm TRƯỚC quyền (400 trước 403): rẻ trước, đắt sau.
+	limit, offset, err := pageParams(r)
 	if err != nil {
 		return err
 	}
@@ -382,7 +406,7 @@ func (a *API) ParentReviewCredentials(w http.ResponseWriter, r *http.Request) er
 	if delegator != actor.Address {
 		return httpx.Forbidden("Địa chỉ này không phải sub-issuer do bạn cấp")
 	}
-	rows, err := a.Store.VCsByIssuerAddress(ctx, addr)
+	rows, err := a.Store.VCsByIssuerAddress(ctx, addr, "", limit, offset)
 	if err != nil {
 		return err
 	}

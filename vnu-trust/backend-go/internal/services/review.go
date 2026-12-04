@@ -18,9 +18,13 @@ import (
 // ReasonReplaced là lý do hợp đồng ghi vào VC cũ khi nó bị thay (REASON_REPLACED).
 const ReasonReplaced = "replaced"
 
-// VCsByIssuerAddress liệt kê VC do một issuer cấp, theo chỉ số trạng thái tăng dần.
-func (s *Store) VCsByIssuerAddress(ctx context.Context, address string) ([]db.Credential, error) {
-	return s.listVCsOrdered(ctx, "issuer_address = $1", "status_index NULLS LAST, issued_at", address)
+// VCsByIssuerAddress liệt kê VC do một issuer cấp, phân trang limit/offset, mới nhất trước.
+// merkleRoot khác rỗng thì chỉ lấy VC của gốc đó.
+func (s *Store) VCsByIssuerAddress(ctx context.Context, address, merkleRoot string, limit, offset int) ([]db.Credential, error) {
+	if merkleRoot != "" {
+		return s.listVCsPage(ctx, "issuer_address = $1 AND merkle_root = $2", limit, offset, address, merkleRoot)
+	}
+	return s.listVCsPage(ctx, "issuer_address = $1", limit, offset, address)
 }
 
 // VCsByIDs trả các VC có vc_id trong danh sách (thứ tự không xác định).
@@ -33,6 +37,15 @@ func (s *Store) SetVCsStatus(ctx context.Context, ids []string, status, reason, 
 	_, err := s.DB.Pool.Exec(ctx,
 		`UPDATE credentials SET status = $2, status_reason = $3, status_tx_hash = $4, updated_at = now()
 		  WHERE vc_id = ANY($1)`, ids, status, reason, txHash)
+	return err
+}
+
+// RevokeByMerkleRoot đánh dấu 'revoked' mọi hàng cùng gốc Merkle chưa bị thu hồi (D2, sau khi
+// thu hồi gốc đã được xác minh trên chuỗi). Gốc khác không bị đụng tới.
+func (s *Store) RevokeByMerkleRoot(ctx context.Context, root, reason, txHash string) error {
+	_, err := s.DB.Pool.Exec(ctx,
+		`UPDATE credentials SET status = 'revoked', status_reason = $2, status_tx_hash = $3, updated_at = now()
+		  WHERE merkle_root = $1 AND status <> 'revoked'`, root, reason, txHash)
 	return err
 }
 

@@ -33,6 +33,7 @@ export const ENTRY_PARAMS: Record<string, MoveParam[]> = {
   "authority::suspend_issuer": ["address", "bytes"],
   "authority::reactivate_issuer": ["address", "bytes"],
   "authority::revoke_issuer": ["address", "bytes"],
+  "authority::renew_issuer": ["address", "u64"],
   "authority::admin_suspend_did": ["address", "bytes"],
   "authority::admin_reactivate_did": ["address", "bytes"],
   "authority::admin_revoke_did": ["address", "bytes"],

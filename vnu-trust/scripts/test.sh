@@ -56,8 +56,11 @@ static_checks() {
   run "Frontend: két văn bằng (GĐ1)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/vault-check.ts | tee \$FULL | tail -1"
   run "Frontend: xác minh trong trình duyệt (GĐ2)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-check.ts | tee \$FULL | tail -1"
   run "Frontend: xác minh đọc cả dải bit (không lộ chỉ số)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-bitstring-check.ts | tee \$FULL | tail -1"
+  run "Frontend: chỉ số thuộc đúng lô đã neo (get_root_indices, 92 F3)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-batch-index-check.ts | tee \$FULL | tail -1"
   run "Frontend: dịch vm_status (readableVmStatus)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/vmstatus-check.ts | tee \$FULL | tail -1"
   run "Frontend: giới hạn thời gian fullnode (chain.ts)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/chain-timeout-check.ts | tee \$FULL | tail -1"
+  run "Frontend: đợt kiểm 85 (loại VC neo, DID đơn vị cấp advisory, 429 fullnode)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-audit85-check.ts | tee \$FULL | tail -1"
+  run "Frontend: chuỗi bị chặn thì xác minh vẫn nhanh (96.2)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-chaindown-check.ts | tee \$FULL | tail -1"
   run "Frontend: hộp thư mù (GĐ4)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/inbox-check.ts | tee \$FULL | tail -1"
   # CLI giả + fullnode giả (cổng 4191); không giao dịch thật, không faucet, không sửa chain.env thật.
   # KHÔNG đặt TMPDIR trong repo (như .run): deploy.sh từ chối KEY_DIR nằm trong repo git (deploy.sh:116), 20 ca sẽ đỏ vì lý do đó.
@@ -111,6 +114,7 @@ for side in "TS $TS" "Go $GO"; do
   run "Phát hiện sửa nội dung — $1" "cd '$ROOT/backend' && API_BASE=$2 node scripts/tamper-check.mjs | tee \$FULL | tail -2"
   run "Chia sẻ có hạn — $1" "cd '$ROOT/backend' && API_BASE=$2 node scripts/share-ttl.mjs | tee \$FULL | tail -2"
   run "Hộp thư mù (GĐ4) — $1" "cd '$ROOT/backend' && API_BASE=$2 node scripts/inbox.mjs | tee \$FULL | tail -2"
+  run "Phân trang (S2) — $1" "cd '$ROOT/backend' && API_BASE=$2 node scripts/pagination.mjs | tee \$FULL | tail -2"
   run "GĐ5: kiểm khô gom lỗi + chuỗi băm audit — $1" "cd '$ROOT/backend' && API_BASE=$2 node scripts/gd5.mjs | tee \$FULL | tail -2"
   run "Hồi quy bảo mật — $1"     "cd '$ROOT/backend' && API_BASE=$2 node scripts/security-regression.mjs | tee \$FULL | tail -2"
 done

@@ -28,7 +28,8 @@ export default function GasPanel({ compact = false }: { compact?: boolean }) {
     queryKey: ["chain", "balance", wallet?.address],
     queryFn: () => getBalance(wallet!.address),
     enabled: Boolean(wallet) && live && chainConfigured(),
-    refetchInterval: 30_000,
+    refetchInterval: 120_000,
+    refetchIntervalInBackground: false,
   });
 
   const mint = useMutation({
