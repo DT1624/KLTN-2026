@@ -17,8 +17,8 @@
 ///     HIEN HANH cua sub-issuer, hoac admin dang hoat dong / root.
 ///   reinstate: chi admin dang hoat dong / root.
 /// Muc khong chuyen duoc thi BO QUA (skipped), khong abort ca lo. Thu hoi de len
-/// tam ngung: bit suspended cua muc da thu hoi duoc giu nguyen (khong anh huong
-/// vi revoked dung tren suspended).
+/// tam ngung: bit suspended cua muc bi xoa va suspended_count giam 1 (muc da
+/// thu hoi khong con "tam ngung").
 module vnu::status_list {
 
     use std::signer;
@@ -204,6 +204,35 @@ module vnu::status_list {
         });
     }
 
+    /// Thu hoi (vinh vien) cac chi so cua mot lo cho vc_anchor::admin_revoke_root.
+    /// KHONG kiem quyen (nguoi goi da kiem). Chi so da thu hoi -> skipped. Chi so dang
+    /// tam ngung -> thanh thu hoi, bit tam ngung xoa va suspended_count giam 1.
+    /// Phat StatusChangedEvent (action 0).
+    public(friend) fun revoke_batch_for_root(
+        issuer: address, indices: &vector<u32>, by: address, reason: vector<u8>,
+    ) acquires StatusRegistry {
+        let reg = borrow_global_mut<StatusRegistry>(@vnu);
+        let list = smart_table::borrow_mut(&mut reg.lists, issuer);
+        let changed = vector::empty<u64>();
+        let skipped = vector::empty<u64>();
+        let n = vector::length(indices);
+        let i = 0;
+        while (i < n) {
+            let index = (*vector::borrow(indices, i) as u64);
+            if (can_apply(list, ACTION_REVOKE, index)) {
+                apply_revoke(list, index);
+                vector::push_back(&mut changed, index);
+            } else {
+                vector::push_back(&mut skipped, index);
+            };
+            i = i + 1;
+        };
+        let now = timestamp::now_seconds();
+        list.version = list.version + 1;
+        list.updated_at = now;
+        event::emit(StatusChangedEvent { issuer, action: ACTION_REVOKE, changed, skipped, reason, by, at: now });
+    }
+
     /// Chi so da cap chua (false neu issuer chua co danh sach).
     public fun is_used(issuer: address, index: u64): bool acquires StatusRegistry {
         if (!exists<StatusRegistry>(@vnu)) return false;
@@ -298,8 +327,7 @@ module vnu::status_list {
             let index = *vector::borrow(&indices, i);
             if (can_apply(list, action, index)) {
                 if (action == ACTION_REVOKE) {
-                    set_bit(&mut list.revoked, index, true);
-                    list.revoked_count = list.revoked_count + 1;
+                    apply_revoke(list, index);
                 } else if (action == ACTION_SUSPEND) {
                     set_bit(&mut list.suspended, index, true);
                     list.suspended_count = list.suspended_count + 1;
@@ -344,6 +372,17 @@ module vnu::status_list {
         let suspended = get_bit(&list.suspended, index);
         if (action == ACTION_SUSPEND) return !revoked && !suspended;
         suspended && !revoked
+    }
+
+    /// Dat bit thu hoi cua mot chi so da cap va chua thu hoi. Chi so dang tam ngung:
+    /// xoa bit tam ngung, suspended_count - 1 (thu hoi de len tam ngung).
+    fun apply_revoke(list: &mut IssuerList, index: u64) {
+        if (get_bit(&list.suspended, index)) {
+            set_bit(&mut list.suspended, index, false);
+            list.suspended_count = list.suspended_count - 1;
+        };
+        set_bit(&mut list.revoked, index, true);
+        list.revoked_count = list.revoked_count + 1;
     }
 
     fun zero_chunk(): vector<u8> {

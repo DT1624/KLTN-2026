@@ -9,7 +9,7 @@ Gói v1 cũ ở `../archive/contracts-v1/` (chỉ tham chiếu).
 | Mục | Giá trị |
 |---|---|
 | Mạng | Movement testnet, chain id 250, fullnode `https://testnet.movementnetwork.xyz/v1` |
-| Gói đang dùng | `0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e` (object, xuất bản 30/11/2026, tx `0xbc390401…a317`) |
+| Gói đang dùng | `0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630` (object, xuất bản 04/12/2026, tx `0x15cd5657…4b77`); gói trước `0x162ce175…4541e` (30/11/2026) |
 | Gói thử cũ (số đo khoá luận) | `0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c` (25/11/2026), không còn dùng |
 | Gốc | ví deployer `0x0ede7f6b…08e3` (`root_admin` bắt buộc khác `0x0`; cũng là chủ object = quyền nâng cấp) |
 | Nguồn sự thật cho địa chỉ ứng dụng dùng | `../chain.env` |

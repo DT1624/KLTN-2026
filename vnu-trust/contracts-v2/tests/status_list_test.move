@@ -9,6 +9,7 @@ module vnu::status_list_test {
     use vnu::did_registry;
     use vnu::errors;
     use vnu::status_list;
+    use vnu::vc_anchor;
     use vnu::test_utils as t;
 
     const LIST_BYTES: u64 = 16384;
@@ -487,8 +488,10 @@ module vnu::status_list_test {
         status_list::reinstate(&root, t::issuer1_addr(), vector[1, 2, 3], b"x");
         assert!(event::was_event_emitted(&status_list::status_changed_event(
             t::issuer1_addr(), 2, vector[1], vector[2, 3], b"x", t::root_addr(), t::t0())), 0);
+        // Doi 03/12/2026 (C2, L-8): thu hoi mot chi so dang tam ngung xoa bit tam ngung,
+        // nen chi so 2 la revoked && !suspended (ky vong cu r2 && s2 khang dinh chinh loi).
         let (_, r2, s2) = status_list::get_status(t::issuer1_addr(), 2);
-        assert!(r2 && s2, 1);
+        assert!(r2 && !s2, 1);
     }
 
     #[test]
@@ -505,15 +508,60 @@ module vnu::status_list_test {
         assert!(rv == 1 && sp == 0, 1);
     }
 
+    // DOI DAC TA 03/12/2026 (C2, L-8): ten cu "keeps_suspended_bit" khang dinh chinh
+    // hanh vi loi (revoke chi so dang tam ngung giu bit tam ngung va suspended_count).
+    // Dac ta moi: thu hoi mot chi so dang tam ngung xoa bit tam ngung, suspended_count - 1,
+    // revoked_count + 1 - giong status_list::revoke_batch_for_root.
     #[test]
-    fun revoking_a_suspended_index_keeps_suspended_bit_and_counts() {
+    fun revoking_a_suspended_index_clears_suspended_bit_and_counts() {
         let i = world();
         status_list::suspend(&i, t::issuer1_addr(), vector[5], b"x");
-        status_list::revoke(&i, t::issuer1_addr(), vector[5], b"x");
-        let (_, r, s) = status_list::get_status(t::issuer1_addr(), 5);
-        assert!(r && s, 0);
         let (_, _, rv, sp, _, _) = status_list::get_list_meta(t::issuer1_addr());
-        assert!(rv == 1 && sp == 1, 1);
+        assert!(rv == 0 && sp == 1, 0);
+        status_list::revoke(&i, t::issuer1_addr(), vector[5], b"x");
+        let (u, r, s) = status_list::get_status(t::issuer1_addr(), 5);
+        assert!(u && r && !s, 1);
+        let (_, _, rv, sp, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        assert!(rv == 1 && sp == 0, 2);
+        // Danh sach bit tam ngung khong con bit nao.
+        assert!(all_zero(&status_list::get_status_list(t::issuer1_addr(), 1)), 3);
+        // Khoi phuc khong con ap dung cho chi so da thu hoi, bo dem khong am/tran.
+        status_list::reinstate(&root_signer(), t::issuer1_addr(), vector[5], b"x");
+        let (_, _, rv, sp, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        assert!(rv == 1 && sp == 0, 4);
+    }
+
+    #[test]
+    fun revoke_mixed_suspended_and_active_indices_counts_each_once() {
+        let i = world();
+        status_list::suspend(&i, t::issuer1_addr(), vector[1, 2, 3], b"x");
+        status_list::revoke(&i, t::issuer1_addr(), vector[2, 3, 4], b"x");
+        let (_, _, rv, sp, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        assert!(rv == 3 && sp == 1, 0);
+        let (_, r1, s1) = status_list::get_status(t::issuer1_addr(), 1);
+        let (_, r2, s2) = status_list::get_status(t::issuer1_addr(), 2);
+        assert!(!r1 && s1 && r2 && !s2, 1);
+    }
+
+    #[test]
+    fun suspend_then_revoke_batch_and_suspend_then_revoke_singly_give_same_counters() {
+        // Duong 1: tam ngung roi thu hoi goc (revoke_batch_for_root).
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        t::anchor_many(&i, t::bachelor(), 1, t::seq(0, 10));
+        status_list::suspend(&i, t::issuer1_addr(), vector[0, 1], b"x");
+        vc_anchor::admin_revoke_root(&root, t::hash(1), b"x");
+        let (_, _, rv_a, sp_a, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        let (_, ra, sa) = status_list::get_status(t::issuer1_addr(), 0);
+        // Duong 2: cung tam ngung roi revoke le tung chi so (issuer khac).
+        let j = t::issuer(&root, t::issuer2_addr(), t::bachelor(), 0);
+        t::anchor_many(&j, t::bachelor(), 2, t::seq(0, 10));
+        status_list::suspend(&j, t::issuer2_addr(), vector[0, 1], b"x");
+        status_list::revoke(&j, t::issuer2_addr(), t::seq(0, 10), b"x");
+        let (_, _, rv_b, sp_b, _, _) = status_list::get_list_meta(t::issuer2_addr());
+        let (_, rb, sb) = status_list::get_status(t::issuer2_addr(), 0);
+        assert!(rv_a == 10 && sp_a == 0 && ra && !sa, 0);
+        assert!(rv_a == rv_b && sp_a == sp_b && ra == rb && sa == sb, 1);
     }
 
     // ===================== bo dem, version, updated_at =====================
@@ -614,5 +662,57 @@ module vnu::status_list_test {
         t::setup();
         let u = t::user(t::random1_addr());
         status_list::revoke(&u, t::issuer1_addr(), vector[0], b"x");
+    }
+
+    // --- Bo sung 92.4: admin_revoke_root voi lo 256 chi so rai du 64 khoi 2048 bit ---
+    // Moi khoi 4 chi so (offset 0, 1, 1000, 2047), tang ngat, gom 0 va 131071.
+    // Offset 1 o khoi chan: da tam ngung truoc (-> changed, bit tam ngung xoa).
+    // Offset 1000 o khoi chia het cho 8: da thu hoi truoc (-> skipped).
+    #[test]
+    fun admin_revoke_root_full_batch_256_spread_over_64_blocks() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        let all = vector::empty<u64>();
+        let pre_susp = vector::empty<u64>();
+        let pre_rev = vector::empty<u64>();
+        let want_changed = vector::empty<u64>();
+        let k = 0;
+        while (k < 64) {
+            let base = k * 2048;
+            vector::push_back(&mut all, base);
+            vector::push_back(&mut all, base + 1);
+            vector::push_back(&mut all, base + 1000);
+            vector::push_back(&mut all, base + 2047);
+            vector::push_back(&mut want_changed, base);
+            vector::push_back(&mut want_changed, base + 1);
+            if (k % 8 != 0) vector::push_back(&mut want_changed, base + 1000);
+            vector::push_back(&mut want_changed, base + 2047);
+            if (k % 2 == 0) vector::push_back(&mut pre_susp, base + 1);
+            if (k % 8 == 0) vector::push_back(&mut pre_rev, base + 1000);
+            k = k + 1;
+        };
+        assert!(vector::length(&all) == 256 && *vector::borrow(&all, 0) == 0
+            && *vector::borrow(&all, 255) == 131071, 0);
+        t::anchor_many(&i, t::bachelor(), 1, all);
+        status_list::suspend(&i, t::issuer1_addr(), pre_susp, b"s");
+        status_list::revoke(&i, t::issuer1_addr(), pre_rev, b"r");
+        let (_, _, rv, sp, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        assert!(rv == 8 && sp == 32, 1);
+
+        vc_anchor::admin_revoke_root(&root, t::hash(1), b"fraud");
+
+        let (_, _, rv, sp, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        assert!(rv == 256 && sp == 0, 2);
+        assert!(event::was_event_emitted(&status_list::status_changed_event(
+            t::issuer1_addr(), 0, want_changed, pre_rev, b"fraud", t::root_addr(), t::t0())), 3);
+        // Moi chi so deu da thu hoi, khong con chi so tam ngung.
+        let n = vector::length(&all);
+        let j = 0;
+        while (j < n) {
+            let (u, r, s) = status_list::get_status(t::issuer1_addr(), *vector::borrow(&all, j));
+            assert!(u && r && !s, 4);
+            j = j + 1;
+        };
+        assert!(all_zero(&status_list::get_status_list(t::issuer1_addr(), 1)), 5);
     }
 }

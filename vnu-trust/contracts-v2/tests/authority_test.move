@@ -12,15 +12,13 @@ module vnu::authority_test {
 
     // ================= Khoi tao / nang cap =================
 
+    // Dac ta doi 03/12/2026: root_admin = 0x0 khong con lam nguoi publish thanh root;
+    // abort E_INVALID_ROOT_ADMIN = 1023 (hang chua co o ban cu nen dung so).
     #[test]
-    fun init_with_zero_root_makes_publisher_root() {
+    #[expected_failure(abort_code = 1023, location = authority)]
+    fun init_with_zero_root_aborts() {
         let deployer = t::account(@vnu);
         authority::initialize_with_root_for_test(&deployer, @0x0);
-        assert!(authority::get_root_admin() == @vnu, 0);
-        assert!(authority::get_pending_root() == @0x0, 1);
-        assert!(authority::delegation_registry_exists(), 2);
-        let (admins, issuers) = authority::stats();
-        assert!(admins == 0 && issuers == 0 && authority::total_roles() == 0, 3);
     }
 
     #[test]
@@ -839,13 +837,15 @@ module vnu::authority_test {
         authority::admin_revoke_did(&root, t::root_addr(), b"x");
     }
 
+    // Dac ta doi 03/12/2026: admin_revoke_did chi root, nen y nghia goc (admin khong
+    // kiem duyet duoc DID cua admin khac) duoc giu bang admin_suspend_did.
     #[test]
     #[expected_failure(abort_code = errors::E_PROTECTED_TARGET, location = authority)]
     fun admin_cannot_moderate_another_admin_did() {
         let root = t::setup();
         let a1 = t::admin(&root, t::admin1_addr());
         t::admin(&root, t::admin2_addr());
-        authority::admin_revoke_did(&a1, t::admin2_addr(), b"x");
+        authority::admin_suspend_did(&a1, t::admin2_addr(), b"x");
     }
 
     #[test]
@@ -879,12 +879,12 @@ module vnu::authority_test {
     #[test]
     fun revoking_issuer_did_also_revokes_issuer_role() {
         let root = t::setup();
-        let admin = t::admin(&root, t::admin1_addr());
+        // Dac ta doi 03/12/2026: thu hoi vinh vien DID chi root (truoc: admin1).
         t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
         authority::suspend_issuer(&root, t::issuer1_addr(), b"x");
-        authority::admin_revoke_did(&admin, t::issuer1_addr(), b"fraud");
+        authority::admin_revoke_did(&root, t::issuer1_addr(), b"fraud");
         assert!(authority::role_status(&authority::issuer_record(t::issuer1_addr())) == t::role_revoked(), 0);
-        assert!(event::was_event_emitted(&authority::issuer_status_changed_event(t::issuer1_addr(), t::admin1_addr(), t::role_revoked(), b"fraud", t::t0())), 1);
+        assert!(event::was_event_emitted(&authority::issuer_status_changed_event(t::issuer1_addr(), t::root_addr(), t::role_revoked(), b"fraud", t::t0())), 1);
     }
 
     #[test]
@@ -1033,5 +1033,34 @@ module vnu::authority_test {
     fun get_roles_paginated_rejects_limit_above_200() {
         t::setup();
         authority::get_roles_paginated(0, 201);
+    }
+
+    // ================= Thu hoi vinh vien chi root (dac ta doi 03/12/2026) =================
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = authority)]
+    fun admin_cannot_revoke_did() {
+        let root = t::setup();
+        let a1 = t::admin(&root, t::admin1_addr());
+        t::user(t::holder1_addr());
+        authority::admin_revoke_did(&a1, t::holder1_addr(), b"x");
+    }
+
+    // Kiem root TRUOC kiem dich: admin nham dich bao ve van nhan E_NOT_ROOT_ADMIN.
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = authority)]
+    fun admin_revoke_did_checks_root_before_target() {
+        let root = t::setup();
+        t::register(&root);
+        let a1 = t::admin(&root, t::admin1_addr());
+        authority::admin_revoke_did(&a1, t::root_addr(), b"x");
+    }
+
+    #[test]
+    fun root_can_revoke_did() {
+        let root = t::setup();
+        t::user(t::holder1_addr());
+        authority::admin_revoke_did(&root, t::holder1_addr(), b"fraud");
+        assert!(did_registry::status_of(t::holder1_addr()) == t::did_revoked(), 0);
     }
 }

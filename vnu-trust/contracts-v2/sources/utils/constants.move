@@ -20,8 +20,9 @@ module vnu::constants {
         mask != 0 && (mask & ALL_VC_TYPES()) == mask
     }
 
-    /// Loai van bang hop le: dung MOT bit da dinh nghia.
+    /// Loai van bang hop le: dung MOT bit da dinh nghia, tru bit uy quyen (32):
+    /// bit 32 chi la quyen trong mat na vai tro, khong phai loai van bang.
     public inline fun is_single_vc_type(vc_type: u64): bool {
-        is_valid_mask(vc_type) && (vc_type & (vc_type - 1)) == 0
+        is_valid_mask(vc_type) && (vc_type & (vc_type - 1)) == 0 && vc_type != VC_TYPE_DELEGATION()
     }
 }

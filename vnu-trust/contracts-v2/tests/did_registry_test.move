@@ -489,8 +489,12 @@ module vnu::did_registry_test {
         assert!(!did_registry::has_active_did(t::holder2_addr()), 2);
     }
 
+    // DOI DAC TA 03/12/2026 (C6): bo view get_dids / get_owners (khong phan trang, abort
+    // khi > 500). Cac ca cu duoc chuyen sang get_dids_paginated, giu y nghia: danh sach
+    // phan trang liet ke moi DID (ke ca DID da thu hoi) va moi chu so huu, theo thu tu id,
+    // va doc het duoc ca khi co > 500 DID (khong con tran ket qua).
     #[test]
-    fun list_views_include_every_did_string_and_owner() {
+    fun paginated_view_includes_every_did_string_and_owner() {
         let root = t::setup();
         let a = t::holder1_addr();
         t::user(a);
@@ -499,35 +503,23 @@ module vnu::did_registry_test {
         // trong danh sach (truoc day test dang ky lai roi dem 3 chuoi DID).
         authority::admin_revoke_did(&root, a, b"x");
 
-        let dids = did_registry::get_dids();
-        assert!(vector::length(&dids) == 2, 0);
-        assert!(vector::contains(&dids, &t::did_for(a)) && vector::contains(&dids, &t::did_for(t::holder2_addr())), 1);
-        let owners = did_registry::get_owners();
-        assert!(vector::length(&owners) == 2, 2);
+        let page = did_registry::get_dids_paginated(0, 200);
+        assert!(vector::length(&page) == 2, 0);
+        let (id0, o0, _, _, _, _, _, _, _, _) = did_registry::record_fields(vector::borrow(&page, 0));
+        let (id1, o1, _, _, _, _, _, _, _, _) = did_registry::record_fields(vector::borrow(&page, 1));
+        assert!(id0 == 0 && o0 == a && id1 == 1 && o1 == t::holder2_addr(), 1);
+        // Chuoi DID tra cuu duoc cho ca hai (ke ca DID da thu hoi).
+        assert!(did_registry::has_active_did(t::holder2_addr()) && !did_registry::has_active_did(a), 2);
     }
 
     #[test]
-    fun list_views_allow_exactly_500_entries() {
-        t::setup();
-        t::many_users(500);
-        assert!(vector::length(&did_registry::get_dids()) == 500, 0);
-        assert!(vector::length(&did_registry::get_owners()) == 500, 1);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_RESULT_TOO_LARGE, location = did_registry)]
-    fun get_dids_refuses_more_than_500_entries() {
+    fun paginated_view_reads_all_501_entries_in_three_pages() {
         t::setup();
         t::many_users(501);
-        did_registry::get_dids();
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_RESULT_TOO_LARGE, location = did_registry)]
-    fun get_owners_refuses_more_than_500_entries() {
-        t::setup();
-        t::many_users(501);
-        did_registry::get_owners();
+        assert!(vector::length(&did_registry::get_dids_paginated(0, 200)) == 200, 0);
+        assert!(vector::length(&did_registry::get_dids_paginated(200, 200)) == 200, 1);
+        assert!(vector::length(&did_registry::get_dids_paginated(400, 200)) == 101, 2);
+        assert!(vector::is_empty(&did_registry::get_dids_paginated(501, 200)), 3);
     }
 
     #[test]

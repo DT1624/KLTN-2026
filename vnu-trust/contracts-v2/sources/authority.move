@@ -112,6 +112,15 @@ module vnu::authority {
     }
 
     #[event]
+    /// Gia han han uy quyen: cung ban ghi, chi doi expires_at.
+    struct IssuerRenewedEvent has drop, store {
+        issuer: address,
+        by: address,
+        expires_at: u64,
+        at: u64,
+    }
+
+    #[event]
     struct IssuerStatusChangedEvent has drop, store {
         issuer: address,
         by: address,
@@ -143,13 +152,15 @@ module vnu::authority {
 
     // ========== Init / nang cap ==========
 
-    /// Publish voi `root_admin=0x0` thi chinh nguoi publish lam root.
+    /// Publish phai dat `root_admin` khac 0x0 (named address); 0x0 thi abort.
     fun init_module(publisher: &signer) {
         init_authority(publisher, @root_admin);
     }
 
+    /// `configured_root` = 0x0 abort E_INVALID_ROOT_ADMIN (goc khong the la 0x0).
     fun init_authority(publisher: &signer, configured_root: address) {
-        let root = if (configured_root == @0x0) signer::address_of(publisher) else configured_root;
+        assert!(configured_root != @0x0, errors::invalid_root_admin());
+        let root = configured_root;
         move_to(publisher, Authority {
             root_admin: root,
             pending_root: NO_PENDING_ROOT,
@@ -219,7 +230,10 @@ module vnu::authority {
         let a = borrow_global_mut<Authority>(@vnu);
         assert_root(a, root_addr);
         did_registry::assert_owner_active(admin);
-        assert!(admin != a.root_admin && !is_live(&a.issuers, &a.roles, admin), errors::role_conflict());
+        assert!(
+            admin != a.root_admin && admin != a.pending_root && !is_live(&a.issuers, &a.roles, admin),
+            errors::role_conflict()
+        );
         assert!(!is_live(&a.admins, &a.roles, admin), errors::admin_already_exists());
 
         let now = timestamp::now_seconds();
@@ -275,7 +289,10 @@ module vnu::authority {
 
         // Dich.
         did_registry::assert_owner_active(issuer);
-        assert!(issuer != a.root_admin && !is_live(&a.admins, &a.roles, issuer), errors::role_conflict());
+        assert!(
+            issuer != a.root_admin && issuer != a.pending_root && !is_live(&a.admins, &a.roles, issuer),
+            errors::role_conflict()
+        );
         assert!(!is_live(&a.issuers, &a.roles, issuer), errors::issuer_already_exists());
         let version = next_version(&a.issuers, &a.roles, issuer);
         // Issuer uy quyen khong duoc cap lai mot issuer da bi thu hoi - neu
@@ -314,6 +331,36 @@ module vnu::authority {
         set_issuer_status(caller, issuer, ROLE_REVOKED, reason);
     }
 
+    /// Gia han han uy quyen cua issuer (giu nguyen ban ghi, mat na, nguoi cap, phien ban).
+    /// Nguoi goi: admin dang hoat dong / root, hoac issuer cha hien hanh va con hieu luc
+    /// cua sub-issuer. Ban ghi phai ACTIVE (het han van duoc); han moi > now va > han cu
+    /// (han cu 0 = vo han thi khong gia han duoc). Sub-issuer: cha con hieu luc va han
+    /// moi khong vuot han cha (ke ca khi admin goi).
+    /// Thu tu kiem: quyen, ton tai, trang thai, han moi, cha.
+    public entry fun renew_issuer(caller: &signer, issuer: address, expires_at: u64) acquires Authority, DelegationRegistry {
+        let caller_addr = signer::address_of(caller);
+        let now = timestamp::now_seconds();
+        let a = borrow_global_mut<Authority>(@vnu);
+        let e = admin_error(a, caller_addr);
+        if (e != OK && is_delegator_of(a, caller_addr, issuer, now)) e = OK;
+        assert!(e == OK, e);
+        assert!(smart_table::contains(&a.issuers, issuer), errors::issuer_not_found());
+        let old = current(&a.issuers, &a.roles, issuer);
+        assert!(old.status != ROLE_REVOKED, errors::issuer_already_revoked());
+        assert!(old.status == ROLE_ACTIVE, errors::issuer_not_active());
+        assert!(expires_at > now, errors::issuer_cap_expired());
+        assert!(old.expires_at != 0 && expires_at > old.expires_at, errors::issuer_cap_expired());
+        let parent = parent_role_of(issuer);
+        if (option::is_some(&parent)) {
+            let parent_id = *option::borrow(&parent);
+            assert!(parent_error(a, parent_id, now) == OK, errors::delegator_not_active());
+            let parent_expiry = smart_table::borrow(&a.roles, parent_id).expires_at;
+            assert!(parent_expiry == 0 || expires_at <= parent_expiry, errors::issuer_cap_expired());
+        };
+        current_mut(&a.issuers, &mut a.roles, issuer).expires_at = expires_at;
+        event::emit(IssuerRenewedEvent { issuer, by: caller_addr, expires_at, at: now });
+    }
+
     // ========== Kiem duyet DID (admin) ==========
 
     public entry fun admin_suspend_did(admin: &signer, target_owner: address, reason: vector<u8>) acquires Authority {
@@ -329,8 +376,10 @@ module vnu::authority {
     }
 
     /// Thu hoi DID va MOI vai tro con song cua dia chi do (bat bien 4).
+    /// CHI root (vinh vien khong lui duoc); kiem root truoc moi kiem khac.
     public entry fun admin_revoke_did(admin: &signer, target_owner: address, reason: vector<u8>) acquires Authority {
         let admin_addr = signer::address_of(admin);
+        assert_root(borrow_global<Authority>(@vnu), admin_addr);
         assert_can_moderate_did(admin_addr, target_owner);
         did_registry::admin_revoke_did(admin_addr, target_owner, reason);
 
@@ -344,6 +393,11 @@ module vnu::authority {
     }
 
     // ========== Friend (vc_anchor, status_list) ==========
+
+    /// Abort E_NOT_ROOT_ADMIN neu `addr` khong phai root hien tai.
+    public(friend) fun assert_is_root(addr: address) acquires Authority {
+        assert_root(borrow_global<Authority>(@vnu), addr);
+    }
 
     /// Root, hoac admin ACTIVE co DID ACTIVE.
     public(friend) fun assert_is_active_admin(admin: address) acquires Authority {
@@ -793,6 +847,11 @@ module vnu::authority {
     #[test_only]
     public fun issuer_approved_event(issuer: address, by: address, vc_type_mask: u64, delegation_vc_cid: vector<u8>, at: u64, expires_at: u64): IssuerApprovedEvent {
         IssuerApprovedEvent { issuer, by, vc_type_mask, delegation_vc_cid, at, expires_at }
+    }
+
+    #[test_only]
+    public fun issuer_renewed_event(issuer: address, by: address, expires_at: u64, at: u64): IssuerRenewedEvent {
+        IssuerRenewedEvent { issuer, by, expires_at, at }
     }
 
     #[test_only]

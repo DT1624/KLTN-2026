@@ -41,7 +41,6 @@ module vnu::did_registry {
     const MIN_CID_LEN:          u64 = 10;
     const MAX_CID_LEN:          u64 = 128;
 
-    const MAX_VIEW_ITEMS:       u64 = 500;
     const MAX_PAGE_LIMIT:       u64 = 200;
 
     // ========== Structs ==========
@@ -302,21 +301,6 @@ module vnu::did_registry {
     #[view]
     public fun total_dids(): u64 acquires DIDRegistry {
         borrow_global<DIDRegistry>(@vnu).did_count
-    }
-
-    #[view]
-    /// Moi chuoi DID (ke ca DID cu da thu hoi). Vuot 500 thi abort, dung ban phan trang.
-    public fun get_dids(): vector<vector<u8>> acquires DIDRegistry {
-        let reg = borrow_global<DIDRegistry>(@vnu);
-        assert!(smart_table::length(&reg.did_string_to_id) <= MAX_VIEW_ITEMS, errors::result_too_large());
-        smart_table::keys(&reg.did_string_to_id)
-    }
-
-    #[view]
-    public fun get_owners(): vector<address> acquires DIDRegistry {
-        let reg = borrow_global<DIDRegistry>(@vnu);
-        assert!(smart_table::length(&reg.owner_to_id) <= MAX_VIEW_ITEMS, errors::result_too_large());
-        smart_table::keys(&reg.owner_to_id)
     }
 
     #[view]

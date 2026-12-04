@@ -337,22 +337,22 @@ module vnu::vc_anchor_test {
 
     // ===================== admin_revoke_root =====================
 
+    // Dac ta doi 03/12/2026: thu hoi vinh vien chi root (truoc: admin); thu hoi lo
+    // nay lat bit revoked cua moi chi so trong lo (truoc: khong dong vao bitstring).
     #[test]
-    fun admin_revokes_whole_root_and_view_shows_it() {
+    fun root_revokes_whole_root_and_view_shows_it() {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
-        let a = t::admin(&root, t::admin1_addr());
         t::anchor_many(&i, t::bachelor(), 1, vector[0, 1]);
         t::advance(10);
-        vc_anchor::admin_revoke_root(&a, t::hash(1), b"fraud");
+        vc_anchor::admin_revoke_root(&root, t::hash(1), b"fraud");
         let (exists, issuer, _, count, _, revoked, revoked_at) = vc_anchor::get_root(t::hash(1));
         assert!(exists && issuer == t::issuer1_addr() && count == 2, 0);
         assert!(revoked && revoked_at == t::t0() + 10, 1);
         assert!(event::was_event_emitted(&vc_anchor::root_revoked_event(
-            t::hash(1), t::issuer1_addr(), t::admin1_addr(), b"fraud", t::t0() + 10)), 2);
-        // Thu hoi lo khong dong vao bitstring tung chi so.
+            t::hash(1), t::issuer1_addr(), t::root_addr(), b"fraud", t::t0() + 10)), 2);
         let (used, rv, _) = status_list::get_status(t::issuer1_addr(), 0);
-        assert!(used && !rv, 3);
+        assert!(used && rv, 3);
     }
 
     #[test]
@@ -376,7 +376,8 @@ module vnu::vc_anchor_test {
     }
 
     #[test]
-    #[expected_failure(abort_code = errors::E_ADMIN_NOT_ACTIVE, location = authority)]
+    // Dac ta doi 03/12/2026: admin_revoke_root chi root; moi nguoi khac -> E_NOT_ROOT_ADMIN.
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = authority)]
     fun revoke_root_rejects_issuer_even_for_own_root() {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
@@ -385,7 +386,8 @@ module vnu::vc_anchor_test {
     }
 
     #[test]
-    #[expected_failure(abort_code = errors::E_ADMIN_NOT_ACTIVE, location = authority)]
+    // Dac ta doi 03/12/2026: admin_revoke_root chi root; moi nguoi khac -> E_NOT_ROOT_ADMIN.
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = authority)]
     fun revoke_root_rejects_ordinary_user() {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
@@ -395,7 +397,8 @@ module vnu::vc_anchor_test {
     }
 
     #[test]
-    #[expected_failure(abort_code = errors::E_ADMIN_NOT_ACTIVE, location = authority)]
+    // Dac ta doi 03/12/2026: admin_revoke_root chi root; moi nguoi khac -> E_NOT_ROOT_ADMIN.
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = authority)]
     fun revoke_root_rejects_revoked_admin() {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
@@ -617,5 +620,101 @@ module vnu::vc_anchor_test {
         let i = world();
         vc_anchor::reissue(&i, t::hash(9), t::bachelor(), 5, t::issuer1_addr(), 0);
         vc_anchor::reissue(&i, t::hash(10), t::bachelor(), 6, t::issuer1_addr(), 0);
+    }
+
+    // ===================== Gan chi so vao lo (dac ta 03/12/2026) =====================
+
+    #[test]
+    fun revoke_root_flips_all_batch_bits() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        t::anchor_many(&i, t::bachelor(), 1, vector[0, 1, 2]);
+        t::anchor(&i, t::bachelor(), 2, 3);
+        vc_anchor::admin_revoke_root(&root, t::hash(1), b"fraud");
+        let k = 0;
+        while (k < 3) {
+            let (used, rv, sp) = status_list::get_status(t::issuer1_addr(), k);
+            assert!(used && rv && !sp, (k as u64));
+            k = k + 1;
+        };
+        // Chi so cua lo khac khong bi dong vao.
+        let (used3, rv3, _) = status_list::get_status(t::issuer1_addr(), 3);
+        assert!(used3 && !rv3, 10);
+        let (_, used, rvc, spc, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        assert!(used == 4 && rvc == 3 && spc == 0, 11);
+    }
+
+    // revoked_count khong dem doi chi so da thu hoi truoc do.
+    #[test]
+    fun revoke_root_skips_already_revoked_index() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        t::anchor_many(&i, t::bachelor(), 1, vector[0, 1, 2]);
+        status_list::revoke(&i, t::issuer1_addr(), vector[1], b"x");
+        let (_, _, rv_before, _, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        assert!(rv_before == 1, 0);
+        vc_anchor::admin_revoke_root(&root, t::hash(1), b"fraud");
+        let (_, _, rv_after, sp_after, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        assert!(rv_after == 3 && sp_after == 0, 1);
+    }
+
+    #[test]
+    fun revoke_root_flips_suspended_index() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        t::anchor_many(&i, t::bachelor(), 1, vector[0, 1]);
+        status_list::suspend(&i, t::issuer1_addr(), vector[0], b"x");
+        let (_, _, _, sp_before, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        assert!(sp_before == 1, 0);
+        vc_anchor::admin_revoke_root(&root, t::hash(1), b"fraud");
+        let (used, rv, sp) = status_list::get_status(t::issuer1_addr(), 0);
+        assert!(used && rv && !sp, 1);
+        let (_, _, rvc, spc, _, _) = status_list::get_list_meta(t::issuer1_addr());
+        assert!(rvc == 2 && spc == 0, 2);
+    }
+
+    // La cu sau khi thu hoi lo A: bit van revoked, neo lo B khong "an" lai chi so 0,
+    // va chi so 0 khong the neo lai.
+    #[test]
+    fun reanchor_old_leaf_after_root_revoke_keeps_bit_revoked() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        t::anchor_many(&i, t::bachelor(), 1, vector[0, 1, 2]);
+        vc_anchor::admin_revoke_root(&root, t::hash(1), b"fraud");
+        t::anchor(&i, t::bachelor(), 2, 3);
+        let (used, rv, _) = status_list::get_status(t::issuer1_addr(), 0);
+        assert!(used && rv, 0);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INDEX_USED, location = status_list)]
+    fun reanchor_revoked_batch_index_aborts_index_used() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        t::anchor_many(&i, t::bachelor(), 1, vector[0, 1, 2]);
+        vc_anchor::admin_revoke_root(&root, t::hash(1), b"fraud");
+        t::anchor(&i, t::bachelor(), 2, 0);
+    }
+
+    // ===================== Chi root thu hoi lo (dac ta 03/12/2026) =====================
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = authority)]
+    fun admin_cannot_revoke_root() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        let a = t::admin(&root, t::admin1_addr());
+        t::anchor(&i, t::bachelor(), 1, 0);
+        vc_anchor::admin_revoke_root(&a, t::hash(1), b"x");
+    }
+
+    #[test]
+    fun root_can_revoke_root() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        t::anchor(&i, t::bachelor(), 1, 0);
+        vc_anchor::admin_revoke_root(&root, t::hash(1), b"fraud");
+        let (_, _, _, _, _, revoked, _) = vc_anchor::get_root(t::hash(1));
+        assert!(revoked, 0);
     }
 }

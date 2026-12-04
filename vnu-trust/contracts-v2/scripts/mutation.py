@@ -132,10 +132,44 @@ MUTATIONS = [
      "old_issuer == issuer_addr,", VA),
     ("VA-reissue-revoke-old", V, "status_list::revoke_for_reissue(old_issuer, old_index, issuer_addr);", "", VA),
     # --- admin_revoke_root ---
-    ("VA-revoke-root-admin", V, "authority::assert_is_active_admin(caller_addr);", "", VA),
+    # Doi 03/12/2026 (D1): admin_revoke_root chi cho root nen mau tim doi sang assert_is_root.
+    ("VA-revoke-root-admin", V, "authority::assert_is_root(caller_addr);", "", VA),
     ("VA-revoke-root-reason", V, "status_list::assert_reason(&reason);", "", VA),
     ("VA-revoke-root-notfound", V, "assert!(smart_table::contains(&reg.roots, root), errors::root_not_found());", "", VA),
     ("VA-revoke-root-twice", V, "assert!(!record.revoked, errors::root_already_revoked());", "", VA),
+    # --- Dac ta 03/12/2026 (92): C1-C5, e1-e9 ---
+    ("e1-root-indices-revoked-empty", V, "        let list = &smart_table::borrow(&reg.roots, root).indices;\n        let out = vector::empty<u64>();",
+     "        if (smart_table::borrow(&reg.roots, root).revoked) return vector[];\n"
+     "        let list = &smart_table::borrow(&reg.roots, root).indices;\n        let out = vector::empty<u64>();", "batch_index_test"),
+    ("e2-revoke-keeps-suspended-bit", S,
+     "        if (get_bit(&list.suspended, index)) {\n            set_bit(&mut list.suspended, index, false);\n"
+     "            list.suspended_count = list.suspended_count - 1;\n        };\n        set_bit(&mut list.revoked, index, true);",
+     "        set_bit(&mut list.revoked, index, true);", SL),
+    ("e3-vc-type-32-allowed", "sources/utils/constants.move",
+     " && (vc_type & (vc_type - 1)) == 0 && vc_type != VC_TYPE_DELEGATION()",
+     " && (vc_type & (vc_type - 1)) == 0", "vc_type_single_test"),
+    ("e4-approve-pending-root", A,
+     "            issuer != a.root_admin && issuer != a.pending_root && !is_live(&a.admins, &a.roles, issuer),",
+     "            issuer != a.root_admin && !is_live(&a.admins, &a.roles, issuer),", "pending_root_test"),
+    ("e5-grant-admin-pending-root", A,
+     "            admin != a.root_admin && admin != a.pending_root && !is_live(&a.issuers, &a.roles, admin),",
+     "            admin != a.root_admin && !is_live(&a.issuers, &a.roles, admin),", "pending_root_test"),
+    ("e6-renew-no-authority", A,
+     "        assert!(e == OK, e);\n        assert!(smart_table::contains(&a.issuers, issuer), errors::issuer_not_found());\n        let old = current(",
+     "        assert!(smart_table::contains(&a.issuers, issuer), errors::issuer_not_found());\n        let old = current(", "new_api_test"),
+    ("e7-renew-no-parent-expiry", A,
+     "            assert!(parent_expiry == 0 || expires_at <= parent_expiry, errors::issuer_cap_expired());\n        };\n        current_mut(&a.issuers, &mut a.roles, issuer).expires_at = expires_at;",
+     "            let _ = parent_expiry;\n        };\n        current_mut(&a.issuers, &mut a.roles, issuer).expires_at = expires_at;", "new_api_test"),
+    ("e8-renew-suspended-allowed", A,
+     "        assert!(old.status == ROLE_ACTIVE, errors::issuer_not_active());\n        assert!(expires_at > now, errors::issuer_cap_expired());",
+     "        assert!(expires_at > now, errors::issuer_cap_expired());", "new_api_test"),
+    ("e9-renew-shorten-allowed", A,
+     "assert!(old.expires_at != 0 && expires_at > old.expires_at, errors::issuer_cap_expired());",
+     "assert!(old.expires_at != 0, errors::issuer_cap_expired());", "new_api_test"),
+    # --- Dac ta 03/12/2026 (D1): admin_revoke_did chi root (TASK 96.2) ---
+    ("AU-revoke-did-root", A,
+     "        assert_root(borrow_global<Authority>(@vnu), admin_addr);\n        assert_can_moderate_did(admin_addr, target_owner);\n        did_registry::admin_revoke_did(",
+     "        assert_can_moderate_did(admin_addr, target_owner);\n        did_registry::admin_revoke_did(", "admin_cannot_revoke_did"),
 ]
 
 
@@ -144,7 +178,7 @@ def sha(path):
 
 
 def snapshot():
-    return {p: sha(os.path.join(PKG, p)) for p in (S, V, A, "sources/did_registry.move")}
+    return {p: sha(os.path.join(PKG, p)) for p in (S, V, A, "sources/did_registry.move", "sources/utils/constants.move")}
 
 
 def run_one(mid, path, old, new, flt, base):

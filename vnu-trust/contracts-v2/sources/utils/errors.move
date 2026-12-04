@@ -30,6 +30,8 @@ module vnu::errors {
     const E_INVALID_VC_TYPE:            u64 = 1020;
     /// De cu root khong hop le: dia chi 0x0 hoac chinh root hien tai.
     const E_INVALID_ROOT_CANDIDATE:     u64 = 1021;
+    /// Khoi tao authority voi root = 0x0 (khong hop le).
+    const E_INVALID_ROOT_ADMIN:         u64 = 1023;
 
     // ========== Identity ==========
 
@@ -109,6 +111,7 @@ module vnu::errors {
     public fun delegator_not_active(): u64      { E_DELEGATOR_NOT_ACTIVE }
     public fun invalid_vc_type(): u64           { E_INVALID_VC_TYPE }
     public fun invalid_root_candidate(): u64    { E_INVALID_ROOT_CANDIDATE }
+    public fun invalid_root_admin(): u64        { E_INVALID_ROOT_ADMIN }
 
     // === Identity ===
     public fun did_already_registered(): u64    { E_DID_ALREADY_REGISTERED }

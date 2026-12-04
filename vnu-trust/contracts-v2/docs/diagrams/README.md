@@ -67,7 +67,7 @@ Phan bo theo module:
 | `constants` | `sources/utils/constants.move` | 5 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 
 Dia chi co ten (`Move.toml`): `vnu = "_"`, `root_admin = "_"` - dien luc publish.
-`root_admin = 0x0` thi `init_module` lay **chinh nguoi publish** lam root (F-00).
+`root_admin = 0x0` thi `init_module` abort `E_INVALID_ROOT_ADMIN` (1023): bat buoc dat root khac 0x0.
 Phu thuoc ngoai duy nhat: `AptosFramework`
 (`movementlabsxyz/aptos-core.git`, rev `movement`, subdir `aptos-move/framework/aptos-framework`).
 
@@ -351,9 +351,7 @@ Quyet dinh #12 (thu hoi luon de hon cap): `anchor_batch` / `reissue` dung `asser
 | `assert_valid_cid` | public(friend) | cid: &vector&lt;u8&gt; | - | - | - | `authority::assert_delegation_proof`, `did_registry::register_did`, `did_registry::update_did_document` | 2008 | - |
 | `get_did` | public (#[view]) | did_string: vector&lt;u8&gt; | DIDRecord | DIDRegistry | - | `did_registry::resolve_did` | 2002 | - |
 | `get_did_by_owner` | public (#[view]) | owner: address | DIDRecord | DIDRegistry | `did_registry::record_of` | `did_registry::resolve_did_by_owner` | 2006 | - |
-| `get_dids` | public (#[view]) | - | vector&lt;vector&lt;u8&gt;&gt; | DIDRegistry | - | - | 4005 | - |
 | `get_dids_paginated` | public (#[view]) | start: u64, limit: u64 | vector&lt;DIDRecord&gt; | DIDRegistry | - | - | 4004 | - |
-| `get_owners` | public (#[view]) | - | vector&lt;address&gt; | DIDRegistry | - | - | 4005 | - |
 | `has_active_did` | public (#[view]) | owner: address | bool | DIDRegistry | `did_registry::record_of` | `authority::admin_error`, `authority::own_issuer_error` | - | - |
 | `resolve_did` | public (#[view]) | did_string: vector&lt;u8&gt; | vector&lt;u8&gt;, vector&lt;u8&gt;, vector&lt;u8&gt;, u8, u64 | DIDRegistry | `did_registry::get_did` | - | 2002 | - |
 | `resolve_did_by_owner` | public (#[view]) | owner: address | vector&lt;u8&gt;, vector&lt;u8&gt;, vector&lt;u8&gt;, u8, u64 | DIDRegistry | `did_registry::get_did_by_owner` | - | 2006 | - |
@@ -373,9 +371,7 @@ Quyet dinh #12 (thu hoi luon de hon cap): `anchor_batch` / `reissue` dung `asser
 | `assert_valid_cid` | `std::vector::length` |
 | `assert_valid_did_string` | `std::vector::borrow`, `std::vector::length` |
 | `get_did` | `aptos_std::smart_table::borrow`, `aptos_std::smart_table::contains` |
-| `get_dids` | `aptos_std::smart_table::keys`, `aptos_std::smart_table::length` |
 | `get_dids_paginated` | `aptos_std::smart_table::borrow`, `std::vector::empty`, `std::vector::length`, `std::vector::push_back` |
-| `get_owners` | `aptos_std::smart_table::keys`, `aptos_std::smart_table::length` |
 | `has_active_did` | `aptos_std::smart_table::contains` |
 | `init_module` | `aptos_std::smart_table::new`, `std::move_to` |
 | `reactivate_own_did` | `std::signer::address_of` |
