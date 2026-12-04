@@ -1,0 +1,35 @@
+% Vòng đời định danh: đăng ký (ví tự ký) và phân giải (kiểm băm với bản neo). Gộp hai hình cũ
+% dang-ky-did.tex và phan-giai-did.tex, cập nhật theo kiến trúc hiện tại (kho tài liệu theo nội dung).
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=0.93cm, y=0.93cm]
+  \seqhead{w}{0}{Ví chủ thể\\[-1pt]{\footnotesize\mdseries trình duyệt}}
+  \seqhead{s}{4.4}{Dịch vụ}
+  \seqhead{c}{8.6}{Nút đầy đủ\\[-1pt]{\footnotesize\mdseries\texttt{did\_registry}}}
+  \seqhead{v}{12.8}{Bên tra cứu\\[-1pt]{\footnotesize\mdseries bất kỳ ai}}
+  \foreach \x in {0,4.4,8.6,12.8} {\seqline{\x}{-12.6}}
+
+  \seqphase{-1.3}{-0.45}{Đăng ký}
+  \seqact{0.1}{-1.15}{dựng DID Document từ khoá công khai;\\ $h=$ SHA3-256 của bản tuần tự hoá tất định}
+  \seqmsg{0}{4.4}{-2.05}{lưu tài liệu theo nội dung}
+  \seqmsg[tra]{4.4}{0}{-2.55}{định danh nội dung (CID)}
+  \seqmsg{0}{8.6}{-3.3}{\texttt{register\_did}(did, CID, $h$), ví tự ký}
+  \seqact[east]{8.5}{-4.05}{did gắn với địa chỉ người ký;\\ địa chỉ chưa có DID, chưa bị thu hồi}
+  \seqmsg[tra]{8.6}{0}{-4.8}{mã giao dịch}
+  \seqmsg{0}{4.4}{-5.5}{mã giao dịch, did, CID, $h$}
+  \seqmsg{4.4}{8.6}{-6.1}{đọc giao dịch; đọc bản ghi DID}
+  \seqact{4.5}{-6.75}{khớp hàm, người gửi, CID, $h$ $\Rightarrow$ ghi chỉ mục}
+
+  \seqphase{-1.3}{-7.55}{Phân giải}
+  \seqmsg{12.8}{8.6}{-8.15}{\texttt{did:vnu:<loại>:<địa chỉ>} $\to$ tách địa chỉ, đọc bản ghi}
+  \seqmsg[tra]{8.6}{12.8}{-8.7}{CID, $h$, phiên bản, trạng thái}
+  \seqmsg{12.8}{4.4}{-9.4}{tải tài liệu theo CID}
+  \seqmsg[tra]{4.4}{12.8}{-9.95}{DID Document}
+  \seqact[east]{12.7}{-10.8}{tính lại SHA3-256, so với $h$ đã neo:\\ khớp mới dùng khoá trong tài liệu}
+
+  \node[ghichu, anchor=north west, text width=3.5cm] at (-1.3,-8.2)
+       {Kho tài liệu không cần được tin: nội dung sai thì băm không khớp bản neo. Không tải được thì không kết luận, không báo hợp lệ.};
+\end{tikzpicture}
+\caption{Vòng đời định danh: ví tự ký đăng ký, dịch vụ chỉ ghi chỉ mục sau khi đối chiếu chuỗi; bên tra cứu tự kiểm tài liệu với giá trị băm đã neo}
+\label{fig:v3-did}
+\end{figure}

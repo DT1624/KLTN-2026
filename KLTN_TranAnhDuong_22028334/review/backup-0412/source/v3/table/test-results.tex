@@ -1,0 +1,34 @@
+% Số liệu: hợp đồng và đột biến từ contracts-v2 (aptos/movement move test, mutation.py); phía Go từ test.sh
+% (mỗi bộ chạy riêng trên dịch vụ Go; "×2" trong nhật ký nghĩa là chạy trên cả hai dịch vụ, số ở đây là của Go);
+% đối chiếu giao dịch dùng \GOTXB (chỉ phía Go, testnums.tex); hệ thống thật từ tools/plot_live.py.
+\begin{table}[!htbp]
+\centering
+\caption{Kết quả kiểm thử chức năng}
+\label{tab:v3-tests}
+\renewcommand{\arraystretch}{1.1}\setstretch{1.0}
+\small
+\begin{tabular}{|>{\raggedright\arraybackslash}p{4.4cm}|>{\raggedright\arraybackslash}p{2.6cm}|>{\raggedright\arraybackslash}p{6.6cm}|}
+\hline
+\rowcolor{dauBang}\textbf{Bộ kiểm} & \textbf{Kết quả} & \textbf{Nội dung chính} \\ \hline
+\multicolumn{3}{|l|}{\textit{Hợp đồng}} \\ \hline
+Kiểm thử Move (gói đang triển khai, cũng là gói được đo) & \textbf{\MOVEN/\MOVEN} & \MOVEVIOL{} phép dựng hành vi vi phạm và khẳng định mã lỗi; đạt với cả trình biên dịch Aptos và Movement \\ \hline
+Đột biến hợp đồng & \textbf{\MUTMOVE} bị bắt & Gỡ một rào chắn của neo lô, dải bit, cấp lại, thẩm quyền thì có phép chuyển sang thất bại \\ \hline
+\multicolumn{3}{|l|}{\textit{Dịch vụ Go (CSDL cách ly)}} \\ \hline
+Luồng nghiệp vụ; đầu cuối & \textbf{44/44}; \textbf{19/19} & Cấp, nhận, chia sẻ, xác minh, thu hồi, cấp lại và các nhánh lỗi \\ \hline
+Hộp thư mù; chia sẻ có hạn & \textbf{41/41}; \textbf{31/31} & Dịch vụ không biết người nhận; hết hạn thì bản mã bị xoá khỏi CSDL \\ \hline
+Sửa nội dung; bảo mật & \textbf{17/17}; \textbf{40/40} & Sửa rồi tự ký lại; phong bì sai cấu trúc, trường lạ, vai trò tự khai \\ \hline
+Đối chiếu giao dịch (nút đầy đủ giả có trạng thái) & \textbf{\GOTXB} & Đúng hàm, người gửi, tham số; hỏi lại trạng thái hiện tại; chịu lỗi 429 \\ \hline
+Chế độ nghiêm ngặt; rào cấu hình & \textbf{13/13}; \textbf{16/16} & Mã giao dịch bịa, bên tự khai là đơn vị cấp; từ chối khởi động khi cấu hình môi trường thật bỏ kiểm chuỗi \\ \hline
+Độ phủ mã Go & \textbf{84,3\,\%} câu lệnh & Đơn vị và tích hợp gộp; \texttt{staticcheck} chỉ có 4 cảnh báo văn phong (ST1005), \texttt{govulncheck} không thấy lỗ hổng trong mã được gọi \\ \hline
+Đột biến dịch vụ Go & \textbf{\MUTGO}; \textbf{\GOUNIT} bị bắt & Đối chiếu giao dịch, phong bì, hộp thư, xoá bản chia sẻ, thử lại; rào cấu hình và tầng trung gian \\ \hline
+\multicolumn{3}{|l|}{\textit{Đối chiếu hai bản hiện thực dịch vụ (Go và TypeScript, cùng CSDL cách ly)}} \\ \hline
+Cùng một API & \textbf{296/296} & Gộp hai dịch vụ: cùng mã trạng thái, cùng thông điệp lỗi, cùng thứ tự kiểm trên mọi tuyến \\ \hline
+\multicolumn{3}{|l|}{\textit{Giao diện}} \\ \hline
+Ví, két, bộ xác minh, Merkle & \textbf{55/55}; \textbf{38/38}; \textbf{62/62} & Két sai khoá không mở được; chuỗi không trả lời thì không tính là đạt; Merkle giao diện khớp dịch vụ \\ \hline
+Đọc dải bit; giới hạn thời gian & \textbf{61/61}; \textbf{60/60} & Không có lời gọi đọc từng chỉ số; nút đầy đủ treo thì báo lỗi sau 8\,s (đọc), 20\,s (ghi) \\ \hline
+Đầu cuối trong trình duyệt & \textbf{35/35}; \textbf{44/44} & Chromium thật với nút đầy đủ giả có trạng thái: ví, định danh, thẩm quyền; cấp lô, hộp thư, két, chia sẻ, xác minh \\ \hline
+\multicolumn{3}{|l|}{\textit{Hệ thống thật (Movement testnet, dịch vụ Go trên Render)}} \\ \hline
+Luồng nghiệp vụ trên chuỗi & \textbf{\LvFlowBiz/\LvFlowBiz} ca; \textbf{\LvFlowHarness/\LvFlowHarness} phép kiểm khung & Mỗi vai trò, mỗi nhánh từ chối của hợp đồng và dịch vụ, bằng giao dịch thật; thêm \LvFlowObs{} hành vi chỉ ghi nhận (Mục \ref{sec:dg-luong-that}) \\ \hline
+Giao diện công khai & \textbf{16/16} bước & Mở liên kết chia sẻ, xác minh, văn bằng đã thu hồi, chặn nút đầy đủ; không gửi giao dịch \\ \hline
+\end{tabular}
+\end{table}

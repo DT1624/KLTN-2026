@@ -1,0 +1,28 @@
+% SINH TỰ ĐỘNG bởi tools/plot_v3.py — đừng sửa tay.
+% Nguồn: client-r*.json (20 lượt)
+\begin{table}[!htbp]
+\centering
+\caption[Ma trận giả mạo trên bộ xác minh trong trình duyệt]{Ma trận giả mạo trên bộ xác minh trong trình duyệt: 15 lớp, mỗi lớp 600 biến thể ngẫu nhiên (20 lượt); dấu \checkmark{} nghĩa là nhóm đó có phép không đạt ở mọi biến thể; cột cuối là phép cảnh báo}
+\label{tab:v3-tamper}
+\renewcommand{\arraystretch}{1.12}
+\footnotesize
+\begin{tabular}{|c|p{3.7cm}|c|c|c|c|c|c|}
+\hline
+\rowcolor{dauBang}\textbf{Lớp} & \textbf{Biến đổi} & \textbf{Mong đợi} & \textbf{Đúng} & \textbf{Toàn vẹn} & \textbf{Đơn vị} & \textbf{Hiệu lực} & \textbf{Cảnh báo} \\ \hline
+T0 & Không sửa (đối chứng) & hợp lệ & 600/600 & -- & -- & -- & -- \\ \hline
+T1 & Sửa một trường, không ký lại & từ chối & 600/600 & \checkmark & \checkmark & -- & -- \\ \hline
+T2 & Người học sửa một trường rồi ký lại bản trình bày & từ chối & 600/600 & \checkmark & \checkmark & -- & -- \\ \hline
+T3 & Ghép văn bằng của người khác vào bản trình bày & từ chối & 600/600 & \checkmark & \checkmark & \checkmark & -- \\ \hline
+T4 & Chữ ký người học bằng khoá khác & từ chối & 600/600 & \checkmark & -- & -- & -- \\ \hline
+T5 & Mạo danh đơn vị cấp (tự ký, tự dựng gốc) & từ chối & 600/600 & -- & \checkmark & \checkmark & \checkmark \\ \hline
+T6 & Bằng chứng Merkle giả & từ chối & 600/600 & \checkmark & -- & -- & -- \\ \hline
+T7 & Gốc Merkle chưa từng neo & từ chối & 600/600 & -- & \checkmark & \checkmark & -- \\ \hline
+T8 & Văn bằng đã bị thu hồi & từ chối & 600/600 & -- & -- & \checkmark & -- \\ \hline
+T9 & Văn bằng đang bị tạm ngưng & từ chối & 600/600 & -- & -- & \checkmark & -- \\ \hline
+T10 & Cả lô bị thu hồi (lộ khoá đơn vị cấp) & từ chối & 600/600 & -- & -- & \checkmark & -- \\ \hline
+T11 & Văn bằng đã hết hạn & từ chối & 600/600 & -- & -- & \checkmark & -- \\ \hline
+T12 & DID người học đã bị khoá & từ chối & 600/600 & -- & -- & \checkmark & -- \\ \hline
+T13 & Chỉ số trạng thái trong bằng chứng lệch văn bằng & từ chối & 600/600 & -- & -- & \checkmark & -- \\ \hline
+T14 & Đơn vị cấp bị tạm ngưng sau khi cấp & hợp lệ & 600/600 & -- & -- & -- & \checkmark \\ \hline
+\end{tabular}
+\end{table}

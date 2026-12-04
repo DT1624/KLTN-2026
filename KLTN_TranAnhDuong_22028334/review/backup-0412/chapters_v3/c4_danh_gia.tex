@@ -1,0 +1,210 @@
+% Chương 4: Thực nghiệm và đánh giá
+% Số liệu: source/v3/chart3/numbers.tex (tools/plot_v3.py, data/eval-v2: phép đo cục bộ)
+%          source/v3/live/numbers-live.tex (tools/plot_live.py, vnu-trust/eval-live: hệ thống thật)
+\chapter{THỰC NGHIỆM VÀ ĐÁNH GIÁ}
+\label{chap:danh-gia}
+\input{source/v3/chart3/numbers}
+\input{source/v3/table/testnums}
+\input{source/v3/live/numbers-live}
+
+Chương này đánh giá hệ thống theo mục tiêu thứ ba ở Mục \ref{sec:cau-hoi}, ứng với hai bước \emph{trình diễn} và \emph{đánh giá} trong quy trình khoa học thiết kế của Peffers và cộng sự \cite{Peffers2007}: bước trình diễn là các luồng nghiệp vụ chạy trên chuỗi thật, bước đánh giá là các bộ kiểm thử và thí nghiệm định lượng. Phần đầu trình bày thiết lập đánh giá. Tiếp theo là tính đúng đắn: các bộ kiểm thử, cách chứng minh mỗi rào chắn thật sự chặn được vi phạm, ma trận giả mạo trên bộ xác minh và các luồng nghiệp vụ chạy trên chuỗi thật. Phần chính là các thí nghiệm định lượng về chi phí mật mã, thời gian xác minh, mức lộ thông tin trên chuỗi và chi phí phía chuỗi; trong đó thời gian xác minh và chi phí phía chuỗi được đo trên chính hệ thống đang vận hành. Cuối chương là phần thảo luận về những gì kết quả cho phép kết luận và các yếu tố có thể làm sai lệch kết quả.
+
+\section{Thiết lập đánh giá}
+\label{sec:thiet-ke-dg}
+
+Việc đánh giá trả lời hai nhóm câu hỏi. Nhóm thứ nhất là tính đúng đắn: logic phân quyền có chặn đúng các hành vi vi phạm không, và bộ xác minh có từ chối đúng loại gian lận không. Nhóm thứ hai là chi phí và hiệu năng, được trả lời bằng các thí nghiệm ở Bảng \ref{tab:v3-eval-design}. Các thí nghiệm chạy ở hai môi trường (Bảng \ref{tab:v3-eval-env}). Những gì không phụ thuộc mạng, như chi phí mật mã, cây Merkle hay tải của dịch vụ, được đo cục bộ trong môi trường cách ly để lặp lại được. Những gì phụ thuộc chuỗi, như gas, thời gian xác nhận và thời gian xác minh, được đo trên hệ thống thật: hợp đồng đang vận hành trên Movement testnet, dịch vụ Go trên máy chủ đám mây và giao diện công khai, với giao dịch do chính mã ký của giao diện tạo ra.
+
+\input{source/v3/table/eval-design3}
+
+\input{source/v3/table/eval-env3}
+
+Năm nguyên tắc được giữ xuyên suốt. \textit{Thứ nhất}, mỗi rào chắn phải có ít nhất một phép kiểm được viết riêng để làm nó thất bại, vì một phép kiểm luôn cho kết quả đạt không cho biết nó chặn được gì. \textit{Thứ hai}, mọi phép đo được lặp thành nhiều \emph{lượt độc lập}; kết quả báo là trung vị kèm khoảng tứ phân vị hoặc khoảng min--max, và phép đo nào còn dao động lớn giữa các lượt thì được chạy thêm lượt. \textit{Thứ ba}, phép đo cục bộ qua HTTP dùng cơ sở dữ liệu và cổng riêng, tạo mới mỗi lần chạy, và ghim CPU để bộ sinh tải không tranh tài nguyên với hệ thống được đo. \textit{Thứ tư}, trên chuỗi thật, mỗi lượt chạy trọn vòng đời với ví mới của đơn vị cấp, người học và bên xác minh, và mọi con số phí lấy từ bảng kê phí mà chính nút đầy đủ trả về cho từng giao dịch chứ không ước đoán. \textit{Thứ năm}, kết quả không thuận lợi được giữ nguyên. Dữ liệu thô của mọi thí nghiệm được lưu dạng JSON, và mọi biểu đồ, bảng và số đo trong chương được sinh tự động từ dữ liệu đó; một số tỉ số làm tròn trong văn được tính từ các số đo này.
+
+\section{Kiểm thử chức năng}
+\label{sec:dg-chuc-nang}
+
+\subsection{Các bộ kiểm thử}
+
+Bảng \ref{tab:v3-tests} gom toàn bộ kết quả kiểm thử. Các bộ kiểm chứng minh ba điều. Hợp đồng từ chối mọi hành vi vi phạm đã dựng, đúng mã lỗi và đúng mô-đun, với cả hai trình biên dịch Move (Aptos và Movement). Bộ kiểm của gói đang triển khai, cũng là gói được đo, có \MOVEN{} phép, trong đó \MOVEVIOL{} phép thuộc loại này. Dịch vụ Go chỉ ghi chỉ mục khi giao dịch được khai khớp hàm, người gửi, tham số và trạng thái hiện tại trên chuỗi vẫn đúng; điều này được kiểm với một nút đầy đủ giả \emph{có trạng thái}, tức mỗi giao dịch giả được áp hệ quả lên trạng thái giả, nên không phải ghi gì lên chuỗi thật. Giao diện thực hiện trọn thao tác của từng vai trò trong một trình duyệt Chromium thật. Trong nhóm dịch vụ, mọi dòng là số của riêng dịch vụ Go, trừ dòng đối chiếu hai bản hiện thực, vốn cần cả hai dịch vụ để so từng phản hồi.
+
+\input{source/v3/table/test-results}
+
+\subsection{Mỗi rào chắn có một phép kiểm làm nó thất bại}
+\label{sec:rao-chan}
+
+Tỉ lệ đạt không cho biết một phép kiểm có chặn được gì. Kiểm thử đột biến trả lời câu hỏi đó: sửa đúng một chỗ trong mã (bỏ một phép kiểm, nới một điều kiện), chạy bộ kiểm tương ứng và yêu cầu ít nhất một phép chuyển sang thất bại, rồi khôi phục và đối chiếu SHA-256 của tệp với bản gốc. Mọi đột biến gỡ rào chắn, ở hợp đồng lẫn ở dịch vụ Go, đều bị ít nhất một phép kiểm bắt (Bảng \ref{tab:v3-tests}). Bảng \ref{tab:v3-barriers} đọc theo hàng: mỗi hàng là một rào chắn, cột thứ ba là phép kiểm được viết để làm rào chắn đó thất bại, cột cuối là loại đột biến mà phép kiểm bắt được.
+
+\input{source/v3/table/barriers}
+
+Ba rào chắn trong bảng xuất phát từ những hành vi chỉ quan sát được ở nút đầy đủ công khai, vì môi trường giả lập không tái hiện các hành vi đó. Nút đầy đủ có lúc trả lỗi khi đọc quyền, và nếu lỗi đó bị hiểu là ``không có quyền'' thì một đơn vị hợp lệ bị từ chối; nút đầy đủ có hạn mức tần suất, nên đọc song song mà không thử lại thì bộ xác minh báo đỏ nhầm; và nút đầy đủ có thể không trả lời, nên mọi lời gọi cần giới hạn thời gian (Mục \ref{sec:xac-minh-tb}).
+
+\subsection{Ma trận giả mạo trên bộ xác minh}
+\label{sec:ma-tran}
+
+Bộ xác minh trong trình duyệt là thành phần quyết định kết luận, nên được kiểm riêng bằng một ma trận giả mạo. Mỗi biến thể dựng một kịch bản thật (khoá Ed25519 thật, cây Merkle thật, văn bằng đúng cấu trúc giao diện sinh ra), áp một biến đổi, rồi chạy chính mã xác minh của giao diện với một bản giả của chuỗi có trạng thái. Mười lăm lớp biến đổi lấy từ mô hình đe doạ, gồm 13 lớp giả mạo và 2 lớp đối chứng phải được kết luận hợp lệ (T0, T14); mỗi lớp có \HREPS{} biến thể ngẫu nhiên (trường bị sửa, số văn bằng trong bản trình bày từ 1 tới 3). Mục đích của ma trận là \emph{phủ các lớp tấn công} đã định nghĩa, mỗi lớp với nhiều cách biến đổi; các biến thể không phải mẫu rút từ một phân phối tấn công thực tế, nên con số \HTOTAL{} không mang ý nghĩa thống kê về tỉ lệ phát hiện.
+
+\input{source/v3/chart3/tab-tamper}
+
+Bảng \ref{tab:v3-tamper} đọc theo cột nhóm: dấu \checkmark{} cho biết nhóm nào bắt lớp đó, tức mỗi lớp bị từ chối \emph{vì đúng nguyên nhân}, chứ không chỉ bị từ chối. Toàn bộ \HTOTAL{} biến thể cho kết luận đúng như thiết kế. Ba lớp đáng chú ý. Lớp T2 (người học sửa một trường rồi tự ký lại) giữ được chữ ký người học và bit trạng thái ``đang hiệu lực''; nó chỉ bị bắt ở nhóm toàn vẹn (lá không còn dẫn tới gốc) và nhóm đơn vị cấp (chữ ký đơn vị không còn khớp nội dung). Lớp T5 (mạo danh đơn vị cấp bằng khoá tự sinh) qua được mọi phép mật mã cục bộ, vì kẻ tấn công tự ký và tự dựng cây; nó chỉ bị bắt khi bộ xác minh hỏi chuỗi và thấy gốc không do địa chỉ đó neo. Đây chính là lỗ hổng đã khai thác được trên Blockcerts \cite{Baldi2019}. Lớp T14 là đối chứng ngược: đơn vị cấp bị tạm ngưng \emph{sau} khi cấp thì văn bằng vẫn hợp lệ, chỉ phép cảnh báo bật lên, đúng nguyên tắc ở Mục \ref{sec:uy-quyen}.
+
+\subsection{Luồng nghiệp vụ trên chuỗi thật}
+\label{sec:dg-luong-that}
+
+Ma trận giả mạo dùng chuỗi giả; phần còn lại cần được kiểm trên chuỗi thật, với hợp đồng thật, nút đầy đủ công khai và dịch vụ chạy trên máy chủ đám mây. Bộ kiểm luồng nghiệp vụ chia theo vai trò: gốc cấp quyền quản trị viên; quản trị viên phê duyệt, giới hạn và thu hồi đơn vị cấp; đơn vị cấp neo lô và quản lý trạng thái; người học nhận và chia sẻ; bên xác minh mở liên kết. Mỗi ca hoặc gửi một giao dịch thật rồi kiểm hệ quả trên chuỗi lẫn trong chỉ mục, hoặc dựng một hành vi vi phạm rồi kiểm rằng hợp đồng từ chối đúng mã lỗi và dịch vụ từ chối đúng mã trạng thái HTTP. Cả \LvFlowBiz{} ca nghiệp vụ và \LvFlowHarness{} phép kiểm của bộ khung (chuẩn bị ví, nạp gas, kiểm cấu hình) đều đạt.
+
+Ngoài các ca có kỳ vọng đạt hoặc trượt, bộ kiểm có \LvFlowObs{} ca \emph{ghi nhận}: ca không đặt kỳ vọng trước mà ghi lại hành vi thực tế để phân tích. Hai ca cần nêu rõ. Ở ca thứ nhất, một đơn vị cấp \emph{đã hết hạn uỷ quyền} vẫn thu hồi được văn bằng của mình qua dịch vụ (HTTP 200). Đây là hành vi đúng thiết kế, không phải lỗ hổng: hợp đồng \texttt{status\_list} cho phép đơn vị cấp tự thu hồi mà không xét thời hạn uỷ quyền, chỉ chặn khi vai trò bị tạm ngưng hay thu hồi (Mục \ref{sec:bat-doi-xung}), và dịch vụ chỉ ghi lại giao dịch thu hồi mà chuỗi đã chấp nhận; phép kiểm hợp đồng tương ứng nằm ở Bảng \ref{tab:v3-barriers}. Ở ca thứ hai, với một văn bằng đã hết hạn, bộ xác minh trong trình duyệt báo nhóm hiệu lực không đạt tại phép ``Văn bằng chưa hết hạn'', và báo cáo tham khảo của máy chủ cũng kết luận không hợp lệ; nhưng bước trạng thái trong báo cáo máy chủ vẫn ghi ``Tất cả chứng chỉ còn hiệu lực'', vì bước này chỉ xét trạng thái thu hồi và tạm ngưng, không xét thời hạn. Kết luận hiển thị là của trình duyệt nên không sai, nhưng thông điệp này của báo cáo tham khảo gây hiểu nhầm và là một hạn chế của dịch vụ. Bảy ca còn lại ghi mã lỗi thực tế của hợp đồng, độ trễ dịch vụ cập nhật vai trò sau khi chuỗi đổi, cách xử lý bản trình bày ở biên 20 văn bằng, và hai lần gửi lại cùng mã giao dịch được chấp nhận lần hai vì trạng thái trên chuỗi vẫn khớp (lần gửi lại không đổi trạng thái chuỗi). Các lần đo bật báo cáo tham khảo của máy chủ (mặc định tắt, Mục \ref{sec:xac-minh-tb}) để so sánh. Ở mọi lần xác minh đủ điều kiện so sánh (\LvAgreeN{} lần, gồm cả phép đối chứng ở Mục \ref{sec:tn-verify}), kết luận của bộ xác minh trong trình duyệt và của báo cáo tham khảo phía máy chủ đều trùng nhau.
+
+Cuối cùng, giao diện công khai được kiểm trực tiếp trong trình duyệt với dịch vụ và nút đầy đủ thật, không gửi giao dịch nào. Mở một liên kết chia sẻ, trình duyệt tự xác minh ba nhóm trong trung vị \LvUiVer\,s, gồm cả tải trang và mạng tới máy chủ dịch vụ, nút đầy đủ (\LvUiN{} lượt hợp lệ trên \LvUiRuns{} lượt, trình duyệt tự động trên một máy đo). Phân bố có hai đỉnh: phần lớn lượt nằm sát trung vị (khoảng tứ phân vị \LvUiIqr\,s), nhưng \LvUiSlowN{} lượt mất khoảng 10\,s. Lượt đầu (\LvUiMax\,s) rơi vào lúc trang và dịch vụ còn khởi động lạnh; lượt kia (\LvUiSecond\,s) chưa rõ nguyên nhân. Nút đầy đủ chỉ nhận ba lời gọi \texttt{get\_status\_list}, hai \texttt{has\_active\_did}, một \texttt{get\_root} và một \texttt{is\_active\_issuer}, không có lời gọi đọc từng chỉ số nào. Với văn bằng đã bị thu hồi, chỉ nhóm hiệu lực không đạt; khi chặn kết nối tới nút đầy đủ, hai nhóm cần chuỗi mang nhãn ``không kiểm được'' và kết luận là chưa xác minh được, không phải hợp lệ, sau trung vị \LvUiDown\,s (Hình \ref{fig:v3-ui-verify}, \ref{fig:v3-ui-verify-bad}). Ở \LvUiBad{} trên \LvUiRuns{} lượt, nút đầy đủ công khai trả mã 429 (vượt hạn mức) mà không kèm tiêu đề CORS, nên trình duyệt không đọc được phản hồi; giao diện báo nhóm hiệu lực ``không kiểm được'' và không tính là đạt, đúng thiết kế, và \LvUiBad{} lượt này không được tính vào thời gian ở trên.
+
+\section{Thí nghiệm A: chi phí mật mã phía máy khách}
+\label{sec:tn-crypto}
+
+Bảng \ref{tab:v3-crypto} đo các thao tác mà người dùng trực tiếp chờ, chạy chính mã nguồn của giao diện trên Node.js (\CROUNDS{} lượt độc lập, báo trung vị). Thao tác chậm nhất là mở ví, trung vị \APBKDF{}\,ms, gần như toàn bộ là 600.000 vòng PBKDF2; mọi thao tác còn lại có trung vị dưới 5\,ms. Niêm phong một phong bì cho hai người nhận mất trung vị \ASEAL{}\,ms, nên niêm phong cả một lô 256 văn bằng tốn khoảng một giây phía đơn vị cấp; phong bì dài khoảng 1,8 lần văn bằng gốc (\AENVB{} so với \AVCB{} byte). Yêu cầu N7, xét theo trung vị, đạt với dư địa khác nhau: mở ví nhanh hơn ngưỡng 1\,s khoảng 12 lần, còn niêm phong chỉ nhanh hơn ngưỡng 10\,ms khoảng 2 lần. Trung vị lớn nhất của một lượt niêm phong là \ASEALMAXP\,ms, vẫn dưới ngưỡng; nhưng một lượt có p95 \ASEALPNF\,ms và mẫu đơn lẻ lớn nhất là \ASEALMAX\,ms, tức ở đuôi phân bố ngưỡng 10\,ms có lúc bị vượt.
+
+\input{source/v3/chart3/tab-crypto}
+
+Cột CV cho thấy vì sao phải lặp nhiều lượt. Các thao tác dài như PBKDF2 có CV giữa các lượt dưới 10\,\%, nhưng các thao tác dưới một mili giây có CV tới khoảng 25\,\%, vì ở thang thời gian đó một lần thu gom rác hay một lần lập lịch lại của hệ điều hành chiếm phần lớn giá trị đo. Để kiểm số lượt đã đủ hay chưa, hai nửa \AHALF{} lượt đầu và \AHALF{} lượt sau được so riêng: trung vị của hai nửa lệch nhau tối đa \ADRIFT\,\% trên mọi thao tác, nghĩa là thêm lượt không còn làm con số thay đổi đáng kể.
+
+\section{Thí nghiệm B: thời gian xác minh trên chuỗi thật}
+\label{sec:tn-verify}
+
+Bộ xác minh gồm phần tính toán cục bộ (chữ ký, Merkle) và phần đọc chuỗi. Phần tính toán nhỏ: kiểm hai mươi văn bằng mất \VCPUb{}\,ms (cùng bộ dữ liệu với thí nghiệm A), nên thời gian xác minh do các lời gọi tới nút đầy đủ quyết định. Hai cách đọc trạng thái được so sánh trên cùng hợp đồng đang vận hành. Cách \emph{đọc từng chỉ số} hỏi nút đầy đủ một bit cho mỗi văn bằng, tổng cộng $k+4$ lời gọi. Cách \emph{đọc cả dải bit}, là cách hệ thống dùng (Mục \ref{sec:dai-bit}), tải ba dải 16\,KiB (thu hồi, tạm ngưng, đã dùng) của mỗi đơn vị cấp một lần rồi tra bit cục bộ; với bản trình bày từ một đơn vị cấp và một lô, đó là \LvVerViews{} lời gọi dù $k$ bằng bao nhiêu, và mỗi lô thêm một lời gọi \texttt{get\_root}. Mỗi lần đo chạy chính mã xác minh của giao diện trên một bản trình bày do người học ký từ các văn bằng thật đã neo trong lượt đó, và mọi lần đo đều cho kết luận hợp lệ ở cả ba nhóm.
+
+Bộ đo chèn khoảng nghỉ tối thiểu 250\,ms giữa hai lời gọi liên tiếp để không chạm hạn mức tần suất của nút đầy đủ công khai, nên con số đo được gồm cả khoảng nghỉ đó. Điểm $k=256$ vượt giới hạn 20 văn bằng mỗi bản trình bày của giao diện (Mục \ref{sec:xac-minh}); nó chỉ dùng để thử quy mô của cách đọc cả dải bit, và được đo bằng cách đưa bản trình bày thẳng vào bộ xác minh vì bản mã của nó (khoảng \LvPaye{}\,KiB) vượt giới hạn 256\,KiB của kho chia sẻ.
+
+\input{source/v3/live/fig-verify}
+
+Hình \ref{fig:live-verify} cần đọc ở hai đường liền. Đường của cách đọc từng chỉ số tăng theo $k$, vì mỗi văn bằng thêm một lời gọi; đường của cách đọc cả dải gần như nằm ngang. Cách đọc cả dải được đo từ $k=1$ tới $k=256$, mỗi điểm \LvVerRounds{} lượt. Trung vị nằm trong khoảng \LvVerMinAll{}--\LvVerMaxAll{}\,s và không tăng theo $k$; khoảng tứ phân vị dưới 0,1\,s ở mọi điểm. Trừ khoảng nghỉ đi thì còn \LvVerNetMinAll{}--\LvVerNetMaxAll\,s. Con số đã trừ là cận dưới, vì ba lời gọi tải dải bit chạy song song nên trừ toàn bộ khoảng nghỉ là trừ thừa. Ở $k=16$, cách đọc từng chỉ số chậm hơn \LvOldRatio{} lần (\LvOldRounds{} lượt), và \LvOldNetRatio{} lần nếu trừ khoảng nghỉ ở cả hai cách; chiều so sánh không phụ thuộc khoảng nghỉ, độ lớn thì có. Chỉ ở $k=1$, cách đọc cả dải chậm hơn; đường của nó cũng không đơn điệu ($k=1$ mất \LvVera\,s, $k=16$ chỉ \LvVerc\,s). Mỗi lượt đo $k$ theo thứ tự cố định từ nhỏ tới lớn và không có lượt khởi động, nên điểm $k=1$ có thể chịu hiệu ứng khởi động lạnh; giải thích bằng số lời gọi (bảy thay vì năm) chỉ là giả thuyết, vì ba lời gọi tải dải chạy song song.
+
+Lợi ích chính của cách đọc cả dải là không để lộ chỉ số đang được kiểm (Mục \ref{sec:xac-minh-tb}); kết quả trên cho thấy lợi ích này không phải trả bằng thời gian. Bộ kiểm của giao diện đếm lời gọi theo tên hàm để bảo đảm không có lời gọi đọc từng chỉ số nào (Bảng \ref{tab:v3-barriers}). Báo cáo tham khảo của máy chủ nhận tối đa hai mươi văn bằng mỗi bản trình bày và mất khoảng \LvSrvMax{}\,s; giới hạn này không ảnh hưởng tới bộ xác minh trong trình duyệt.
+
+\section{Thí nghiệm C: dữ liệu trên chuỗi tiết lộ được gì}
+\label{sec:tn-oracle}
+
+Mục \ref{sec:vi-sao-lo} lập luận rằng giá trị băm công khai của từng văn bằng là một ``máy xác nhận''. Thí nghiệm này đo lập luận đó bằng một tấn công dò thật. Kẻ tấn công biết mẫu văn bằng và định danh văn bằng, chẳng hạn một nhà tuyển dụng đã từng được người học chia sẻ một văn bằng khác cùng đợt, và dò ba thuộc tính có ít giá trị khả dĩ: xếp loại (4 giá trị), năm tốt nghiệp (11 giá trị) và điểm trung bình (401 giá trị), tổng cộng \BSPACE{} tổ hợp. Mỗi tổ hợp được tuần tự hoá, băm, rồi so với dữ liệu trên chuỗi.
+
+\input{source/v3/chart3/tab-oracle}
+
+Bảng \ref{tab:v3-oracle} cho thấy khác biệt là định tính chứ không phải mức độ. Cả \CROUNDS{} lượt dò cùng một mục tiêu, nên chúng là \CROUNDS{} lần đo giờ của một phép dò vét cạn tất định, không phải \CROUNDS{} mẫu độc lập. Với cách neo từng văn bằng, kẻ tấn công khôi phục đúng cả ba thuộc tính của mục tiêu đó sau trung vị \BMSa{}\,ms. Vì dò hết không gian chỉ mất chưa tới hai giây (các dòng còn lại của bảng), mọi mục tiêu trong không gian này đều khôi phục được trong dưới hai giây. Với cách neo theo lô từ hai văn bằng trở lên, tấn công thất bại ở mọi lượt sau khi thử hết không gian: muốn kiểm một dự đoán, kẻ tấn công cần các nút anh em trên đường từ lá lên gốc, mà các nút này chỉ đi theo văn bằng tới tay người học. Kết quả này cũng chỉ ra một \emph{ngoại lệ}: với lô một phần tử, gốc chính là lá, $R = H(\texttt{0x00} \Vert H(\mathrm{VC}))$, nên máy xác nhận quay lại nguyên vẹn. Lô một phần tử không hiếm: mọi lần cấp lại đều là lô một phần tử theo thiết kế, và một đơn vị cấp lẻ từng văn bằng cũng tạo ra lô một phần tử. Cách khắc phục chi phí thấp là đệm mỗi lô bằng một lá ngẫu nhiên khi $N = 1$, hoặc thêm một trường muối ngẫu nhiên vào nội dung văn bằng; cả hai không đổi hợp đồng.
+
+Mốc so sánh của thí nghiệm là băm \emph{không muối}. Neo băm có muối ngẫu nhiên của từng văn bằng, biện pháp mà hướng dẫn của EDPB nêu cho dữ liệu trên blockchain \cite{EDPB2025}, cũng chặn được tấn công dò, vì muối chỉ đi theo văn bằng tới tay người học như bằng chứng Merkle. Ưu thế của neo theo lô so với cách đó vì vậy không nằm ở việc chặn dò, mà ở chi phí (một giao dịch cho tới 256 văn bằng, Mục \ref{sec:tn-chain}) và ở chỗ chuỗi không có bản ghi nào theo từng văn bằng. Kết quả cũng chỉ đúng ở tầng chuỗi: siêu dữ liệu công khai của hộp thư hiện còn trả giá trị băm và định danh của từng văn bằng (D11 ở Bảng \ref{tab:v3-threat}), nên ai thu được danh sách thẻ vẫn dò được như ở dòng đầu bảng, lần này ở tầng dịch vụ.
+
+\section{Thí nghiệm D: cây Merkle và dải bit}
+\label{sec:tn-statuslist}
+
+Chi phí phía máy khách của việc gom lô là không đáng kể: dựng cây cho lô 256 văn bằng mất khoảng \MBUILD{}\,ms, và kiểm một bằng chứng 8 nút mất dưới 0,1\,ms. Trong Hình \ref{fig:v3-merkle}, thời gian dựng cây tăng tuyến tính theo $N$ còn thời gian kiểm bằng chứng tăng theo $\log_2 N$, đúng như dự kiến; các điểm $N > 256$ vượt giới hạn lô của hợp đồng, chỉ để quan sát xu hướng.
+
+\input{source/v3/chart3/fig-merkle}
+
+Hình \ref{fig:v3-statuslist} đo kích thước dải bit thu hồi khi tải về ở dạng nén mà đặc tả W3C dùng cho trường \texttt{encodedList}, so với đường ngang 16.384 byte của dải chưa nén. Mọi đường đều nằm dưới đường ngang ít nhất ba lần: một đơn vị đã cấp 10.000 văn bằng và thu hồi 1\,\% có dải nén khoảng \SAa{} byte, và ngay cả khi thu hồi 10\,\% của 50.000 văn bằng, dải nén vẫn dưới 5.000 byte. Chỉ số ngẫu nhiên (đường liền) nén kém hơn chỉ số liền nhau (đường đứt), vì các bit 1 rải đều thay vì tụ thành dải, nhưng chênh lệch dưới hai lần và chỉ đáng kể khi tỉ lệ thu hồi cao. Như vậy cái giá về băng thông của quyền riêng tư theo đám đông là từ vài byte tới khoảng 1,4\,KB cho mỗi lần tải dải nén, tuỳ tỉ lệ thu hồi. Hàm đọc trên chuỗi hiện trả dải ở dạng thập lục phân chưa nén, 32\,KiB mỗi dải; thí nghiệm B cho thấy kích thước đó không làm chậm xác minh đáng kể, vì độ trễ do khứ hồi mạng quyết định.
+
+\input{source/v3/chart3/fig-statuslist}
+
+\section{Thí nghiệm E: chi phí phía chuỗi}
+\label{sec:tn-chain}
+
+Thí nghiệm này dùng \LvTxN{} giao dịch thật của \LvRoundsAll{} lượt chạy trọn vòng đời trên hợp đồng đang vận hành. Các lượt chia thành hai nhóm, \LvRoundsOld{} và \LvRoundsNew{} lượt; nhóm sau thêm lô 256. Mỗi lượt đăng ký định danh, phê duyệt một đơn vị cấp mới, neo các lô $k = 1, 4, 16, 64$ (và $256$ ở \LvAncen{} lượt sau), tạm ngưng, kích hoạt lại, thu hồi đơn lẻ và theo lô, thu hồi cả gốc lô và thu hồi đơn vị cấp. Ngoài ra, một lượt bù neo \LvSmN{} lô nhỏ ($k = 1, 2, 4, 8$) nối tiếp trên một đơn vị cấp mới, để có số đo lô nhỏ trên một dải bit đã có khối. Không giao dịch nào thất bại. Với mỗi giao dịch, nút đầy đủ trả về một bảng kê phí gồm ba thành phần: gas \emph{thực thi}, gas \emph{đọc, ghi trạng thái} và \emph{phí lưu trữ}, tính bằng octa và chỉ trả cho các ô trạng thái mới được tạo. Ở giá gas \LvPrice{} octa mỗi đơn vị, tổng gas bằng gas thực thi cộng gas đọc ghi cộng phí lưu trữ chia cho \LvPrice. Công thức này khớp gas thực tế của mọi giao dịch, chỉ lệch do làm tròn. Trong cả thí nghiệm, 1 MOVE bằng $10^8$ octa, nên \textbf{1.000 gas tương ứng 0,001 MOVE}.
+
+\subsection{Gas của giao dịch neo lô}
+
+Hình \ref{fig:live-anchor-gas} cho thấy gas của một giao dịch neo lô không tăng đều theo $k$: lô 4 rẻ hơn lô 1, và lô 256 rẻ hơn lô 64. Tách theo thành phần thì nguyên nhân rõ: phần xanh (thực thi) tăng đều theo $k$, phần đọc ghi gần như không đổi, còn phần cam (phí lưu trữ) quyết định hình dạng của cả cột, chiếm \LvStShareMin--\LvStShareMax\,\% gas của giao dịch neo.
+
+\input{source/v3/live/fig-anchor-gas}
+
+Phí lưu trữ chỉ phát sinh khi giao dịch tạo ô trạng thái mới. Dải bit 131.072 chỉ số của một đơn vị được lưu thành 64 khối 2.048 bit trong một bảng băm trên chuỗi, và mỗi khối chỉ được tạo ở lần đầu có chỉ số rơi vào nó (Mục \ref{sec:dai-bit}). Chỉ số được chọn ngẫu nhiên, và trong mỗi lượt các lô được neo nối tiếp trên cùng một đơn vị cấp, nên lô sau gặp nhiều khối đã có sẵn do lô trước tạo: lô 256 chạm \LvTouche{} khối nhưng chỉ \LvChunke{} khối là mới. Lô $k=1$ đắt (trung vị \LvAnca{} gas) vì ở mọi lượt nó là giao dịch neo đầu tiên của một đơn vị mới, phải khởi tạo cấu trúc dải trạng thái của đơn vị. Chi phí này chỉ phát sinh một lần trong đời một đơn vị cấp; lô đầu tiên của lượt bù cũng tốn \LvSmFirst{} gas. Khi đơn vị đã có dải bit và chỉ số rơi vào khối đã có, neo một văn bằng tốn trung vị \LvSingle{} gas, tức khoảng một phần sáu lô đầu tiên (\LvSingleN{} giao dịch của lượt bù, khoảng tứ phân vị \LvSingleQa--\LvSingleQc).
+
+Hình \ref{fig:live-storage} kiểm giải thích đó bằng số liệu: các điểm nằm gần một đường thẳng theo số khối mới, và các giao dịch neo đầu tiên của đơn vị (tam giác) nằm cao hơn một khoảng gần như cố định. Hồi quy phí lưu trữ của \LvRegN{} giao dịch neo theo số khối mới và biến chỉ báo ``giao dịch neo đầu tiên của đơn vị'' cho $R^2 = \LvStRsq$: mỗi khối mới tốn khoảng \LvStCgas{} gas (sai số chuẩn \LvStCse), lần khởi tạo dải trạng thái tốn khoảng \LvStFgas{} gas. Giao dịch thu hồi theo lô, vốn ghi vào một dải khác, cho cùng quy luật: khoảng \LvRstCgas{} gas mỗi khối mới, $R^2 = \LvRstRsq$. Ở lượt bù, \LvSpikeN{} trong \LvSpikeOf{} giao dịch không tạo khối mới vẫn có phí lưu trữ \LvSpikeStLo--\LvSpikeStHi{} gas. Các giao dịch này lặp lại đều đặn khoảng \LvSpikeGap{} giao dịch một lần; đây là phí lưu trữ tăng đột biến định kỳ, nhiều khả năng do cấu trúc bảng lưu gốc lô mở rộng, nhưng chưa được kiểm chứng. Các giao dịch này được giữ nguyên trong mọi trung vị và trong hồi quy.
+
+\input{source/v3/live/fig-storage}
+
+Mọi ước lượng chi phí trong chương lấy từ \emph{một} hồi quy tuyến tính bình phương tối thiểu của tổng gas, trên cả \LvRegN{} giao dịch neo (\LvRegNold{} giao dịch của các lượt vòng đời và \LvRegNnew{} giao dịch của lượt bù), với \LvRegP{} tham số:
+\begin{equation}
+\text{gas} \approx \LvTotA + \LvTotK\,k + \LvTotC\,c + \LvTotF\,f, \qquad R^2 = \LvTotRsq,
+\label{eq:gas}
+\end{equation}
+trong đó $k$ là số văn bằng trong lô, $c$ là số khối mới và $f$ bằng 1 ở giao dịch neo đầu tiên của đơn vị. Khoảng tin cậy 95\,\% của các hệ số, tính theo sai số chuẩn bình phương tối thiểu thông thường, ghi ở chú thích Bảng \ref{tab:live-anchor-fit}; sai số chuẩn của phần dư là khoảng \LvRegS{} gas. Khoảng tin cậy này giả định các giao dịch độc lập, trong khi các lô của cùng một lượt được neo nối tiếp trên cùng một đơn vị, nên dữ liệu thực chất là \LvRoundsAll{} cụm cộng một lượt bù và khoảng tin cậy thật rộng hơn. Hệ số chặn chỉ xác định được nhờ các giao dịch $c = 0$, $f = 0$ của một lượt bù trên một đơn vị, nên không được dùng để kết luận riêng; nhờ lượt bù, $f$ không còn trùng với chỉ báo ``lô $k=1$''. Các kết luận về chi phí trong chương dựa vào hệ số của $k$ và $c$. Hệ số của $c$ lớn gấp khoảng mười bảy lần hệ số của $k$: thêm một văn bằng vào lô rẻ hơn nhiều so với chạm vào một khối dải bit chưa có. Miền hợp lệ của mô hình là miền dữ liệu: $k$ từ 1 tới \LvKmax{} (lô 256 chỉ có \LvAncen{} giao dịch), $c$ từ 0 tới \LvCmax, $f \in \{0, 1\}$.
+
+\input{source/v3/live/tab-anchor-fit}
+
+Bảng \ref{tab:live-anchor-fit} đọc theo cột phần dư. Mô hình khớp các lô lớn (lô 256 lệch \LvFitBigRes{} gas trên khoảng mười một nghìn), nhưng không khớp đều ở lô nhỏ: với lô $k \le 8$ trên khối đã có, nó thấp hơn số đo \LvFitSmallLo--\LvFitSmallHi{} gas mỗi giao dịch, còn với lô 4 tạo ba, bốn khối mới thì cao hơn \LvFitFourRes{} gas. Vì vậy chi phí của lô nhỏ trong chương luôn lấy từ số đo, còn mô hình chỉ dùng cho các trường hợp không đo trực tiếp được, chủ yếu là lô lớn. Các giao dịch có phí lưu trữ tăng đột biến có phần dư \LvSpikeResLo--\LvSpikeResHi{} gas. Phần dư của các giao dịch còn lại của lượt bù nằm trong khoảng \LvNoSpikeResLo{} tới \LvNoSpikeResHi{} gas.
+
+\subsection{Chi phí cho mỗi văn bằng}
+
+Vì phí lưu trữ phụ thuộc lịch sử của dải bit chứ không chỉ phụ thuộc lô, gas đo được ở một điểm chưa đủ để nói về chi phí của một đợt cấp bất kỳ. Hai cận dưới đây tính thẳng từ phương trình (\ref{eq:gas}) với $f = 0$. \emph{Cận trên} là khi dải bit của đơn vị còn trống: $k$ chỉ số ngẫu nhiên rơi vào trung bình $64\,(1 - (63/64)^k)$ khối khác nhau, khoảng \LvExpe{} khối với $k=256$, và khối nào cũng phải tạo mới; số khối mà lô 256 chạm tới trong phép đo (\LvTouche{}) khớp với giá trị kỳ vọng này. Với $k = 256$, giá trị này vượt giá trị $c$ lớn nhất có trong dữ liệu (\LvCmax), nên cận trên là ngoại suy theo $c$. \emph{Cận dưới} là khi mọi khối lô chạm tới đã có sẵn, tức $c = 0$; ở lô nhỏ, Bảng \ref{tab:live-anchor-fit} cho thấy cận này thấp hơn số đo vài chục gas mỗi giao dịch. Cả hai cận không tính phí khởi tạo dải trạng thái một lần của đơn vị.
+
+\input{source/v3/live/fig-pervc}
+
+Hình \ref{fig:live-pervc} đặt số đo giữa hai cận trên trục logarit: cả ba đường đều đi xuống, tức gas mỗi văn bằng giảm khi lô lớn dù dải bit còn trống hay đã đầy. Ở lô 256, gas mỗi văn bằng là \LvPere{} gas, đo khi dải bit đã có phần lớn khối do các lô trước trong cùng lượt tạo (trung vị \LvAncen{} lượt). Theo mô hình, con số này không quá khoảng \LvWcPere{} gas ngay cả khi dải bit còn trống. Cả một lô 256 văn bằng trong trường hợp xấu nhất tốn khoảng \LvWce{} gas, khoảng 15\,\% hạn mức 200.000 gas mà ví đặt cho mỗi giao dịch; giao dịch lớn nhất thực tế đo được là \LvMaxGasAll{} gas. Yêu cầu N9 được đáp ứng.
+
+Bảng \ref{tab:live-cost} đặt các con số này cạnh hai cách tiếp cận khác. Neo từng văn bằng trên một đơn vị đã có dải bit đo được trung vị \LvSingle{} gas mỗi văn bằng, đắt hơn khoảng \LvRatioMeas{} lần so với \LvPere{} gas mỗi văn bằng của lô 256; cả hai là số đo, và cách neo từng văn bằng còn để lộ giá trị băm của từng văn bằng (thí nghiệm C). Xét một đợt tốt nghiệp \LvCohort{} người. Neo lô cần \LvCohortBatches{} giao dịch và theo mô hình tốn không quá khoảng \LvCohortBatchMove{} MOVE, kể cả phí khởi tạo và phí tạo đủ các khối của dải bit (dải chỉ có 64 khối, nên cả đợt tạo nhiều nhất chừng đó khối mới). Neo từng văn bằng cần \LvCohort{} giao dịch và khoảng \LvCohortSingleMove{} MOVE theo trung vị đo, chưa kể phí tạo khối, tức đắt hơn khoảng \LvCohortRatio{} lần. Cơ sở dữ liệu tập trung không tốn phí chuỗi, nhưng có chi phí vận hành, và bên xác minh phải tin vào hệ thống trả lời, không kiểm được gì khi hệ thống đó ngừng phục vụ. Bảng chỉ so phí chuỗi; khoá luận không quy các con số MOVE ra tiền, vì MOVE trên mạng thử nghiệm không có giá và phí trên mạng chính phụ thuộc giá gas tại thời điểm giao dịch.
+
+\input{source/v3/live/tab-cost}
+
+Cái giá của chỉ số ngẫu nhiên vì vậy định lượng được: nó là phí tạo khối, tập trung ở những lô đầu tiên của một đơn vị, và giảm dần khi dải bit được lấp. Nếu chỉ số được cấp liền nhau, lô 256 chỉ chạm một hoặc hai khối và chi phí gần cận dưới ngay từ đầu, nhưng chỉ số khi đó tiết lộ thứ tự cấp. Một phương án trung gian là chọn ngẫu nhiên một khối rồi cấp ngẫu nhiên trong khối đó: thứ tự cấp chỉ còn lộ ở mức ``cùng khối 2.048 văn bằng'', và mỗi lô tạo tối đa một khối mới.
+
+\subsection{Các giao dịch khác và thời gian xác nhận}
+
+Bảng \ref{tab:live-tx-gas} cho thấy mọi thao tác trên một văn bằng hay một đơn vị cấp có trung vị dưới 600 gas, tức dưới 0,0006 MOVE. Thu hồi theo lô tuân theo cùng quy luật khối mới như neo lô, nên thu hồi 256 chỉ số không đắt hơn thu hồi 64 chỉ số. Gas của đăng ký định danh và phê duyệt đơn vị cấp dao động rộng hơn vì phí lưu trữ: một số giao dịch phải tạo thêm ô trạng thái mới.
+
+\input{source/v3/live/tab-tx-gas}
+
+\input{source/v3/live/fig-txlat}
+
+Hình \ref{fig:live-txlat} đo thời gian từ lúc ví bắt đầu chuẩn bị giao dịch tới khi nút đầy đủ báo đã xác nhận, gộp \LvRoundsAll{} lượt. Khoảng cách giữa chấm đặc và vòng tròn ở mỗi hàng là phần ví chuẩn bị giao dịch, và khoảng cách này khoảng 0,5--0,65\,s ở hầu hết loại giao dịch, lớn nhất khoảng 0,84\,s ở thu hồi đơn vị cấp. Trung vị trên mọi giao dịch là \LvLatP{}\,s cho cả đường đi, trong đó riêng phần từ lúc gửi tới lúc xác nhận là \LvLatPost{}\,s; phần còn lại là các vòng gọi tới nút đầy đủ để lấy số thứ tự tài khoản và tuần tự hoá giao dịch, đúng cái giá đã chấp nhận khi ví không dùng bộ công cụ của nền tảng (Mục \ref{sec:vi}). Người dùng chờ khoảng một tới hai giây cho mọi thao tác ghi, kể cả neo một lô 256 văn bằng.
+
+\section{Thí nghiệm F, G: dịch vụ dưới tải}
+\label{sec:tn-load}
+
+Dịch vụ không nằm trên đường tin cậy, nhưng vẫn phải phục vụ được. Thí nghiệm F đo bảy tuyến đại diện, từ kiểm tra tình trạng dịch vụ, đọc dải bit, phân giải DID, quét hộp thư tới xác minh bản trình bày. Số yêu cầu đồng thời tăng từ 1 tới 64; mỗi điểm gồm \SWR{} lượt độc lập $\times$ \SWN{} yêu cầu. Phép đo này chạy \emph{cục bộ} trên máy ảo bốn luồng đã ghim CPU, không phải trên máy chủ đám mây. Trong toàn bộ \SWTOTAL{} yêu cầu không yêu cầu nào lỗi, và p95 lớn nhất là \SWMAX{}\,ms, ở tuyến xác minh tám văn bằng với 64 yêu cầu đồng thời. Thông lượng các tuyến xác minh bão hoà từ khoảng 8 yêu cầu đồng thời, đúng lúc hai luồng CPU dành cho dịch vụ đã bận hoàn toàn; từ đó yêu cầu xếp hàng chứ không bị huỷ. Thí nghiệm G nạp thêm tới $10^5$ văn bằng cùng phong bì vào chỉ mục: khi dữ liệu tăng ba bậc, trung vị của mọi tuyến vẫn quanh 5\,ms trở xuống và tăng không quá khoảng 1,5\,ms, vì mọi truy vấn trên đường xác minh và đường hộp thư đều đi qua chỉ mục. Hình chi tiết của hai thí nghiệm nằm ở Phụ lục \ref{chap:phu-luc-do} (Hình \ref{fig:v3-sweep}, \ref{fig:v3-scale}). Yêu cầu N8 đạt với dư địa khoảng bốn lần ở điểm xấu nhất (\SWMAX{} so với ngưỡng 500\,ms).
+
+\section{Thảo luận}
+\label{sec:thao-luan}
+
+\subsection{Đối chiếu yêu cầu phi chức năng}
+\label{sec:dg-phi-chuc-nang}
+
+Bảng \ref{tab:v3-nonfunc-eval} chỉ ra mỗi yêu cầu phi chức năng ở Bảng \ref{tab:v3-nonfunc} được đánh giá ở đâu. Bốn yêu cầu có số đo (N2, N7--N9); bốn yêu cầu được kiểm bằng phép kiểm có thể thất bại (N1, N3, N5, N6); N4 và N10 mới được đánh giá định tính.
+
+\begin{table}[!htbp]
+\centering
+\caption{Yêu cầu phi chức năng và nơi đánh giá}
+\label{tab:v3-nonfunc-eval}
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabular}{|c|p{6.4cm}|p{6.2cm}|}
+\hline
+\rowcolor{dauBang}\textbf{Mã} & \textbf{Căn cứ đánh giá} & \textbf{Kết quả} \\ \hline
+N1 & Phép kiểm hợp đồng dựng hành vi vi phạm; ca từ chối trên chuỗi thật (Bảng \ref{tab:v3-barriers}, Mục \ref{sec:dg-luong-that}) & Đạt: mọi đột biến gỡ rào chắn hợp đồng bị bắt \\ \hline
+N2 & Liệt kê dữ liệu trên chuỗi (Bảng \ref{tab:v3-exposure}); thí nghiệm C & Đạt ở tầng chuỗi, trừ lô một phần tử; tập ẩn danh là lô \\ \hline
+N3 & Ma trận giả mạo (D10); bộ kiểm hộp thư mù (D11) & Đạt về tính đúng của kết luận; phần riêng tư còn các điểm ``chưa chặn'' của D11 \\ \hline
+N4 & Thiết kế ở Mục \ref{sec:ma-hoa}, \ref{sec:xac-minh}; bộ xác minh mặc định không gửi bản trình bày & Định tính; chưa có phép đo lưu lượng mạng \\ \hline
+N5 & Ma trận giả mạo (Bảng \ref{tab:v3-tamper}) & Đạt: mỗi lớp bị từ chối đúng nhóm \\ \hline
+N6 & Ma trận giả mạo chạy bộ xác minh chỉ với bản giả của chuỗi, không cần dịch vụ & Đạt ở mức kiểm thử \\ \hline
+N7, N8, N9 & Thí nghiệm A, F, E & Đạt theo trung vị và p95 (Mục \ref{sec:tn-crypto}, \ref{sec:tn-load}, \ref{sec:tn-chain}) \\ \hline
+N10 & Đối chiếu định tính với VCDM 2.0 và Bitstring Status List & Định tính; điểm lệch: chữ ký lưu tách rời thay vì nhúng trong văn bằng (Mục \ref{sec:mo-hinh-du-lieu}); hàm đọc trả dải bit dạng thập lục phân chưa nén (Mục \ref{sec:tn-statuslist}); \texttt{did:vnu} chưa đăng ký với W3C \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Những gì kết quả cho phép kết luận}
+
+\textit{Về logic phân quyền:} các quy tắc đã đặc tả không bị vi phạm trong những kịch bản được kiểm, cả trên chuỗi giả lẫn trên chuỗi thật, và mỗi rào chắn đều có phép kiểm chuyển sang thất bại khi bị gỡ. Đây không phải chứng minh hình thức; kiểm thử là bằng chứng có phạm vi hữu hạn.
+
+\textit{Về phát hiện gian lận:} mọi lớp trong ma trận giả mạo bị từ chối đúng nhóm, kể cả hai lớp khó nhất (người học tự ký lại, mạo danh đơn vị cấp). Bộ xác minh chạy trên thiết bị của bên xác minh, nên kết luận này không phụ thuộc vào việc dịch vụ có trung thực hay không; nó vẫn phụ thuộc vào việc nút đầy đủ được hỏi trả lời đúng.
+
+\textit{Về quyền riêng tư:} kẻ chỉ đọc chuỗi không khôi phục được thuộc tính của văn bằng nào trong lô từ hai phần tử trở lên. Với cách neo từng văn bằng, mọi mục tiêu trong không gian dò khôi phục được trong dưới hai giây. Ngoại lệ lô một phần tử là hạn chế thật, có cách khắc phục rẻ. Tuyên bố này dừng ở tầng chuỗi, vì hộp thư của dịch vụ còn lộ băm từng văn bằng. Ở phía đọc, nút đầy đủ không biết chỉ số nào đang được kiểm, chỉ biết lô, và tính chất này hầu như không tốn gì: từ bản trình bày bốn văn bằng trở lên, xác minh còn nhanh hơn cách đọc từng chỉ số (đối chứng đo tới $k = 16$).
+
+\textit{Về chi phí:} mở ví nhanh hơn ngưỡng của yêu cầu N7 khoảng 12 lần, niêm phong phong bì khoảng 2 lần (theo trung vị). Xác minh trên chuỗi thật mất \LvVerMinAll--\LvVerMaxAll\,s kể cả khoảng nghỉ của bộ đo, không tăng theo số văn bằng tới 256. Ba biến số khối mới, số văn bằng và lần khởi tạo giải thích phần lớn biến thiên gas của neo lô ($R^2 = \LvTotRsq$), với sai số phần dư khoảng \LvRegS{} gas, nên mô hình không dùng cho lô nhỏ. Mỗi văn bằng trong lô 256 tốn từ \LvPere{} gas, khi dải bit đã có phần lớn khối, tới không quá \LvWcPere{} gas khi dải còn trống.
+
+\subsection{Các yếu tố có thể làm sai lệch kết quả}
+
+\textbf{Về khái niệm.} Mô hình đe doạ và ma trận giả mạo do chính nghiên cứu định nghĩa, nên ``từ chối toàn bộ'' đo mức nhất quán giữa thiết kế và kiểm chứng chứ không đo mức an toàn; hệ thống chưa qua kiểm thử xâm nhập độc lập. Ở thí nghiệm C, không gian giá trị là giả định có căn cứ chứ không phải dữ liệu thật của người học.
+
+\textbf{Về nội tại.} Thời gian xác minh ở thí nghiệm B gồm khoảng nghỉ do bộ đo chèn, nên con số tuyệt đối là cận trên, còn con số đã trừ khoảng nghỉ là cận dưới; kết luận so sánh giữa hai cách đọc không phụ thuộc điều này. Mỗi lượt đo $k$ theo thứ tự cố định, không có lượt khởi động. Phép đối chứng đọc từng chỉ số chỉ có ở $k \le 16$, đo trong nhóm lượt thứ nhất với cấu hình dịch vụ và giao diện khác cấu hình đo chính, và là bản hiện thực gọi tuần tự chứ không phải cách đọc từng chỉ số nhanh nhất có thể (gọi song song). Ở thí nghiệm C, mọi lượt dò cùng một mục tiêu. Ở thí nghiệm E, số đo neo từng văn bằng trên một đơn vị đã có dải bit chỉ đến từ một lượt bù trên một đơn vị; cận trên ở lô 256 là ngoại suy theo số khối mới; mô hình tuyến tính lệch có hệ thống vài chục tới vài trăm gas ở lô nhỏ (Bảng \ref{tab:live-anchor-fit}); lô 256 chỉ có \LvAncen{} giao dịch; khoảng tin cậy của hồi quy coi các giao dịch là độc lập dù chúng gom thành cụm theo lượt.
+
+\textbf{Về ngoại tại.} Phép đo cục bộ chạy trên một máy ảo bốn luồng; thí nghiệm A chạy mã giao diện trên Node.js chứ không trong trình duyệt. Độ trễ trên mạng thử nghiệm phụ thuộc vị trí mạng của máy đo và tải của nút đầy đủ công khai tại thời điểm đo. Các lượt đo trên chuỗi thật chia thành hai nhóm lượt, với cấu hình dịch vụ và giao diện khác nhau nhưng cùng một gói hợp đồng. Gas đo trên mạng thử nghiệm; lịch phí lưu trữ và giá gas trên mạng chính có thể khác, nhưng cấu trúc chi phí theo khối mới thì không đổi. Hợp đồng được đo là gói do khoá luận tự xuất bản và vận hành trên mạng thử nghiệm, chưa phải một triển khai do nhà trường vận hành. Mọi số đo lấy trên gói đang triển khai; thiết kế hợp đồng lưu thêm danh sách chỉ số của lô (Chương \ref{chap:ket-luan}) sẽ làm tăng phí neo và chưa được đo.
+
+\textbf{Về vận hành.} Nút đầy đủ công khai giới hạn tần suất truy vấn, và khi vượt hạn mức có lúc trả mã 429 không kèm tiêu đề CORS, nên trình duyệt không đọc được cả thông báo lỗi (\LvUiBad{} trên \LvUiRuns{} lượt kiểm giao diện thật). Điều này không làm sai kết luận xác minh, vì phép kiểm không có trả lời mang trạng thái ``không xác định'', nhưng khiến bên xác minh không có kết luận; một triển khai thật nên có nút đầy đủ riêng.
+
+\textbf{Về phạm vi tuyên bố.} Với gói hợp đồng và dịch vụ đang triển khai, các kết luận về quyền riêng tư và tính đúng của xác minh có năm giới hạn đã biết: siêu dữ liệu công khai của hộp thư còn kèm băm từng văn bằng, và nhịp tải phong bì theo thẻ lộ địa chỉ IP (D11); danh sách chỉ số của lô công khai trong giao dịch neo, nên ẩn danh chỉ ở mức lô; chỉ số do dịch vụ chọn mà trình duyệt không kiểm tính ngẫu nhiên; chuỗi không lưu chỉ số thuộc gốc nào, nên bộ xác minh không bắt được văn bằng do đơn vị ký với chỉ số của lô khác; và bộ xác minh tin câu trả lời của một nút đầy đủ (D17). Ngoài ra, bộ đếm mục tạm ngưng trên chuỗi còn đếm cả mục đã bị thu hồi; sai lệch này chỉ ảnh hưởng số liệu thống kê, không ảnh hưởng kết luận xác minh.
+
+Các kết luận không được kết quả chống đỡ gồm mọi phát biểu về tính khả dụng, mức độ chấp nhận của người dùng, chi phí vận hành thật bằng tiền và hành vi ở quy mô triển khai thật.

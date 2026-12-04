@@ -1,0 +1,21 @@
+\begin{table}[!htbp]
+\centering
+\caption{Phân tách thẩm quyền theo thao tác}
+\label{tab:v3-role}
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{|p{4.3cm}|p{3.8cm}|p{5.3cm}|}
+\hline
+\rowcolor{dauBang}\textbf{Thao tác} & \textbf{Vai trò được phép} & \textbf{Cơ sở} \\ \hline
+Cấp, thu hồi quyền quản trị viên; cấp bit uỷ quyền & Chỉ gốc & Hai quyền có hệ quả rộng nhất tập trung ở gốc \\ \hline
+Phê duyệt, tạm ngưng, thu hồi đơn vị cấp & Gốc, quản trị viên; đơn vị cha với cấp dưới & Thao tác thường xuyên, cần phân cấp \\ \hline
+Đề cử, huỷ đề cử quyền gốc & Chỉ gốc & Gốc hiện tại chọn người kế nhiệm \\ \hline
+Ký nhận quyền gốc & Địa chỉ đang được đề cử & Rào chắn là điều kiện trùng địa chỉ trong hợp đồng, không phải vai trò \\ \hline
+Neo lô văn bằng & Đơn vị cấp còn hiệu lực; loại là một bit thuộc mặt nạ & Điều kiện chặt nhất hệ thống \\ \hline
+Thu hồi, tạm ngưng theo chỉ số & Đơn vị sở hữu dải bit; đơn vị cha hiện hành; quản trị viên & Không xét thời hạn uỷ quyền; vai trò đang bị tạm ngưng thì không tự thao tác được (Mục \ref{sec:bat-doi-xung}) \\ \hline
+Kích hoạt lại & Gốc, quản trị viên & Tự ngưng rồi tự bật thì việc ngưng mất giá trị kiểm toán \\ \hline
+Thu hồi cả lô & Gốc, quản trị viên & Dùng khi khoá của đơn vị cấp bị lộ \\ \hline
+Cấp lại nguyên tử & Đơn vị đã cấp văn bằng cũ hoặc đơn vị cha hiện hành & Người nắm nội dung văn bằng cũ mới cấp lại được \\ \hline
+Tự tạm ngưng, tự mở định danh & Chủ định danh & Ghi người đặt trạng thái để phân biệt với bị quản trị viên tạm ngưng \\ \hline
+\end{tabular}
+\end{table}

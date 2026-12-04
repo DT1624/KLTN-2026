@@ -7,20 +7,24 @@
 \hline
 \rowcolor{dauBang}\textbf{Mã} & \textbf{Hành vi} & \textbf{Rào chắn} & \textbf{Vị trí} \\ \hline
 \endhead
-T1 & Tự khai là đơn vị cấp rồi neo lô & Kiểm thẩm quyền trước khi ghi & Hợp đồng \\ \hline
-T2 & Neo loại ngoài phạm vi, hoặc nhiều loại một lô & Loại phải là đúng một bit và thuộc mặt nạ & Hợp đồng \\ \hline
-T3 & Neo sau khi hết hạn uỷ quyền, cha mất hiệu lực & Đối chiếu hạn với dấu thời gian chuỗi; kiểm bản ghi cha & Hợp đồng \\ \hline
-T4 & Dùng lại một chỉ số trạng thái & Dải bit ``đã dùng''; chỉ số tăng nghiêm ngặt trong lô & Hợp đồng \\ \hline
-T5 & Khai giao dịch bịa, khác hàm, của người khác, khác tham số & Đọc giao dịch: tồn tại, thành công, đúng hàm, người gửi, tham số & Dịch vụ \\ \hline
-T6 & Phát lại giao dịch cũ đổi trạng thái & Hỏi lại trạng thái hiện tại trên chuỗi trước khi ghi & Dịch vụ \\ \hline
-T7 & Người học sửa nội dung rồi ký lại & Lá Merkle không dẫn tới $R$; chữ ký đơn vị cấp sai & Xác minh \\ \hline
-T8 & Trình bày văn bằng của người khác & Chữ ký người trình bày; người nhận trùng người trình bày & Xác minh \\ \hline
-T9 & Mạo danh đơn vị cấp bằng khoá tự sinh & Gốc phải do đúng địa chỉ đơn vị neo & Xác minh \\ \hline
-T10 & Dịch vụ bị chiếm trả kết luận ``hợp lệ'' & Trình duyệt tự kiểm với nút đầy đủ & Xác minh \\ \hline
-T11 & Dịch vụ suy ra ai nhận văn bằng nào & Mục người nhận mù theo thẻ; không có cột người nhận & Dịch vụ, ví \\ \hline
-T12 & Đọc lại bản trình bày đã hết hạn & Xoá bản mã khi hết hạn hoặc bị thu hồi & Dịch vụ \\ \hline
-T13 & Sửa, xoá bản ghi nhật ký kiểm toán & Chuỗi băm, khoá tư vấn khi ghi đồng thời & Dịch vụ \\ \hline
-T14 & Chuyển quyền gốc tới địa chỉ không ai giữ & Chuyển hai bước & Hợp đồng \\ \hline
-T15 & Tự ngưng rồi tự bật văn bằng & Kích hoạt lại chỉ thuộc quản trị viên & Hợp đồng \\ \hline
-T16 & Người có khoá bị lộ thu hồi hàng loạt văn bằng thật & Vai trò bị tạm ngưng thì không đổi trạng thái được & Hợp đồng \\ \hline
+D1 & Tự khai là đơn vị cấp rồi neo lô & Kiểm thẩm quyền trước khi ghi & Hợp đồng \\* \hline
+D2 & Neo loại ngoài phạm vi, hoặc nhiều loại một lô & Loại phải là đúng một bit và thuộc mặt nạ & Hợp đồng \\* \hline
+D3 & Neo sau khi hết hạn uỷ quyền, cha mất hiệu lực & Đối chiếu hạn với dấu thời gian chuỗi; kiểm bản ghi cha & Hợp đồng \\ \hline
+D4 & Dùng lại một chỉ số trạng thái & Dải bit ``đã dùng''; chỉ số trong lô được sắp tăng ngặt & Hợp đồng \\ \hline
+D5 & Khai giao dịch bịa, khác hàm, của người khác, khác tham số & Đọc giao dịch: tồn tại, thành công, đúng hàm, người gửi, tham số & Dịch vụ \\ \hline
+D6 & Phát lại giao dịch cũ đổi trạng thái & Hỏi lại trạng thái hiện tại trên chuỗi trước khi ghi & Dịch vụ \\ \hline
+D7 & Người học sửa nội dung rồi ký lại & Lá Merkle không dẫn tới $R$; chữ ký đơn vị cấp sai & Xác minh \\ \hline
+D8 & Trình bày văn bằng của người khác & Chữ ký người trình bày; người nhận trùng người trình bày & Xác minh \\ \hline
+D9 & Mạo danh đơn vị cấp bằng khoá tự sinh & Gốc phải do đúng địa chỉ đơn vị neo & Xác minh \\ \hline
+D10 & Dịch vụ bị chiếm trả kết luận ``hợp lệ'' & Trình duyệt tự kiểm với nút đầy đủ & Xác minh \\ \hline
+D11 & Dịch vụ suy ra ai nhận văn bằng nào; người thu thẻ đọc phong bì & Mục người nhận mù theo thẻ; không có cột người nhận; mở phong bì phải kèm bí mật nhận. Chưa chặn: dịch vụ thấy nhịp truy vấn, IP và các thẻ mở cùng một yêu cầu; chỉ mục của dịch vụ giữ băm từng văn bằng, nên ai chiếm được cơ sở dữ liệu vẫn dò được & Dịch vụ, ví \\ \hline
+D12 & Đọc lại bản trình bày đã hết hạn & Xoá bản mã khi hết hạn hoặc bị thu hồi & Dịch vụ \\ \hline
+D13 & Sửa, xoá bản ghi nhật ký kiểm toán & Chuỗi băm, khoá tư vấn khi ghi đồng thời & Dịch vụ \\ \hline
+D14 & Chuyển quyền gốc tới địa chỉ không ai giữ & Chuyển hai bước & Hợp đồng \\ \hline
+D15 & Tự ngưng rồi tự bật văn bằng & Kích hoạt lại chỉ thuộc quản trị viên & Hợp đồng \\ \hline
+D16 & Người có khoá bị lộ thu hồi hàng loạt văn bằng thật & Vai trò bị tạm ngưng thì không đổi trạng thái được & Hợp đồng \\ \hline
+D17 & Nút đầy đủ trả lời sai (gốc, bit, vai trò) & Chưa có; giảm nhẹ: hỏi từ hai nút trở lên, so phiên bản sổ cái & Xác minh \\ \hline
+D18 & Lộ khoá gốc (kiêm quyền nâng cấp gói, thu hồi vĩnh viễn DID và cả lô) hoặc khoá quản trị viên (thu hồi vĩnh viễn từng chỉ số, đơn vị cấp) & Chưa có trên chuỗi; thu hồi DID và cả lô chỉ thuộc gốc; giảm nhẹ: đa chữ ký, khoá cứng gói, tách quyền vận hành & Vận hành \\ \hline
+D19 & Người có khoá đơn vị bị lộ tự khoá DID của đơn vị để vô hiệu mọi văn bằng & DID đơn vị cấp chỉ là phép cảnh báo; văn bằng vẫn hợp lệ, kèm lưu ý & Xác minh \\ \hline
+D20 & Đơn vị ký văn bằng với chỉ số của lô khác, hoặc neo lại lá của lô đã thu hồi & Chỉ số phải thuộc danh sách của $R$; thu hồi lô lật bit mọi chỉ số, chỉ số đã dùng không cấp lại & Hợp đồng, xác minh \\ \hline
 \end{longtable}

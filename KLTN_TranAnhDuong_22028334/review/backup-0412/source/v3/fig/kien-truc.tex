@@ -1,0 +1,56 @@
+% Kiến trúc ba lớp của VNU-Trust (gói hợp đồng v2, hộp thư mù, xác minh trong trình duyệt).
+% Thay cho thanh-phan.tex: hình cũ vẽ vc_registry, IPFS giữ bản mã văn bằng và tầng dịch vụ
+% chạy quy trình xác minh duy nhất — cả ba đều không còn đúng.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=0.92cm, y=1cm,
+    mod/.style={khoi=white, text width=2.55cm, font=\footnotesize, minimum height=13mm},
+    svc/.style={khoi=orange!7, text width=2.55cm, font=\footnotesize, minimum height=13mm},
+    cli/.style={khoi=yellow!10, text width=2.55cm, font=\footnotesize, minimum height=13mm},
+    lop/.style={draw=black!55, rounded corners=3pt, inner sep=5pt},
+    tieude/.style={font=\small\bfseries, anchor=south west, inner sep=2pt}]
+  % ------------------------------------------------ Lớp 1: chuỗi
+  \node[mod] (did) at (0,0)    {\texttt{did\_registry}\\ định danh, băm DID Document, trạng thái};
+  \node[mod] (au)  at (3.05,0) {\texttt{authority}\\ gốc, quản trị viên, đơn vị cấp: mặt nạ, hạn, uỷ quyền};
+  \node[mod] (an)  at (6.1,0)  {\texttt{vc\_anchor}\\ gốc Merkle theo lô: đơn vị cấp, loại, số lượng};
+  \node[mod] (st)  at (9.15,0) {\texttt{status\_list}\\ mỗi đơn vị một dải 131.072 bit: đã dùng, thu hồi, tạm ngưng};
+  \draw[-{Stealth[length=2mm]}, black!55] (au) -- (did);
+  \draw[-{Stealth[length=2mm]}, black!55] (an) -- (au);
+  \draw[-{Stealth[length=2mm]}, black!55] (st.north) to[bend right=9] (au.north);
+  \draw[-{Stealth[length=2mm]}, black!55] (an) -- (st);
+  \begin{scope}[on background layer]
+    \node[lop, fill=blue!4, fit=(did)(au)(an)(st), inner ysep=12pt] (L1) {};
+  \end{scope}
+  \node[tieude] at (L1.north west) {Lớp neo niềm tin: hợp đồng Move trên Movement (công khai, bất biến)};
+
+  % ------------------------------------------------ Lớp 2: dịch vụ
+  \node[svc] (ix) at (0,-3.45)    {Chỉ mục\\ xác minh giao dịch, hỏi lại chuỗi rồi mới ghi};
+  \node[svc] (ib) at (3.05,-3.45) {Hộp thư mù\\ phong bì theo thẻ, xoá sau khi nhận};
+  \node[svc] (sh) at (6.1,-3.45)  {Kho chia sẻ có hạn\\ bản mã bản trình bày, xoá khi hết hạn};
+  \node[svc] (au2) at (9.15,-3.45) {Nhật ký chuỗi băm, đối soát chỉ mục với chuỗi};
+  \node[khoi=gray!10, text width=11.7cm, font=\footnotesize] (pg) at (4.575,-4.85)
+    {PostgreSQL: chỉ mục, \texttt{vc\_envelopes}, \texttt{share\_blobs}, \texttt{audit\_log} — không có khoá riêng, không có bản rõ văn bằng, không có cột người nhận};
+  \begin{scope}[on background layer]
+    \node[lop, fill=orange!3, fit=(ix)(ib)(sh)(au2)(pg), inner ysep=9pt] (L2) {};
+  \end{scope}
+  \node[tieude] at (L2.north west) {Lớp dịch vụ (Go, PostgreSQL) — không nằm trên đường tin cậy};
+
+  % ------------------------------------------------ Lớp 3: trình duyệt
+  \node[cli] (wl) at (3.05,-7.9)    {Ví không lưu ký\\ Ed25519, PBKDF2 + AES-256-GCM, BIP-39};
+  \node[cli] (vt) at (6.1,-7.9) {Két văn bằng\\ IndexedDB mã hoá, tệp sao lưu};
+  \node[cli] (tx) at (9.15,-7.9)  {Tầng chuỗi\\ dựng, ký, gửi giao dịch; gọi view};
+  \node[cli] (vf) at (0,-7.9) {Bộ xác minh\\ chữ ký, Merkle, bit trạng thái, thẩm quyền};
+  \begin{scope}[on background layer]
+    \node[lop, fill=yellow!4, fit=(vf)(wl)(vt)(tx), inner ysep=9pt] (L3) {};
+  \end{scope}
+  \node[tieude, anchor=north west] at (L3.south west) {Lớp biên: trình duyệt của từng tác nhân (nơi duy nhất có khoá và bản rõ)};
+
+  % ------------------------------------------------ quan hệ giữa các lớp
+  \draw[goi, very thick, blue!55!black] (tx.east) -- ++(0.75,0) |- node[nhan, right, pos=0.25, text width=1.6cm] {giao dịch đã ký} (L1.east);
+  \draw[tra, very thick, blue!55!black] (vf.west) -- ++(-0.75,0) |- node[nhan, left, pos=0.25, text width=1.5cm, align=right] {gọi view trực tiếp} (L1.west);
+  \draw[goi] ([xshift=-4mm]L3.north -| au2) -- node[nhan, left] {REST} ([xshift=-4mm]L2.south -| au2);
+  \draw[tra] ([xshift=4mm]L2.north -| au2) -- node[nhan, right, text width=1.6cm] {đọc giao dịch, gọi view} ([xshift=4mm]L1.south -| au2);
+\end{tikzpicture}
+\caption[Kiến trúc ba lớp của VNU-Trust]{Kiến trúc ba lớp của VNU-Trust. Mũi tên giữa các mô-đun hợp đồng chỉ chiều phụ thuộc; đường đậm là hai đường đi thẳng từ trình duyệt tới chuỗi, không qua lớp dịch vụ}
+\label{fig:v3-kien-truc}
+\end{figure}

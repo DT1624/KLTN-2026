@@ -16,10 +16,10 @@
   \node[mod] (st)  at (9.15,0) {\texttt{status\_list}\\ mỗi đơn vị một dải 131.072 bit: đã dùng, thu hồi, tạm ngưng};
   \draw[-{Stealth[length=2mm]}, black!55] (au) -- (did);
   \draw[-{Stealth[length=2mm]}, black!55] (an) -- (au);
-  \draw[-{Stealth[length=2mm]}, black!55] (st.north) to[bend right=14] (au.north);
+  \draw[-{Stealth[length=2mm]}, black!55] (st.north) to[bend right=9] (au.north);
   \draw[-{Stealth[length=2mm]}, black!55] (an) -- (st);
   \begin{scope}[on background layer]
-    \node[lop, fill=blue!4, fit=(did)(au)(an)(st), inner ysep=9pt] (L1) {};
+    \node[lop, fill=blue!4, fit=(did)(au)(an)(st), inner ysep=12pt] (L1) {};
   \end{scope}
   \node[tieude] at (L1.north west) {Lớp neo niềm tin: hợp đồng Move trên Movement (công khai, bất biến)};
 
@@ -36,14 +36,14 @@
   \node[tieude] at (L2.north west) {Lớp dịch vụ (Go, PostgreSQL) — không nằm trên đường tin cậy};
 
   % ------------------------------------------------ Lớp 3: trình duyệt
-  \node[cli] (wl) at (3.05,-7.9)    {Ví không lưu ký\\ Ed25519, PBKDF2 + AES-GCM, BIP-39};
+  \node[cli] (wl) at (3.05,-7.9)    {Ví không lưu ký\\ Ed25519, PBKDF2 + AES-256-GCM, BIP-39};
   \node[cli] (vt) at (6.1,-7.9) {Két văn bằng\\ IndexedDB mã hoá, tệp sao lưu};
   \node[cli] (tx) at (9.15,-7.9)  {Tầng chuỗi\\ dựng, ký, gửi giao dịch; gọi view};
   \node[cli] (vf) at (0,-7.9) {Bộ xác minh\\ chữ ký, Merkle, bit trạng thái, thẩm quyền};
   \begin{scope}[on background layer]
     \node[lop, fill=yellow!4, fit=(vf)(wl)(vt)(tx), inner ysep=9pt] (L3) {};
   \end{scope}
-  \node[tieude] at (L3.north west) {Lớp biên: trình duyệt của từng tác nhân (nơi duy nhất có khoá và bản rõ)};
+  \node[tieude, anchor=north west] at (L3.south west) {Lớp biên: trình duyệt của từng tác nhân (nơi duy nhất có khoá và bản rõ)};
 
   % ------------------------------------------------ quan hệ giữa các lớp
   \draw[goi, very thick, blue!55!black] (tx.east) -- ++(0.75,0) |- node[nhan, right, pos=0.25, text width=1.6cm] {giao dịch đã ký} (L1.east);

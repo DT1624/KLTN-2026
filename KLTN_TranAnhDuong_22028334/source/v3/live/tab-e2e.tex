@@ -1,0 +1,18 @@
+% SINH TỰ ĐỘNG bởi tools/plot_live.py — đừng sửa tay.
+% Nguồn: raw/round-*.json (bước T5 và giao dịch anchor_batch) + summary.json (inbox)
+\begin{table}[!htbp]
+\centering
+\caption[Phát hành đầu-cuối và nhận qua hộp thư mù trên hệ thống thật]{Phát hành đầu-cuối và nhận qua hộp thư mù trên hệ thống thật, theo kích thước lô (ms, trung vị). Phát hành gồm dựng lô trong trình duyệt (ký từng văn bằng, dựng cây Merkle, niêm phong phong bì), giao dịch neo từ lúc ký tới khi xác nhận, và ghi chỉ mục ở dịch vụ. Cột hộp thư là thời gian từ lúc phát hành xong tới khi ví của người học thấy phong bì đầu tiên; với $k \ge 64$, mỗi lượt đo ba người học}
+\label{tab:live-e2e}
+\renewcommand{\arraystretch}{1.12}
+\small
+\begin{tabular}{|c|c|r|r|r|r|r|c|r|r|}
+\hline
+\rowcolor{dauBang}\textbf{$k$} & \textbf{$n$} & \textbf{Dựng lô} & \textbf{Neo} & \textbf{Chỉ mục} & \textbf{Tổng} & \textbf{IQR} & \textbf{$n$} & \textbf{Hộp thư} & \textbf{IQR hộp thư} \\ \hline
+1 & 10 & 20 & 952 & 554 & 1.540 & 500 & 10 & 80 & 75--84 \\ \hline
+4 & 10 & 28 & 1.156 & 597 & 1.818 & 534 & 10 & 84 & 80--88 \\ \hline
+16 & 10 & 102 & 1.163 & 784 & 1.990 & 512 & 10 & 78 & 76--83 \\ \hline
+64 & 10 & 370 & 1.468 & 1.666 & 3.492 & 163 & 30 & 454 & 88--781 \\ \hline
+256 & 10 & 1.428 & 1.462 & 4.576 & 7.522 & 302 & 30 & 620 & 98--1.083 \\ \hline
+\end{tabular}
+\end{table}

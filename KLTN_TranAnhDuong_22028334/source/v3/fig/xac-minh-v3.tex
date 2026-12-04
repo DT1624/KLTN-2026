@@ -22,17 +22,17 @@
   \seqmsg[tra]{8.3}{4.0}{-5.5}{bản mã (hết hạn hoặc bị thu hồi: 410)}
   \seqact{4.1}{-6.55}{giải mã bằng $K$;\\ \textbf{toàn vẹn}: chữ ký người học, khoá khớp DID,\\ $\ell + \pi \to R$, chữ ký đơn vị cấp}
   \seqmsg{4.0}{12.6}{-7.7}{\textbf{đơn vị cấp}: \texttt{get\_root}$(R)$, \texttt{has\_active\_did}, \texttt{is\_active\_issuer}}
-  \seqmsg{4.0}{12.6}{-8.35}{\textbf{hiệu lực}: \texttt{get\_status}$(\text{đơn vị}, s)$, DID người học}
+  \seqmsg{4.0}{12.6}{-8.35}{\textbf{hiệu lực}: $3\times$\texttt{get\_status\_list}$(\text{đơn vị})$ (cả dải bit), DID người học}
   \seqact{4.1}{-9.15}{hạn hiệu lực, người nhận đúng người trình bày}
 
-  \seqphase{-1.3}{-9.9}{Đối chiếu}
+  \seqphase{-1.3}{-9.9}{Đối chiếu (tuỳ chọn, mặc định tắt)}
   \seqmsg{4.0}{8.3}{-10.5}{gửi VP dạng rõ (không lưu)}
   \seqmsg{8.3}{12.6}{-11.05}{các phép đọc tương ứng}
   \seqmsg[tra]{8.3}{4.0}{-11.65}{báo cáo bảy bước: chỉ để tham khảo}
 
   \node[ghichu, anchor=north west, text width=3.3cm] at (-1.3,-5.0)
        {Phần sau dấu \texttt{\#} không được trình duyệt gửi lên máy chủ: dịch vụ chỉ giữ bản mã và xoá thật khi hết hạn.};
-  \node[ghichu, anchor=north west, text width=3.3cm] at (9.2,-4.6)
+  \node[ghichu, anchor=north west, text width=3.3cm] at (8.75,-11.35)
        {Kết luận hiển thị là của trình duyệt. Dịch vụ bị chiếm cũng không làm văn bằng giả thành hợp lệ.};
 \end{tikzpicture}
 \caption{Sơ đồ tuần tự chia sẻ và xác minh văn bằng}

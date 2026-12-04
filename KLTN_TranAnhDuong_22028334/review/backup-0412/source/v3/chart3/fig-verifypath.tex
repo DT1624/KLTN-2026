@@ -1,0 +1,16 @@
+% SINH TỰ ĐỘNG bởi tools/plot_v3.py — đừng sửa tay.
+% Nguồn: chain-sim-r*.json, G3 (48 cặp đo)
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.86\textwidth, height=5.8cm, xtick={1,2,4,8,16,20}, xmin=0, xmax=21, ymin=0, xlabel={Số văn bằng trong bản trình bày $k$},
+    ylabel={Thời gian đọc chuỗi (s)}, grid=both, grid style={gray!18}, label style={font=\small}, tick label style={font=\footnotesize}, legend style={font=\scriptsize, fill=white, fill opacity=0.9, text opacity=1, draw=gray!40}, legend cell align=left, legend pos=north west]
+    \addplot[color=red!70!black, mark=*, thick, error bars/.cd, y dir=both, y explicit] coordinates {(1,1.252) -= (0,0.072) += (0,0.034) (2,1.507) -= (0,0.084) += (0,1.774) (4,2.081) -= (0,0.189) += (0,1.705) (8,3.381) -= (0,0.533) += (0,2.922) (16,7.045) -= (0,2.308) += (0,0.270) (20,7.862) -= (0,2.155) += (0,2.667)};
+    \addlegendentry{hiện tại: tuần tự, $k+4$ lời gọi}
+    \addplot[color=green!45!black, mark=square*, thick, error bars/.cd, y dir=both, y explicit] coordinates {(1,0.738) -= (0,0.266) += (0,1.246) (2,0.797) -= (0,0.318) += (0,1.862) (4,0.978) -= (0,0.492) += (0,4.219) (8,1.077) -= (0,0.194) += (0,1.675) (16,1.129) -= (0,0.232) += (0,1.473) (20,0.998) -= (0,0.091) += (0,1.414)};
+    \addlegendentry{đề xuất: 5 lời gọi, dải bit cả đơn vị, $\le 4$ song song}
+\end{axis}
+\end{tikzpicture}
+\caption{Thời gian đọc chuỗi của hai mẫu gọi trong bộ xác minh, đo với nút đầy đủ công khai của Movement testnet; điểm là trung vị, thanh là min--max của ít nhất 8 lần đo qua 2 phiên}
+\label{fig:v3-verifypath}
+\end{figure}

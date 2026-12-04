@@ -32,8 +32,14 @@ def write(name, src, body):
         f.write(f"% SINH TỰ ĐỘNG bởi tools/plot_v3.py — đừng sửa tay.\n% Nguồn: {src}\n{body}")
     print("  ->", name)
 
+def _natkey(p):
+    # Sắp theo số lượt (r1, r2, …, r10) chứ không theo thứ tự chữ (r1, r10, r11, …, r2):
+    # phép so "nửa đầu – nửa sau" (\ADRIFT) cần đúng thứ tự thời gian của các lượt.
+    import re
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", os.path.basename(p))]
+
 def load_all(pat):
-    return [json.load(open(p, encoding="utf8")) for p in sorted(glob.glob(os.path.join(DATA, pat)))]
+    return [json.load(open(p, encoding="utf8")) for p in sorted(glob.glob(os.path.join(DATA, pat)), key=_natkey)]
 
 def cv(xs):
     m = st.mean(xs)
@@ -148,7 +154,7 @@ if C:
             n = g.get(k, 0)
             return "--" if n == 0 else ("\\checkmark" if n == reps else f"{n}")
         exp = "hợp lệ" if h["expect"] == "valid" else "từ chối"
-        hl.append(f"{h['id']} & {h['label']} & {exp} & {corr}/{reps} & {cell('integrity')} & {cell('issuer')} & {cell('validity')} & {'\\checkmark' if adv == reps else ('--' if adv == 0 else adv)} \\\\ \\hline")
+        hl.append(f"{h['id']} & {h['label'].replace('Người giữ', 'Người học').replace('người giữ', 'người học')} & {exp} & {corr}/{reps} & {cell('integrity')} & {cell('issuer')} & {cell('validity')} & {'\\checkmark' if adv == reps else ('--' if adv == 0 else adv)} \\\\ \\hline")
     summary["H"] = (totc, totv, len(Hs))
     write("tab-tamper.tex", f"client-r*.json ({R} lượt)", f"""\\begin{{table}}[!htbp]
 \\centering
@@ -156,7 +162,7 @@ if C:
 \\label{{tab:v3-tamper}}
 \\renewcommand{{\\arraystretch}}{{1.12}}
 \\footnotesize
-\\begin{{tabular}}{{|c|p{{5.4cm}}|c|c|c|c|c|c|}}
+\\begin{{tabular}}{{|c|p{{3.7cm}}|c|c|c|c|c|c|}}
 \\hline
 \\rowcolor{{dauBang}}\\textbf{{Lớp}} & \\textbf{{Biến đổi}} & \\textbf{{Mong đợi}} & \\textbf{{Đúng}} & \\textbf{{Toàn vẹn}} & \\textbf{{Đơn vị}} & \\textbf{{Hiệu lực}} & \\textbf{{Cảnh báo}} \\\\ \\hline
 {chr(10).join(hl)}
@@ -178,7 +184,7 @@ if C:
         rowsB.append(f"{name} & {res} & {vn(t,0)} & {vn(ms,0)} \\\\ \\hline")
     write("tab-oracle.tex", f"client-r*.json ({R} lượt)", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Dò thuộc tính văn bằng từ dữ liệu trên chuỗi]{{Dò xếp loại, năm tốt nghiệp và điểm của một văn bằng khi kẻ tấn công biết mẫu văn bằng và định danh văn bằng; không gian dò {vn(C[0]['B']['space'],0)} tổ hợp; {R} lượt}}
+\\caption[Dò thuộc tính văn bằng từ dữ liệu trên chuỗi]{{Dò xếp loại, năm tốt nghiệp và điểm của một văn bằng khi kẻ tấn công biết mẫu văn bằng và định danh văn bằng; không gian dò {vn(C[0]['B']['space'],0)} tổ hợp; cả {R} lượt dò cùng một mục tiêu, nên số lần thử không đổi giữa các lượt và thời gian là trung vị của {R} lần đo}}
 \\label{{tab:v3-oracle}}
 \\renewcommand{{\\arraystretch}}{{1.15}}
 \\small
@@ -202,7 +208,7 @@ if C:
 \\centering
 \\begin{{tikzpicture}}
 \\begin{{axis}}[width=0.8\\textwidth, height=5.8cm, xmode=log, ymode=log, xtick={{0.1,1,5,10}}, xticklabels={{0{{,}}1,1,5,10}}, xlabel={{Tỉ lệ văn bằng bị thu hồi (\\%)}},
-    ylabel={{Danh sách sau nén gzip (byte)}}, ymin=40, ymax=20000, {AX}, legend pos=north west]
+    ylabel={{Dải bit sau nén gzip (byte)}}, ymin=40, ymax=40000, {AX}, legend style={{at={{(0.5,-0.24)}}, anchor=north, legend columns=2, /tikz/every even column/.append style={{column sep=8pt}}}}]
     \\addplot[color=blue!70!black, mark=*, thick] coordinates {{{series(10000,'random')}}}; \\addlegendentry{{10.000 văn bằng, chỉ số ngẫu nhiên}}
     \\addplot[color=blue!70!black, mark=o, densely dashed] coordinates {{{series(10000,'sequential')}}}; \\addlegendentry{{10.000 văn bằng, chỉ số liền nhau}}
     \\addplot[color=red!70!black, mark=square*, thick] coordinates {{{series(50000,'random')}}}; \\addlegendentry{{50.000 văn bằng, chỉ số ngẫu nhiên}}
@@ -427,6 +433,9 @@ if C:
                 a = st.median([c["A"][key]["p50"] for c in C[:h]]); b = st.median([c["A"][key]["p50"] for c in C[h:]])
                 drift = max(drift, abs(a - b) / ((a + b) / 2) * 100)
         put("ADRIFT", vn(drift, 1)); put("AHALF", str(h))
+    # N7 xét theo trung vị: nêu kèm trung vị lớn nhất của một lượt, p95 lớn nhất của một lượt và mẫu đơn lẻ lớn nhất
+    es = [c["A"]["envelope_seal"] for c in C]
+    put("ASEALMAXP", vn(max(e["p50"] for e in es), 2)); put("ASEALPNF", vn(max(e["p95"] for e in es), 1)); put("ASEALMAX", vn(max(e["max"] for e in es), 1))
 if CH:
     put("VRTT", vn(summary["view_rtt"], 0))
     seq = dict((n, m) for n, m, *_ in summary["gas_seq"]); rnd = dict((n, m) for n, m, *_ in summary["gas_rnd"])

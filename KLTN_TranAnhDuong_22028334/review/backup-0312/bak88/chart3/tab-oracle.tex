@@ -1,0 +1,18 @@
+% SINH TỰ ĐỘNG bởi tools/plot_v3.py — đừng sửa tay.
+% Nguồn: client-r*.json (20 lượt)
+\begin{table}[!htbp]
+\centering
+\caption[Dò thuộc tính văn bằng từ dữ liệu trên chuỗi]{Dò xếp loại, năm tốt nghiệp và điểm của một văn bằng khi kẻ tấn công biết mẫu văn bằng và định danh văn bằng; không gian dò 17.644 tổ hợp; cả 20 lượt dò cùng một mục tiêu, nên số lần thử không đổi giữa các lượt và thời gian là trung vị của 20 lần đo}
+\label{tab:v3-oracle}
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabular}{|p{5.6cm}|c|r|r|}
+\hline
+\rowcolor{dauBang}\textbf{Thứ có trên chuỗi} & \textbf{Kết quả} & \textbf{Số lần thử} & \textbf{Thời gian (ms)} \\ \hline
+Neo từng văn bằng: băm công khai & khôi phục 20/20 & 7.145 & 659 \\ \hline
+Gốc Merkle, lô $N=1$ & khôi phục 20/20 & 7.145 & 709 \\ \hline
+Gốc Merkle, lô $N=2$ & 0/20 & 17.644 & 1.740 \\ \hline
+Gốc Merkle, lô $N=16$ & 0/20 & 17.644 & 1.738 \\ \hline
+Gốc Merkle, lô $N=256$ & 0/20 & 17.644 & 1.744 \\ \hline
+\end{tabular}
+\end{table}

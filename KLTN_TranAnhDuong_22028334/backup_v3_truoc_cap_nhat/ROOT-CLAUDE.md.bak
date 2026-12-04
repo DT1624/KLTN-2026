@@ -1,0 +1,711 @@
+# CLAUDE.md — bối cảnh dự án KLTN
+
+> Tệp này là context cho phiên làm việc mới. Đọc tệp này trước, đừng quét lại cả cây thư mục.
+>
+> **Đang dở ở đâu:** hợp đồng **đã nâng cấp tại chỗ ngày 13/11/2026** tại
+> `0x0ede7f6b…` (`upgrade_number` 1, tx `0x9c14fd7c…`, **không kèm mã nguồn**),
+> đã chạy `init_delegation_registry`. Đã sửa M-01…M-08, R-05…R-07, C-08 và tái
+> cấu trúc không đổi hành vi — xem `docs/CONTRACT_REVIEW.md` mục 9 và
+> `docs/CONTRACT_REFACTOR_REVIEW.md`. Chiều 13/11: hai backend + giao diện đã cập nhật
+> theo hợp đồng mới (kiểm duyệt DID, uỷ quyền sub-issuer, admin tạm ngưng VC), sửa
+> V1…V7 + W1/W2 (`docs/SECURITY_REVIEW.md` cuối tệp), phân tích khôi phục ở
+> `docs/RECOVERY_ANALYSIS.md`. Còn mở: C-05, M-09, nút tự khoá DID, quy trình cấp
+> lại khi mất khoá. Mã đợt 13/11 đã commit (`788babb`, `a5e13ab`); còn các tài
+> liệu rà soát trong `docs/` chưa commit.
+>
+> **Tối 13/11 (đang làm theo `~/KLTN/PROMPT-hoan-thien-vnu-trust.md`):** P0–P1 xong
+> (khoá deployer đã ra `~/.vnu-trust-deployer/`, CSDL dev rỗng, chuỗi rỗng). P2 (C1–C3)
+> + P4.1 + P4.2 **đã viết xong mã, CHƯA publish**: Move 288/288 · độ phủ 99,61 % · đột
+> biến Move 25/25 · đột biến backend 15/15 · `test.sh` TẤT CẢ ĐẠT (parity 136, tx-binding 84).
+> **ĐÃ PUBLISH** (người dùng duyệt): nâng cấp tx `0xb40b5003…` → `upgrade_number 2`,
+> `init_replacement_registry` tx `0xd8a99597…`; đã xác minh source/source_map rỗng, bytecode
+> 5 module khớp sha256 bản build. `chain-probe` 21/21, `bcs-check --live` 40/40. Bước xác
+> minh 6 đã thành cảnh báo (người dùng chọn). **Còn chờ người dùng**: tạo ví root mới cho
+> phương án (a) M-09. Đã làm thêm: P3 (mã hoá văn bằng), P4.3 (nhắc sao lưu, chưa có
+> passkey — chờ hỏi), P5 (đo + tối ưu view), P7 (docker-compose profile `app`, go1.26.11).
+> Chưa làm: khoá luận, báo cáo cuối, passkey. Chưa commit.
+
+## 1. Dự án chính: `vnu-trust/`
+
+**VNU-Trust** — hệ thống danh tính tự chủ (SSI) và văn bằng khả kiểm của ĐHQGHN,
+chạy trên **Movement Network**, theo chuẩn **W3C DID / Verifiable Credentials**.
+
+```
+vnu-trust/
+├── contracts/     Move: did_registry, authority, vc_registry  (234 test PASS)
+├── backend/       TypeScript — Express + pg          → cổng 4000
+├── backend-go/    Go — net/http + pgx                → cổng 4001
+├── frontend/      React + Vite + Tailwind            → cổng 5173
+│   └── src/lib/chain.ts   ← tầng chuỗi: ví TỰ KÝ và TỰ GỬI giao dịch
+├── chain.env      NGUỒN DUY NHẤT của CONTRACT_ADDRESS và thông số chuỗi
+├── db/schema.sql  Lược đồ CSDL DÙNG CHUNG cho cả hai backend
+├── docs/          CONTRACT_AUDIT.md · SECURITY_REVIEW.md · CONTRACT_REVIEW.md · API.md
+└── scripts/       dev.sh · deploy.sh · sync-chain-env.sh
+                   parity.mjs · perf.mjs · abi-check.mjs
+```
+
+**Bắt đầu ở đây:** `./scripts/dev.sh up | test | perf | down | status` — một lệnh
+cho cả vòng đời. Xem mục 4.
+
+### Thư mục cũ trong `~/KLTN` (chỉ để tham khảo, KHÔNG phát triển tiếp)
+
+`vnu-chain/` (contracts gốc + 4 backend dở dang) · `vnu-ssi-v2/` + bản `copy`
+(44 lỗi TS ở backend, 10 ở frontend).
+`did-backend/` và `did-aptos-backend/` **đã biến mất** trong phiên trước — không
+phải do lệnh nào của tôi; chúng untracked nên git không khôi phục được.
+
+## 2. Thông số hạ tầng
+
+| Mục | Giá trị |
+|---|---|
+| Hợp đồng đang dùng | `0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3` (publish 11/11/2026, tx `0x758a2c59…`; nâng cấp 13/11/2026, tx `0x9c14fd7c…`, `upgrade_number` 1, `--included-artifacts none`) |
+| **root_admin on-chain** | **chính địa chỉ publish** `0x0ede7f6b…` = tài khoản `deployer` |
+| Chính sách nâng cấp | `compatible` — publish lại cùng địa chỉ/profile là nâng cấp (xem `contracts/README.md`) |
+| Fullnode | `https://testnet.movementnetwork.xyz/v1` · chain id **250** |
+| Postgres | Docker `vnu_trust_postgres`, DB/user `vnu_trust` |
+
+Nguồn sự thật cho địa chỉ là `vnu-trust/chain.env`, không phải bảng này.
+
+**Gói cũ** `0x4a6666…c6207` (root `0xe14d54e8…`, 128 DID · 21 issuer · 20 admin ·
+22 VC) đã **bị bỏ lại** cùng dữ liệu. ABI cũ: `issue_vc` 6 tham số, còn
+`transfer_root`, chưa có `propose_root`/`accept_root`.
+
+⚠️ **Khoá root đang nằm dạng rõ** trong `~/.vnu-trust-deployer/.movement/config.yaml`
+(profile `deployer`; chuyển ra khỏi `~/KLTN` ngày 13/11, thư mục 700 / tệp 600 — mọi lệnh
+`movement` cần khoá phải `cd` vào thư mục này) — xem mục 7 và M-09 trong `docs/SECURITY_REVIEW.md`.
+`init_module` không chạy lại khi nâng cấp: muốn đặt lại root hoặc đổi bố cục
+storage thì phải publish ở **địa chỉ mới**.
+
+### Dữ kiện đã kiểm chứng với chuỗi thật — đừng kiểm lại từ đầu
+
+| Điều | Kết quả | Cách kiểm |
+|---|---|---|
+| Fullnode Movement testnet | sống, `chain_id: 250` | `GET /v1/` |
+| **ABI đã deploy khớp mã nguồn** | `issue_vc` **7 tham số** | `GET /v1/accounts/0x0ede7f6b…/module/vc_registry` |
+| **`vm_status` khi abort KHÔNG kèm tên lỗi** | `Move abort in 0x…::authority: 0x3f6` — chỉ có mã hex | mô phỏng `accept_root` trong `chain-probe.mjs` |
+| **Faucet hoạt động** | HTTP 200, trả về mảng tx hash | `POST https://faucet.testnet.movementnetwork.xyz/mint?amount=…&address=…` |
+| **Ký + gửi giao dịch KHÔNG CẦN Aptos SDK** | đã gửi thật, `success: true` | `POST /v1/transactions/encode_submission` → ký `@noble` → `POST /v1/transactions` |
+| Tài khoản có sẵn khoá (ngoài repo) | `deployer` `0x0ede7f6b…` (≈0,98 MOVE) · `tester` `0x76514160…` (≈182 MOVE) | `~/.vnu-trust-deployer/.movement/config.yaml` |
+| **Đường ký của giao diện chạy được trên chuỗi thật** | mô phỏng `register_did` với đúng cách mã hoá tham số của `chain.ts` → `Executed successfully` | `node frontend/scripts/chain-probe.mjs` |
+| `vector<u8>` dạng **mảng số** bị fullnode từ chối | HTTP 400 | cùng kịch bản trên |
+
+`chain-probe.mjs` chạy đúng đường mà giao diện dùng nhưng dừng ở
+`/transactions/simulate` thay vì `/transactions`, nên **không ghi gì lên chuỗi**.
+Nay **15/15**: thêm ba phép kiểm bảng dịch mã abort của `chain.ts` — đọc thẳng
+regex và bảng mã từ mã nguồn giao diện, đối chiếu với `errors.move`, rồi chạy
+regex trên `vm_status` thật. Đã thử làm hỏng regex và bảng: cả ba chuyển đỏ.
+
+Đường ký-không-SDK **đã chạy thật** (thông điệp 197 byte, giao dịch thành công
+trên testnet), nên **giữ được quyết định #4** — không phải thêm 4-5MB Aptos SDK
+vào bundle. Đánh đổi: thêm một vòng gọi mạng mỗi giao dịch để fullnode BCS hoá hộ.
+
+```
+POST /v1/transactions/encode_submission   body = tx JSON (chưa ký)
+   -> chuỗi hex thông điệp cần ký
+ed25519.sign(thông điệp, khoá riêng đang trong bộ nhớ)
+POST /v1/transactions                     body = tx JSON + { signature }
+   -> { hash }   rồi poll /v1/transactions/by_hash/{hash}
+```
+
+`trust-edu/frontend/src/lib/blockchain/submit-tx.ts` là bản tham khảo dùng Aptos
+SDK cho cùng việc này — đọc để lấy ý (nhất là mẹo ép `chain_id = 250` và hàm
+`extractVcOnChainId` đọc `VCIssuedEvent.id` từ phản hồi giao dịch), nhưng
+**không** bê SDK sang.
+
+## 3. Quyết định kỹ thuật đã chốt
+
+1. **Blockchain là nguồn sự thật, CSDL chỉ là chỉ mục.** Mọi tuyến ghi có tham
+   chiếu on-chain đều yêu cầu `txHash` và backend **xác minh 4 điều** với fullnode
+   trước khi ghi: giao dịch tồn tại, `success == true`, đúng hàm entry, đúng người
+   gửi. *Backend cũ nhận txHash nào ghi thẳng cái đó — client bịa được văn bằng giả.*
+2. **Ví phi lưu ký.** Khoá Ed25519 sinh trong trình duyệt, mã hoá AES-256-GCM,
+   khoá dẫn xuất PBKDF2-SHA256 **600.000 vòng** (OWASP 2023), muối 16 byte/ví.
+   Chỉ bản mã nằm trong IndexedDB. Đăng nhập = ký nonce dùng một lần. **Không mật
+   khẩu nào qua mạng.** Tự khoá sau 15 phút.
+3. **Hai backend, một hợp đồng API, một CSDL.** 0 tệp trùng tên, khác ngôn ngữ,
+   khác cổng. Frontend đổi backend **ngay lúc chạy** qua bộ chọn ở thanh trên
+   (`frontend/src/lib/backend.ts`), proxy `/api-ts` → 4000 và `/api-go` → 4001.
+   Dùng chung `JWT_SECRET` nên token cấp bởi bên này dùng được ở bên kia.
+4. **Frontend không dùng Aptos SDK.** Thay bằng `@noble/curves` + `@noble/hashes`
+   (đã đối chiếu địa chỉ/khoá/chữ ký trùng khớp tuyệt đối). Bundle 4.98MB → 341KB.
+5. **Ba bất biến bắt buộc giữ giống nhau ở cả ba nơi** (backend TS, backend Go,
+   frontend) — đây là chỗ dễ hỏng nhất, đều có test riêng:
+   - Chuỗi ký khi đăng nhập: `VNU-Trust xac thuc dang nhap\ndia chi: <addr>\nnonce: <nonce>`
+   - Tuần tự hoá tất định: khoá sắp xếp tăng dần, không khoảng trắng thừa
+   - Băm: **SHA3-256** trên bản tuần tự hoá tất định, trả `0x` + 64 hex
+6. **Tham số `vector<u8>` gửi lên fullnode phải là CHUỖI HEX**, không phải mảng
+   số — truyền mảng bị từ chối `expect string<hex>`.
+7. **Địa chỉ ví và mã giao dịch đều là `0x`+64 hex**, không phân biệt được bằng
+   hình thức. Ô tra cứu thử resolve DID trước, không có mới tra sang giao dịch.
+8. **`VERIFY_ONCHAIN=false` = chế độ không phụ thuộc chuỗi**, để chạy và kiểm thử
+   khi chưa có chuỗi hoặc chuỗi bị dựng lại. Khi tắt cờ này, **cả hai** backend:
+   bỏ qua xác minh giao dịch, **và** trả lời câu hỏi quyền/DID/VC bằng **chỉ mục
+   CSDL** thay vì view function (`backend/src/chain/offline.ts`,
+   `backend-go/internal/chain/offline.go`). Cố ý **không** trả `true` vô điều
+   kiện: holder vẫn bị chặn khỏi tuyến issuer, nếu không bài kiểm thử chẳng
+   chứng minh được gì. Bốn rào chắn đi kèm:
+   - Khởi động với `NODE_ENV=production` + cờ này ⇒ **thoát ngay**, cả hai backend.
+   - `/health` trả `verifyOnChain` ⇒ giao diện hiện **băng cảnh báo vàng**.
+   - Nguồn dữ liệu báo là `db-index`, **không nói dối là `chain`**.
+   - `backend/scripts/strict-mode.mjs` chứng minh chế độ nghiêm ngặt vẫn chặn
+     giao dịch bịa và vẫn từ chối kẻ tự khai issuer.
+9. **Hạn mức đọc từ cấu hình**: `RATE_LIMIT_PER_MIN` (mặc định 300) và
+   `AUTH_RATE_LIMIT_PER_MIN` (mặc định 20). Trước đây nhét cứng trong mã nên
+   không đo hiệu năng được — mọi phép đo đều chỉ đo tốc độ trả 429.
+10. **Nhật ký kiểm toán có thật.** Bảng `audit_log` trước đây **không backend nào
+   ghi vào**, `GET /admin/audit` luôn trả rỗng. Nay cả hai cùng ghi với **cùng bộ
+   tên hành động** (`did.save`, `vc.issue`, `vc.revoke`, `vc.suspend`,
+   `vc.reinstate`). Ghi hỏng thì chỉ log, **không** làm hỏng thao tác chính.
+11. **Chuyển quyền root là HAI BƯỚC.** `transfer_root` một bước đã bị **xoá**;
+   thay bằng `propose_root` → `accept_root` (+ `cancel_root_transfer`). Người
+   nhận phải **tự ký** để nhận — chính chữ ký đó là bằng chứng họ giữ khoá
+   riêng, thứ mà chuyển một bước không bao giờ chứng minh được.
+12. **Thu hồi luôn phải dễ hơn cấp.** Cấp mới cần quyền còn hiệu lực; thu hồi
+   thì không. Issuer hết hạn uỷ quyền vẫn thu hồi được VC mình đã cấp, và VC đã
+   hết hạn vẫn thu hồi được (thu hồi là lời tuyên bố vĩnh viễn về gian lận).
+   **Từ 13/11 (M-06):** issuer bị admin **tạm ngưng/thu hồi** hoặc DID không
+   ACTIVE thì **không** tự thu hồi được nữa — kẻ giữ khoá bị lộ không phá được văn
+   bằng thật; admin làm thay.
+13. **Xác minh có 7 bước, không phải 6.** Bước mới: *"Nội dung văn bằng khớp bản
+   neo trên chuỗi"*. Sáu bước cũ chỉ hỏi "còn hiệu lực không" — sửa điểm trong
+   `vc_json` rồi ghim lại IPFS thì trạng thái vẫn `active` và **mọi bước cũ vẫn
+   xanh**. `backend/scripts/tamper-check.mjs` chứng minh đúng điều đó: nó sửa
+   thật trong CSDL rồi kiểm rằng bước toàn vẹn hỏng còn bước "còn hiệu lực" vẫn đạt.
+   **Từ 13/11 (C2):** bước 6 "Đơn vị cấp còn được tin cậy" là **cảnh báo**
+   (`advisory: true`), không quyết định `overallValid`: thu hồi một đơn vị không làm văn
+   bằng thật của người học mất hiệu lực — cấp trên xem xét rồi thu hồi theo lô, khi đó
+   bước 5 mới đỏ. `full-flow.mjs` mục 5b kiểm điều này ở cả hai backend.
+14. **Hai backend cùng từ chối trường lạ trong thân yêu cầu.** zod mặc định **bỏ
+   qua** trường lạ còn `encoding/json` của Go thì **từ chối** — cùng một yêu cầu
+   cho hai mã trạng thái khác nhau (TS 201, Go 400). Nay mọi schema thân yêu
+   cầu bên TS đều `.strict()`. Nghiêm ngặt là phía đúng: gõ nhầm `expireAt`
+   thay vì `expiresAt` phải báo lỗi ngay, chứ không lặng lẽ cấp một văn bằng
+   vĩnh viễn.
+15. **Kho IPFS chế độ mock nằm trong CSDL dùng chung**, bảng `ipfs_objects`.
+   Trước đây nó nằm trong **bộ nhớ tiến trình**, gây hai lỗi cùng gốc: khởi động
+   lại là mất sạch nội dung đã ghim (mọi DID cũ resolve ra `integrityOk: null`),
+   và nội dung ghim qua backend này thì backend kia không thấy — tức hai backend
+   **không** thực sự thay thế được cho nhau.
+16. **Giao diện tự ký và tự gửi giao dịch.** Không còn ô "mã giao dịch" ở bất
+   kỳ biểu mẫu nào. `frontend/src/lib/chain.ts` dựng giao dịch, nhờ fullnode
+   BCS hoá qua `/transactions/encode_submission`, ký bằng `@noble`, gửi, chờ
+   xác nhận, rồi mới đưa `txHash` **thật** cho backend. Nhờ tự gửi nên cũng đọc
+   được phản hồi: `onChainVcId` nay lấy từ sự kiện `VCIssuedEvent.id` chứ không
+   còn ghi cứng bằng 0.
+17. **Thông số chuỗi có MỘT nguồn duy nhất**: `chain.env` ở gốc dự án.
+   `scripts/sync-chain-env.sh` đẩy sang `backend/.env`, `backend-go/.env` và
+   `frontend/.env` (tiền tố `VITE_`). Sửa tay ba tệp là cách chắc chắn nhất để
+   hai backend nói chuyện với hai gói khác nhau mà không ai báo lỗi.
+18. **`VERIFY_ONCHAIN=false` thì giao diện KHÔNG gửi giao dịch lên chuỗi.** Ở
+   chế độ đó hoặc chưa có chuỗi, hoặc gói trên chuỗi không khớp mã nguồn — gửi
+   lên chỉ tổ báo lỗi. Ví vẫn ký đúng nội dung giao dịch bằng khoá riêng thật, và tham
+   chiếu gửi cho backend là SHA3-256 của bản đã ký. Giao diện gọi đúng tên nó
+   là **"tham chiếu cục bộ"**, không gọi là mã giao dịch, và không đưa liên kết
+   explorer. Một cờ chế độ phải áp dụng nhất quán trên **cả hai** phía.
+19. **Tuyến đổi trạng thái hỏi lại chuỗi sau khi xác minh giao dịch (V2).** Giao
+   dịch có thật nhưng CŨ qua được mọi phép kiểm giao dịch; trạng thái hiện tại
+   trên chuỗi phải đúng trạng thái sắp ghi, lệch thì 409. Áp cho VC, issuer,
+   admin, DID — cả hai backend.
+20. **Mọi tuyến `/api/admin/*` đối chiếu quyền trên chuỗi, kể cả tuyến đọc (V1).**
+   Vai trò trong CSDL chỉ là chỉ mục; admin bị thu hồi ngoài ứng dụng không được
+   đọc tiếp nhật ký và toàn văn văn bằng.
+21. **Nội dung văn bằng chỉ đọc được trên thiết bị của holder / issuer (P3, 13/11).**
+   IPFS giữ **phong bì** AES-256-GCM, CEK bọc ECIES (X25519 dẫn từ khoá Ed25519 của
+   ví + HKDF-SHA256) cho holder và issuer — không có khoá lưu giữ của trường (người
+   dùng chọn). Cột `credentials.vc_json` **đã bỏ**; thân cấp VC không còn `vcJson`.
+   Máy chủ không tính lại `contentHash` được nữa → rào thay thế: kiểm cấu trúc phong bì
+   (`envelope.service.ts` / `envelope.go`, chặn trường lạ), ví tự kiểm sau giải mã
+   (`checkCredential`), bước 7. Chia sẻ: bản trình bày mã hoá bằng khoá trong
+   **fragment** `#k=…`; trình duyệt người xác minh giải mã rồi gửi `{vp}` lên — máy chủ
+   chạy 7 bước trên bản đó và không lưu. `content_hash` vẫn băm bản RÕ (bất biến #5);
+   bản rõ chứa `urn:uuid` 122 bit nên hash không dò ngược được. `GET /ipfs/:cid` chỉ
+   phát DID Document và bản mã. Mất khoá ví = mất khả năng đọc văn bằng của mình →
+   lối thoát là issuer cấp lại sang ví mới (issuer là người nhận).
+
+## 4. Lệnh hay dùng
+
+```bash
+cd ~/KLTN/vnu-trust
+./scripts/dev.sh up       # Postgres + TS(4000) + Go(4001) + UI(5173), chờ sẵn sàng thật
+./scripts/dev.sh test     # toàn bộ bộ kiểm thử, tự bật cái còn thiếu
+./scripts/dev.sh perf     # đo hiệu năng (tự nâng hạn mức rồi trả lại)
+./scripts/dev.sh status   # cái gì đang chạy
+./scripts/dev.sh down     # dừng sạch (giữ volume dữ liệu)
+```
+
+`down` **giữ** volume `vnu_trust_pgdata` — đó là lý do lần bật sau nhanh, không
+phải nạp lại lược đồ và dữ liệu. Muốn xoá hẳn: `docker volume rm vnu_trust_pgdata`.
+
+Chạy lẻ từng phần khi cần:
+
+```bash
+cd contracts  && aptos move test --skip-fetch-latest-git-deps    # 94 test
+cd backend    && node scripts/full-flow.mjs                      # 31 phép, luồng nghiệp vụ
+cd backend    && node scripts/e2e.mjs                            # 19 phép
+cd backend    && API_BASE=http://localhost:4001/api node scripts/e2e.mjs   # cùng bộ, lên Go
+cd backend-go && go test ./...
+cd frontend   && node scripts/wallet-e2e.mjs                     # 17 phép kiểm ví
+cd frontend   && node scripts/cross-device.mjs                   # 17 phép đăng nhập máy khác
+cd frontend   && cp ../scripts/parity.mjs p.mjs && node p.mjs && rm p.mjs   # 53 phép đối chiếu
+node scripts/abi-check.mjs                                       # 16 phép: tên hàm contract ↔ 2 backend
+cd backend    && node scripts/tamper-check.mjs                   # 7 phép: bắt nội dung bị sửa
+cd backend    && API_BASE=http://localhost:4001/api node scripts/tamper-check.mjs
+node frontend/scripts/chain-probe.mjs                            # 12 phép: tầng chuỗi ↔ fullnode THẬT
+```
+
+Bộ đo hiệu năng mở rộng (sinh dữ liệu cho biểu đồ trong báo cáo):
+
+```bash
+# Cần backend đang chạy với hạn mức cao, ví dụ qua `dev.sh perf` hoặc bật tay với
+# RATE_LIMIT_PER_MIN=1000000 AUTH_RATE_LIMIT_PER_MIN=50000
+cd frontend && cp ../scripts/bench-sweep.mjs t.mjs      && OUT_DIR=../.bench node t.mjs; rm t.mjs
+cd frontend && cp ../scripts/bench-samplesize.mjs t.mjs && OUT_DIR=../.bench node t.mjs; rm t.mjs
+cd frontend && cp ../scripts/bench-sweep2.mjs t.mjs     && OUT_DIR=../.bench node t.mjs; rm t.mjs
+node scripts/bench-plot.mjs            # .bench/*.json -> .bench/tex/*.tex (pgfplots)
+cp .bench/tex/*.tex .bench/*.json ../KLTN_TranAnhDuong_22028334/source/chart/
+```
+
+Phải chạy từ `frontend/` vì ba tập lệnh đo dùng `@noble/*`, chỉ có trong
+`node_modules` của frontend — cùng mẹo mà `dev.sh perf` dùng cho `perf.mjs`.
+
+**Kết quả đo gần nhất (13/10/2026, 905.160 yêu cầu, 0 lỗi):** phát hiện chính
+không phải con số hiệu năng mà là **phép đo cũ không lặp lại được**. Ở 120 mẫu
+mỗi lượt (đúng mức `perf.mjs` dùng), hệ số biến thiên của p95 là 45–205%, tức
+độ lệch chuẩn xấp xỉ bằng chính giá trị trung bình. Tăng số mẫu lên 4000 giảm
+xuống 41% nhưng không hết, vì nguồn nhiễu là **bộ sinh tải chạy cùng máy với
+hệ thống** chứ không phải số mẫu. Hệ quả: bảng p95 theo tuyến trong báo cáo đã
+bị loại; yêu cầu N11 (p95 < 500ms) **không kiểm chứng được** trên máy này —
+4/42 điểm đo có lượt vượt ngưỡng, lớn nhất 1114,6ms. Thứ còn lại và bền vững:
+**0 lỗi trên 905.160 yêu cầu**, và `/auth/me` ở bản Go nhanh hơn bản TS
+**2,4–3,2×** một cách nhất quán qua ba tập dữ liệu độc lập.
+
+Kịch bản đụng tới chuỗi thật (không nằm trong `dev.sh test` vì cần mạng):
+
+```bash
+node frontend/scripts/chain-probe.mjs   # mô phỏng, KHÔNG ghi gì lên chuỗi
+./scripts/sync-chain-env.sh             # đẩy chain.env sang 3 tệp .env
+./scripts/deploy.sh                     # publish lại gói — NGƯỜI DÙNG TỰ CHẠY
+```
+
+`dev.sh test` **nâng hạn mức đăng nhập** cho cả lượt chạy rồi trả lại — trước
+đây các bộ chạy liên tiếp dính 429 ngẫu nhiên, và một bộ hỏng vì hạ tầng chứ
+không phải vì mã thì chẳng chứng minh được gì.
+
+**Lưu ý môi trường:**
+- Cache npm của máy có tệp thuộc root → luôn thêm
+  `--cache /tmp/claude-*/scratchpad/npm-cache` khi `npm install`.
+- Go: đặt `GOFLAGS=-mod=mod GOPATH=/tmp/claude-*/scratchpad/gopath`.
+- Dừng backend Go: tìm pid bằng `ss -ltnp | grep 4001` rồi `kill` — `pkill -f "go run"`
+  không trúng vì tiến trình thật là binary đã build. (`dev.sh down` đã làm đúng.)
+- Tuyến đăng nhập giới hạn 20 req/phút: chạy E2E hai lượt liền sẽ dính 429.
+  `dev.sh test` tự chờ hết cửa sổ giữa hai lượt.
+
+## 5. Trạng thái kiểm thử (lần chạy gần nhất — 13/11/2026 tối, sau P2–P5, P7)
+
+| Thành phần | Kết quả |
+|---|---|
+| contracts (Move) | **288/288 PASS**, độ phủ 99,61 % (phần thiếu = nhánh `E_DID_ALREADY_REGISTERED` không còn với tới được sau C1), đột biến C1–C3 **25/25** (`contracts/scripts/mutation.py`) |
+| Tên hàm contract ↔ 2 backend ↔ giao diện | **28/28 KHỚP** (thêm: hàm giao diện gửi phải có ở bảng **Go**) |
+| Ví: bảng kiểu BCS ↔ Move | **30/30**; `--live` với fullnode thật **40/40** (gồm `vector<u64>`) |
+| Mã hoá văn bằng (P3) | **21/21** (`frontend/scripts/vc-crypto-check.ts`), mã hoá + giải mã p50 7,6 ms / p95 13 ms (Node) |
+| Nhắc sao lưu (P4.3) | **7/7** (`frontend/scripts/backup-check.ts`) |
+| Khôi phục ví | **10/10** |
+| backend TS / Go — luồng nghiệp vụ | **40/40 × 2** |
+| E2E | **19/19 × 2** |
+| Phát hiện sửa nội dung | **9/9 × 2** (viết lại cho P3) |
+| Hồi quy bảo mật | **28/28 × 2** |
+| Ví trong trình duyệt / máy khác | **17/17** · **18/18** |
+| Đối chiếu hai backend | **141/141 KHỚP** (97 → 141: mục L + P3) |
+| Chế độ nghiêm ngặt | **8/8 × 2** |
+| Xác minh giao dịch (fullnode giả) | **84/84** (46 → 84) |
+| Đột biến backend | **25/25** (`scripts/backend-mutation.py`: C2/C3/P4.1, bước 6, P3) |
+| Tầng chuỗi ↔ fullnode thật | **21/21** (+6 mô phỏng hàm mới) |
+| Go | toolchain **go1.26.11**, `govulncheck`: 0 lỗ hổng mã gọi tới (trước: 22) |
+| `./scripts/test.sh` | **TẤT CẢ ĐẠT** |
+
+Số view / yêu cầu và độ trễ (fullnode giả 30 ms/lần, `scripts/perf-views.mjs`,
+`.bench/perf-views-{before,after}.json`): `/holder/credentials` 20 → 1 view (Go p50
+628 → 34 ms); `/verify/share` k=8 25 → 3 view (≈ 370 → 100 ms); `/issuer/delegation`
+674/765 → 106/129 ms; `/auth/me` Go 127 → 33 ms; tuyến admin trúng đệm vai trò 5 s.
+
+Các dòng không ghi "chạy lại 13/11" là số của lần chạy trước, chưa kiểm lại sau
+khi publish.
+
+Bộ `abi-check` nay đối chiếu **ba** nơi gọi tên hàm hợp đồng, không phải hai:
+nó bắt được ngay việc `chain.ts` khai `admin_suspend_vc` trong khi backend xác
+minh giao dịch tạm ngưng bằng tên `suspend_vc` — giao dịch kiểu đó lên chuỗi
+thành công nhưng backend từ chối ghi chỉ mục, hỏng đúng nửa chừng.
+
+### Hiệu năng (12 luồng song song, 120 yêu cầu mỗi tuyến, p95 tính theo ms)
+
+| Tuyến | TS req/s | TS p95 | Go req/s | Go p95 |
+|---|---|---|---|---|
+| `/health` | 1668 | 19 | 2740 | 10 |
+| `/stats` | 436 | 117 | 2318 | 17 |
+| `/did/resolve` | 706 | 95 | 1456 | 56 |
+| `/lookup` | 1068 | 18 | 3104 | 9 |
+| `/auth/me` | 705 | 25 | 1473 | 20 |
+| `/holder/credentials` | 1279 | 17 | 2364 | 16 |
+
+Không tuyến nào vượt ngưỡng p95 500ms, không lỗi.
+
+**`/stats`** từng là điểm nghẽn (197 req/s, p95 200ms) vì gọi **bốn** phép tổng
+hợp riêng — ở chế độ on-chain là bốn vòng gọi fullnode cho **mỗi** lượt xem
+trang chủ. Đệm 5 giây (`backend/src/utils/ttl-cache.ts`,
+`backend-go/internal/handlers/ttlcache.go`) đã xử lý. Nó vẫn là tuyến có p95 cao
+nhất bên TS vì đỉnh rơi đúng vào lượt tính lại khi đệm hết hạn.
+
+**`/did/resolve`** là cải thiện lớn nhất của đợt này: **197 → 706 req/s (TS,
+3,6×)** và **344 → 1456 req/s (Go, 4,2×)**, p95 từ 214ms → 95ms. Nguyên nhân
+không phải thuật toán mà là một **lỗi thật**: kho IPFS chế độ mock nằm trong bộ
+nhớ tiến trình, nên sau mỗi lần khởi động lại, mọi lượt resolve đều ném ngoại lệ
+rồi bắt lại (V8 dựng stack trace cho từng yêu cầu). Sửa lỗi đó đồng thời phục
+hồi đúng thứ nó làm hỏng: `integrityOk` trở lại `true/false` thay vì `null`.
+
+> Số liệu đo trên cùng một máy nhưng ở các mức tải khác nhau, nên đừng so từng
+> con số một cách tuyệt đối. Chỉ có `/did/resolve` là cải thiện quy được về một
+> thay đổi cụ thể và kiểm chứng được.
+
+## 6. Việc tiếp theo
+
+### 6.1 Đăng nhập trên máy khác — XONG
+
+Người dùng hỏi: *"đăng nhập đúng tài khoản đó nhưng ở client máy khác thì có được không"*
+
+**Đã xong bằng cụm từ ghi nhớ BIP39** (`frontend/src/lib/mnemonic.ts`). Chuỗi dẫn
+xuất: 12 từ → hạt giống BIP39 (64 byte) → SLIP-0010 ed25519 → khoá riêng → khoá
+công khai → địa chỉ, đường dẫn `m/44'/637'/0'/0'/0'` (tương thích ví Aptos/Petra).
+Đã đối chiếu khớp tuyệt đối với `@aptos-labs/ts-sdk` trên 5 cụm từ ngẫu nhiên.
+
+**Điểm mấu chốt về an toàn:** máy chủ chỉ giữ **bản ghi công khai** (địa chỉ,
+khoá công khai, DID, vai trò, nhãn) — một cuốn danh bạ, không phải kho tài khoản.
+Không băm mật khẩu, không khoá riêng, không cụm từ ghi nhớ. `cross-device.mjs`
+kiểm đúng những điều đó: **17/17 PASS**, gồm cả "biết địa chỉ mà không có khoá
+thì đăng nhập trả 401".
+
+### 6.2 Contract — ĐÃ SỬA XONG cả 10 phát hiện
+
+`docs/CONTRACT_AUDIT.md` ghi lại 10 phát hiện; **tất cả đã sửa**, theo đúng thứ
+tự 5 đợt đã chốt. `tests/audit_findings_test.move` đã được **viết lại**: trước
+đây mỗi test PASS nghĩa là lỗi *có thật*, nay mỗi test PASS nghĩa là lỗi *đã
+được sửa và không quay lại*. Bộ test: **94 → 126 → 140** (thêm `f12_*`, xem
+F-12 trong `CONTRACT_AUDIT.md`).
+
+| Mã | Đã sửa thế nào |
+|---|---|
+| F-00 | `init_module` lấy người publish làm root khi `@root_admin == @0x0`; `transfer_root` một bước bị **xoá**, thay bằng `propose_root` → `accept_root` |
+| F-01 | `assert` độ dài hash chuyển **vào trong** khối `if`; chỉ bắt buộc khi thật sự có uỷ quyền. Hash rỗng được chấp nhận, hash **sai độ dài** vẫn bị từ chối |
+| F-02 | Issuer có bit `VC_DELEGATION` cấp được sub-issuer; mask phải là **tập con** của mask cha, hạn không vượt hạn cha, và **không** truyền tiếp được bit uỷ quyền |
+| F-03/04 | Admin/issuer bị thu hồi **cấp lại được**: bản ghi mới có `version + 1`, bản ghi cũ giữ nguyên trong `roles` làm vết kiểm toán |
+| F-05 | DID bị thu hồi thì chủ sở hữu **đăng ký DID mới được** (kịch bản lộ khoá riêng); DID cũ vẫn tra cứu ra trạng thái `revoked` |
+| F-06 | CID bị kiểm độ dài ở cả `register_did`, `update_did_document` và `issue_vc` |
+| F-07 | Thêm `suspend_own_did` / `reactivate_own_did` + trường `suspended_by`: tự khoá thì tự mở, bị admin khoá thì vẫn phải admin mở. `deactivate_did` giữ làm bí danh |
+| F-08 | Thu hồi VC chỉ cần **quyền sở hữu** + DID còn hoạt động, bỏ `assert_is_active_issuer` |
+| F-09 | `issue_vc` nhận thêm `expires_at` (0 = vĩnh viễn); `get_vc_by_id` **không abort** nữa mà trả bản ghi kèm trạng thái đã tính |
+| F-10 | Thêm `get_*_paginated`; các view liệt kê toàn bộ abort rõ ràng khi vượt 500 bản ghi thay vì vỡ âm thầm ở giới hạn gas |
+| F-11 | a) đúng mã lỗi · b) bỏ nhánh chết · c) `next_role_id` riêng · d) chặn một địa chỉ vừa admin vừa issuer · e) thêm bộ đếm VC **đang hiệu lực** |
+
+**Đã publish** ngày 11/11/2026 (mục 6.5). Rà soát sau đó còn ghi nhận M-01…M-09
+(`SECURITY_REVIEW.md`) và R-01…R-10 (`CONTRACT_REVIEW.md`) — **chưa sửa**, chờ
+người dùng chốt.
+
+### 6.3 Màn hình cấp quyền on-chain — XONG
+
+Việc này trước đây hoãn có chủ đích vì contract dính F-00 và F-01, dựng ra cũng
+chỉ luôn báo lỗi. Cả hai đã sửa nên nay đã có, ở **cả hai backend** và trên
+giao diện:
+
+- `GET /api/admin/authority/root` · `role/{address}`
+- `POST /api/admin/authority/admins` · `admins/{address}/revoke`
+- `POST /api/admin/authority/issuers` · `issuers/{address}/status`
+- `POST /api/admin/authority/root/propose` · `root/cancel`
+- `GET /api/authority/root` · `POST /api/authority/root/accept`
+
+Hai tuyến cuối **cố ý không chặn theo vai trò**: người được đề cử làm root, tại
+đúng lúc ký nhận, vẫn chưa phải root trong CSDL. Rào chắn thật vẫn nguyên —
+`accept_root` chỉ thành công trên chuỗi nếu người ký đúng là địa chỉ đang được
+đề cử. `strict-mode.mjs` kiểm đúng điều này.
+
+Mô hình giữ nguyên như phần còn lại của hệ thống: **người dùng tự ký giao dịch
+từ ví, backend chỉ xác minh giao dịch có thật rồi cập nhật chỉ mục.** Backend
+không tự phong ai làm gì.
+
+Giao diện của những tuyến này **đã dựng xong** và người dùng tự ký ngay trên
+màn hình — xem mục 6.4.
+
+### 6.4 Giao diện tự ký giao dịch — XONG
+
+Người dùng chỉ ra chỗ sai: *"trong giao diện, cứ có cái gửi mã giao dịch lên là
+sao nhỉ"*. Ví đã giữ khoá riêng trong bộ nhớ tab rồi thì trình duyệt phải tự ký
+và tự gửi. Toàn bộ các ô "Mã giao dịch" **đã bị bỏ**.
+
+#### Đã dựng những gì
+
+| Tệp | Việc |
+|---|---|
+| `frontend/src/lib/chain.ts` | Tầng chuỗi không SDK: `submitEntry` · `faucet` · `ensureGas` · `getBalance` · `view` · `waitForTx` · `vcIdFromEvents`; bảng `ENTRY`/`VIEW`; dịch mã abort Move sang câu tiếng Việt nói rõ phải làm gì |
+| `frontend/src/hooks/useChain.ts` | `useChainTx` (chuẩn bị → gas → ký → chờ chuỗi → ghi chỉ mục, mỗi bước một nhãn), `useMe`, `useAuthorityRoot`, `useChainMode` |
+| `frontend/src/components/GasPanel.tsx` | **Faucet tự phục vụ**: số dư + một nút "Nhận token thử nghiệm" |
+| `frontend/src/components/DidCard.tsx` | **Đăng ký DID tự ký**: dựng DID Document → ghim IPFS → ký `register_did` → gửi backend |
+| `frontend/src/components/ChainTx.tsx` | Tiến trình giao dịch + mã giao dịch hiện ra như **kết quả**, kèm liên kết explorer |
+| `frontend/src/components/Tabs.tsx` | Thanh tab đồng bộ URL (`?tab=…`) + khung `SplitPane` cho panel phụ |
+| `frontend/src/pages/Account.tsx` | Trang "Danh tính & gas": quyền thật trên chuỗi, DID, gas, và thẻ **ký nhận quyền root** |
+| `frontend/src/pages/Root.tsx` | **Màn hình quản trị gốc**: cấp/thu hồi admin, đề cử & huỷ đề cử root |
+| `frontend/src/pages/Admin.tsx` + `pages/admin/*` | Màn hình quản trị **chia 5 tab**: Tổng quan · Đơn vị cấp bằng · Danh tính · Văn bằng · Nhật ký & truy vết |
+| `frontend/src/pages/Issuer.tsx` | Viết lại: cấp văn bằng tự ký, đọc `onChainVcId` thật, thu hồi/tạm ngưng ngay trong bảng |
+
+#### Phân quyền bám đúng hợp đồng
+
+| Nơi | Quy tắc lấy từ contract |
+|---|---|
+| Bit "Chứng chỉ uỷ quyền" (32) | ô chọn bị **khoá** nếu không phải root — `approve_issuer` chỉ cho root cấp bit này |
+| Cấp/thu hồi admin, đề cử root | chỉ hiện ở `/root`, và trang tự kiểm `callerIsRoot` |
+| Ký nhận quyền root | nằm ở trang cá nhân, **không** ở khu quản trị: lúc ký nhận người đó vẫn chưa phải root |
+| Kích hoạt lại VC | nút chỉ có bên admin — issuer tự ngưng rồi tự bật là né kiểm toán |
+| Tạm ngưng VC | nút chỉ có bên issuer — backend xác minh bằng `suspend_vc` |
+| Vai trò trong ví | **đồng bộ theo máy chủ** mỗi lần đăng nhập; ví khai "holder" mà đã được phong admin thì thấy ngay menu admin |
+
+#### Ràng buộc của người dùng — đã giữ
+
+- 🚫 **Không có chức năng chuyển token.** Không có màn hình, không có tuyến API,
+  không có giao dịch chuyển token nào kể cả để thử nghiệm. Thứ duy nhất chạm tới
+  token là faucet xin gas cho **chính mình**.
+- ✅ Faucet dùng được cho mọi vai trò. Người dùng nói holder "có vẻ chưa cần",
+  nhưng `register_did` vẫn tốn gas nên holder tự đăng ký DID thì vẫn cần — thẻ
+  gas hiện cho tất cả, kèm giải thích.
+
+#### Phần backend đi kèm (làm đều ở cả hai bản)
+
+- `GET /api/admin/credentials/{vcId}` — màn hình quản trị cần **số hiệu on-chain**
+  để ký `admin_revoke_vc`; bắt gõ tay con số đó là gõ nhầm một chữ số thì thu hồi
+  nhầm bằng người khác.
+- `GET /api/issuer/credentials/{vcId}` và `/api/holder/credentials/{vcId}` **bổ
+  sung cho bản Go** — hai tuyến này trước đây chỉ có ở bản TypeScript, đổi backend
+  ở thanh trên là 404.
+- `canDelegate` thêm vào `/api/auth/me` ở cả hai bản.
+- Bỏ `VITE_API_BASE=/api` trong `frontend/.env`: biến đó **khoá** bộ chọn backend,
+  nên suốt thời gian qua giao diện chỉ nói chuyện với bản TypeScript.
+
+#### Còn thiếu có chủ đích
+
+- ~~Uỷ quyền lại (issuer → sub-issuer)~~ — **XONG 13/11**: `/api/issuer/delegation`,
+  `/api/issuer/sub-issuers`, tab "Uỷ quyền" ở trang issuer (chỉ hiện khi `canDelegate`).
+- ~~Thao tác DID của admin~~ — **XONG 13/11**: `/api/admin/dids/{address}/status`, thẻ
+  "Kiểm duyệt DID" ở tab Danh tính. Thu hồi DID hạ vai trò về holder (M-01).
+- Còn thiếu: nút **tự khoá DID** (`suspend_own_did`) cho người nghi lộ khoá.
+
+### 6.5 Publish lại hợp đồng — XONG (11/11/2026)
+
+Đã publish tại `0x0ede7f6b…` (tài khoản `deployer`, nên `deployer` là root), hai
+`.env` backend đã bật `VERIFY_ONCHAIN=true`, `chain-probe` **15/15**. Gói cũ
+`0x4a6666…` bị bỏ lại cùng 128 DID và 22 VC.
+
+**Việc tiếp theo:** chốt các đề xuất trong `docs/CONTRACT_REVIEW.md` (mục 8 có thứ
+tự), rồi gộp các sửa đổi vào **một** đợt publish. Mục nào thêm resource thì cần
+entry khởi tạo riêng vì `init_module` không chạy lại khi nâng cấp (R-09).
+
+Lần publish sau vẫn dùng đúng quy trình dưới đây:
+
+```bash
+cd ~/KLTN/vnu-trust
+./scripts/deploy.sh --init          # lần đầu: tạo profile mới rồi publish
+# hoặc
+./scripts/deploy.sh --profile vnu-trust
+```
+
+Script làm đúng ba việc rồi dừng: publish với `root_admin=0x0` (nhờ bản sửa F-00,
+`init_module` lấy **chính người publish** làm root), ghi `CONTRACT_ADDRESS` mới
+vào `chain.env`, rồi gọi `sync-chain-env.sh`. Nó hỏi xác nhận trước khi publish
+và in rõ địa chỉ nào sẽ thành root.
+
+Sau khi deploy:
+
+1. Đặt `VERIFY_ONCHAIN=true` ở `backend/.env` và `backend-go/.env`
+2. `./scripts/dev.sh down && ./scripts/dev.sh up`
+3. `node frontend/scripts/chain-probe.mjs` → phải **15/15**
+4. Mở giao diện bằng ví của địa chỉ đã publish → vào "Quản trị gốc"
+5. `./scripts/dev.sh test`
+
+Publish ở địa chỉ mới thì dữ liệu ở địa chỉ cũ bị bỏ lại. Đó là lý do việc này
+để người dùng tự quyết và tự chạy.
+
+### 6.6 Việc nhỏ còn nợ
+
+- Chưa có `docker-compose` cho backend và frontend (mới chỉ Postgres).
+- `get_*_paginated` đã có trên chuỗi nhưng **chưa tuyến backend nào dùng**; hiện
+  danh sách issuer/admin vẫn đọc từ chỉ mục CSDL. Khi số bản ghi vượt 500 thì
+  phải chuyển sang, hoặc lập chỉ mục từ **sự kiện** như F-10 đề xuất.
+- `bin/` của Go và `.dev-logs/` đã thêm vào `.gitignore`.
+
+## 7. Cảnh báo bảo mật chưa xử lý
+
+- **Pinata JWT:** `PINATA_JWT` trong `backend/.env` và `backend-go/.env` **đã để
+  trống** (kiểm 13/11). JWT cũ **chưa từng vào git** — `git log --all -p -S PINATA_JWT`
+  chỉ thấy `.env.example` với giá trị rỗng. Còn một việc **người dùng tự làm**: huỷ
+  key cũ trên trang quản trị Pinata; nếu dùng lại IPFS thật thì tạo key mới **chỉ có
+  quyền ghim** (`pinFileToIPFS`/`pinJSONToIPFS`). Thiếu JWT thì backend chạy kho mock
+  trong CSDL (quyết định #15).
+- `~/KLTN/key.txt`: **không còn** (kiểm 13/11).
+- **Khoá deployer (M-09):** `~/.vnu-trust-deployer/.movement/config.yaml` chứa private
+  key của **hai** profile (`deployer` `0x0ede7f6b…`, `tester` `0x76514160…`). Ngày 13/11
+  đã **chuyển ra khỏi `~/KLTN`** (bản gốc ở `vnu-chain/contracts/.movement/` đã gỡ sau khi
+  đối chiếu sha256; thư mục 700, tệp 600, `deploy.sh` mặc định đọc ở đây). Khoá vẫn
+  **dạng rõ**. `deployer` đang là ROOT và giữ **quyền nâng cấp mã** (`compatible`) — chuyển
+  root đi (`propose_root` → `accept_root`, phương án a, đang làm) **không** lấy mất quyền
+  nâng cấp, nên tệp này vẫn là bí mật quan trọng nhất. Đừng xoá nó.
+
+## 8. Lỗi đã gặp và cách tránh lặp lại
+
+Những chỗ này đã tốn thời gian, đừng mắc lại:
+
+1. **Không bịa giá trị kỳ vọng trong test.** Đã hai lần test FAIL vì hằng số tôi
+   tự nghĩ ra sai, chứ mã thì đúng. Luôn lấy giá trị thật bằng cách chạy rồi đối
+   chiếu chéo từ nguồn độc lập.
+2. **Test PASS chưa chắc vì lý do đúng.** Có lần test "txHash bịa bị từ chối"
+   PASS nhưng do CID sai định dạng chặn trước, chưa chạm tới bước xác minh giao
+   dịch. Phải đọc thông điệp lỗi để xác nhận đúng nguyên nhân.
+3. **Sinh CID giả phải đúng hình dạng CIDv1** (`b` + 58 ký tự `[a-z2-7]`), nếu
+   không bị chính bộ kiểm tra của backend chặn.
+4. **`append(raw, ...)` trong Go** có thể ghi đè mảng nền của `raw` — luôn tạo lát
+   mới khi cần nối thêm.
+5. Rate limiter tuyến auth là **20 req/phút**; chạy E2E hai lần liên tiếp sẽ dính
+   429. Chờ hết cửa sổ rồi chạy tiếp (`dev.sh test` tự chờ).
+6. **Cờ nửa vời còn tệ hơn không có cờ.** `VERIFY_ONCHAIN=false` ban đầu chỉ bỏ
+   qua xác minh giao dịch mà **không** bỏ qua kiểm quyền on-chain, nên không thể
+   chạy thử hệ thống khi chưa có chuỗi. Một cờ chế độ phải áp dụng **nhất quán
+   trên toàn bộ** các đường phụ thuộc, và phải có rào chắn chặn nó ở production.
+7. **Hai backend dùng chung CSDL thì không ghi cùng một bản ghi ở cả hai rồi đòi
+   kết quả giống nhau.** Bên sau luôn đụng ràng buộc `UNIQUE`. Bộ parity từng báo
+   "LỆCH" chỉ vì lỗi này trong chính kịch bản kiểm thử — mỗi bên phải có tài
+   khoản riêng.
+8. **Thứ tự kiểm tra cũng là một phần của hợp đồng API.** TS kiểm "DID đã tồn
+   tại" trước (409), Go kiểm hash trước (400) — cùng một yêu cầu sai, hai mã lỗi
+   khác nhau. Lệch này ẩn suốt vì ở chế độ nghiêm ngặt **cả hai đều dừng sớm hơn**
+   ở bước xác minh giao dịch. Nay cả hai theo thứ tự **rẻ trước, đắt sau**:
+   hash → đã tồn tại chưa → xác minh giao dịch → đối chiếu chuỗi.
+9. **Đo hiệu năng mà không loại 429 thì chỉ đang đo tốc độ trả 429.** Luôn tách
+   mã trạng thái ra xem, đừng gộp mọi thứ ≥400 thành "lỗi".
+10. **Bảng có sẵn trong lược đồ không có nghĩa là có ai ghi vào.** `audit_log`
+   nằm im từ đầu, `GET /admin/audit` luôn trả rỗng mà chẳng bộ kiểm thử nào
+   phát hiện — vì không bộ nào kiểm nội dung của nó.
+11. **`pgrep -f` / `pkill -f` khớp cả dòng lệnh của chính shell đang gọi**, vì
+   dòng đó có chứa chuỗi mẫu. Script dọn dẹp từng tự giết shell gọi nó (thoát
+   144). Luôn loại trừ `$$` và toàn bộ tổ tiên trước khi `kill` — `dev.sh` có
+   hàm `self_and_ancestors` làm việc đó.
+12. **Dừng theo cổng chưa phải là dừng sạch.** `tsx watch` và `vite` là tiến
+   trình giám sát: giết đứa con đang giữ cổng xong, bố vẫn sống và vẫn ăn bộ
+   nhớ. Có lần còn sót 8 tiến trình `tsx watch` sau khi tưởng đã dọn xong.
+13. **`cmd | tail -3` trả về mã thoát của `tail`, LUÔN bằng 0.** `dev.sh test`
+   chạy mọi bộ kiểm thử qua đường ống như vậy, nên suốt một thời gian nó in
+   "TẤT CẢ ĐẠT" **bất kể** có bộ nào đỏ — đúng lúc bị bắt quả tang, parity báo
+   52/53 mà dòng tổng kết vẫn xanh. Nay dùng `bash -o pipefail -c`. Bài học
+   rộng hơn: **bộ điều khiển kiểm thử cũng cần được kiểm thử** — hãy cho một bộ
+   thất bại có chủ ý và xác nhận nó bị bắt.
+14. **Hàm được khai báo mà không ai gọi là một cái bẫy.** `verifyVcIntegrity`
+   nằm trong `chain/registry.ts` từ đầu, có tên nghe như đang bảo vệ tính toàn
+   vẹn, nhưng **không tuyến nào gọi tới** — và bên Go thì không có luôn. Ai đọc
+   mã cũng tưởng nội dung văn bằng đang được đối chiếu với chuỗi, trong khi
+   không. Đã nối dây thành bước xác minh thứ 7 và có `tamper-check.mjs` chứng
+   minh nó bắt được nội dung bị sửa.
+15. **Một bước kiểm tra luôn xanh còn tệ hơn không có bước đó**, vì nó tạo cảm
+   giác an toàn giả. Mỗi khi thêm một bước kiểm tra, phải viết kèm một bài test
+   làm nó **đỏ** — nếu không thì chưa biết nó có hoạt động hay không.
+16. **zod bỏ qua trường lạ, `encoding/json` của Go từ chối.** Cùng một yêu cầu:
+   TS trả 201, Go trả 400. Lệch này ẩn rất lâu vì không ai gửi trường lạ trong
+   luồng bình thường — nó chỉ lộ ra khi một kịch bản kiểm thử vô tình gửi thừa
+   một trường. Nay cả hai đều nghiêm ngặt.
+17. **Trạng thái trong bộ nhớ tiến trình sẽ phản bội bạn ở lần khởi động lại.**
+   Kho IPFS chế độ mock nằm trong một `Map`, nên sau mỗi lần restart toàn bộ nội
+   dung đã ghim biến mất và mọi DID cũ báo "không kiểm được toàn vẹn" — đúng thứ
+   hệ thống sinh ra để bảo đảm. Tệ hơn: hai backend dùng chung CSDL nhưng **không**
+   chung kho mock, nên chúng không thực sự thay thế được cho nhau. Bất cứ thứ gì
+   hai backend cùng phải thấy thì phải nằm trong CSDL dùng chung.
+18. **Sửa hiệu năng, hãy đo trước khi đoán.** `/did/resolve` chậm nhất bảng, và
+   phán đoán đầu tiên là "băm SHA3 tốn kém, thêm đệm là xong". Đo ra mới thấy
+   nguyên nhân thật là ném-và-bắt ngoại lệ cho **từng yêu cầu** do thiếu nội
+   dung trong kho mock. Sửa đúng gốc được 3,6×/4,2× mà không cần đệm nào, lại
+   còn sửa luôn một lỗi chức năng.
+19. **Sửa contract làm đổi ABI thì phải có bộ bắt lệch tên hàm.** Bỏ
+   `transfer_root` và thêm `expires_at` vào `issue_vc` là đủ để hai backend gọi
+   sang những hàm không còn tồn tại — đúng loại lỗi `issuer_vc`/`issue_vc` ngày
+   trước. `scripts/abi-check.mjs` đọc thẳng mã Move, rút tập hàm `entry`/`view`
+   rồi đối chiếu với tên mà từng backend đang dùng.
+20. **Ví giữ được khoá riêng thì đừng bắt người dùng dán mã giao dịch.** Giao
+   diện ban đầu có ô "Mã giao dịch" ở mọi biểu mẫu: người dùng phải tự mở ví
+   ngoài, gọi hàm, chép hash, dán lại. Đó là đẩy phần khó nhất sang cho người
+   dùng trong khi trình duyệt đã có sẵn khoá để tự ký. Hệ quả kéo theo: không tự
+   gửi giao dịch thì cũng **không đọc được phản hồi**, nên `onChainVcId` bị ghi
+   cứng bằng 0 — một trường bịa nằm im trong CSDL. Thấy ô "dán hash" trong giao
+   diện có ví phi lưu ký thì đó là thiết kế sai, không phải yêu cầu.
+21. **Kiểm thử hỏng vì hạn mức không chứng minh được gì.** Bộ kiểm thử chạy
+   nhiều kịch bản đăng nhập liên tiếp nên dính 429 ngẫu nhiên. Không bộ nào
+   khẳng định hành vi 429, nên `dev.sh test` nay nâng hạn mức cho cả lượt chạy
+   rồi trả lại — thay vì rải `sleep 62` và cầu may.
+
+22. **Bộ đối chiếu chỉ kiểm được thứ nó biết.** `GET /issuer/credentials/{vcId}`
+   và `/holder/credentials/{vcId}` **chỉ có ở bản TypeScript** — bản Go không
+   đăng ký route nào cho chúng. 59 phép đối chiếu vẫn xanh suốt vì không phép
+   nào chạm tới hai tuyến đó. Chỗ lệch chỉ lộ ra khi màn hình quản trị cần đọc
+   số hiệu on-chain của một văn bằng. Thêm tuyến mới thì phải thêm phép đối
+   chiếu cùng lúc, chứ không phải khi nào nhớ ra.
+23. **Thêm một nơi gọi tên hàm hợp đồng thì phải mở rộng bộ bắt lệch ngay.**
+   Giao diện tự gửi giao dịch nghĩa là `chain.ts` thành nơi thứ ba gọi tên hàm,
+   sau hai backend. Vừa nối nó vào `abi-check.mjs` là bắt được ngay một lỗi
+   thật: `chain.ts` khai `admin_suspend_vc` trong khi backend xác minh giao dịch
+   tạm ngưng bằng tên `suspend_vc` — giao dịch sẽ lên chuỗi thành công rồi bị
+   backend từ chối ghi chỉ mục, kiểu hỏng nửa chừng khó chẩn đoán nhất.
+24. **Một biến môi trường đặt sẵn có thể vô hiệu hoá cả một tính năng trong im
+   lặng.** `frontend/.env` có `VITE_API_BASE=/api`, mà `getBackend()` coi biến
+   này là "ghim cứng backend" và **khoá** bộ chọn ở thanh trên. Tức là suốt thời
+   gian qua giao diện chỉ nói chuyện với bản TypeScript, còn bản Go — thứ tốn
+   công giữ tương đương từng dòng — không bao giờ được dùng tới từ trình duyệt.
+   Chú thích ngay trên dòng đó còn ghi "Bỏ trống để dùng proxy", và nó không
+   được bỏ trống.
+25. **Fullnode TỪ CHỐI mô phỏng giao dịch có chữ ký hợp lệ** — *"Simulated
+   transactions must not have a valid signature"*. Muốn mô phỏng thì gửi chữ ký
+   toàn số 0 kèm **khoá công khai thật** của người gửi. Và `authentication_key`
+   trong `/accounts/{addr}` **không phải** khoá công khai (nó là băm của khoá
+   công khai) — nhét nhầm vào là `INVALID_AUTH_KEY`.
+26. **Mô phỏng là cách kiểm chứng đường ghi lên chuỗi mà không ghi gì cả.**
+   `/transactions/simulate` chạy đủ: giải mã tham số, tìm hàm, vào thân hàm,
+   tính gas. Nhờ vậy chứng minh được cách mã hoá `vector<u8>` và thứ tự tham số
+   của giao diện là đúng, mà không tạo ra hiện vật công khai nào trên chuỗi —
+   thứ vốn phải hỏi người dùng trước khi làm.
+27. **Bảng dịch lỗi bắt theo TÊN thì chưa bao giờ chạy.** Hằng số lỗi nằm ở
+   `vnu::errors` nhưng abort chạy ở `authority`/`did_registry`/`vc_registry`, nên
+   `vm_status` thật chỉ có `…::authority: 0x3f6` — không có tên. Bảng cũ trong
+   `chain.ts` bắt theo tên, lại ghi nhầm mã root là `0x1f4` (= 500, thay vì
+   `0x3e9` = 1001): người dùng chỉ thấy chuỗi lỗi thô. Nay bắt theo mã, và
+   `chain-probe.mjs` kiểm bằng một `vm_status` thật lấy từ mô phỏng. Đừng viết
+   bộ phân tích cho một định dạng mình chưa từng thấy tận mắt.
+28. **`aptos move test` xanh chưa chắc `movement move test` xanh.** Movement CLI
+   (lõi aptos 3.5) từ chối mọi ký tự ngoài ASCII, **kể cả trong chú thích**;
+   aptos 7.x thì không. Một dòng chú thích có dấu ("Rà soát…") đủ làm hỏng cả
+   gói ở `movement`. Chú thích trong mã Move phải **không dấu**; kiểm bằng
+   `grep -rnP '[^\x00-\x7F]' contracts/sources contracts/tests`.
+
+29. **Một test PASS ngay lần đầu chưa chứng minh gì — hãy đo độ phủ.** Độ phủ chỉ
+   ra test `did:x:<addr>` PASS vì bị chặn ở phép kiểm **độ dài**, chưa bao giờ chạm
+   phép so **tiền tố**. Sau đó cài lại từng lỗi cũ (kiểm thử đột biến) để chắc
+   mỗi rào chắn có test chuyển đỏ.
+30. **`--included-artifacts none` không giấu được logic.** Nó chỉ bỏ mã nguồn khỏi
+   metadata; bytecode vẫn công khai, và mã nguồn các bản publish cũ vẫn nằm trong
+   lịch sử giao dịch. Muốn kiểm nâng cấp mà không ghi gì: `build-publish-payload`
+   rồi `/transactions/simulate` (chữ ký toàn 0 + khoá công khai).
+31. **Một test có thể đang khẳng định chính lỗ hổng.** `strict-mode.mjs` từng dựng
+   "admin chỉ có trong CSDL" rồi kỳ vọng `/admin/audit` trả 200 làm **tiền đề** —
+   tức là khẳng định admin bị thu hồi ngoài ứng dụng vẫn đọc được nhật ký (V1).
+   Khi sửa test cho bản vá, đọc kỹ tiền đề chứ không chỉ phép kiểm cuối.
+32. **Fullnode giả phải có trạng thái.** Khi backend bắt đầu hỏi lại chuỗi sau khi
+   xác minh giao dịch, fullnode giả trả hằng số (`get_vc_status` luôn 1, không có
+   `get_info`) làm hỏng chính các ca hợp lệ. Giao dịch giả phải áp hệ quả của nó
+   vào trạng thái của fullnode giả.
+33. **Siết chế độ offline cho "đúng hợp đồng" có thể phá cả bộ test.** Đòi DID ACTIVE
+   cho vai trò ở offline làm đỏ bốn bộ vì dữ liệu kiểm thử dựng actor không DID.
+   Yêu cầu đó không phải logic mới nên đã hoàn tác; cân nhắc phạm vi trước khi siết.
+34. **Máy chỉ có 3 GB RAM / 4 lõi — KHÔNG chạy song song nhiều `aptos move test`.**
+   Mỗi tiến trình biên dịch lại cả framework (~1 GB). Ngày 13/11, chạy 3–5 bản đột
+   biến song song làm cạn bộ nhớ, WSL bị dựng lại và **phiên Claude chết hai lần**
+   (mất cả scratchpad). Chạy tuần tự: `python3 contracts/scripts/mutation.py`.
+   Công cụ chạy lâu thì để trong repo, đừng để trong scratchpad.
+

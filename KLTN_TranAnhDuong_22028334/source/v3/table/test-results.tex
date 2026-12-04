@@ -1,22 +1,34 @@
+% Số liệu: review/trang-thai-ma-0412.md mục 3 (test.sh trên CSDL và cổng cách ly); số ca Move đếm trong contracts-v2/tests;
+% hệ thống thật từ tools/plot_live.py (vnu-trust/eval-live, đợt đo trên gói đang triển khai).
 \begin{table}[!htbp]
 \centering
-\caption{Kết quả kiểm thử chức năng ở lần chạy gần nhất (môi trường cách ly, 26--28/11/2026)}
+\caption{Kết quả kiểm thử chức năng}
 \label{tab:v3-tests}
-\renewcommand{\arraystretch}{1.15}
+\renewcommand{\arraystretch}{1.0}\setstretch{1.0}
 \small
-\begin{tabular}{|p{4.4cm}|p{2.6cm}|p{6.3cm}|}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{4.4cm}|>{\raggedright\arraybackslash}p{2.6cm}|>{\raggedright\arraybackslash}p{6.6cm}|}
 \hline
 \rowcolor{dauBang}\textbf{Bộ kiểm} & \textbf{Kết quả} & \textbf{Nội dung chính} \\ \hline
-Hợp đồng Move & \textbf{303/303} & 197 phép dựng hành vi vi phạm; đạt với cả trình biên dịch Aptos và Movement \\ \hline
-Đột biến hợp đồng & \textbf{\MUTMOVE} bị bắt & Gỡ một rào chắn của neo lô, dải bit, thẩm quyền thì có phép chuyển sang thất bại \\ \hline
-Luồng nghiệp vụ; đầu cuối & \textbf{44/44}; \textbf{19/19} & Cấp, nhận, chia sẻ, xác minh, thu hồi, cấp lại và các nhánh lỗi \\ \hline
-Hộp thư mù; chia sẻ có hạn & \textbf{41/41}; \textbf{31/31} & Dịch vụ không biết người nhận; hết hạn thì bản mã bị xoá khỏi CSDL \\ \hline
-Phát hiện sửa nội dung; bảo mật & \textbf{17/17}; \textbf{30/30} & Sửa rồi tự ký lại; phong bì sai cấu trúc, trường lạ, vai trò tự khai \\ \hline
-Đối chiếu giao dịch (nút đầy đủ giả) & \textbf{\GOTXB} & Đúng hàm, người gửi, tham số; hỏi lại trạng thái; chịu lỗi 429 \\ \hline
-Chế độ nghiêm ngặt (nút đầy đủ thật) & \textbf{9/9} & Chặn mã giao dịch bịa, chặn bên tự khai là đơn vị cấp; chạy trên gói hợp đồng trước, hai rào chắn này không phụ thuộc phiên bản gói \\ \hline
-Đột biến dịch vụ Go & \textbf{\MUTGO} bị bắt & Đối chiếu giao dịch, phong bì, hộp thư, xoá bản chia sẻ, thử lại \\ \hline
-Ví, két, bộ xác minh (mã giao diện) & \textbf{55/55}; \textbf{38/38} & Két sai khoá không mở được; chuỗi không trả lời thì không tính là đạt \\ \hline
-Ví trong trình duyệt; máy khác & \textbf{\GOWALLET}; \textbf{\GOCROSS} & Không gói tin nào chứa khoá riêng; có địa chỉ mà không có khoá thì bị từ chối \\ \hline
-Trên chuỗi thật (mô phỏng, đọc) & \textbf{\GOPROBE} & Các hàm ghi của gói, các hàm \texttt{view}, dịch mã lỗi thật \\ \hline
+\multicolumn{3}{|l|}{\textit{Hợp đồng}} \\ \hline
+Kiểm thử Move (gói đang triển khai) & \textbf{\MOVEN/\MOVEN} & \MOVEVIOL{} phép dựng hành vi vi phạm và khẳng định mã lỗi; đạt với cả trình biên dịch Aptos và Movement \\ \hline
+Đột biến hợp đồng & \textbf{\MUTMOVE} bị bắt & Gỡ một rào chắn thì có phép chuyển sang thất bại; mẫu còn lại là đột biến tương đương \\ \hline
+Đối chiếu tên hàm & \textbf{\ABICHECK} & Hàm và tham số của hợp đồng khớp với lời gọi ở dịch vụ và giao diện \\ \hline
+\multicolumn{3}{|l|}{\textit{Dịch vụ Go (CSDL cách ly)}} \\ \hline
+Luồng nghiệp vụ; đầu cuối; sửa nội dung & \textbf{44/44}; \textbf{19/19}; \textbf{17/17} & Cấp, nhận, chia sẻ, xác minh, thu hồi, cấp lại và các nhánh lỗi; sửa rồi tự ký lại \\ \hline
+Hộp thư mù; chia sẻ có hạn & \textbf{96/96}; \textbf{48/48} & Mở theo lô phải kèm bí mật nhận; dịch vụ không biết người nhận; hết hạn thì bản mã bị xoá \\ \hline
+Phân trang; kiểm toán; bảo mật & \textbf{87/87}; \textbf{31/31}; \textbf{42/42} & Trần 100 mục, khoá truy vấn lạ bị từ chối; chuỗi băm nhật ký; phong bì sai cấu trúc, trường lạ, vai trò tự khai \\ \hline
+Đối chiếu giao dịch (nút đầy đủ giả có trạng thái) & \textbf{\GOTXB} & Đúng hàm, người gửi, tham số; hỏi lại trạng thái hiện tại; chịu lỗi 429 \\ \hline
+Đột biến tầng dịch vụ & \textbf{\MUTGO} bị bắt & Đối chiếu giao dịch, phong bì, hộp thư, xoá bản chia sẻ, thử lại; rào cấu hình và tầng trung gian \\ \hline
+\multicolumn{3}{|l|}{\textit{Giao diện}} \\ \hline
+Két; bộ xác minh; Merkle & \textbf{55/55}; \textbf{57/57}; \textbf{62/62} & Két sai khoá không mở được; chuỗi không trả lời thì không tính là đạt; Merkle giao diện khớp dịch vụ \\ \hline
+Dải bit; chỉ số thuộc lô; chuỗi bị chặn & \textbf{61/61}; \textbf{22/22}; \textbf{17/17} & Không có lời gọi đọc từng chỉ số; chỉ số lạ lô thì không đạt; nút không trả lời thì kết luận ``chưa xác minh được'' \\ \hline
+Hộp thư; QR chia sẻ; mã lỗi hợp đồng & \textbf{60/60}; \textbf{46/46}; \textbf{118/118} & Mở và xác nhận theo lô; tạo, quét mã QR; dịch mã abort sang thông điệp \\ \hline
+Giới hạn thời gian nút đầy đủ & \textbf{19/19} & Thử lại có giới hạn, cầu dao trong một lần xác minh; nút treo thì báo lỗi thay vì chờ mãi \\ \hline
+Đầu cuối trong trình duyệt & \textbf{104/104} ca, 4 pha & Chromium thật với nút đầy đủ giả có trạng thái: ví, định danh, thẩm quyền; cấp lô, hộp thư, két, chia sẻ, xác minh \\ \hline
+Đột biến giao diện & \textbf{\MUTUI} bị bắt & Mẫu sống sót là đột biến tương đương \\ \hline
+\multicolumn{3}{|l|}{\textit{Hệ thống thật (Movement testnet, dịch vụ Go trên máy chủ đám mây)}} \\ \hline
+Luồng nghiệp vụ trên chuỗi & \textbf{\LvFlowBiz/\LvFlowBiz} ca; \textbf{\LvFlowHarness/\LvFlowHarness} phép kiểm khung & Mỗi vai trò, mỗi nhánh từ chối của hợp đồng và dịch vụ, bằng giao dịch thật; thêm \LvFlowObs{} hành vi chỉ ghi nhận (Mục \ref{sec:dg-luong-that}) \\ \hline
+Chức năng quản trị theo lô & \textbf{\LvNewPass/\LvNewN} ca & Gia hạn đơn vị cấp; chỉ gốc thu hồi lô và DID; quản trị viên tạm ngưng cả lô; danh sách chỉ số của gốc khớp lô đã neo \\ \hline
+Giao diện công khai & \textbf{\LvUiN/\LvUiRuns} lượt & Mở liên kết chia sẻ, xác minh, văn bằng đã thu hồi, chặn nút đầy đủ; không gửi giao dịch \\ \hline
 \end{tabular}
 \end{table}

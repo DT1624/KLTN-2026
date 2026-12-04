@@ -27,6 +27,17 @@ if [ ! -x "$TECTONIC" ]; then
   exit 1
 fi
 
+# Xoá tệp trung gian (giữ PDF): ./build_v3.sh tidy
+if [ "${1:-}" = "tidy" ]; then
+  find "$OUT" out build_docx -type f \( -name '*.aux' -o -name '*.log' -o -name '*.toc' -o -name '*.lof' \
+    -o -name '*.lot' -o -name '*.out' -o -name '*.bbl' -o -name '*.blg' -o -name '*.fls' -o -name '*.fdb_latexmk' \
+    -o -name '*.synctex.gz' -o -name '*.xdv' \) -delete 2>/dev/null || true
+  find "$OUT" out -mindepth 1 -type d -empty -delete 2>/dev/null || true
+  rm -rf build_docx
+  echo "Đã xoá tệp trung gian trong $OUT/, out/, build_docx/"
+  exit 0
+fi
+
 if [ "${1:-}" = "clean" ]; then
   rm -rf "$OUT"
   echo "Đã xoá $OUT/"
@@ -59,6 +70,8 @@ t1=$(date +%s)
 pages=$(grep -oE '\([0-9]+ pages' "$OUT/main_v3.log" | tail -1 | tr -dc '0-9')
 echo
 echo "Xong sau $((t1 - t0))s -> $OUT/main_v3.pdf (${pages:-?} trang)"
+mkdir -p out && cp "$OUT/main_v3.pdf" out/KLTN_TranAnhDuong_22028334.pdf
+echo "   bản nộp: out/KLTN_TranAnhDuong_22028334.pdf"
 
 # Những cảnh báo đáng xem lại; không làm hỏng bản dựng nhưng nên biết.
 bad=$(grep -c 'Overfull \\hbox' "$OUT/main_v3.log" || true)

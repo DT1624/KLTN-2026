@@ -12,8 +12,8 @@
 3 & Cấp lô văn bằng & Đơn vị cấp & \texttt{anchor\_batch}; thẩm quyền còn hiệu lực, loại là một bit trong mặt nạ, chỉ số chưa dùng & Gốc trên chuỗi; phong bì vào hộp thư \\ \hline
 4 & Nhận văn bằng & Người học (bí mật nhận) & Quét hộp thư, khớp thẻ, giải mã, tự kiểm Merkle và gốc & Văn bằng trong két; phong bì có hạn xoá \\ \hline
 5 & Chia sẻ và xác minh & Người học ký VP & Ba nhóm phép kiểm ở Bảng \ref{tab:v3-checks} & Hợp lệ, báo cáo theo từng phép \\ \hline
-6 & Thu hồi, tạm ngưng, kích hoạt lại & Đơn vị cấp; quản trị viên & \texttt{status\_list::revoke}, \texttt{suspend}, \texttt{reinstate} theo lô chỉ số & Văn bằng trượt nhóm hiệu lực; đơn vị không tự kích hoạt lại được \\ \hline
-7 & Lộ khoá, mất khoá & Quản trị viên; đơn vị cấp & \texttt{admin\_revoke\_root}; \texttt{reissue} nguyên tử & Cả lô bị từ chối; văn bằng cũ ``replaced'', văn bằng mới hợp lệ \\ \hline
+6 & Thu hồi, tạm ngưng, kích hoạt lại & Đơn vị cấp; quản trị viên & \texttt{status\_list::revoke}, \texttt{suspend}, \texttt{reinstate} theo lô chỉ số & Văn bằng không đạt nhóm hiệu lực; đơn vị không tự kích hoạt lại được \\ \hline
+7 & Lộ khoá, mất khoá & Gốc; đơn vị cấp & \texttt{admin\_revoke\_root}; \texttt{reissue} nguyên tử & Cả lô bị từ chối; văn bằng cũ mang lý do \texttt{replaced}, văn bằng mới hợp lệ \\ \hline
 8 & Xác minh thất bại & --- & Sửa nội dung, đổi người trình bày, mạo danh đơn vị & Báo đúng nhóm và đúng phép hỏng \\ \hline
 \end{tabular}
 \end{table}

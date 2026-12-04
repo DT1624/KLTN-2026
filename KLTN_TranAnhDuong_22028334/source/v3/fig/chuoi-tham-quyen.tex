@@ -6,10 +6,10 @@
     muc/.style={ben, text width=3.1cm},
     vd/.style={khoi=white, text width=3.3cm, font=\footnotesize},
     rb/.style={font=\footnotesize, align=left, anchor=west, text width=5.4cm}]
-  \node[muc] (r) at (0,0)    {Quản trị viên gốc};
+  \node[muc] (r) at (0,0)    {Thực thể gốc};
   \node[muc] (a) at (0,-1.9) {Quản trị viên};
-  \node[muc] (i) at (0,-3.8) {Bên phát hành};
-  \node[muc] (s) at (0,-5.7) {Bên phát hành cấp dưới};
+  \node[muc] (i) at (0,-3.8) {Đơn vị cấp};
+  \node[muc] (s) at (0,-5.7) {Đơn vị cấp dưới};
 
   \draw[goi] (r) -- node[nhan, left] {\texttt{grant\_admin}} (a);
   \draw[goi] (a) -- node[nhan, left] {\texttt{approve\_issuer}} (i);

@@ -1,0 +1,23 @@
+% SINH TỰ ĐỘNG bởi tools/plot_live.py — đừng sửa tay.
+% Nguồn: fee-breakdown-all.json (49 giao dịch) + extra/anchor-small.json (21 giao dịch); mô hình gas ~ 1 + k + c + f
+\begin{table}[!htbp]
+\centering
+\caption[Gas của giao dịch neo lô: số đo so với mô hình]{Gas của giao dịch neo lô theo nhóm $(k, c, f)$: số đo so với mô hình $\text{gas} \approx 399 + 21{,}3\,k + 370\,c + 2.772\,f$ (70 giao dịch). Nguồn ``vòng đời'': 11 lượt thuộc hai nhóm lượt, mỗi lượt một đơn vị mới; ``bù'': 21 giao dịch nối tiếp trên một đơn vị mới. Cột mô hình và phần dư là trung vị theo từng giao dịch trong nhóm; số đo gồm cả các giao dịch có phí lưu trữ tăng đột biến. Khoảng tin cậy 95\,\% của các hệ số (66 bậc tự do): hệ số chặn 279--520, $k$ 19{,}9--22{,}6, $c$ 361--379, $f$ 2.547--2.997}
+\label{tab:live-anchor-fit}
+\renewcommand{\arraystretch}{1.12}
+\small
+\begin{tabular}{|c|c|c|l|c|r|r|r|r|}
+\hline
+\rowcolor{dauBang}\textbf{$k$} & \textbf{$c$} & \textbf{$f$} & \textbf{Nguồn} & \textbf{$n$} & \textbf{Đo (trung vị)} & \textbf{Min--max} & \textbf{Mô hình} & \textbf{Phần dư} \\ \hline
+1 & 0 & 0 & bù, 1 lượt & 10 & 518 & 460--1.264 & 421 & $+$97 \\ \hline
+2 & 0 & 0 & bù, 1 lượt & 3 & 531 & 530--532 & 442 & $+$89 \\ \hline
+4 & 0 & 0 & bù, 1 lượt & 3 & 563 & 543--1.133 & 484 & $+$79 \\ \hline
+8 & 0 & 0 & bù, 1 lượt & 2 & 622 & 620--624 & 569 & $+$53 \\ \hline
+1 & 1 & 0 & bù, 1 lượt & 2 & 936 & 623--1.249 & 791 & $+$145 \\ \hline
+1 & 1 & 1 & cả hai & 12 & 3.344 & 3.302--4.012 & 3.563 & $-$219 \\ \hline
+4 & 3--4 & 0 & vòng đời & 11 & 1.608 & 1.032--1.667 & 1.966 & $-$358 \\ \hline
+16 & 12--15 & 0 & vòng đời & 11 & 5.585 & 4.908--6.317 & 5.553 & $-$69 \\ \hline
+64 & 23--34 & 0 & vòng đời & 11 & 12.557 & 10.734--14.697 & 12.869 & $+$132 \\ \hline
+256 & 12--18 & 0 & vòng đời & 5 & 11.629 & 9.826--12.166 & 11.395 & $-$8 \\ \hline
+\end{tabular}
+\end{table}

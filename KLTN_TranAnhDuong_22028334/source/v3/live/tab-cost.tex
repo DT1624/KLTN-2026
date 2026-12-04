@@ -1,0 +1,22 @@
+% SINH TỰ ĐỘNG bởi tools/plot_live.py — đừng sửa tay.
+% Nguồn: fee-breakdown.json + extra/anchor-small.json; ước lượng từ mô hình gas ~ 1 + k + c + f
+\begin{table}[!htbp]
+\centering
+\caption[Chi phí neo trên chuỗi cho mỗi văn bằng theo cách neo]{Chi phí neo trên chuỗi cho mỗi văn bằng theo cách neo. Dòng ``ước lượng'' tính từ mô hình ở Mục \ref{sec:tn-chain}, không phải số đo; không gồm phí khởi tạo dải trạng thái một lần của mỗi đơn vị cấp (khoảng 2.863 gas theo mô hình), trừ dòng đo đầu tiên. Bảng chỉ so phí chuỗi; chi phí vận hành máy chủ, cơ sở dữ liệu và nút không được tính ở dòng nào}
+\label{tab:live-cost}
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabular}{|>{\raggedright\arraybackslash}p{3.5cm}|>{\raggedright\arraybackslash}p{2.0cm}|>{\raggedleft\arraybackslash}p{1.6cm}|>{\raggedleft\arraybackslash}p{2.9cm}|>{\raggedright\arraybackslash}p{3.5cm}|}
+\hline
+\rowcolor{dauBang}\textbf{Cách neo} & \textbf{Nguồn số} & \textbf{Phí chuỗi/ văn bằng (gas)} & \textbf{MOVE/ văn bằng} & \textbf{Ghi chú} \\ \hline
+Neo từng văn bằng ($k=1$), lô đầu tiên của đơn vị & đo (trung vị, 10 lượt) & 3.618 & 0{,}003618 & Gồm phí khởi tạo dải trạng thái; lộ giá trị băm của văn bằng \\ \hline
+Neo từng văn bằng ($k=1$), đơn vị đã có dải bit & đo (trung vị 10 giao dịch, 1 lượt) & 485 & 0{,}000485 & Chỉ số rơi vào khối đã có; mỗi văn bằng một giao dịch; lộ giá trị băm \\ \hline
+Neo lô, $k=16$ & đo (trung vị) & 341 & 0{,}000341 & Dải bit đã có một phần khối \\ \hline
+Neo lô, $k=16$ & ước lượng & 56--363 & 0{,}000056--0{,}000363 & Từ mọi khối đã có tới dải còn trống \\ \hline
+Neo lô, $k=64$ & đo (trung vị) & 190 & 0{,}000190 & Dải bit đã có một phần khối \\ \hline
+Neo lô, $k=64$ & ước lượng & 29--248 & 0{,}000029--0{,}000248 & Từ mọi khối đã có tới dải còn trống \\ \hline
+Neo lô, $k=256$ & đo (trung vị) & 42 & 0{,}000042 & Dải bit đã có một phần khối \\ \hline
+Neo lô, $k=256$ & ước lượng & 22--107 & 0{,}000022--0{,}000107 & Từ mọi khối đã có tới dải còn trống \\ \hline
+Cơ sở dữ liệu tập trung & -- & 0 & 0 & Không phí chuỗi nhưng có chi phí vận hành; bên xác minh phụ thuộc sự sẵn sàng và tính trung thực của nơi trả lời \\ \hline
+\end{tabular}
+\end{table}

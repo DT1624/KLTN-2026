@@ -1,0 +1,26 @@
+% SINH TỰ ĐỘNG bởi tools/plot_live.py — đừng sửa tay.
+% Nguồn: fee-breakdown.json
+\begin{table}[!htbp]
+\centering
+\caption[Gas của các giao dịch quản trị và trạng thái trên chuỗi thật]{Gas của các giao dịch quản trị và trạng thái, đo trên chuỗi thật (10 lượt vòng đời; ba dòng cuối từ hai lần chạy lặp riêng, mỗi lần 12 giao dịch mỗi loại, không có bảng kê phí lưu trữ). Phí quy ra MOVE theo giá gas 100 octa}
+\label{tab:live-tx-gas}
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabular}{|p{4.3cm}|c|r|c|r|r|}
+\hline
+\rowcolor{dauBang}\textbf{Giao dịch} & \textbf{$n$} & \textbf{Gas (trung vị)} & \textbf{Min--max} & \textbf{Lưu trữ} & \textbf{MOVE} \\ \hline
+Đăng ký định danh & 40 & 463 & 314--1.840 & 39\,\% & 0{,}000463 \\ \hline
+Phê duyệt đơn vị cấp & 10 & 468 & 434--496 & 15\,\% & 0{,}000467 \\ \hline
+Thu hồi đơn vị cấp & 10 & 300 & 280--304 & 3\,\% & 0{,}000300 \\ \hline
+Tạm ngưng một văn bằng & 10 & 514 & 502--522 & 21\,\% & 0{,}000514 \\ \hline
+Kích hoạt lại một văn bằng & 10 & 368 & 366--369 & 0\,\% & 0{,}000367 \\ \hline
+Thu hồi một văn bằng & 10 & 517 & 506--525 & 21\,\% & 0{,}000517 \\ \hline
+Thu hồi lô 16 chỉ số & 10 & 5.182 & 5.009--5.792 & 70\,\% & 0{,}005182 \\ \hline
+Thu hồi lô 64 chỉ số & 10 & 13.689 & 13.153--15.675 & 71\,\% & 0{,}013689 \\ \hline
+Thu hồi lô 256 chỉ số & 10 & 14.322 & 12.690--15.435 & 37\,\% & 0{,}014322 \\ \hline
+Thu hồi cả gốc lô 4 văn bằng (gốc ký) & 10 & 510 & 467--543 & 2\,\% & 0{,}000509 \\ \hline
+Gia hạn đơn vị cấp & 24 & 356 & 348--364 & -- & 0{,}000356 \\ \hline
+Cấp lại một văn bằng & 24 & 594 & 529--2.226 & -- & 0{,}000594 \\ \hline
+Tạm ngưng lô 64 chỉ số & 24 & 2.166 & 1.928--2.169 & -- & 0{,}002166 \\ \hline
+\end{tabular}
+\end{table}

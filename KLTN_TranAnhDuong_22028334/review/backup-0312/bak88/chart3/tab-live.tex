@@ -1,0 +1,24 @@
+% SINH TỰ ĐỘNG bởi tools/plot_v3.py — đừng sửa tay.
+% Nguồn: live-v2.json (giao dịch thật, làn Go, 6 lượt chạy 25/11/2026)
+\begin{table}[!htbp]
+\centering
+\caption[Gas và thời gian xác nhận của giao dịch thật trên Movement testnet]{Gas và thời gian của toàn bộ đường ghi phía ví (lấy số thứ tự, nhờ nút đầy đủ tuần tự hoá, ký, gửi, thăm dò mỗi 600\,ms tới khi được xác nhận) cho các giao dịch thật trên gói thử, qua 6 lượt chạy trọn vòng đời; cột ``mMOVE'' là phí ở giá gas 100 octa (1 MOVE $= 10^8$ octa)}
+\label{tab:v3-live}
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabular}{|p{5.2cm}|c|r|r|r|c|}
+\hline
+\rowcolor{dauBang}\textbf{Giao dịch} & \textbf{$n$} & \textbf{Gas} & \textbf{mMOVE} & \textbf{p50 (s)} & \textbf{min--max (s)} \\ \hline
+Đăng ký định danh \texttt{register\_did} & 28 & 626 & 0{,}625 & 0{,}99 & 0{,}94--4{,}34 \\ \hline
+Cấp quyền quản trị viên & 5 & 350 & 0{,}350 & 1{,}00 & 0{,}96--1{,}04 \\ \hline
+Phê duyệt đơn vị cấp & 5 & 490 & 0{,}490 & 0{,}99 & 0{,}91--1{,}55 \\ \hline
+Neo lô 2 văn bằng & 5 & 1.341 & 1{,}341 & 1{,}02 & 0{,}93--3{,}70 \\ \hline
+Neo lô 3 văn bằng & 5 & 3.685 & 3{,}685 & 0{,}93 & 0{,}91--3{,}33 \\ \hline
+Tạm ngưng 1 văn bằng & 5 & 539 & 0{,}539 & 2{,}48 & 1{,}82--3{,}37 \\ \hline
+Kích hoạt lại 1 văn bằng & 5 & 390 & 0{,}390 & 0{,}95 & 0{,}91--4{,}00 \\ \hline
+Thu hồi 1 văn bằng & 5 & 517 & 0{,}517 & 3{,}26 & 1{,}68--8{,}28 \\ \hline
+Quản trị viên thu hồi 2 văn bằng & 5 & 721 & 0{,}721 & 1{,}91 & 1{,}67--4{,}54 \\ \hline
+Cấp lại nguyên tử & 5 & 934 & 0{,}934 & 1{,}18 & 0{,}93--4{,}48 \\ \hline
+Thu hồi cả lô & 5 & 313 & 0{,}313 & 1{,}73 & 1{,}60--3{,}88 \\ \hline
+\end{tabular}
+\end{table}

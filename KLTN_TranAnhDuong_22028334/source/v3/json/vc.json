@@ -10,8 +10,8 @@
   "credentialSubject": {
     "id": "did:vnu:holder:0x8f3a...4b5c",
     "vnu:fullName": "Nguyen Van A",
-    "vnu:dateOfBirth": "2004-05-17",
-    "vnu:studentId": "22028334",
+    "vnu:dateOfBirth": "2004-01-01",
+    "vnu:studentId": "21020001",
     "vnu:major": "Cong nghe thong tin",
     "vnu:faculty": "Truong Dai hoc Cong nghe",
     "vnu:graduationYear": "2026",

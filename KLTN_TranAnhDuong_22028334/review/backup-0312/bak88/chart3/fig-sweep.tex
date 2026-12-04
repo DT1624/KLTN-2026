@@ -1,0 +1,31 @@
+% SINH TỰ ĐỘNG bởi tools/plot_v3.py — đừng sửa tay.
+% Nguồn: sweep-go.json (10 lượt × 1000 yêu cầu mỗi điểm, 490.000 yêu cầu)
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.5cm}, width=0.5\textwidth, height=6.4cm, xmode=log, log basis x=2,
+    xtick={1,2,4,8,16,32,64}, xticklabels={1,2,4,8,16,32,64}, xlabel={Số yêu cầu đồng thời}, grid=both, grid style={gray!18}, label style={font=\small}, tick label style={font=\footnotesize}, legend style={font=\scriptsize, fill=white, fill opacity=0.9, text opacity=1, draw=gray!40}, legend cell align=left]
+\nextgroupplot[title={(a) Phân vị 95 của thời gian phục vụ}, title style={font=\small}, ymode=log, ymin=0.3, ymax=1000, ylabel={p95 (ms)},
+    legend to name=sweepleg, legend columns=4]
+    \addplot[color=black!60, mark=o, mark size=1.5pt, thick, error bars/.cd, y dir=both, y explicit] coordinates {(1,0.74) -= (0,0.44) += (0,0.23) (2,0.33) -= (0,0.04) += (0,0.06) (4,0.52) -= (0,0.06) += (0,0.79) (8,1.03) -= (0,0.21) += (0,0.06) (16,2.03) -= (0,0.46) += (0,2.94) (32,6.34) -= (0,3.10) += (0,10.45) (64,20.71) -= (0,14.35) += (0,14.80)}; \addlegendentry{kiểm tra sống}
+    \addplot[color=orange!85!black, mark=square*, mark size=1.5pt, thick, error bars/.cd, y dir=both, y explicit] coordinates {(1,0.31) -= (0,0.01) += (0,0.03) (2,0.35) -= (0,0.06) += (0,0.09) (4,0.54) -= (0,0.07) += (0,0.09) (8,1.02) -= (0,0.15) += (0,0.28) (16,2.16) -= (0,0.54) += (0,0.73) (32,6.02) -= (0,2.55) += (0,10.40) (64,23.57) -= (0,15.86) += (0,14.94)}; \addlegendentry{danh sách bit trạng thái}
+    \addplot[color=blue!70!black, mark=*, mark size=1.5pt, thick, error bars/.cd, y dir=both, y explicit] coordinates {(1,1.64) -= (0,0.71) += (0,1.59) (2,0.85) -= (0,0.07) += (0,0.08) (4,1.44) -= (0,0.39) += (0,1.77) (8,3.90) -= (0,2.04) += (0,6.65) (16,6.38) -= (0,3.43) += (0,6.54) (32,8.57) -= (0,3.45) += (0,3.32) (64,27.36) -= (0,10.29) += (0,28.31)}; \addlegendentry{phân giải DID}
+    \addplot[color=violet!80!black, mark=diamond*, mark size=1.5pt, thick, error bars/.cd, y dir=both, y explicit] coordinates {(1,1.44) -= (0,0.30) += (0,1.71) (2,1.45) -= (0,0.08) += (0,0.41) (4,2.55) -= (0,0.40) += (0,2.97) (8,4.48) -= (0,0.56) += (0,1.57) (16,8.16) -= (0,1.13) += (0,3.56) (32,16.47) -= (0,3.62) += (0,13.28) (64,34.85) -= (0,10.79) += (0,5.60)}; \addlegendentry{hồ sơ đăng nhập}
+    \addplot[color=cyan!60!black, mark=triangle, mark size=1.5pt, thick, error bars/.cd, y dir=both, y explicit] coordinates {(1,0.69) -= (0,0.04) += (0,0.17) (2,0.73) -= (0,0.04) += (0,0.51) (4,0.99) -= (0,0.03) += (0,0.17) (8,2.04) -= (0,0.44) += (0,0.49) (16,4.17) -= (0,1.10) += (0,1.23) (32,6.55) -= (0,1.12) += (0,9.85) (64,24.67) -= (0,13.89) += (0,14.16)}; \addlegendentry{quét hộp thư}
+    \addplot[color=red!70!black, mark=triangle*, mark size=1.5pt, thick, error bars/.cd, y dir=both, y explicit] coordinates {(1,4.53) -= (0,0.43) += (0,0.35) (2,4.77) -= (0,0.64) += (0,10.91) (4,7.18) -= (0,2.02) += (0,4.14) (8,10.84) -= (0,0.90) += (0,1.37) (16,20.95) -= (0,2.16) += (0,8.98) (32,38.39) -= (0,5.09) += (0,21.47) (64,76.09) -= (0,6.91) += (0,22.59)}; \addlegendentry{xác minh $k{=}1$}
+    \addplot[color=green!50!black, mark=pentagon*, mark size=1.5pt, thick, error bars/.cd, y dir=both, y explicit] coordinates {(1,5.50) -= (0,0.31) += (0,1.24) (2,6.95) -= (0,1.05) += (0,2.14) (4,10.31) -= (0,0.92) += (0,0.59) (8,18.06) -= (0,1.37) += (0,2.25) (16,34.37) -= (0,3.98) += (0,10.38) (32,66.48) -= (0,5.31) += (0,6.17) (64,123.12) -= (0,7.51) += (0,14.31)}; \addlegendentry{xác minh $k{=}8$}
+    \addplot[red!60, densely dashed, thick, domain=1:64, samples=2, forget plot] {500};
+\nextgroupplot[title={(b) Thông lượng}, title style={font=\small}, ymode=log, ymin=50, ymax=30000, ylabel={Yêu cầu/giây}]
+    \addplot[color=black!60, mark=o, mark size=1.5pt, thick] coordinates {(1,3788) (2,8120) (4,8845) (8,9714) (16,9488) (32,7383) (64,9334)};
+    \addplot[color=orange!85!black, mark=square*, mark size=1.5pt, thick] coordinates {(1,4237) (2,8354) (4,8795) (8,9415) (16,9348) (32,8591) (64,8050)};
+    \addplot[color=blue!70!black, mark=*, mark size=1.5pt, thick] coordinates {(1,1193) (2,3033) (4,4822) (8,4473) (16,5831) (32,7710) (64,7619)};
+    \addplot[color=violet!80!black, mark=diamond*, mark size=1.5pt, thick] coordinates {(1,973) (2,1874) (4,2538) (8,2989) (16,2973) (32,3011) (64,2952)};
+    \addplot[color=cyan!60!black, mark=triangle, mark size=1.5pt, thick] coordinates {(1,1787) (2,3451) (4,5798) (8,6891) (16,7455) (32,8011) (64,8234)};
+    \addplot[color=red!70!black, mark=triangle*, mark size=1.5pt, thick] coordinates {(1,288) (2,566) (4,885) (8,1138) (16,1118) (32,1105) (64,1061)};
+    \addplot[color=green!50!black, mark=pentagon*, mark size=1.5pt, thick] coordinates {(1,227) (2,397) (4,545) (8,602) (16,613) (32,603) (64,624)};
+\end{groupplot}
+\end{tikzpicture}
+\pgfplotslegendfromname{sweepleg}
+\caption{Thời gian phục vụ và thông lượng của dịch vụ Go theo số yêu cầu đồng thời; điểm là trung vị, thanh là min--max của 10 lượt, mỗi lượt 1.000 yêu cầu; đường đứt là ngưỡng 500\,ms của N8}
+\label{fig:v3-sweep}
+\end{figure}

@@ -1,0 +1,17 @@
+% SINH TỰ ĐỘNG bởi tools/plot_v3.py — đừng sửa tay.
+% Nguồn: client-r*.json (20 lượt, trung vị)
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.8\textwidth, height=5.8cm, xmode=log, ymode=log, xtick={0.1,1,5,10}, xticklabels={0{,}1,1,5,10}, xlabel={Tỉ lệ văn bằng bị thu hồi (\%)},
+    ylabel={Dải bit sau nén gzip (byte)}, ymin=40, ymax=40000, grid=both, grid style={gray!18}, label style={font=\small}, tick label style={font=\footnotesize}, legend style={font=\scriptsize, fill=white, fill opacity=0.9, text opacity=1, draw=gray!40}, legend cell align=left, legend style={at={(0.5,-0.24)}, anchor=north, legend columns=2, /tikz/every even column/.append style={column sep=8pt}}]
+    \addplot[color=blue!70!black, mark=*, thick] coordinates {(0.1,90.0) (1,281.0) (5,871.5) (10,1464.5)}; \addlegendentry{10.000 văn bằng, chỉ số ngẫu nhiên}
+    \addplot[color=blue!70!black, mark=o, densely dashed] coordinates {(0.1,87.5) (1,230.0) (5,572.5) (10,784.5)}; \addlegendentry{10.000 văn bằng, chỉ số liền nhau}
+    \addplot[color=red!70!black, mark=square*, thick] coordinates {(0.1,184.0) (1,888.0) (5,3017.5) (10,4850.5)}; \addlegendentry{50.000 văn bằng, chỉ số ngẫu nhiên}
+    \addplot[color=red!70!black, mark=square, densely dashed] coordinates {(0.1,179.0) (1,799.0) (5,2382.5) (10,3475.5)}; \addlegendentry{50.000 văn bằng, chỉ số liền nhau}
+    \addplot[black!50, densely dotted, thick, domain=0.08:12, samples=2] {16384}; \addlegendentry{chưa nén: 16.384 byte}
+\end{axis}
+\end{tikzpicture}
+\caption{Kích thước dải bit thu hồi 131.072 vị trí sau khi nén gzip, theo tỉ lệ thu hồi và cách chọn chỉ số; mỗi điểm là trung vị của 20 lượt với vị trí bit ngẫu nhiên khác nhau}
+\label{fig:v3-statuslist}
+\end{figure}

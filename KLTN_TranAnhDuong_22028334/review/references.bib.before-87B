@@ -1,0 +1,778 @@
+%% ============================================================
+%% VNU-Trust — Tài liệu tham khảo
+%%
+%% Tổ chức theo nhóm: (A) đặc tả và tiêu chuẩn kỹ thuật,
+%% (B) tiêu chuẩn mật mã và hướng dẫn an toàn, (C) công trình
+%% học thuật, (D) hệ thống và hạ tầng triển khai, (E) văn bản
+%% pháp quy và báo cáo ngành của Việt Nam.
+%% ============================================================
+
+
+% Cho phép ngắt URL dài trong danh mục tài liệu (không phải sửa main_v3.tex).
+@preamble{ "\makeatletter\g@addto@macro{\UrlBreaks}{\do\-\do\_\do\=\do\&\do\?\do\a\do\b\do\c\do\d\do\e\do\f\do\g\do\h\do\i\do\j\do\k\do\l\do\m\do\n\do\o\do\p\do\q\do\r\do\s\do\t\do\u\do\v\do\w\do\x\do\y\do\z\do\A\do\B\do\C\do\D\do\E\do\F\do\G\do\H\do\I\do\J\do\K\do\L\do\M\do\N\do\O\do\P\do\Q\do\R\do\S\do\T\do\U\do\V\do\W\do\X\do\Y\do\Z\do\0\do\1\do\2\do\3\do\4\do\5\do\6\do\7\do\8\do\9}\makeatother" }
+
+%% ------------------------------------------------------------
+%% (A) Đặc tả và tiêu chuẩn kỹ thuật
+%% ------------------------------------------------------------
+
+@misc{W3C_DIDCore2022,
+  author       = {Sporny, Manu and Longley, Dave and Sabadello, Markus and
+                  Reed, Drummond and Steele, Orie and Allen, Christopher},
+  title        = {{Decentralized Identifiers (DIDs) v1.0: Core architecture, data model, and representations}},
+  howpublished = {W3C Recommendation},
+  month        = jul,
+  year         = {2022},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.w3.org/TR/did-core/},
+  urldate      = {2026-12-01}
+}
+
+@misc{W3C_DIDResolution,
+  author       = {Sabadello, Markus and Jordan, Dmitri and Longley, Dave and Sporny, Manu},
+  title        = {{Decentralized Identifier Resolution (DID Resolution) v1.0}},
+  howpublished = {W3C Candidate Recommendation Draft, 30/11/2026},
+  year         = {2026},
+  url          = {https://www.w3.org/TR/did-resolution-1.0/},
+  note         = {Truy cập ngày 02/12/2026}
+}
+
+@misc{W3C_VCDM2025,
+  author       = {Sporny, Manu and Thibodeau Jr., Ted and Herman, Ivan and
+                  Cohen, Gabe and Jones, Michael B.},
+  title        = {{Verifiable Credentials Data Model v2.0}},
+  howpublished = {W3C Recommendation},
+  month        = may,
+  year         = {2025},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.w3.org/TR/vc-data-model-2.0/},
+  urldate      = {2026-12-01}
+}
+
+@misc{W3C_BitstringStatusList2025,
+  author       = {Longley, Dave and Sporny, Manu and Steele, Orie},
+  title        = {{Bitstring Status List v1.0: Privacy-preserving status information for verifiable credentials}},
+  howpublished = {W3C Recommendation},
+  month        = may,
+  year         = {2025},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.w3.org/TR/vc-bitstring-status-list/},
+  urldate      = {2026-12-01}
+}
+
+@misc{DIDWeb2023,
+  author       = {Sporny, Manu and Longley, Dave and Sabadello, Markus and
+                  Steele, Orie},
+  title        = {{{did:web} Method Specification}},
+  howpublished = {W3C Credentials Community Group Report},
+  year         = {2023},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://w3c-ccg.github.io/did-method-web/},
+  urldate      = {2026-12-01}
+}
+
+@misc{DIDKey2022,
+  author       = {Longley, Dave and Sporny, Manu and Steele, Orie},
+  title        = {{The {did:key} Method v0.9}},
+  howpublished = {W3C Credentials Community Group Report},
+  year         = {2025},
+  url          = {https://w3c-ccg.github.io/did-key-spec/},
+  note         = {Truy cập ngày 02/12/2026}
+}
+
+@misc{DIDEthr2023,
+  author       = {Nistor, Mircea},
+  title        = {{ETHR DID Method Specification}},
+  howpublished = {Decentralized Identity Foundation, kho mã ethr-did-resolver},
+  year         = {2026},
+  url          = {https://github.com/decentralized-identity/ethr-did-resolver/blob/master/doc/did-method-spec.md},
+  note         = {Truy cập ngày 02/12/2026}
+}
+
+@misc{DIDION2021,
+  author       = {{Decentralized Identity Foundation}},
+  title        = {{Sidetree Protocol Specification and the {ION} Network}},
+  howpublished = {DIF Ratified Specification},
+  year         = {2021},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://identity.foundation/sidetree/spec/},
+  urldate      = {2026-12-01}
+}
+
+@misc{RFC9901,
+  author       = {Fett, Daniel and Yasuda, Kristina and Campbell, Brian},
+  title        = {{{RFC 9901}: Selective Disclosure for JSON Web Tokens (SD-JWT)}},
+  howpublished = {IETF Proposed Standard},
+  month        = nov,
+  year         = {2025},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.rfc-editor.org/rfc/rfc9901},
+  urldate      = {2026-12-01}
+}
+
+@misc{OpenID4VP2025,
+  author       = {Terbu, Oliver and Lodderstedt, Torsten and Yasuda, Kristina and
+                  Looker, Tobias},
+  title        = {{OpenID for Verifiable Presentations}},
+  howpublished = {OpenID Foundation Specification},
+  year         = {2025},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://openid.net/specs/openid-4-verifiable-presentations-1_0.html},
+  urldate      = {2026-12-01}
+}
+
+@misc{OpenBadges2024,
+  author       = {{1EdTech Consortium}},
+  title        = {{Open Badges Specification v3.0}},
+  howpublished = {1EdTech Final Release},
+  month        = may,
+  year         = {2024},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.imsglobal.org/spec/ob/v3p0/},
+  urldate      = {2026-12-01}
+}
+
+@misc{ToIP_Stack2022,
+  author       = {Davie, Matthew and Gisolfi, Dan and Hardman, Daniel and
+                  Jordan, John and O'Donnell, Darrell and Reed, Drummond},
+  title        = {{Evolution of the {ToIP} Stack}},
+  howpublished = {Trust over IP Foundation, Technical Architecture
+                  Task Force, v1.0},
+  month        = nov,
+  year         = {2022},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://trustoverip.org/permalink/Evolution-of-the-ToIP-Stack-V1.0-2022-11-14.pdf},
+  urldate      = {2026-12-01}
+}
+
+@misc{ToIP_TRQP2026,
+  author       = {O'Donnell, Darrell and Kesselman, Andor and Reed, Drummond},
+  title        = {{Trust Registry Query Protocol (TRQP) Specification v2.0}},
+  howpublished = {Trust over IP Foundation, Approved Deliverable},
+  year         = {2026},
+  doi          = {10.5281/zenodo.18789010},
+  url          = {https://trustoverip.github.io/tswg-trust-registry-protocol/approved/},
+  urldate      = {2026-12-01},
+  note         = {Bản lưu trên Zenodo đề ngày 15/04/2026. Truy cập ngày 01/12/2026}
+}
+
+@misc{EBSI_TrustModel,
+  author       = {{European Commission}},
+  title        = {{EBSI Developer Hub: Trust Chains and Trusted Issuers}},
+  howpublished = {European Blockchain Services Infrastructure, tài liệu kỹ thuật (trước đây: Issuer Trust Model v4)},
+  year         = {2026},
+  url          = {https://hub.ebsi.eu/docs/services/trust-chains-and-trusted-issuers/trust-chains},
+  note         = {Truy cập ngày 02/12/2026}
+}
+
+@misc{EDC_ELM,
+  author       = {{European Commission, Directorate-General for Employment,
+                  Social Affairs and Inclusion}},
+  title        = {{European Digital Credentials for Learning and the European Learning Model}},
+  howpublished = {Europass Technical Documentation},
+  year         = {2023},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://europass.europa.eu/en/european-digital-credentials-learning},
+  urldate      = {2026-12-01}
+}
+%% ------------------------------------------------------------
+%% (B) Tiêu chuẩn mật mã và hướng dẫn an toàn
+%% ------------------------------------------------------------
+
+@misc{RFC8032,
+  author       = {Josefsson, Simon and Liusvaara, Ilari},
+  title        = {{{RFC 8032}: Edwards-Curve Digital Signature Algorithm (EdDSA)}},
+  howpublished = {IETF Informational},
+  month        = jan,
+  year         = {2017},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.rfc-editor.org/rfc/rfc8032},
+  urldate      = {2026-12-01}
+}
+
+@misc{RFC8785,
+  author       = {Rundgren, Anders and Jordan, Bret and Erdtman, Samuel},
+  title        = {{{RFC 8785}: JSON Canonicalization Scheme (JCS)}},
+  howpublished = {IETF Informational},
+  month        = jun,
+  year         = {2020},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.rfc-editor.org/rfc/rfc8785},
+  urldate      = {2026-12-01}
+}
+
+@techreport{NIST_FIPS202,
+  author       = {{National Institute of Standards and Technology}},
+  title        = {{{FIPS PUB 202}: SHA-3 Standard --- Permutation-Based Hash and Extendable-Output Functions}},
+  institution  = {U.S. Department of Commerce},
+  month        = aug,
+  year         = {2015},
+  doi          = {10.6028/NIST.FIPS.202}
+}
+
+@techreport{NIST_SP800_38D,
+  author       = {Dworkin, Morris J.},
+  title        = {{{NIST SP 800-38D}: Recommendation for Block Cipher Modes of Operation --- Galois/Counter Mode (GCM) and GMAC}},
+  institution  = {National Institute of Standards and Technology},
+  month        = nov,
+  year         = {2007},
+  doi          = {10.6028/NIST.SP.800-38D}
+}
+
+@techreport{NIST_SP800_132,
+  author       = {Turan, Meltem S{\"o}nmez and Barker, Elaine and Burr, William
+                  and Chen, Lily},
+  title        = {{{NIST SP 800-132}: Recommendation for Password-Based Key Derivation --- Part 1: Storage Applications}},
+  institution  = {National Institute of Standards and Technology},
+  month        = dec,
+  year         = {2010},
+  doi          = {10.6028/NIST.SP.800-132}
+}
+
+@misc{OWASP_PasswordStorage,
+  author       = {{OWASP Foundation}},
+  title        = {{Password Storage Cheat Sheet}},
+  howpublished = {OWASP Cheat Sheet Series},
+  year         = {2024},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html},
+  urldate      = {2026-12-01}
+}
+
+@misc{BIP39,
+  author       = {Palatinus, Marek and Rusnak, Pavol and Voisine, Aaron and
+                  Bowe, Sean},
+  title        = {{{BIP-39}: Mnemonic Code for Generating Deterministic Keys}},
+  howpublished = {Bitcoin Improvement Proposal},
+  year         = {2013},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki},
+  urldate      = {2026-12-01}
+}
+
+@misc{SLIP0010,
+  author       = {Rusnak, Pavol},
+  title        = {{{SLIP-0010}: Universal Private Key Derivation from Master Private Key}},
+  howpublished = {SatoshiLabs Improvement Proposal},
+  year         = {2016},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://github.com/satoshilabs/slips/blob/master/slip-0010.md},
+  urldate      = {2026-12-01}
+}
+
+@misc{Looker_BBS2025,
+  author       = {Looker, Tobias and Kalos, Vasilis and Whitehead, Andrew and
+                  Lodder, Mike},
+  title        = {{The BBS Signature Scheme}},
+  howpublished = {IETF CFRG Internet-Draft},
+  year         = {2025},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://datatracker.ietf.org/doc/draft-irtf-cfrg-bbs-signatures/},
+  urldate      = {2026-12-01}
+}
+%% ------------------------------------------------------------
+%% (C) Công trình học thuật
+%% ------------------------------------------------------------
+
+@article{Hevner2004,
+  author  = {Hevner, Alan R. and March, Salvatore T. and Park, Jinsoo and
+             Ram, Sudha},
+  title        = {{Design Science in Information Systems Research}},
+  journal = {MIS Quarterly},
+  volume  = {28},
+  number  = {1},
+  pages   = {75--105},
+  year    = {2004},
+  doi     = {10.2307/25148625}
+}
+
+@article{Peffers2007,
+  author  = {Peffers, Ken and Tuunanen, Tuure and Rothenberger, Marcus A. and
+             Chatterjee, Samir},
+  title        = {{A Design Science Research Methodology for Information Systems Research}},
+  journal = {Journal of Management Information Systems},
+  volume  = {24},
+  number  = {3},
+  pages   = {45--77},
+  year    = {2007},
+  doi     = {10.2753/MIS0742-1222240302}
+}
+
+@article{Muhle2018,
+  author  = {M{\"u}hle, Alexander and Gr{\"u}ner, Andreas and
+             Gayvoronskaya, Tatiana and Meinel, Christoph},
+  title        = {{A survey on essential components of a self-sovereign identity}},
+  journal = {Computer Science Review},
+  volume  = {30},
+  pages   = {80--86},
+  year    = {2018},
+  doi     = {10.1016/j.cosrev.2018.10.002}
+}
+
+@article{Schardong2022,
+  author  = {Schardong, Frederico and Cust{\'o}dio, Ricardo},
+  title        = {{Self-Sovereign Identity: A Systematic Review, Mapping and Taxonomy}},
+  journal = {Sensors},
+  volume  = {22},
+  number  = {15},
+  pages   = {5641},
+  year    = {2022},
+  doi     = {10.3390/s22155641}
+}
+
+@article{Sedlmeir2021,
+  author  = {Sedlmeir, Johannes and Smethurst, Reilly and Rieger, Alexander and
+             Fridgen, Gilbert},
+  title        = {{Digital Identities and Verifiable Credentials}},
+  journal = {Business \& Information Systems Engineering},
+  volume  = {63},
+  number  = {5},
+  pages   = {603--613},
+  year    = {2021},
+  doi     = {10.1007/s12599-021-00722-y}
+}
+
+@article{Turkanovic2018,
+  author  = {Turkanovi{\'c}, Muhamed and H{\"o}lbl, Marko and
+             Ko{\v{s}}i{\v{c}}, Kristjan and Heri{\v{c}}ko, Marjan and
+             Kami{\v{s}}ali{\'c}, Aida},
+  title        = {{{EduCTX}: A Blockchain-Based Higher Education Credit Platform}},
+  journal = {IEEE Access},
+  volume  = {6},
+  pages   = {5112--5127},
+  year    = {2018},
+  doi     = {10.1109/ACCESS.2018.2789929}
+}
+
+@article{DeAlwis2025,
+  author  = {de Alwis, Anju and Shrestha, Anup and Sarker, Tapan},
+  title        = {{Exploring governance for accreditation in the education sector using blockchain technology: a systematic literature review}},
+  journal = {Discover Education},
+  volume  = {4},
+  year    = {2025},
+  note    = {Bài số 57},
+  doi     = {10.1007/s44217-025-00449-y}
+}
+
+@misc{Blackshear2019Move,
+  author       = {Blackshear, Sam and Cheng, Evan and Dill, David L. and Gao, Victor and Maurer, Ben and Nowacki, Todd and Pott, Kevin and Qadeer, Shaz and Russi, Dario and Sezer, Stephane and Zakian, Tim and Zhou, Runtian},
+  title        = {{Move: A Language With Programmable Resources}},
+  howpublished = {Diem Association Technical Report},
+  year         = {2019},
+  url          = {https://diem-developers-components.netlify.app/papers/diem-move-a-language-with-programmable-resources/2019-06-18.pdf},
+  urldate      = {2026-12-01},
+  note         = {Truy cập ngày 01/12/2026}
+}
+
+@misc{Benet2014,
+  author       = {Benet, Juan},
+  title        = {{{IPFS} --- Content Addressed, Versioned, P2P File System}},
+  howpublished = {arXiv preprint arXiv:1407.3561},
+  year         = {2014},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://arxiv.org/abs/1407.3561},
+  urldate      = {2026-12-01}
+}
+
+@book{Preukschat2021,
+  author    = {Preukschat, Alex and Reed, Drummond},
+  title        = {{Self-Sovereign Identity: Decentralized Digital Identity and Verifiable Credentials}},
+  publisher = {Manning Publications},
+  address   = {Shelter Island, NY},
+  year      = {2021}
+}
+
+@misc{Allen2016,
+  author       = {Allen, Christopher},
+  title        = {{The Path to Self-Sovereign Identity}},
+  howpublished = {Life with Alacrity (blog)},
+  month        = apr,
+  year         = {2016},
+  url          = {https://www.lifewithalacrity.com/article/the-path-to-self-soverereign-identity/},
+  urldate      = {2026-12-01},
+  note         = {Truy cập ngày 01/12/2026}
+}
+
+%% ------------------------------------------------------------
+%% (D) Hệ thống và hạ tầng triển khai
+%% ------------------------------------------------------------
+
+@misc{Blockcerts2016,
+  author       = {{MIT Media Lab và Learning Machine}},
+  title        = {{Blockcerts Guide: Frequently Asked Questions}},
+  howpublished = {Tài liệu dự án mã nguồn mở Blockcerts (khởi xướng năm 2016)},
+  year         = {2016},
+  url          = {https://www.blockcerts.org/guide/faq.html},
+  urldate      = {2026-12-01},
+  note         = {Truy cập ngày 01/12/2026}
+}
+
+@misc{Movement2024,
+  author       = {{Movement Labs}},
+  title        = {{Movement Docs: Network Endpoints}},
+  howpublished = {Tài liệu kỹ thuật Movement Network},
+  year         = {2024},
+  url          = {https://docs.movementnetwork.xyz/devs/networkEndpoints},
+  urldate      = {2026-12-01},
+  note         = {Truy cập ngày 01/12/2026}
+}
+
+@misc{eIDAS2_2024,
+  author       = {{European Parliament and Council of the European Union}},
+  title        = {{Regulation (EU) 2024/1183 amending Regulation (EU) No 910/2014 as regards establishing the European Digital Identity Framework}},
+  howpublished = {Official Journal of the European Union, L series},
+  month        = apr,
+  year         = {2024},
+  url          = {https://eur-lex.europa.eu/eli/reg/2024/1183/oj},
+  urldate      = {2026-12-01},
+  note         = {Truy cập ngày 01/12/2026}
+}
+
+@misc{NDAChain2025,
+  author       = {{Khương Nha}},
+  title        = {{{NDAChain}, blockchain quốc gia của Việt Nam có gì đặc biệt?}},
+  howpublished = {Báo Thanh Niên},
+  year         = {2025},
+  url          = {https://thanhnien.vn/ndachain-blockchain-quoc-gia-cua-viet-nam-co-gi-dac-biet-185250627220039159.htm},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 29/06/2025. Truy cập ngày 01/12/2026}
+}
+
+%% ------------------------------------------------------------
+%% (E) Văn bản pháp quy và báo cáo ngành của Việt Nam
+%% ------------------------------------------------------------
+
+@misc{TT10_2026,
+  author       = {{Cục Quản lý chất lượng, Bộ Giáo dục và Đào tạo}},
+  title        = {{Một số điểm mới của Thông tư số 10/2026/TT-BGDĐT ngày 26/2/2026 ban hành Quy chế văn bằng, chứng chỉ của hệ thống giáo dục quốc dân}},
+  howpublished = {Cổng thông tin Cục Quản lý chất lượng},
+  year         = {2026},
+  url          = {https://vqa.moet.gov.vn/vi/news/tin-tuc-su-kien/mot-so-diem-moi-cua-thong-tu-so-10-2026-tt-bgddt-ngay-26-2-2026-ban-hanh-quy-che-van-bang-chung-chi-cua-he-thong-giao-duc-quoc-dan-246.html},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 04/03/2026. Truy cập ngày 01/12/2026}
+}
+
+@misc{TT164_2016,
+  author       = {{Bộ Tài chính}},
+  title        = {{Thông tư số 164/2016/TT-BTC quy định mức thu, chế độ thu, nộp, quản lý và sử dụng phí xác minh giấy tờ, tài liệu để công nhận văn bằng do cơ sở giáo dục nước ngoài cấp}},
+  howpublished = {Văn bản quy phạm pháp luật, ban hành 25/10/2016, hiệu lực 01/01/2017},
+  year         = {2016},
+  url          = {https://english.luatvietnam.vn/circular-no-164-2016-tt-btc-dated-october-25-2016-of-the-ministry-of-finance-specifying-fees-for-verifying-papers-and-documents-serving-recognition-110135-doc1.html},
+  urldate      = {2026-12-01},
+  note         = {Truy cập ngày 01/12/2026}
+}
+
+@misc{LuatGDDT2023,
+  author       = {{Quốc hội nước Cộng hòa xã hội chủ nghĩa Việt Nam}},
+  title        = {{Luật Giao dịch điện tử số 20/2023/QH15 (văn bản hợp nhất số 36/VBHN-VPQH)}},
+  howpublished = {Văn bản quy phạm pháp luật, thông qua 22/06/2023, hiệu lực 01/07/2024},
+  year         = {2023},
+  url          = {https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/3/36-vbhn-vpqh.pdf},
+  urldate      = {2026-12-01},
+  note         = {Truy cập ngày 01/12/2026}
+}
+
+@misc{LuatBVDLCN2025,
+  author       = {{Quốc hội nước Cộng hòa xã hội chủ nghĩa Việt Nam}},
+  title        = {{Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15}},
+  howpublished = {Văn bản quy phạm pháp luật, thông qua 26/06/2025, hiệu lực 01/01/2026},
+  year         = {2025},
+  url          = {https://thuvienphapluat.vn/van-ban/Bo-may-hanh-chinh/Luat-Bao-ve-du-lieu-ca-nhan-2025-so-91-2025-QH15-625628.aspx},
+  urldate      = {2026-12-01},
+  note         = {Truy cập ngày 01/12/2026}
+}
+
+%% ------------------------------------------------------------
+%% (F) Bổ sung — lượt rà soát 1: khảo sát hệ thống về niềm tin
+%%     trong định danh tự chủ và các công trình gần nhất
+%% ------------------------------------------------------------
+
+@article{Krul2024,
+  author  = {Krul, Evan and Paik, Hye-young and Ruj, Sushmita and
+             Kanhere, Salil S.},
+  title        = {{{SoK}: Trusting Self-Sovereign Identity}},
+  journal = {Proceedings on Privacy Enhancing Technologies},
+  volume  = {2024},
+  number  = {3},
+  pages   = {297--313},
+  year    = {2024},
+  doi     = {10.56553/popets-2024-0079}
+}
+
+@misc{Ambati2026,
+  author       = {Ambati, Sushanth and Adeel, Kainat and Myers, Jack and
+                  Ivanov, Nikolay},
+  title        = {{{SoK}: Self-Sovereign Digital Identities}},
+  howpublished = {arXiv preprint arXiv:2603.06896},
+  year         = {2026},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://arxiv.org/abs/2603.06896},
+  urldate      = {2026-12-01}
+}
+
+@article{DeSalve2023,
+  author  = {De Salve, Andrea and Di Francesco Maesa, Damiano and Mori, Paolo
+             and Ricci, Laura and Puccia, Alessandro},
+  title        = {{A multi-layer trust framework for Self Sovereign Identity on blockchain}},
+  journal = {Online Social Networks and Media},
+  volume  = {37--38},
+  pages   = {100265},
+  year    = {2023},
+  doi     = {10.1016/j.osnem.2023.100265}
+}
+
+@misc{Eer2022,
+  author       = {Eer, Kai Jun and Diaz, Jesus and Kohlweiss, Markulf},
+  title        = {{Bottom-up Trust Registry in Self Sovereign Identity}},
+  howpublished = {arXiv preprint arXiv:2208.04624},
+  year         = {2022},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://arxiv.org/abs/2208.04624},
+  urldate      = {2026-12-01}
+}
+
+@inproceedings{Zaeem2021,
+  author    = {Nokhbeh Zaeem, Razieh and Chang, Kai Chih and Huang, Teng-Chieh and Liau, David and Song, Wenting and Tyagi, Aditya and Khalil, Manah and Lamison, Michael and Pandey, Siddharth and Barber, K. Suzanne},
+  title     = {{Blockchain-Based Self-Sovereign Identity: Survey, Requirements, Use-Cases, and Comparative Study}},
+  booktitle = {Proceedings of the IEEE/WIC/ACM International Conference on Web Intelligence and Intelligent Agent Technology (WI-IAT '21)},
+  pages     = {128--135},
+  publisher = {ACM},
+  year      = {2021},
+  doi       = {10.1145/3486622.3493917}
+}
+
+
+%% ------------------------------------------------------------
+%% (G) Bổ sung — lượt rà soát 2: phân tích an toàn các hệ thống
+%%     đã triển khai, thiết kế thay thế, và quy định về dữ liệu
+%% ------------------------------------------------------------
+
+@misc{Baldi2019,
+  author       = {Baldi, Marco and Chiaraluce, Franco and Kodra, Migelan and
+                  Spalazzi, Luca},
+  title        = {{Security analysis of a blockchain-based protocol for the certification of academic credentials}},
+  howpublished = {arXiv preprint arXiv:1910.04622},
+  year         = {2019},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://arxiv.org/abs/1910.04622},
+  urldate      = {2026-12-01}
+}
+
+@misc{Zonneveld2026,
+  author       = {Zonneveld, Giacomo and Rafaiani, Giulia and Baldi, Marco},
+  title        = {{A forgery attack on the {Block.co} blockchain-based digital credential certification system}},
+  howpublished = {arXiv preprint arXiv:2606.31462},
+  year         = {2026},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://arxiv.org/abs/2606.31462},
+  urldate      = {2026-12-01}
+}
+
+@misc{Saramago2021,
+  author       = {Saramago, Rodrigo Q. and Jehl, Leander and Meling, Hein and
+                  Estrada-Gali{\~n}anes, Vero},
+  title        = {{A Tree-based Construction for Verifiable Diplomas with Issuer Transparency}},
+  howpublished = {arXiv preprint arXiv:2109.11590},
+  year         = {2021},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://arxiv.org/abs/2109.11590},
+  urldate      = {2026-12-01}
+}
+
+@misc{EDPB2025,
+  author       = {{European Data Protection Board}},
+  title        = {{Guidelines 02/2025 on processing of personal data through blockchain technologies, Version 2.0}},
+  howpublished = {EDPB Guidelines, bản 2.0 thông qua ngày 07/07/2026},
+  year         = {2026},
+  url          = {https://www.edpb.europa.eu/system/files/2026-07/edpb_guidelines_202502_blockchain_v2_en.pdf},
+  urldate      = {2026-12-01},
+  note         = {Truy cập ngày 01/12/2026}
+}
+
+% ---- Bổ sung cho bản v3 (27/11/2026): cây Merkle, mã hoá lai ----
+@inproceedings{Merkle1987,
+  author    = {Merkle, Ralph C.},
+  title     = {{A Digital Signature Based on a Conventional Encryption Function}},
+  booktitle = {Advances in Cryptology -- CRYPTO '87},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {293},
+  pages     = {369--378},
+  publisher = {Springer},
+  year      = {1988},
+  doi       = {10.1007/3-540-48184-2_32}
+}
+
+@misc{RFC9162,
+  author       = {Laurie, Ben and Messeri, Eran and Stradling, Rob},
+  title        = {{{RFC 9162}: Certificate Transparency Version 2.0}},
+  howpublished = {IETF Experimental},
+  month        = dec,
+  year         = {2021},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.rfc-editor.org/rfc/rfc9162},
+  urldate      = {2026-12-01}
+}
+
+@misc{RFC5869,
+  author       = {Krawczyk, Hugo and Eronen, Pasi},
+  title        = {{{RFC 5869}: HMAC-based Extract-and-Expand Key Derivation Function (HKDF)}},
+  howpublished = {IETF Informational},
+  month        = may,
+  year         = {2010},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.rfc-editor.org/rfc/rfc5869},
+  urldate      = {2026-12-01}
+}
+
+@misc{RFC7748,
+  author       = {Langley, Adam and Hamburg, Mike and Turner, Sean},
+  title        = {{{RFC 7748}: Elliptic Curves for Security}},
+  howpublished = {IETF Informational},
+  month        = jan,
+  year         = {2016},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.rfc-editor.org/rfc/rfc7748},
+  urldate      = {2026-12-01}
+}
+
+@misc{RFC9180,
+  author       = {Barnes, Richard and Bhargavan, Karthikeyan and Lipp, Benjamin and Wood, Christopher A.},
+  title        = {{{RFC 9180}: Hybrid Public Key Encryption}},
+  howpublished = {IETF Informational},
+  month        = feb,
+  year         = {2022},
+  note         = {Truy cập ngày 01/12/2026},
+  url          = {https://www.rfc-editor.org/rfc/rfc9180},
+  urldate      = {2026-12-01}
+}
+%% ------------------------------------------------------------
+%% (H) Bối cảnh Việt Nam 2025--2026 và nguồn web bổ sung
+%%     (đã mở trang, đối chiếu nội dung ngày 30/11--01/12/2026)
+%% ------------------------------------------------------------
+
+@misc{TT65_2026,
+  author       = {{Bộ Giáo dục và Đào tạo}},
+  title        = {{Thông tư số 65/2026/TT-BGDĐT ngày 11/08/2026 quy định điều kiện, trình tự, thủ tục, thẩm quyền công nhận văn bằng do cơ sở giáo dục nước ngoài cấp}},
+  howpublished = {Văn bản quy phạm pháp luật, hiệu lực từ 26/09/2026 (Điều 5 khoản 5, Điều 10); bản dịch tiếng Anh trên LuatVietnam},
+  year         = {2026},
+  url          = {https://english.luatvietnam.vn/circular-no-65-2026-tt-bgddt-dated-august-11-2026-of-the-ministry-of-education-and-training-prescribing-the-conditions-order-procedures-and-compet-443793-doc1.html},
+  note         = {Truy cập ngày 02/12/2026}
+}
+
+@misc{DDK_CongNhan2023,
+  author       = {{Báo Đại Đoàn Kết}},
+  title        = {{Rà soát việc công nhận văn bằng nước ngoài}},
+  howpublished = {Báo Đại Đoàn Kết},
+  year         = {2023},
+  url          = {https://daidoanket.vn/ra-soat-viec-cong-nhan-van-bang-nuoc-ngoai-10269163.html},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 18/12/2023. Truy cập ngày 01/12/2026}
+}
+
+@misc{GDVN_DaiHoc2026,
+  author       = {{Tạp chí Giáo dục Việt Nam}},
+  title        = {{Bức tranh giáo dục đại học Việt Nam: từ số lượng trường đến quy mô đào tạo}},
+  howpublished = {Tạp chí điện tử Giáo dục Việt Nam},
+  year         = {2026},
+  url          = {https://giaoduc.net.vn/buc-tranh-giao-duc-dai-hoc-viet-nam-tu-so-luong-truong-den-quy-mo-dao-tao-post263116.gd},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 02/10/2026. Truy cập ngày 01/12/2026}
+}
+
+@misc{ANTD_BangGia2026,
+  author       = {{Báo An ninh Thủ đô}},
+  title        = {{Khi giảng viên đại học cung cấp giấy tờ giả theo yêu cầu sinh viên}},
+  howpublished = {Báo An ninh Thủ đô},
+  year         = {2026},
+  url          = {https://anninhthudo.vn/khi-giang-vien-dai-hoc-cung-cap-giay-to-gia-theo-yeu-cau-sinh-vien-post673640.antd},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 28/10/2026. Truy cập ngày 01/12/2026}
+}
+
+@misc{BLC_BacNinh2026,
+  author       = {{Báo Lào Cai}},
+  title        = {{Triệt phá đường dây làm giả hàng nghìn bằng cấp liên quan 100 cơ quan}},
+  howpublished = {Báo Lào Cai},
+  year         = {2026},
+  url          = {https://baolaocai.vn/triet-pha-duong-day-lam-gia-hang-nghin-bang-cap-lien-quan-100-co-quan-post899643.html},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 15/05/2026. Truy cập ngày 01/12/2026}
+}
+
+@misc{HEMIS_DDK2026,
+  author       = {{Báo Đại Đoàn Kết}},
+  title        = {{Chuẩn hoá dữ liệu đại học, hướng tới quản trị bằng kết quả thực chất}},
+  howpublished = {Báo Đại Đoàn Kết},
+  year         = {2026},
+  url          = {https://daidoanket.vn/chuan-hoa-du-lieu-dai-hoc-huong-toi-quan-tri-bang-ket-qua-thuc-chat.html},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 14/10/2026. Truy cập ngày 01/12/2026}
+}
+
+@misc{VNeID_LSVN2026,
+  author       = {{Tạp chí Luật sư Việt Nam}},
+  title        = {{11,4 triệu học bạ số và hơn 900.000 văn bằng đã được đồng bộ lên VNeID}},
+  howpublished = {Tạp chí điện tử Luật sư Việt Nam},
+  year         = {2026},
+  url          = {https://lsvn.vn/11-4-trieu-hoc-ba-so-va-hon-900-000-van-bang-da-duoc-dong-bo-len-vneid-a182354.html},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 11/11/2026. Truy cập ngày 01/12/2026}
+}
+
+@misc{ND88_2026,
+  author       = {{Tạp chí Luật sư Việt Nam}},
+  title        = {{Văn bằng được tích hợp lên VNeID từ ngày 15/5 (Nghị định 88/2026/NĐ-CP về quản lý dữ liệu giáo dục và đào tạo)}},
+  howpublished = {Tạp chí điện tử Luật sư Việt Nam},
+  year         = {2026},
+  url          = {https://lsvn.vn/van-bang-duoc-tich-hop-len-vneid-tu-ngay-15-5-a172586.html},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 11/05/2026. Truy cập ngày 01/12/2026}
+}
+
+@misc{DNCChain2026,
+  author       = {{Bích Việt}},
+  title        = {{Đà Nẵng xây hạ tầng blockchain xác thực hồ sơ số}},
+  howpublished = {Tạp chí Khoa học và Công nghệ Việt Nam (VJST)},
+  year         = {2026},
+  url          = {https://vjst.vn/da-nang-xay-ha-tang-blockchain-xac-thuc-ho-so-so-104437.html},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 30/11/2026. Truy cập ngày 01/12/2026}
+}
+
+@misc{NDAChain_TuoiTre2025,
+  author       = {{Báo Tuổi Trẻ}},
+  title        = {{Việt Nam có nền tảng blockchain quốc gia xuyên suốt từ trung ương đến địa phương}},
+  howpublished = {Báo Tuổi Trẻ},
+  year         = {2025},
+  url          = {https://tuoitre.vn/viet-nam-co-nen-tang-blockchain-quoc-gia-xuyen-suot-tu-trung-uong-den-dia-phuong-2025101317482419.htm},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 13/10/2025. Truy cập ngày 01/12/2026}
+}
+
+@misc{VBSN2025,
+  author       = {{N. Nam Anh}},
+  title        = {{Xây dựng thành công Mạng Blockchain Việt Nam}},
+  howpublished = {VnEconomy (thông tin do đơn vị xây dựng tự công bố)},
+  year         = {2025},
+  url          = {https://vneconomy.vn/xay-dung-thanh-cong-mang-blockchain-viet-nam.htm},
+  urldate      = {2026-12-01},
+  note         = {Đăng ngày 13/10/2025. Truy cập ngày 01/12/2026}
+}
+
+@misc{EBSI_Diploma,
+  author       = {{European Commission}},
+  title        = {{EBSI Use Case: Bachelor, Master and PhD Degree (Diploma) Verification}},
+  howpublished = {European Blockchain Services Infrastructure},
+  year         = {2025},
+  url          = {https://ebsi.eu/projects/bachelor-master-degree},
+  urldate      = {2026-12-01},
+  note         = {Truy cập ngày 01/12/2026}
+}
+
+@misc{VNU_TuyenSinh2026,
+  author       = {{Đại học Quốc gia Hà Nội}},
+  title        = {{Những thông tin thí sinh cần biết về tuyển sinh đại học ĐHQGHN năm 2026}},
+  howpublished = {Bản tin Đại học Quốc gia Hà Nội, số 414, tr.~6},
+  year         = {2026},
+  url          = {https://cdnportal.vnu.edu.vn/data/0/documents/2026/07/30/upload_9/414-p6.pdf},
+  note         = {Truy cập ngày 02/12/2026}
+}

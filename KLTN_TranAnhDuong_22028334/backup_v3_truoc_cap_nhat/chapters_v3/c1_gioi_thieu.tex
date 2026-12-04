@@ -1,0 +1,57 @@
+% Chương 1: Giới thiệu (bản v3, cô đọng)
+\chapter{GIỚI THIỆU}
+\label{chap:gioi-thieu}
+
+Chương này trình bày nhu cầu kiểm chứng văn bằng trong bối cảnh văn bằng số đã có giá trị pháp lý và phân tích các hạn chế của mô hình xác minh hiện hành. Từ đó, chương phát biểu bài toán, mục tiêu và phạm vi nghiên cứu của khoá luận. Cuối chương là cấu trúc của báo cáo.
+
+\section{Động lực nghiên cứu}
+\label{sec:boi-canh}
+
+Văn bằng đại học chỉ có giá trị khi người khác kiểm chứng được nó. Từ tháng 01/2017 đến hết tháng 11/2023, Cục Quản lý chất lượng thuộc Bộ Giáo dục và Đào tạo đã tiếp nhận 37.436 hồ sơ đề nghị công nhận văn bằng do cơ sở nước ngoài cấp, trung bình hơn 5.000 hồ sơ mỗi năm, trong đó khoảng 4,7\% không được công nhận. Thời hạn giải quyết là 20 ngày làm việc và có thể kéo dài tới 45 ngày \cite{TT13_2021}; phí xác minh là 250.000 hoặc 500.000 đồng cho mỗi văn bằng \cite{TT164_2016}. Ở Vương quốc Anh, dịch vụ xác minh văn bằng đã xử lý hơn hai triệu yêu cầu từ năm 2011 và phát hiện hơn 300 cơ sở mạo danh đại học, nhưng chỉ khoảng 20\% nhà tuyển dụng thực sự đối chiếu bằng cấp với nơi cấp \cite{Prospects_Hedd2026}. Văn bằng giả tồn tại được phần lớn vì việc kiểm tra tốn kém, chứ không phải vì không có cách phát hiện.
+
+Hành lang pháp lý cho văn bằng số đã tương đối đầy đủ. Luật Giao dịch điện tử 2023 công nhận giá trị pháp lý của thông điệp dữ liệu và chữ ký điện tử \cite{LuatGDDT2023}. Thông tư 10/2026/TT-BGDĐT, có hiệu lực từ 15/04/2026, lần đầu công nhận văn bằng số có giá trị như văn bằng giấy \cite{TT10_2026}. Cùng lúc đó, Luật Bảo vệ dữ liệu cá nhân 2025 \cite{LuatBVDLCN2025} đặt ra một ràng buộc mới: thiết kế nào đặt dữ liệu học tập lên một hạ tầng công khai và bất biến đều phải được xem xét lại. Năm 2024 cả nước có 243 cơ sở giáo dục đại học với hơn 2,3 triệu sinh viên \cite{MOET_Stats2025}, trong khi phần lớn cơ sở vẫn xác minh văn bằng bằng công văn và tra cứu nội bộ.
+
+Các nền tảng tập trung như HEMIS hay hệ thống tra cứu văn bằng quốc gia đã số hoá dữ liệu. Tuy nhiên, trong mô hình tập trung, bên xác minh tin vào tổ chức vận hành cơ sở dữ liệu chứ không tin vào chính dữ liệu, nên có ba hạn chế mà số hoá thêm không khắc phục được. \textit{Thứ nhất}, việc xác minh phụ thuộc vào sự hợp tác của nơi cấp: khi đơn vị cấp không phản hồi, đã sáp nhập hay thất lạc hồ sơ, một văn bằng hợp lệ cũng không kiểm chứng được. \textit{Thứ hai}, người học không có định danh liên thông: mỗi cơ sở cấp một mã sinh viên riêng, nên người học qua nhiều chương trình ở nhiều đơn vị có nhiều hồ sơ rời rạc \cite{Turkanovic2018}. \textit{Thứ ba}, không có cơ chế biểu diễn thẩm quyền cấp phát: cơ sở dữ liệu trả lời được câu hỏi ``bản ghi có tồn tại không'' nhưng không trả lời được câu hỏi ``đơn vị tạo ra bản ghi có quyền cấp loại văn bằng này không''. Vụ hàng trăm văn bằng được cấp trái phép ở Trường Đại học Đông Đô là ví dụ cho hạn chế thứ ba: các văn bằng đó tồn tại thật trong hệ thống của nơi cấp và qua được mọi phép tra cứu.
+
+Hướng tiếp cận dựa trên bằng chứng mật mã giải quyết được hai hạn chế đầu. W3C đã chuẩn hoá định danh phi tập trung (DID) \cite{W3C_DIDCore2022} và chứng thực có thể xác minh (VC) \cite{W3C_VCDM2025}; kết hợp chữ ký số, hàm băm và sổ cái phân tán, bên xác minh tự kiểm tra được văn bằng mà không phải hỏi nơi cấp. Nhưng chữ ký hợp lệ chỉ chứng minh dữ liệu do người giữ một khoá cụ thể tạo ra và chưa bị sửa; nó không chứng minh người giữ khoá có thẩm quyền cấp loại văn bằng đó. Rà soát 63 công trình về blockchain trong kiểm định giáo dục giai đoạn 2018--2023, De Alwis và cộng sự nhận thấy hầu như không công trình nào đề xuất khung quản trị \cite{DeAlwis2025}; các khảo sát về định danh tự chủ cũng xếp việc thiết lập niềm tin ở mức hệ sinh thái vào nhóm vấn đề ít được giải quyết nhất \cite{Schardong2022, Sedlmeir2021}.
+
+Như vậy, cần một hệ thống văn bằng số cho phép bên xác minh tự kiểm chứng nguồn gốc, nội dung, trạng thái của văn bằng và thẩm quyền của đơn vị đã cấp mà không cần liên hệ nơi cấp, đồng thời không đặt dữ liệu cá nhân của người học lên hạ tầng công khai.
+
+\section{Phát biểu bài toán}
+\label{sec:bai-toan}
+
+Khoá luận chọn Đại học Quốc gia Hà Nội (ĐHQGHN) làm trường hợp nghiên cứu vì cấu trúc tổ chức của nó: một pháp nhân gồm 9 trường đại học thành viên và 3 trường trực thuộc với 483 chương trình đào tạo \cite{VNU_Report2026}, cùng cấp văn bằng dưới thẩm quyền dẫn xuất từ một thực thể cấp trên. Cấu trúc ``một thực thể gốc uỷ quyền cho nhiều đơn vị cấp'' cũng là cấu trúc của hệ thống giáo dục ở cấp quốc gia, nên mô hình không bị giới hạn ở ĐHQGHN.
+
+Hệ thống có bốn loại tác nhân: \emph{thực thể gốc} (ĐHQGHN) cùng các \emph{quản trị viên} do gốc chỉ định; \emph{đơn vị cấp bằng}, gọi chung là bên phát hành; \emph{người học}, tức chủ thể của văn bằng; và \emph{bên xác minh}, chẳng hạn nhà tuyển dụng. Bài toán gồm hai luồng chính.
+
+\textit{Luồng cấp văn bằng.} Đầu vào là nội dung văn bằng do một đơn vị cấp bằng lập cho một người học đã có định danh. Đầu ra là một chứng thực được ký bằng khoá của đơn vị cấp, có giá trị băm và trạng thái được neo trên một hạ tầng công khai, còn nội dung chỉ người học và đơn vị cấp đọc được. Việc cấp phải bị từ chối nếu tại thời điểm cấp, đơn vị không có thẩm quyền với loại văn bằng đó.
+
+\textit{Luồng xác minh.} Đầu vào là một bản trình bày do người học tạo từ một hoặc nhiều văn bằng của mình rồi gửi cho bên xác minh. Đầu ra là một báo cáo cho biết từng điều kiện đạt hay không: bản trình bày còn nguyên vẹn và đúng do người học ký; định danh của người học còn hoạt động; văn bằng chưa bị thu hồi, tạm ngưng hay hết hạn; nội dung khớp với bản đã neo; và đơn vị cấp còn được tin cậy. Báo cáo được lập mà không cần liên hệ nơi cấp, và khi văn bằng không hợp lệ thì phải chỉ ra nguyên nhân.
+
+Bên cạnh hai luồng trên, thực thể gốc phải uỷ quyền, giới hạn phạm vi, đặt thời hạn và thu hồi được thẩm quyền của các đơn vị cấp bằng; mọi thay đổi đều để lại dấu vết mà bên thứ ba tự tra cứu được.
+
+\section{Mục tiêu và phạm vi nghiên cứu}
+\label{sec:cau-hoi}
+
+Khoá luận có ba mục tiêu, mỗi mục tiêu kèm một tiêu chí hoàn thành kiểm tra được.
+
+\textit{Mục tiêu thứ nhất} là thiết kế một kiến trúc hỗ trợ trọn vòng đời văn bằng theo chuẩn W3C (đăng ký định danh, cấp, lưu giữ, trình bày, xác minh và thu hồi) trên nền một hạ tầng neo trạng thái bất biến. Tiêu chí là hệ thống chạy được từ đăng ký định danh tới thu hồi, và quy trình xác minh chỉ rõ bước nào không đạt.
+
+\textit{Mục tiêu thứ hai} là đề xuất một khung quản trị niềm tin biểu diễn được chuỗi thẩm quyền nhiều cấp, có phạm vi, thời hạn và thu hồi. Tiêu chí là các quy tắc phân quyền được viết thành mã do hợp đồng thông minh thi hành, và mỗi quy tắc có ít nhất một phép kiểm chứng minh nó chặn được hành vi vi phạm.
+
+\textit{Mục tiêu thứ ba} là hiện thực hoá và đánh giá tính khả thi kỹ thuật của hệ thống. Tiêu chí là các kịch bản sử dụng chạy thành công đầu cuối, các kịch bản gian lận định nghĩa trước đều bị phát hiện đúng nguyên nhân, và các phép đo về chi phí mật mã, hiệu năng và chi phí phía chuỗi lặp lại được.
+
+Phạm vi được giới hạn theo ba chiều. Về lĩnh vực, đối tượng là văn bằng và chứng chỉ trong giáo dục đại học. Về công nghệ, khoá luận dùng các chuẩn mở về DID, VC và các nguyên thuỷ mật mã đã chuẩn hoá; tiết lộ chọn lọc ở mức thuộc tính và chứng minh không tiết lộ thông tin không được triển khai. Về mức độ, hệ thống dừng ở mức kiểm chứng khái niệm trên mạng thử nghiệm: không tích hợp hệ thống quản lý đào tạo thật, không triển khai trên mạng chính và không có nghiên cứu với người dùng thật.
+
+\section{Cấu trúc khoá luận}
+\label{sec:cau-truc}
+
+Chương \ref{chap:gioi-thieu} trình bày động lực, bài toán, mục tiêu và phạm vi nghiên cứu.
+
+Chương \ref{chap:co-so} trình bày kiến thức nền tảng về định danh tự chủ, DID, VC, mật mã và vai trò của blockchain, sau đó khảo sát các hệ thống liên quan để xác định khoảng trống mà khoá luận giải quyết.
+
+Chương \ref{chap:giai-phap} trình bày giải pháp đề xuất: yêu cầu, kiến trúc tổng thể, khung quản trị niềm tin, mô hình dữ liệu và quy trình xác minh bảy bước, rồi đến phần hiện thực hoá gồm hợp đồng thông minh, tầng dịch vụ, ví định danh, mã hoá văn bằng và giao diện.
+
+Chương \ref{chap:danh-gia} trình bày thiết lập đánh giá, kết quả kiểm thử chức năng và phát hiện gian lận, cùng các thí nghiệm định lượng về chi phí mật mã, hiệu năng và chi phí phía chuỗi.
+
+Phần Kết luận tóm tắt các đóng góp, đánh giá mức độ đáp ứng mục tiêu, nêu hạn chế và hướng phát triển.

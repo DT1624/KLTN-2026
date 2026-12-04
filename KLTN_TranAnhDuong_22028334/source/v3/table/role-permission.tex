@@ -12,10 +12,12 @@ Phê duyệt, tạm ngưng, thu hồi đơn vị cấp & Gốc, quản trị vi�
 Đề cử, huỷ đề cử quyền gốc & Chỉ gốc & Gốc hiện tại chọn người kế nhiệm \\ \hline
 Ký nhận quyền gốc & Địa chỉ đang được đề cử & Rào chắn là điều kiện trùng địa chỉ trong hợp đồng, không phải vai trò \\ \hline
 Neo lô văn bằng & Đơn vị cấp còn hiệu lực; loại là một bit thuộc mặt nạ & Điều kiện chặt nhất hệ thống \\ \hline
-Thu hồi, tạm ngưng theo chỉ số & Đơn vị sở hữu danh sách; đơn vị cha hiện hành; quản trị viên & Không xét thời hạn uỷ quyền; vai trò đang bị tạm ngưng thì không tự thao tác được (Mục \ref{sec:bat-doi-xung}) \\ \hline
+Thu hồi, tạm ngưng theo chỉ số & Đơn vị sở hữu dải bit; đơn vị cha hiện hành; quản trị viên & Không xét thời hạn uỷ quyền; vai trò đang bị tạm ngưng thì không tự thao tác được (Mục \ref{sec:bat-doi-xung}) \\ \hline
 Kích hoạt lại & Gốc, quản trị viên & Tự ngưng rồi tự bật thì việc ngưng mất giá trị kiểm toán \\ \hline
-Thu hồi cả lô & Gốc, quản trị viên & Dùng khi khoá của đơn vị cấp bị lộ \\ \hline
+Thu hồi cả lô; thu hồi vĩnh viễn định danh & Chỉ gốc & Không lùi được; một giao dịch lật bit mọi chỉ số của lô \\ \hline
+Tạm ngưng cả lô; tạm ngưng, mở lại định danh & Gốc, quản trị viên & Phản ứng nhanh khi nghi lộ khoá, còn đảo được \\ \hline
+Gia hạn đơn vị cấp & Gốc, quản trị viên; đơn vị cha với cấp dưới & Hạn mới của cấp dưới không vượt hạn của cha \\ \hline
 Cấp lại nguyên tử & Đơn vị đã cấp văn bằng cũ hoặc đơn vị cha hiện hành & Người nắm nội dung văn bằng cũ mới cấp lại được \\ \hline
-Tự tạm ngưng, tự mở định danh & Chủ định danh & Ghi người đặt trạng thái để phân biệt với bị quản trị viên khoá \\ \hline
+Tự tạm ngưng, tự mở định danh & Chủ định danh & Ghi người đặt trạng thái để phân biệt với bị quản trị viên tạm ngưng \\ \hline
 \end{tabular}
 \end{table}
