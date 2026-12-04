@@ -37,6 +37,14 @@ func (a *API) Routes() http.Handler {
 			middleware.RequireRole(roleOf, middleware.RequireOnChainRole(a.Chain, kind, h), roles...))
 	}
 
+	// Tuyến chia sẻ phía bên xác minh: đặt Cache-Control trước khi handler ghi, nên lỗi cũng có.
+	noStore := func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			h.ServeHTTP(w, r)
+		})
+	}
+
 	// --- Công khai ---
 	// /health cho hạ tầng, /api/health cho giao diện vì proxy của frontend chỉ
 	// chuyển tiếp các đường dẫn dưới /api.
@@ -53,8 +61,8 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/entities/by-address/{address}", httpx.Handler(a.EntityByAddressPublic))
 	mux.Handle("POST /api/auth/challenge", limited(a.AuthChallenge))
 	mux.Handle("POST /api/auth/verify", limited(a.AuthVerify))
-	mux.Handle("GET /api/verify/share/{token}", httpx.Handler(a.OpenShare))
-	mux.Handle("POST /api/verify/share/{token}", httpx.Handler(a.VerifyShare))
+	mux.Handle("GET /api/verify/share/{token}", noStore(httpx.Handler(a.OpenShare)))
+	mux.Handle("POST /api/verify/share/{token}", noStore(httpx.Handler(a.VerifyShare)))
 	// GĐ4 (D3): hộp thư mù — KHÔNG đăng nhập; chỉ nhận thẻ (tag) và bí mật ack, không nhận danh tính.
 	mux.Handle("GET /api/inbox/scan", httpx.Handler(a.InboxScan))
 	// Vòng 89 (S1): bỏ GET /api/inbox/{tag} (ai biết thẻ cũng đọc được meta); mở/xác nhận theo lô, khoá bằng ackSecret.
@@ -102,7 +110,7 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("DELETE /api/holder/shares/{token}", authed(a.RevokeShare))
 
 	// --- Xác minh (mọi tài khoản đã đăng nhập; lịch sử chỉ của chính mình) ---
-	mux.Handle("POST /api/verify/share/{token}/record", authed(a.VerifyAndRecord))
+	mux.Handle("POST /api/verify/share/{token}/record", noStore(authed(a.VerifyAndRecord)))
 	mux.Handle("GET /api/verify/history", authed(a.VerifyHistory))
 
 	// --- Admin ---

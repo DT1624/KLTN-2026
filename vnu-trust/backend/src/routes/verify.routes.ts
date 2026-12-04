@@ -9,6 +9,12 @@ import { zPage } from "../utils/validate.js";
 
 const router = Router();
 
+// Tuyến chia sẻ phía bên xác minh: đặt trước handler nên phản hồi lỗi (errorHandler) cũng giữ header.
+router.use("/share", (_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
+
 /**
  * Công khai: xem nhanh một liên kết chia sẻ (bên xác minh vừa quét QR,
  * chưa cần đăng nhập). Chỉ trả về siêu dữ liệu, chưa chạy xác minh đầy đủ.

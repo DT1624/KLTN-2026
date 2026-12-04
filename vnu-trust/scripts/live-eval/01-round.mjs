@@ -42,6 +42,28 @@ async function run(name, fn) {
 }
 const inRange = (s, ...ok) => ok.includes(s);
 
+
+/** Thu hoi goc bang ROOT qua root-ops.sh (xem 98-spec.md). Tra {ok, hash, gas, ms, msPost, vm} nhu L.submit (ms = thoi gian CLI, khong so duoc). */
+async function rootRevokeRoot(root, reason) {
+  const { spawnSync } = await import("node:child_process");
+  const { appendFileSync, readFileSync, existsSync } = await import("node:fs");
+  const { OUT } = await import("./config.mjs");
+  const id = `rr${ROUND}`;
+  appendFileSync(`${OUT}/root-plan.jsonl`, JSON.stringify({ id, fn: "vc_anchor::admin_revoke_root", args: [`hex:${root}`, `hex:${L.utf8Hex(reason)}`], why: `luot ${ROUND}: root thu hoi ca lo k=4` }) + "\n");
+  const sh = new URL("./root-ops.sh", import.meta.url).pathname;
+  const dry = spawnSync("bash", [sh, "--dry"], { env: process.env, encoding: "utf8" });
+  console.log(`  root-ops --dry exit=${dry.status}: ${(dry.stdout + dry.stderr).split("\n").map((l) => l.slice(0, 150)).filter(Boolean).slice(0, 3).join(" | ")}`);
+  if (dry.status !== 0) return { ok: false, vm: "root-ops --dry that bai", gas: 0, ms: 0, msPost: 0 };
+  const t0 = L.now();
+  const run = spawnSync("bash", [sh], { env: process.env, encoding: "utf8" });
+  const ms = L.now() - t0;
+  console.log(`  root-ops exit=${run.status}`);
+  const r = existsSync(`${OUT}/root-result.json`) ? JSON.parse(readFileSync(`${OUT}/root-result.json`, "utf8"))[id] : null;
+  if (!r?.hash) return { ok: false, vm: r?.vm_status ?? "khong co ket qua", gas: 0, ms, msPost: ms };
+  const t = await L.txByHash(r.hash);
+  return { ok: !!t?.success && r.ok === true, hash: r.hash, vm: t?.vm_status, gas: Number(t?.gas_used ?? 0), ms, msPost: ms, version: t?.version };
+}
+
 // ---------------------------------------------------------------- T0: chuan bi
 await run("T0 rao an toan + vi + cap gas", async () => {
   const pf = await L.preflight(call);
@@ -418,11 +440,13 @@ await run("T11 ca am", async () => {
   if (S.adminOk && S.lots[4]) {
     const reason = "do thu: thu hoi ca lo";
     const lot = S.lots[4];
-    const tx = await L.submit(admin, `${MOD.anchor}::admin_revoke_root`, [lot.root, L.utf8Hex(reason)], { maxGas: 100_000 });
-    rec.tx("admin_revoke_root", tx, { k: 4 });
+    // Goi 0x9ef9 (04/12): admin_revoke_root CHI ROOT duoc goi => di qua root-ops.sh (--dry roi that), doc lai tx tu fullnode.
+    const tx = await rootRevokeRoot(lot.root, reason);
+    rec.tx("admin_revoke_root", tx, { k: 4, signer: "root" });
     if (tx.ok) {
       const p = await call("POST", `/admin/batches/${lot.root}/revoke`, { reason, txHash: tx.hash }, admin.token);
-      rec.step("T11 POST /admin/batches/:root/revoke", p.status === 200 && p.d?.revoked === true, p.ms, p.status, L.errText(p));
+      // Dac ta moi (goi 0x9ef9): chi root_admin tren chuoi duoc goi tuyen nay; admin thuong => 403 "Chi root_admin..." (luot 1 chay voi ky vong cu 200 => FAIL do ky vong lac hau, da ghi trong PROGRESS.md).
+      rec.step("T11 POST /admin/batches/:root/revoke (admin thuong -> 403 root_admin)", p.status === 403 && /root_admin/.test(JSON.stringify(p.err ?? p.data ?? "")), p.ms, p.status, L.errText(p));
       const c3 = await L.clientVerify(S.payloads[4].payload);
       const f3 = L.failedChecks(c3.report);
       rec.step("T11 sau admin_revoke_root: nhom hieu luc do ('goc Merkle chua bi thu hoi')", c3.report.overallValid === false && f3.some((f) => /^validity:.*Gốc Merkle chưa bị thu hồi/.test(f)), c3.ms, null, f3.join(" | "), { groups: L.groupStates(c3.report), views: c3.views });

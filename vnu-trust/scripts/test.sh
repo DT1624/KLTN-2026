@@ -61,6 +61,7 @@ static_checks() {
   run "Frontend: giới hạn thời gian fullnode (chain.ts)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/chain-timeout-check.ts | tee \$FULL | tail -1"
   run "Frontend: đợt kiểm 85 (loại VC neo, DID đơn vị cấp advisory, 429 fullnode)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-audit85-check.ts | tee \$FULL | tail -1"
   run "Frontend: chuỗi bị chặn thì xác minh vẫn nhanh (96.2)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-chaindown-check.ts | tee \$FULL | tail -1"
+  run "Frontend: QR chia sẻ quét lại đúng liên kết (99)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/qr-share-check.ts | tee \$FULL | tail -1"
   run "Frontend: hộp thư mù (GĐ4)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/inbox-check.ts | tee \$FULL | tail -1"
   # CLI giả + fullnode giả (cổng 4191); không giao dịch thật, không faucet, không sửa chain.env thật.
   # KHÔNG đặt TMPDIR trong repo (như .run): deploy.sh từ chối KEY_DIR nằm trong repo git (deploy.sh:116), 20 ca sẽ đỏ vì lý do đó.

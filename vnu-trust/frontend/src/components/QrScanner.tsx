@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState } from "react";
+import { parseScannedShare } from "../lib/qrShare";
+
+// Kiểu BarcodeDetector khai báo cục bộ tối thiểu (lib DOM chưa có).
+interface DetectedCode { rawValue: string }
+interface BarcodeDetectorLike { detect(source: ImageBitmapSource): Promise<DetectedCode[]> }
+interface BarcodeDetectorCtor {
+  new (opts?: { formats?: string[] }): BarcodeDetectorLike;
+  getSupportedFormats?: () => Promise<string[]>;
+}
+
+type Decoder = (source: HTMLVideoElement | ImageBitmap) => Promise<string | null>;
+
+const SCAN_EVERY_MS = 250;
+const MAX_SIDE = 1024;
+
+/** Chọn bộ giải: BarcodeDetector nếu hỗ trợ 'qr_code', không thì jsQR (nạp động). */
+async function makeDecoder(): Promise<Decoder> {
+  const Ctor = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+  if (Ctor) {
+    try {
+      const formats = (await Ctor.getSupportedFormats?.()) ?? ["qr_code"];
+      if (formats.includes("qr_code")) {
+        const det = new Ctor({ formats: ["qr_code"] });
+        return async (src) => {
+          const codes = await det.detect(src);
+          return codes[0]?.rawValue ?? null;
+        };
+      }
+    } catch { /* rơi về jsQR */ }
+  }
+  const jsQR = (await import("jsqr")).default;
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  return async (src) => {
+    if (!ctx) return null;
+    const w = src instanceof HTMLVideoElement ? src.videoWidth : src.width;
+    const h = src instanceof HTMLVideoElement ? src.videoHeight : src.height;
+    if (!w || !h) return null;
+    const scale = Math.min(1, MAX_SIDE / Math.max(w, h));
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return jsQR(img.data, img.width, img.height)?.data ?? null;
+  };
+}
+
+function cameraError(e: unknown): string {
+  const name = e instanceof DOMException ? e.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "Trình duyệt đã từ chối quyền dùng camera. Hãy cho phép camera hoặc chọn ảnh mã QR.";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") {
+    return "Không tìm thấy camera trên thiết bị này. Hãy chọn ảnh mã QR hoặc dán liên kết.";
+  }
+  return "Không mở được camera. Hãy chọn ảnh mã QR hoặc dán liên kết.";
+}
+
+/** Hộp thoại quét mã QR liên kết chia sẻ. Trả `<token>#k=<khoá>` qua onResult; không điều hướng. */
+export default function QrScanner({ onResult, onClose }: {
+  onResult: (value: string) => void;
+  onClose: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const decoderRef = useRef<Decoder | null>(null);
+  const doneRef = useRef(false);
+  const cbRef = useRef({ onResult, onClose });
+  cbRef.current = { onResult, onClose };
+  const [camErr, setCamErr] = useState("");
+  const [msg, setMsg] = useState("");
+
+  /** Trả true nếu nội dung hợp lệ và đã báo kết quả. */
+  const accept = (text: string): boolean => {
+    if (doneRef.current) return true;
+    try {
+      const { token, key } = parseScannedShare(text, location.origin);
+      doneRef.current = true;
+      cbRef.current.onResult(`${token}#k=${key}`);
+      return true;
+    } catch (e) {
+      setMsg((e as Error).message);
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stream: MediaStream | null = null;
+    const stopStream = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; };
+
+    const tick = async () => {
+      if (cancelled || doneRef.current) return;
+      const video = videoRef.current;
+      try {
+        if (video && decoderRef.current && video.readyState >= 2) {
+          const text = await decoderRef.current(video);
+          if (cancelled) return;
+          if (text && accept(text)) { stopStream(); return; }
+        }
+      } catch { /* khung hình lỗi: thử khung sau */ }
+      if (!cancelled) timer = setTimeout(() => { void tick(); }, SCAN_EVERY_MS);
+    };
+
+    const start = async () => {
+      if (!window.isSecureContext) {
+        setCamErr("Cần HTTPS (hoặc localhost) để dùng camera. Hãy chọn ảnh mã QR hoặc dán liên kết.");
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCamErr("Trình duyệt này không hỗ trợ camera. Hãy chọn ảnh mã QR hoặc dán liên kết.");
+        return;
+      }
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } }, audio: false,
+        });
+        if (cancelled) { s.getTracks().forEach((t) => t.stop()); return; }
+        stream = s;
+        decoderRef.current = await makeDecoder();
+        if (cancelled) { stopStream(); return; }
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = s;
+          try { await video.play(); } catch { /* autoplay bị chặn: người dùng vẫn thấy khung */ }
+        }
+        void tick();
+      } catch (e) {
+        if (!cancelled) setCamErr(cameraError(e));
+        stopStream();
+      }
+    };
+
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") cbRef.current.onClose(); };
+    document.addEventListener("keydown", onKey);
+    void start();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("keydown", onKey);
+      stopStream();
+      if (videoRef.current) videoRef.current.srcObject = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setMsg("");
+    let bmp: ImageBitmap | null = null;
+    try {
+      decoderRef.current ??= await makeDecoder();
+      bmp = await createImageBitmap(file);
+      const text = await decoderRef.current(bmp);
+      if (!text) { setMsg("Không thấy mã QR trong ảnh. Hãy chọn ảnh rõ nét, đủ cả khung mã."); return; }
+      accept(text);
+    } catch {
+      setMsg("Không đọc được ảnh này. Hãy chọn tệp ảnh PNG hoặc JPEG chứa mã QR.");
+    } finally {
+      bmp?.close();
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="qr-scan-h" className="sheet shadow-raised p-5 w-full max-w-md space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="qr-scan-h" className="text-lg font-semibold">Quét mã QR</h2>
+          <button type="button" className="btn-secondary" autoFocus onClick={() => cbRef.current.onClose()}>Đóng</button>
+        </div>
+        {camErr ? (
+          <p role="alert" className="rounded-sheet bg-son-tint text-son p-3 text-sm">{camErr}</p>
+        ) : (
+          <video ref={videoRef} playsInline muted className="w-full rounded-sheet border border-rule bg-black aspect-square object-cover" />
+        )}
+        <p className="text-sm text-muted">Đưa mã QR người học gửi vào khung hình. Mọi bước giải mã diễn ra trên máy bạn.</p>
+        {msg && <p role="alert" className="rounded-sheet bg-son-tint text-son p-3 text-sm">{msg}</p>}
+        <div>
+          <input ref={fileRef} type="file" accept="image/*" className="sr-only" id="qr-scan-file"
+            onChange={(e) => { void onFile(e.target.files?.[0]); }} />
+          <label htmlFor="qr-scan-file" className="btn-secondary cursor-pointer inline-flex">Chọn ảnh mã QR</label>
+        </div>
+      </div>
+    </div>
+  );
+}

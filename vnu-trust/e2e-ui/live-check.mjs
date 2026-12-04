@@ -143,6 +143,16 @@ try {
         row("2.idx", "co phep 'Chi so thuoc dung lo da neo' (nhom hieu luc) va dat; chuoi duoc hoi get_root_indices", /Chỉ số thuộc đúng lô đã neo/.test(vbody) && (chainViews.get_root_indices ?? 0) > 0, 0, `get_root_indices=${chainViews.get_root_indices ?? 0}`);
         row("2.views", "chuoi: goi get_status_list, KHONG goi get_status", (chainViews.get_status_list ?? 0) > 0 && !chainViews.get_status, 0, JSON.stringify(chainViews));
         await shot(v.page, "ui-05-verify-ok.png", { full: true });
+        // Vong 98: lan "nong" = tai lai cung trang trong cung ngu canh (bo nho dem trinh duyet da co JS/CSS), roi xac minh lai.
+        {
+          const t1 = t();
+          await v.page.reload({ waitUntil: "networkidle" });
+          await v.page.getByRole("button", { name: "Xác minh", exact: true }).click();
+          const hw = v.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh được đầy đủ/ });
+          await hw.first().waitFor({ timeout: 90000 });
+          const vw = (await hw.first().innerText()).trim();
+          row("2.verify-warm", "xac minh lan nong (tai lai trang, cung ngu canh)", /thật/.test(vw), t() - t1, vw);
+        }
         await v.ctx.close(); curStep = "B2";
       }
       // B4: chuoi khong tra loi

@@ -34,8 +34,9 @@ const call = async (m, p, b, t) => {
     headers: { ...(b ? { "content-type": "application/json" } : {}), ...(t ? { authorization: "Bearer " + t } : {}) },
     body: b ? JSON.stringify(b) : undefined,
   });
-  return { status: r.status, data: await r.json().catch(() => null) };
+  return { status: r.status, data: await r.json().catch(() => null), cc: r.headers.get("cache-control") ?? "" };
 };
+const noStore = (r) => /no-store/i.test(r.cc);
 
 // SQL tren CSDL test. Loi (vd. bang chua ton tai) -> { error } de phep kiem do ro ly do, khong ne script.
 function sql(q) {
@@ -119,6 +120,8 @@ if (token1) {
     `HTTP ${g.status} blob=${JSON.stringify(g.data?.data?.blob)?.slice(0, 60)}`);
   check("(1) ...va KHONG con tra ipfsCid", g.status === 200 && !("ipfsCid" in (g.data?.data ?? {})),
     `khoa: ${Object.keys(g.data?.data ?? {}).join(",")}`);
+  // 99.4: ban ma cua lien ket chia se khong duoc nam trong cache (thu hoi roi thi khong duoc mo lai tu cache).
+  check("(1) GET /verify/share/:token 200 co Cache-Control chua no-store", g.status === 200 && noStore(g), `Cache-Control="${g.cc}"`);
 } else {
   for (const n of ["Hang co trong share_blobs", "Blob luu dung nhu da gui", "GET tra DUNG blob", "...va KHONG con tra ipfsCid"])
     check(`(1) ${n} [tien de: khong tao duoc chia se]`, false);
@@ -129,6 +132,36 @@ const r2a = await create(presBody({ ipfsCid: "b" + "a".repeat(58) }));
 check("(2) Than co CA blob lan ipfsCid => 400, loi nhac den ipfsCid", r2a.status === 400 && /ipfsCid/.test(JSON.stringify(r2a.data)), errOf(r2a));
 const r2b = await create(presBody({ ipfsCid: "b" + "a".repeat(58) }, ["blob"]));
 check("(2) Than kieu cu (chi ipfsCid, khong blob) => 400, loi nhac den ipfsCid", r2b.status === 400 && /ipfsCid/.test(JSON.stringify(r2b.data)), errOf(r2b));
+
+// --- (2b) 99.4: hai lan chia se CUNG holder, CUNG blob, vpId khac => token khac, moi token 32 ky tu [A-Za-z0-9_-] ---
+{
+  const sameBlob = fakeShareBlob();
+  const ra = await create(presBody({ blob: sameBlob })), rb = await create(presBody({ blob: sameBlob }));
+  const ta = ra.data?.data?.share?.token, tb = rb.data?.data?.share?.token;
+  check("(2b) Hai lan chia se cung blob cung holder deu 201", ra.status === 201 && rb.status === 201 && !!ta && !!tb, `${errOf(ra)} | ${errOf(rb)}`);
+  check("(2b) Hai token KHAC nhau", !!ta && !!tb && ta !== tb, `${ta} vs ${tb}`);
+  check("(2b) Moi token dung 32 ky tu [A-Za-z0-9_-]", [ta, tb].every((t) => /^[A-Za-z0-9_-]{32}$/.test(t ?? "")), `${ta} | ${tb}`);
+}
+
+// --- (2c) 99.7 ca bien no-store: loi cung co header; tuyen khac KHONG bi lan ---
+{
+  const ghost = "A".repeat(32);
+  const g404 = await call("GET", `/verify/share/${ghost}`);
+  check("(2c) GET token la => 404 (khong phai 200)", g404.status === 404, errOf(g404));
+  check("(2c) 404 token la co Cache-Control no-store", g404.status === 404 && noStore(g404), `Cache-Control="${g404.cc}"`);
+  const rv = await create(presBody());
+  const tv = rv.data?.data?.share?.token;
+  const p400 = await call("POST", `/verify/share/${tv}`, { vp: plainVp(holder.did, [vc]), truongLa: 1 });
+  check("(2c) POST co truong la => 400", p400.status === 400, errOf(p400));
+  check("(2c) 400 co Cache-Control no-store", p400.status === 400 && noStore(p400), `Cache-Control="${p400.cc}"`);
+  const p401 = await call("POST", `/verify/share/${tv}/record`, { vp: plainVp(holder.did, [vc]) });
+  check("(2c) POST /record chua dang nhap => 401", p401.status === 401, errOf(p401));
+  check("(2c) 401 co Cache-Control no-store", p401.status === 401 && noStore(p401), `Cache-Control="${p401.cc}"`);
+  const hist = await call("GET", "/verify/history", null, other.token);
+  check("(2c) GET /verify/history (tuyen khac) => 200 va KHONG co no-store (khong lan)", hist.status === 200 && !noStore(hist), `HTTP ${hist.status} Cache-Control="${hist.cc}"`);
+  const hl = await call("GET", "/health");
+  check("(2c) GET /health KHONG co no-store (khong lan)", hl.status === 200 && !noStore(hl), `HTTP ${hl.status} Cache-Control="${hl.cc}"`);
+}
 
 // --- (3) thu hoi => hang bi xoa + 410 ---
 const r3 = await create(presBody());
@@ -153,6 +186,13 @@ else {
   check("(3) Sau thu hoi: hang share_blobs KHONG con", post.n === 0, post.error ?? `so hang = ${post.n}`);
   const g = await call("GET", `/verify/share/${token3}`);
   check("(3) GET sau thu hoi => 410", g.status === 410, errOf(g));
+  check("(3) GET 410 sau thu hoi cung co Cache-Control no-store", g.status === 410 && noStore(g), `Cache-Control="${g.cc}"`);
+  const vpR = plainVp(holder.did, [vc]);
+  const pv = await call("POST", `/verify/share/${token3}`, { vp: vpR });
+  check("(3) POST /verify/share/:token sau thu hoi => 410", pv.status === 410, errOf(pv));
+  // 99.4: ban ghi lich su (can dang nhap) sau thu hoi cung 410; `other` la holder khac dang dang nhap, dong vai ben xac minh.
+  const pr = await call("POST", `/verify/share/${token3}/record`, { vp: vpR }, other.token);
+  check("(3) POST /verify/share/:token/record (da dang nhap) sau thu hoi => 410", pr.status === 410, errOf(pr));
 }
 
 // --- (4) het han => 410 va hang bi xoa ---
@@ -165,10 +205,13 @@ else {
   check("(4) Dat expires_at cua share_tokens VA share_blobs ve qua khu", !upd.error, upd.error ?? "");
   const g = await call("GET", `/verify/share/${token4}`);
   check("(4) GET sau het han => 410", g.status === 410, errOf(g));
+  check("(4) GET 410 sau het han co Cache-Control no-store", g.status === 410 && noStore(g), `Cache-Control="${g.cc}"`);
   const post = blobRows(token4);
   check("(4) Hang share_blobs bi xoa khi gap het han", post.n === 0, post.error ?? `so hang = ${post.n}`);
   const v = await call("POST", `/verify/share/${token4}`, { vp: plainVp(holder.did, [vc]) });
   check("(4) POST /verify/share sau het han cung => 410", v.status === 410, errOf(v));
+  const vr = await call("POST", `/verify/share/${token4}/record`, { vp: plainVp(holder.did, [vc]) }, other.token);
+  check("(4) POST /verify/share/:token/record (da dang nhap) sau het han => 410", vr.status === 410, errOf(vr));
 }
 
 // --- (5) GET /ipfs/<cid> khong phat lai blob chia se / phong bi; DID Document van phuc vu ---

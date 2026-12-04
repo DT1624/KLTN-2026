@@ -44,7 +44,7 @@ async function call(base, method, path, body, token) {
   const text = await r.text();
   let data;
   try { data = JSON.parse(text); } catch { data = text.slice(0, 200); }
-  return { status: r.status, data };
+  return { status: r.status, data, cc: r.headers.get("cache-control") ?? "" };
 }
 
 function shapeMerged(arr, depth) {
@@ -1244,8 +1244,30 @@ if (!live) {
   const dT = await T.call_("DELETE", `/holder/shares/${cT.data?.data?.share?.token}`, null, T.h1[T.tok]);
   const dG = await G.call_("DELETE", `/holder/shares/${cG.data?.data?.share?.token}`, null, G.h1[G.tok]);
   compare("C4 DELETE /holder/shares/{token} → 200", dT, dG);
-  compare("C4 GET /verify/share/{token} sau thu hồi → 410",
-    await T.call_("GET", `/verify/share/${cT.data?.data?.share?.token}`), await G.call_("GET", `/verify/share/${cG.data?.data?.share?.token}`));
+  const [rvT, rvG] = [await T.call_("GET", `/verify/share/${cT.data?.data?.share?.token}`), await G.call_("GET", `/verify/share/${cG.data?.data?.share?.token}`)];
+  compare("C4 GET /verify/share/{token} sau thu hồi → 410", rvT, rvG);
+  // 99.4: phan hoi mo lien ket chia se KHONG duoc nam trong cache (ban ma cu co the song sau thu hoi). Ca 200 lan 410.
+  valueCheck("99 GET /verify/share/{token} 200 và 410 (thu hồi) đều có Cache-Control no-store ở cả hai",
+    [gT, gG, rvT, rvG].every((r) => /no-store/i.test(r.cc)),
+    `200: TS="${gT.cc}" GO="${gG.cc}" | 410: TS="${rvT.cc}" GO="${rvG.cc}"`);
+  // 99.4: HET HAN -> 410 cung ma o hai backend (chia se moi, dung nguoi so huu rieng cua tung ben; dat expires_at ve qua khu o CSDL test).
+  if (!live) {
+    const q99 = (sql) => execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust",
+      "-d", process.env.DB_NAME ?? "vnu_trust_test", "-v", "ON_ERROR_STOP=1", "-Atc", sql], { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+    if ((process.env.DB_NAME ?? "vnu_trust_test") === "vnu_trust") throw new Error("tu choi doi CSDL dev");
+    const [eT, eG] = [await mkSh(T), await mkSh(G)];
+    const [tkT, tkG] = [eT.data?.data?.share?.token, eG.data?.data?.share?.token];
+    valueCheck("99 tiền đề: tạo được hai chia se mới để cho hết hạn (201) và token hợp lệ 32 ký tự [A-Za-z0-9_-]",
+      eT.status === 201 && eG.status === 201 && [tkT, tkG].every((t) => /^[A-Za-z0-9_-]{32}$/.test(t ?? "")), `TS=${eT.status} ${tkT} GO=${eG.status} ${tkG}`);
+    let upd = "ok";
+    try { for (const t of [tkT, tkG]) q99(`UPDATE share_blobs SET expires_at = now() - interval '1 hour' WHERE token = '${t}'; UPDATE share_tokens SET expires_at = now() - interval '1 hour' WHERE token = '${t}'`); }
+    catch (e) { upd = String(e.stderr ?? e.message).trim().split("\n")[0]; }
+    valueCheck("99 đặt expires_at về quá khứ ở CSDL test", upd === "ok", upd);
+    const [xT, xG] = [await T.call_("GET", `/verify/share/${tkT}`), await G.call_("GET", `/verify/share/${tkG}`)];
+    compare("99 GET /verify/share/{token} sau HẾT HẠN → 410 cùng mã ở cả hai", xT, xG);
+    valueCheck("99 GET share hết hạn: đúng 410 (không phải 404/200) ở cả hai", xT.status === 410 && xG.status === 410, `TS=${xT.status} GO=${xG.status}`);
+    valueCheck("99 GET share hết hạn (410) có Cache-Control no-store ở cả hai", /no-store/i.test(xT.cc) && /no-store/i.test(xG.cc), `TS="${xT.cc}" GO="${xG.cc}"`);
+  }
   }
 
   // --- Cap lai (C3): 1 giao dich nguyen tu ---

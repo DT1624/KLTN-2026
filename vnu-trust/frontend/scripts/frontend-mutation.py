@@ -49,6 +49,14 @@ M = [
  ("o2_chaindown_not_on_exhausted_retries", "verify.ts", "verify-chaindown-check", [("if (slow || (retry && attempt >= RETRY_WAIT_MS.length)) chainDown = true;", "if (slow) chainDown = true;")]),
  ("o3_chaindown_on_first_error", "verify.ts", "verify-chaindown-check", [("if (slow || (retry && attempt >= RETRY_WAIT_MS.length)) chainDown = true;", "chainDown = true;")]),
  ("o4_chaindown_never_reset", "verify.ts", "verify-chaindown-check", [("          chainDown = false; // nút đã trả lời: các lời gọi sau thử lại bình thường\n", "")]),
+ # 99.4 (QR chia se). q1: link khong co #k; q2: bo kiem .. / %2f; q3: doc k tu query (url.search); q4: bo kiem /verify/; q5: ten tep khong loc;
+ # q6: encryptShare dung khoa co dinh (test F1/F2/F3/F5 phai do).
+ ("q1_qr_link_no_key", "qrShare.ts", "qr-share-check", [("#k=${key}`;", "`;")]),
+ ("q2_qr_no_traversal_check", "qrShare.ts", "qr-share-check", [('if (!raw || /[/\\\\]|%2f|%5c/i.test(raw)) throw new Error(NOT_SHARE);', 'if (!raw) throw new Error(NOT_SHARE);'), ('t.length > 0 && !/[/\\\\%\\s?#]/.test(t) && !t.includes("..") && t !== "."', 't.length > 0')]),
+ ("q3_qr_key_from_query", "qrShare.ts", "qr-share-check", [("const key = keyOf(url.hash);", "const key = keyOf(url.search || url.hash);")]),
+ ("q4_qr_no_verify_prefix", "qrShare.ts", "qr-share-check", [('if (!url.pathname.startsWith(prefix)) throw new Error(NOT_SHARE);\n    const raw = url.pathname.slice(prefix.length);', 'const raw = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);')]),
+ ("q5_qr_filename_no_filter", "qrShare.ts", "qr-share-check", [('token.slice(0, 8).replace(/[^A-Za-z0-9._-]/g, "")', "token.slice(0, 8)")]),
+ ("q6_share_fixed_key", "vcCrypto.ts", "qr-share-check", [("  const k = randomBytes(32);\n  const iv = randomBytes(12);\n  const ct = await gcm(\"encrypt\", k, iv, enc.encode(canonicalize(vp)), \"vnu-vp\");", "  const k = new Uint8Array(32).fill(7);\n  const iv = new Uint8Array(12).fill(9);\n  const ct = await gcm(\"encrypt\", k, iv, enc.encode(canonicalize(vp)), \"vnu-vp\");")]),
 ]
 sha = lambda b: hashlib.sha256(b).hexdigest()
 want = sys.argv[1:]

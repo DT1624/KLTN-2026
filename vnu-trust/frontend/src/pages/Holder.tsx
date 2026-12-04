@@ -12,6 +12,7 @@ import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
 import { markBackup } from "../lib/backup";
 import { chainViews, statusReader, type ChainViews, type SharePayload } from "../lib/verify";
 import { credentialTitle } from "../lib/vcBuild";
+import { buildShareLink, shareQrFileName } from "../lib/qrShare";
 import { explorerTxUrl } from "../lib/chain";
 import { Section, Ledger, StatusBadge, Alert, Spinner, Empty, Mono, Badge } from "../components/ui";
 import { SplitPane } from "../components/Tabs";
@@ -66,7 +67,9 @@ export default function Holder() {
   const qc = useQueryClient();
   const [picked, setPicked] = useState<string[]>([]);
   const [ttl, setTtl] = useState(3600);
-  const [qr, setQr] = useState<{ url: string; link: string; expiresAt: string } | null>(null);
+  const [qr, setQr] = useState<{ url: string; link: string; expiresAt: string; token: string } | null>(null);
+  const [copyMsg, setCopyMsg] = useState("");
+  const linkRef = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState("");
 
   const [sharePage, setSharePage] = useState(0);
@@ -349,8 +352,12 @@ export default function Holder() {
     },
     onSuccess: async (res) => {
       // Trình duyệt KHÔNG gửi phần sau dấu # lên máy chủ — khoá giải mã chỉ đi theo liên kết.
-      const link = `${location.origin}/verify/${res.share.token}#k=${res.key}`;
-      setQr({ url: await QRCode.toDataURL(link, { width: 320, margin: 1 }), link, expiresAt: res.share.expiresAt });
+      const link = buildShareLink(location.origin, res.share.token, res.key);
+      setQr({
+        url: await QRCode.toDataURL(link, { width: 320, margin: 1 }), link,
+        expiresAt: res.share.expiresAt, token: res.share.token,
+      });
+      setCopyMsg("");
       setPicked([]);
       setErr("");
       qc.invalidateQueries({ queryKey: ["holder", "shares"] });
@@ -428,10 +435,27 @@ export default function Holder() {
             Người nhận mở liên kết sẽ thấy đúng các hoa văn này khi xác minh.
             Thu hồi hoặc hết hạn thì nội dung bị xoá khỏi máy chủ.
           </p>
-          <Mono value={qr.link} truncate={false} />
-          <button className="btn-secondary" onClick={() => navigator.clipboard?.writeText(qr.link)}>
-            Sao chép liên kết
-          </button>
+          <p className="text-sm text-muted">
+            Liên kết chứa khoá giải mã: hãy gửi nguyên vẹn qua kênh tin cậy. Hết hạn hoặc bị thu hồi thì không mở được nữa.
+          </p>
+          <input ref={linkRef} readOnly className="input hex" value={qr.link} aria-label="Liên kết chia sẻ"
+            onFocus={(e) => e.currentTarget.select()} />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary" onClick={() => {
+              const link = qr.link;
+              const manual = () => {
+                linkRef.current?.focus();
+                linkRef.current?.select();
+                setCopyMsg("Không sao chép tự động được — hãy nhấn Ctrl+C / giữ để sao chép");
+              };
+              if (!navigator.clipboard?.writeText) { manual(); return; }
+              navigator.clipboard.writeText(link).then(() => setCopyMsg("Đã sao chép"), manual);
+            }}>
+              Sao chép liên kết
+            </button>
+            <a className="btn-secondary" href={qr.url} download={shareQrFileName(qr.token)}>Tải mã QR</a>
+          </div>
+          <p aria-live="polite" className="text-sm text-muted">{copyMsg}</p>
         </div>
       )}
     </section>

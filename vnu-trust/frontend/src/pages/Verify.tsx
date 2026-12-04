@@ -12,6 +12,7 @@ import { Alert, Spinner, Mono, Empty, Row, StatusBadge, Badge, Section } from ".
 import { IconCheck, IconCross } from "../components/icons";
 import Rosette from "../components/Rosette";
 import Seal from "../components/Seal";
+import QrScanner from "../components/QrScanner";
 
 // Tên bước do máy chủ trả về sang nhãn dễ hiểu; không khớp thì hiện nguyên tên.
 const CHECK_LABEL: Record<string, string> = {
@@ -188,6 +189,7 @@ export default function Verify() {
   const [result, setResult] = useState<VerifyResult | null>(null);
   const [err, setErr] = useState("");
   const [askServer, setAskServer] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const serverVerdictRef = useRef<HTMLHeadingElement>(null);
 
   const preview = useQuery({
@@ -276,7 +278,7 @@ export default function Verify() {
       <header>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Xác minh văn bằng</h1>
         <p className="mt-2 text-muted max-w-prose">
-          Dán liên kết người học gửi cho bạn. Trình duyệt của bạn tự giải mã văn bằng rồi đối chiếu bảy bước
+          Dán liên kết hoặc quét mã QR người học gửi cho bạn. Trình duyệt của bạn tự giải mã văn bằng rồi đối chiếu bảy bước
           với sổ đăng ký trên chuỗi.
         </p>
       </header>
@@ -292,7 +294,16 @@ export default function Verify() {
           <button className="btn-primary" disabled={run.isPending || token.trim().length < 8}>
             {run.isPending ? "Đang xác minh…" : "Xác minh"}
           </button>
+          <button type="button" className="btn-secondary" disabled={run.isPending} onClick={() => setScanning(true)}>
+            Quét mã QR
+          </button>
         </form>
+        {scanning && (
+          <QrScanner
+            onClose={() => setScanning(false)}
+            onResult={(v) => { setScanning(false); setToken(v); run.mutate(v); }}
+          />
+        )}
         <label className="mt-3 flex items-start gap-2 text-sm text-muted">
           <input type="checkbox" className="mt-1" checked={askServer} onChange={(e) => setAskServer(e.target.checked)} />
           <span>Gửi bản trình bày lên máy chủ để lấy báo cáo tham khảo (mặc định tắt: bản trình bày chỉ được kiểm trong trình duyệt)</span>
