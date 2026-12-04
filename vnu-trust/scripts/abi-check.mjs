@@ -143,6 +143,29 @@ for (const fn of ["authority::propose_root", "authority::accept_root",
   check(`contract có ${fn}`, allContract.has(fn));
 }
 
+// 92.2 (dac ta 03/12/2026, goi publish). Moi muc la mot RAO: do khi hop dong/dich vu/giao dien lech nhau.
+console.log("\n=== Bo API 03/12/2026: get_root_indices, renew_issuer; bo index_in_root, get_dids, get_owners ===");
+check("contract co vc_anchor::get_root_indices (C1)", allContract.has("vc_anchor::get_root_indices"));
+check("contract co authority::renew_issuer (C5)", allContract.has("authority::renew_issuer"));
+check("contract da BO vc_anchor::index_in_root (C1: hoi tung chi so lam lo van bang cu the cho nut day du)",
+  !allContract.has("vc_anchor::index_in_root"));
+check("contract da BO did_registry::get_dids va get_owners (C6: khong phan trang, abort khi > 500)",
+  !allContract.has("did_registry::get_dids") && !allContract.has("did_registry::get_owners"),
+  `get_dids=${allContract.has("did_registry::get_dids")} get_owners=${allContract.has("did_registry::get_owners")}`);
+// (Dac ta C6 nhac ca get_owner nhung hop dong khong co ham do; chi doi chieu cac ham thuc su ton tai.)
+check("contract giu ban phan trang get_dids_paginated + get_did / get_did_by_owner (C6)",
+  ["did_registry::get_dids_paginated", "did_registry::get_did", "did_registry::get_did_by_owner"].every((f) => allContract.has(f)));
+// Giao dien doc get_root_indices de kiem phep "chi so thuoc dung lo da neo" (verify.ts); khong ai con goi index_in_root.
+for (const [label, names] of [["TypeScript", tsNames], ["Go", goNames], ["Giao dien", feNames]]) {
+  check(`${label}: khong con goi vc_anchor::index_in_root / did_registry::get_dids / get_owners`,
+    !names.has("vc_anchor::index_in_root") && !names.has("did_registry::get_dids") && !names.has("did_registry::get_owners"));
+}
+check("vc_anchor::get_root_indices: giao dien goi (verify.ts, nhom hieu luc)", feNames.has("vc_anchor::get_root_indices"), `FE=${feNames.has("vc_anchor::get_root_indices")}`);
+// renew_issuer la entry: giao dien gui (trang don vi cap) => backend phai co trong bang de xac minh giao dich (TS + Go).
+check("authority::renew_issuer: TS + Go + giao dien deu goi (giao dien gui, hai backend xac minh giao dich)",
+  tsNames.has("authority::renew_issuer") && goNames.has("authority::renew_issuer") && feNames.has("authority::renew_issuer"),
+  `TS=${tsNames.has("authority::renew_issuer")} Go=${goNames.has("authority::renew_issuer")} FE=${feNames.has("authority::renew_issuer")}`);
+
 for (const old of ["vc_registry::issue_vc", "vc_registry::revoke_vc", "vc_registry::reissue_vc",
                    "vc_registry::admin_revoke_vcs", "vc_registry::get_live_counts"]) {
   check(`goi v2 khong con ${old}; khong backend/giao dien nao goi no`,
