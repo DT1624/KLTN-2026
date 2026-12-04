@@ -7,12 +7,13 @@ import { maskLabel } from "../lib/constants";
 import { Section, Alert, Field, StatusBadge, Spinner, Empty, Badge } from "./ui";
 import TxProgress, { SignSheet } from "./ChainTx";
 import Pager from "./Pager";
+import { PAGE_SIZE } from "../lib/pageSize";
 
 /** Trần mỗi lô — khớp MAX_BATCH trong status_list.move và hai backend. */
 const MAX_BATCH = 256;
 
 /** Số văn bằng mỗi trang khi mở danh sách (limit gửi lên máy chủ, trần 100). */
-const REVIEW_PAGE = 100;
+const REVIEW_PAGE = PAGE_SIZE;
 
 interface BatchResult { changed: string[]; skipped: string[]; stale: string[] }
 
@@ -38,7 +39,9 @@ export default function ReviewPanel({ mode, issuers }: {
   const tx = useChainTx();
   const [address, setAddress] = useState("");
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // Giữ cả bản ghi (không chỉ id) để lựa chọn còn nguyên khi chuyển trang.
+  const [picked, setPicked] = useState<Map<string, Credential>>(new Map());
+  const [issuerPage, setIssuerPage] = useState(0);
   const [reason, setReason] = useState("");
   const [result, setResult] = useState<BatchResult | null>(null);
   const [last, setLast] = useState<{ action: "suspend" | "revoke"; n: number } | null>(null);
@@ -58,16 +61,17 @@ export default function ReviewPanel({ mode, issuers }: {
     () => (list.data ?? []).filter((c) => c.status_index != null && (c.effective?.status ?? c.status) !== "revoked"),
     [list.data],
   );
-  const chosen = selectable.filter((c) => picked.has(c.vc_id));
+  const chosen = [...picked.values()];
+  const pageAllPicked = selectable.length > 0 && selectable.every((c) => picked.has(c.vc_id));
   const tooMany = chosen.length > MAX_BATCH;
   // Giao diện chặn chọn lẫn: danh sách trạng thái là của từng đơn vị cấp.
   const issuerSet = new Set(chosen.map((c) => c.issuer_address.toLowerCase()));
   const mixed = issuerSet.size > 1;
   const reasonErr = reasonProblem(reason);
 
-  const toggle = (id: string) => setPicked((s) => {
-    const n = new Set(s);
-    if (n.has(id)) n.delete(id); else n.add(id);
+  const toggle = (c: Credential) => setPicked((s) => {
+    const n = new Map(s);
+    if (n.has(c.vc_id)) n.delete(c.vc_id); else n.set(c.vc_id, c);
     return n;
   });
 
@@ -86,7 +90,7 @@ export default function ReviewPanel({ mode, issuers }: {
           action, vcIds: rows.map((x) => x.vc_id), reason: reason.trim(), txHash: out.hash,
         });
         setResult(r);
-        setPicked(new Set());
+        setPicked(new Map());
         qc.invalidateQueries({ queryKey: ["review"] });
         qc.invalidateQueries({ queryKey: [mode === "admin" ? "admin" : "issuer"] });
         return r;
@@ -95,6 +99,8 @@ export default function ReviewPanel({ mode, issuers }: {
   };
 
   const valid = /^0x[0-9a-fA-F]{64}$/.test(address.trim());
+  const issuerPages = Math.max(1, Math.ceil((issuers?.length ?? 0) / PAGE_SIZE));
+  const curIssuerPage = Math.min(issuerPage, issuerPages - 1);
 
   return (
     <Section
@@ -103,7 +109,7 @@ export default function ReviewPanel({ mode, issuers }: {
         ? "Dùng sau khi thu hồi hoặc tạm ngưng một đơn vị: văn bằng họ đã cấp vẫn còn hiệu lực cho tới khi được xem xét."
         : "Tạm ngưng hoặc thu hồi văn bằng do đơn vị được uỷ quyền của bạn cấp. Kích hoạt lại chỉ quản trị viên làm được."}>
       <form className="flex flex-col sm:flex-row gap-3 sm:items-end"
-        onSubmit={(e) => { e.preventDefault(); setQuery(address.trim().toLowerCase()); setPage(0); setPicked(new Set()); setResult(null); tx.reset(); }}>
+        onSubmit={(e) => { e.preventDefault(); setQuery(address.trim().toLowerCase()); setPage(0); setPicked(new Map()); setResult(null); tx.reset(); }}>
         <div className="flex-1">
           <Field label="Địa chỉ đơn vị cấp bằng" value={address} onChange={setAddress} mono required placeholder="0x…" />
         </div>
@@ -111,12 +117,15 @@ export default function ReviewPanel({ mode, issuers }: {
       </form>
       {issuers && issuers.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
-          {issuers.map((s) => (
+          {issuers.slice(curIssuerPage * PAGE_SIZE, (curIssuerPage + 1) * PAGE_SIZE).map((s) => (
             <button key={s.address} type="button" className="btn-quiet"
-              onClick={() => { setAddress(s.address); setQuery(s.address.toLowerCase()); setPage(0); setPicked(new Set()); setResult(null); }}>
+              onClick={() => { setAddress(s.address); setQuery(s.address.toLowerCase()); setPage(0); setPicked(new Map()); setResult(null); }}>
               {s.label ?? s.address.slice(0, 10) + "…"}
             </button>
           ))}
+          <div className="basis-full">
+            <Pager page={curIssuerPage} pages={issuerPages} hasNext={curIssuerPage < issuerPages - 1} onPage={setIssuerPage} />
+          </div>
         </div>
       )}
 
@@ -126,7 +135,7 @@ export default function ReviewPanel({ mode, issuers }: {
       {list.data && list.data.length === 0 && page > 0 && (
         <div className="mt-4">
           <Alert tone="info">Không còn văn bằng ở trang này.</Alert>
-          <Pager page={page} hasNext={false} onPage={(p) => { setPage(p); setPicked(new Set()); }} />
+          <Pager page={page} hasNext={false} onPage={(p) => { setPage(p); }} />
         </div>
       )}
 
@@ -137,8 +146,13 @@ export default function ReviewPanel({ mode, issuers }: {
               {list.data.length} văn bằng ở trang này, chọn được {selectable.length}, đã chọn <strong>{chosen.length}</strong>
             </span>
             <button type="button" className="btn-quiet"
-              onClick={() => setPicked(chosen.length === selectable.length ? new Set() : new Set(selectable.slice(0, MAX_BATCH).map((c) => c.vc_id)))}>
-              {chosen.length === selectable.length && selectable.length > 0 ? "Bỏ chọn" : `Chọn tối đa ${MAX_BATCH}`}
+              onClick={() => setPicked((s) => {
+                const n = new Map(s);
+                if (pageAllPicked) selectable.forEach((c) => n.delete(c.vc_id));
+                else for (const c of selectable) { if (n.size >= MAX_BATCH) break; n.set(c.vc_id, c); }
+                return n;
+              })}>
+              {pageAllPicked ? "Bỏ chọn" : `Chọn tối đa ${MAX_BATCH}`}
             </button>
           </div>
           <div className="overflow-x-auto max-h-96">
@@ -152,7 +166,7 @@ export default function ReviewPanel({ mode, issuers }: {
                   return (
                     <tr key={c.vc_id}>
                       <td>
-                        <input type="checkbox" className="w-5 h-5" disabled={!can} checked={picked.has(c.vc_id)} onChange={() => toggle(c.vc_id)}
+                        <input type="checkbox" className="w-5 h-5" disabled={!can} checked={picked.has(c.vc_id)} onChange={() => toggle(c)}
                           aria-label={`Chọn văn bằng chỉ số ${c.status_index ?? c.vc_id}`} />
                       </td>
                       <td className="hex">{c.status_index ?? "không có"}</td>
@@ -167,7 +181,7 @@ export default function ReviewPanel({ mode, issuers }: {
             </table>
           </div>
           <Pager page={page} hasNext={list.data.length >= REVIEW_PAGE}
-            onPage={(p) => { setPage(p); setPicked(new Set()); }} />
+            onPage={(p) => { setPage(p); }} />
 
           {tooMany && <Alert tone="warn" title="Quá nhiều văn bằng">Mỗi giao dịch xử lý tối đa {MAX_BATCH} văn bằng, hãy chia lô.</Alert>}
           {mixed && <Alert tone="warn" title="Chọn lẫn nhiều đơn vị cấp">Mỗi giao dịch chỉ xử lý văn bằng của MỘT đơn vị cấp. Bỏ bớt cho đến khi còn một đơn vị.</Alert>}

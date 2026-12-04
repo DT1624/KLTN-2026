@@ -13,6 +13,9 @@ import { IconCheck, IconCross } from "../components/icons";
 import Rosette from "../components/Rosette";
 import Seal from "../components/Seal";
 import QrScanner from "../components/QrScanner";
+import Pager from "../components/Pager";
+import { PAGE_SIZE } from "../lib/pageSize";
+import { VC_TYPES } from "../lib/constants";
 
 // Tên bước do máy chủ trả về sang nhãn dễ hiểu; không khớp thì hiện nguyên tên.
 const CHECK_LABEL: Record<string, string> = {
@@ -54,11 +57,15 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
   const vcs = Array.isArray(vp.verifiableCredential) ? (vp.verifiableCredential as unknown[]) : [];
   const disagree = client !== null && client.overallValid !== null && server !== null
     && server.overallValid !== client.overallValid;
+  const [pageRaw, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(vcs.length / PAGE_SIZE));
+  const page = Math.min(pageRaw, pages - 1);
 
   const content = vcs.length > 0 && (
     <Section title="Văn bằng trong bản trình bày">
       <ul className="border-t border-rule">
-        {vcs.map((v, i) => {
+        {vcs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((v, j) => {
+          const i = page * PAGE_SIZE + j;
           const vc = isRecord(v) ? v : {};
           const id = typeof vc.id === "string" ? vc.id : `#${i + 1}`;
           const issuer = typeof vc.issuer === "string" ? vc.issuer : "";
@@ -81,6 +88,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
           );
         })}
       </ul>
+      <Pager page={page} pages={pages} hasNext={page < pages - 1} onPage={setPage} />
       {typeof vp.holder === "string" && (
         <dl className="space-y-3 mt-4"><Row label="Người trình bày"><Mono value={vp.holder} /></Row></dl>
       )}
@@ -142,8 +150,14 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
                       <div className="min-w-0">
                         <p className="font-semibold">
                           {c.name}
-                          {c.advisory && <span className="ml-2 text-sm font-normal text-muted">(cảnh báo)</span>}
+                          {c.advisory && <span className="ml-2 text-sm font-normal text-muted">(tham khảo)</span>}
                         </p>
+                        {c.name === "Gốc Merkle do đúng đơn vị cấp neo" && c.passed === true && c.vcId
+                          && client.anchoredAtByVcId?.[c.vcId] !== undefined && client.vcTypeByVcId[c.vcId] !== undefined && (
+                          <p className="mt-0.5 text-sm text-muted break-words">
+                            {`Neo lúc ${new Date(client.anchoredAtByVcId[c.vcId]! * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} ${new Date(client.anchoredAtByVcId[c.vcId]! * 1000).toLocaleDateString("vi-VN")}; khi đó đơn vị có quyền cấp loại ${VC_TYPES.find((t) => t.bit === client.vcTypeByVcId[c.vcId!])?.label ?? `#${client.vcTypeByVcId[c.vcId]}`} (chuỗi đã kiểm lúc neo)`}
+                          </p>
+                        )}
                         {(c.passed !== true || c.advisory) && (
                           <p className="mt-0.5 text-sm text-muted break-words">{c.detail}</p>
                         )}
@@ -151,8 +165,8 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
                           <p className="text-sm text-muted">Không ảnh hưởng kết luận chính.</p>
                         )}
                       </div>
-                      {c.passed === true ? <Badge tone={c.advisory ? "muted" : "ok"}>Đạt</Badge>
-                        : c.passed === null ? <Badge tone="warn">Không kiểm được</Badge>
+                      {c.passed === true ? <Badge tone="ok">Đạt</Badge>
+                        : c.passed === null ? <Badge tone={c.advisory ? "muted" : "warn"}>Không kiểm được</Badge>
                           : <Badge tone={c.advisory ? "warn" : "bad"}>{c.advisory ? "Cần lưu ý" : "Không đạt"}</Badge>}
                     </li>
                   ))}
@@ -344,6 +358,9 @@ export default function Verify() {
 function Report({ report, verdictRef }: { report: VerificationReport; verdictRef: React.RefObject<HTMLHeadingElement> }) {
   const ok = report.overallValid;
   const n = report.credentials.length;
+  const [pageRaw, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(n / PAGE_SIZE));
+  const page = Math.min(pageRaw, pages - 1);
   const failIdx = report.checks.findIndex((c) => !c.passed && !c.advisory);
   const failed = failIdx >= 0 ? report.checks[failIdx] : undefined;
   // Hoa văn: seed tính một lần từ báo cáo, không đổi giữa các lần render.
@@ -413,7 +430,7 @@ function Report({ report, verdictRef }: { report: VerificationReport; verdictRef
                       )}
                     </div>
                     {c.passed ? (
-                      c.advisory ? <Badge tone="muted">Tham khảo</Badge> : <Badge tone="ok">Đạt</Badge>
+                      <Badge tone="ok">Đạt</Badge>
                     ) : c.advisory ? (
                       <Badge tone="warn">Cần lưu ý</Badge>
                     ) : (
@@ -444,7 +461,7 @@ function Report({ report, verdictRef }: { report: VerificationReport; verdictRef
       <Section title="Văn bằng trong bản trình bày">
         {n ? (
           <ul className="border-t border-rule">
-            {report.credentials.map((c) => (
+            {report.credentials.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((c) => (
               <li key={c.vcId} className="flex items-start gap-4 border-b border-rule py-4 last:border-b-0">
                 <Rosette seed={c.vcId} size={56} />
                 <div className="min-w-0 flex-1">
@@ -471,6 +488,7 @@ function Report({ report, verdictRef }: { report: VerificationReport; verdictRef
             ))}
           </ul>
         ) : <Empty title="Bản trình bày không chứa văn bằng nào" />}
+        <Pager page={page} pages={pages} hasNext={page < pages - 1} onPage={setPage} />
         <dl className="space-y-3 mt-4">
           <Row label="Người trình bày"><Mono value={report.holderDid} /></Row>
           <Row label="Mã bản trình bày"><Mono value={report.vpId} /></Row>

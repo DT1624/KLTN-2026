@@ -18,6 +18,7 @@ import { Section, Ledger, StatusBadge, Alert, Spinner, Empty, Mono, Badge } from
 import { SplitPane } from "../components/Tabs";
 import Rosette from "../components/Rosette";
 import Pager from "../components/Pager";
+import { PAGE_SIZE } from "../lib/pageSize";
 
 /** Hộp thư được kiểm lại mỗi 5 phút khi trang đang mở. */
 const SYNC_EVERY_MS = 5 * 60_000;
@@ -26,10 +27,10 @@ const SYNC_EVERY_MS = 5 * 60_000;
 const MAX_SHARE_VCS = 20;
 
 /** Số văn bằng mỗi trang trong két. */
-const VAULT_PAGE = 20;
+const VAULT_PAGE = PAGE_SIZE;
 
 /** Số liên kết chia sẻ mỗi trang (limit gửi lên máy chủ). */
-const SHARES_PAGE = 20;
+const SHARES_PAGE = PAGE_SIZE;
 
 /** Bản ghi trong két → dạng Credential để dùng lại giao diện danh sách; trạng thái do chuỗi quyết định. */
 function credentialOfRecord(r: VaultRecord, st: EffectiveStatus): Credential {

@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type AuditVerifyResponse, type ReconcileResponse } from "../../lib/api";
 import { AUDIT_GROUPS, auditMeta, type AuditGroup } from "../../lib/constants";
 import { Section, Badge, Mono, Spinner, Empty, Alert, Row } from "../../components/ui";
-import { IconChevronLeft, IconChevronRight } from "../../components/icons";
+import Pager from "../../components/Pager";
+import { PAGE_SIZE } from "../../lib/pageSize";
 import { SplitPane } from "../../components/Tabs";
 
 interface AuditRow {
@@ -15,7 +16,7 @@ interface AuditRow {
   created_at: string;
 }
 
-const PAGE = 50;
+const PAGE = PAGE_SIZE;
 
 /** Kiểm chuỗi băm nhật ký và đối soát chỉ mục CSDL với chuỗi (Phụ lục E2, E3). */
 function IntegrityChecks() {
@@ -30,14 +31,23 @@ function IntegrityChecks() {
       setVerify({ busy: false, err: (e as Error).message });
     }
   };
+  const [driftPage, setDriftPage] = useState(0);
+  const [unreadPage, setUnreadPage] = useState(0);
   const runRecon = async () => {
     setRecon({ busy: true });
+    setDriftPage(0);
+    setUnreadPage(0);
     try {
       setRecon({ busy: false, res: await api.get<ReconcileResponse>("/admin/reconcile") });
     } catch (e) {
       setRecon({ busy: false, err: (e as Error).message });
     }
   };
+
+  const driftPages = Math.max(1, Math.ceil((recon.res?.drift.length ?? 0) / PAGE_SIZE));
+  const curDriftPage = Math.min(driftPage, driftPages - 1);
+  const unreadPages = Math.max(1, Math.ceil((recon.res?.unreadable.length ?? 0) / PAGE_SIZE));
+  const curUnreadPage = Math.min(unreadPage, unreadPages - 1);
 
   return (
     <Section title="Kiểm tra toàn vẹn">
@@ -76,7 +86,7 @@ function IntegrityChecks() {
                   <table className="table">
                     <thead><tr><th>Văn bằng</th><th>CSDL</th><th>Chuỗi</th></tr></thead>
                     <tbody>
-                      {recon.res.drift.map((d) => (
+                      {recon.res.drift.slice(curDriftPage * PAGE_SIZE, (curDriftPage + 1) * PAGE_SIZE).map((d) => (
                         <tr key={d.vcId}>
                           <td><Mono value={d.vcId} /></td>
                           <td>{d.db}</td>
@@ -86,14 +96,16 @@ function IntegrityChecks() {
                     </tbody>
                   </table>
                 </div>
+                <Pager page={curDriftPage} pages={driftPages} hasNext={curDriftPage < driftPages - 1} onPage={setDriftPage} />
               </Alert>
             )}
             {!!recon.res.unreadable.length && (
               <Alert tone="warn" title={`${recon.res.unreadable.length} văn bằng không đọc được trên chuỗi`}>
                 Đã kiểm {recon.res.checked} văn bằng; các mã sau chưa đối soát được, thử lại sau.
                 <ul className="mt-2 space-y-1">
-                  {recon.res.unreadable.map((id) => <li key={id}><Mono value={id} /></li>)}
+                  {recon.res.unreadable.slice(curUnreadPage * PAGE_SIZE, (curUnreadPage + 1) * PAGE_SIZE).map((id) => <li key={id}><Mono value={id} /></li>)}
                 </ul>
+                <Pager page={curUnreadPage} pages={unreadPages} hasNext={curUnreadPage < unreadPages - 1} onPage={setUnreadPage} />
               </Alert>
             )}
           </>
@@ -117,7 +129,8 @@ function IntegrityChecks() {
 export default function AuditTab() {
   const filterId = "f-" + useId();
   const [group, setGroup] = useState<AuditGroup | "all">("all");
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState(0);
+  const offset = page * PAGE;
   const [selected, setSelected] = useState<AuditRow | null>(null);
 
   const audit = useQuery({
@@ -141,7 +154,7 @@ export default function AuditTab() {
           <div className="sheet p-5">
             <label className="label" htmlFor={filterId}>Nhóm thao tác</label>
             <select id={filterId} className="input" value={group}
-              onChange={(e) => setGroup(e.target.value as AuditGroup | "all")}>
+              onChange={(e) => { setGroup(e.target.value as AuditGroup | "all"); setPage(0); setSelected(null); }}>
               {AUDIT_GROUPS.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.label} ({g.id === "all" ? rows.length : counts[g.id] ?? 0})
@@ -149,7 +162,7 @@ export default function AuditTab() {
               ))}
             </select>
             <p className="mt-1 text-sm text-muted">
-              Lọc trên {rows.length} bản ghi của trang hiện tại.
+              Lọc trong trang đang xem ({rows.length} bản ghi).
             </p>
           </div>
 
@@ -187,23 +200,7 @@ export default function AuditTab() {
       }
     >
       <Section title="Nhật ký kiểm toán"
-        description="Mọi thao tác làm thay đổi trạng thái tin cậy. Cả hai máy chủ đều ghi vào nhật ký này."
-        actions={
-          <div className="flex gap-2">
-            <button className="btn-secondary inline-flex items-center gap-1" type="button"
-              disabled={offset === 0}
-              onClick={() => { setOffset((o) => Math.max(0, o - PAGE)); setSelected(null); }}>
-              <IconChevronLeft />
-              Mới hơn
-            </button>
-            <button className="btn-secondary inline-flex items-center gap-1" type="button"
-              disabled={rows.length < PAGE}
-              onClick={() => { setOffset((o) => o + PAGE); setSelected(null); }}>
-              Cũ hơn
-              <IconChevronRight />
-            </button>
-          </div>
-        }>
+        description="Mọi thao tác làm thay đổi trạng thái tin cậy. Cả hai máy chủ đều ghi vào nhật ký này.">
         {audit.isLoading && <Spinner />}
         {!audit.isLoading && !rows.length && (
           <Empty title="Chưa có thao tác nào được ghi nhận"
@@ -242,6 +239,7 @@ export default function AuditTab() {
             </table>
           </div>
         )}
+        <Pager page={page} hasNext={rows.length >= PAGE} onPage={(p) => { setPage(p); setSelected(null); }} />
       </Section>
     </SplitPane>
   );

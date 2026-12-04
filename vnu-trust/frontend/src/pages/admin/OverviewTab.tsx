@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
+import { PAGE_SIZE } from "../../lib/pageSize";
+import Pager from "../../components/Pager";
 import { useAuthorityRoot, useMe } from "../../hooks/useChain";
 import { Section, Ledger, Spinner, Mono, Badge, RoleStatusBadge, Empty, Alert } from "../../components/ui";
 import GasPanel from "../../components/GasPanel";
@@ -42,9 +45,10 @@ export default function OverviewTab() {
     queryKey: ["admin", "analytics"],
     queryFn: () => api.get<Analytics>("/admin/analytics"),
   });
+  const [adminPage, setAdminPage] = useState(0);
   const admins = useQuery({
-    queryKey: ["admin", "admins"],
-    queryFn: () => api.get<RoleRow[]>("/admin/admins?limit=100"),
+    queryKey: ["admin", "admins", adminPage],
+    queryFn: () => api.get<RoleRow[]>(`/admin/admins?limit=${PAGE_SIZE}&offset=${adminPage * PAGE_SIZE}`),
   });
 
   if (ov.isLoading) return <Spinner label="Đang tải bảng điều khiển…" />;
@@ -134,8 +138,7 @@ export default function OverviewTab() {
       <GasPanel />
 
       <Section title="Quản trị viên"
-        description={"Cấp và thu hồi quyền quản trị viên là việc của quản trị gốc, ở trang quản trị gốc."
-          + ((admins.data?.length ?? 0) >= 100 ? " Chỉ hiện 100 quản trị viên đầu tiên; xem đủ ở trang quản trị gốc." : "")}>
+        description="Cấp và thu hồi quyền quản trị viên là việc của quản trị gốc, ở trang quản trị gốc.">
         {admins.isLoading && <Spinner />}
         {!admins.isLoading && !admins.data?.length && <Empty title="Chưa có quản trị viên nào" />}
         {!!admins.data?.length && (
@@ -159,6 +162,7 @@ export default function OverviewTab() {
             </table>
           </div>
         )}
+        <Pager page={adminPage} hasNext={(admins.data?.length ?? 0) >= PAGE_SIZE} onPage={setAdminPage} />
       </Section>
     </div>
   );

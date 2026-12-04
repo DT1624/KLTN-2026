@@ -35,7 +35,16 @@ async function mask(page) {
 async function shot(page, name, o = {}) {
   await sleep(o.wait ?? 600); await mask(page);
   const f = path.join(SHOT, name);
-  await page.screenshot({ path: f, fullPage: !!o.full });
+  // Anh khong qua dai: chup vung <main>, cao toi da ~1,6 lan khung nhin (trang xac minh: phan dau gom ket luan va ba nhom kiem).
+  await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+  const vh = page.viewportSize()?.height ?? 900, vw = page.viewportSize()?.width ?? 1440;
+  const box = await page.locator("main").first().boundingBox().catch(() => null);
+  if (box && box.width > 0 && box.height > 0) {
+    const clip = { x: Math.max(0, box.x), y: Math.max(0, box.y), width: Math.min(box.width, vw), height: Math.min(box.height, Math.round(vh * 1.6)) };
+    await page.screenshot({ path: f, fullPage: true, clip });
+  } else {
+    await page.screenshot({ path: f });
+  }
   shots.push(name); console.log("  anh", name);
 }
 
@@ -124,7 +133,25 @@ try {
       await cb.check();
       await page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
       await page.getByRole("heading", { name: "Liên kết đã sẵn sàng" }).waitFor({ timeout: 60000 });
-      shareLink = await page.locator('aside, section').filter({ hasText: "Liên kết đã sẵn sàng" }).last().evaluate((el) => [...el.querySelectorAll("*")].filter((x) => x.children.length === 0 && /#k=/.test(x.textContent)).map((x) => x.textContent.trim())[0]);
+      shareLink = await page.getByLabel("Liên kết chia sẻ").inputValue(); // từ commit 3bd54e7 liên kết nằm trong ô nhập (readOnly), không còn là văn bản
+      if (want.has("2")) {
+        // Luồng QR: nút "Tải mã QR" -> PNG -> jsQR giải mã -> đúng liên kết
+        t0 = t(); let qrOk = false, qrNote = "";
+        try {
+          const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), page.getByRole("link", { name: "Tải mã QR" }).click()]);
+          const name = dl.suggestedFilename(); const fp = path.join(os.tmpdir(), "qr-live-" + name); await dl.saveAs(fp);
+          const { createRequire } = await import("node:module");
+          const rq = createRequire("/home/tad/KLTN/vnu-trust/frontend/package.json");
+          const { PNG } = rq("pngjs"); const jsQR = rq("jsqr");
+          const png = PNG.sync.read(fs.readFileSync(fp));
+          const res = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
+          qrOk = !!res && res.data === shareLink && /^vnu-trust-share-[A-Za-z0-9._-]+\.png$/.test(name);
+          qrNote = `${name} ${png.width}x${png.height} khop=${res?.data === shareLink}`;
+          fs.unlinkSync(fp);
+        } catch (e) { qrNote = e.message.split("\n")[0]; }
+        row("2.qr", "tai ma QR (PNG), jsQR giai ma ra dung lien ket", qrOk, t() - t0, qrNote);
+        try { fs.writeFileSync(path.join(os.tmpdir(), "live-share-link.txt"), shareLink, { mode: 0o600 }); } catch { /* bo qua */ }
+      }
       row("2.present", "tao ban trinh bay (lien ket chia se)", !!shareLink, t() - t0);
       await shot(page, "ui-04-present.png");
       if (want.has("2") && shareLink) {
@@ -199,7 +226,7 @@ try {
       await art.locator('input[type=checkbox]').check();
       await page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
       const ready = await page.getByRole("heading", { name: "Liên kết đã sẵn sàng" }).waitFor({ timeout: 60000 }).then(() => true, () => false);
-      const link = ready ? await page.locator('section').filter({ hasText: "Liên kết đã sẵn sàng" }).last().evaluate((el) => [...el.querySelectorAll("*")].filter((x) => x.children.length === 0 && /#k=/.test(x.textContent)).map((x) => x.textContent.trim())[0]) : null;
+      const link = ready ? await page.getByLabel("Liên kết chia sẻ").inputValue() : null;
       row("3.present", "tao lien ket cho VC da thu hoi (go disabled o kiem thu)", !!link, 0);
       if (link) {
         await sleep(30000); // de nut day cua fullnode cong khai nguoi (ket 222 VC vua doc het han muc)

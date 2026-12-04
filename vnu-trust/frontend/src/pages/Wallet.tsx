@@ -7,6 +7,8 @@ import { buildWallet, buildImported, persistWallet, restoreFromMnemonic, preview
   checkPassphraseStrength, type Role, type UnlockedWallet } from "../lib/wallet";
 import { isValidMnemonic, normalizeMnemonic } from "../lib/mnemonic";
 import MnemonicPanel from "../components/MnemonicPanel";
+import Pager from "../components/Pager";
+import { PAGE_SIZE } from "../lib/pageSize";
 import { TabBar, TabPanel, type TabDef } from "../components/Tabs";
 import { markBackup } from "../lib/backup";
 import type { Entity } from "../lib/api";
@@ -94,8 +96,11 @@ function UnlockPanel({ keystores, onUnlock, onAdopt, onDeleted, onEmpty }: {
   const [err, setErr] = useState("");
   const [notReg, setNotReg] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pageRaw, setPage] = useState(0);
   const nav = useNavigate();
   const uid = useId();
+  const pages = Math.max(1, Math.ceil(keystores.length / PAGE_SIZE));
+  const page = Math.min(pageRaw, pages - 1);
 
   if (keystores.length === 0) {
     return (
@@ -124,12 +129,14 @@ function UnlockPanel({ keystores, onUnlock, onAdopt, onDeleted, onEmpty }: {
       <div>
         <label className="label" htmlFor={`${uid}-ks`}>Chọn ví</label>
         <select id={`${uid}-ks`} className="input" value={selected} onChange={(e) => setSelected(e.target.value)}>
-          {keystores.map((k) => (
+          {keystores.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((k) => (
             <option key={k.address} value={k.address}>
               {k.label}, {roleLabel(k.role)}, {k.address.slice(0, 10)}…{k.address.slice(-6)}
             </option>
           ))}
         </select>
+        <Pager page={page} pages={pages} hasNext={page < pages - 1}
+          onPage={(p) => { setPage(p); setSelected(keystores[p * PAGE_SIZE]?.address ?? ""); }} />
       </div>
       <div>
         <label className="label" htmlFor={`${uid}-pw`}>Mật khẩu ví <Req /></label>

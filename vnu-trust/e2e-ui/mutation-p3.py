@@ -22,7 +22,8 @@ MUT = {
     "u2": dict(file=FE + "admin/CredentialsTab.tsx", segs="P7", expect=r"HONG P7\.1",
                old="          const out = await view<unknown[]>(VIEW.getRootIndices, [hashArg(root)]);",
                new="          // MUTATION u2: chi so lay tu CSDL thay vi get_root_indices tren chuoi\n"
-                   "          const dbPage = await api.get<{ items: Array<{ merkle_root?: string; status_index?: number | null }> }>(`/admin/issuers/${encodeURIComponent(issuerAddr)}/credentials?limit=100&offset=0`);\n"
+                   "          const dbLimit = 12; // dac ta 101: khong phu thuoc kich thuoc trang cu (100)\n"
+                   "          const dbPage = await api.get<{ items: Array<{ merkle_root?: string; status_index?: number | null }> }>(`/admin/issuers/${encodeURIComponent(issuerAddr)}/credentials?limit=${dbLimit}&offset=0`);\n"
                    "          const out: unknown[] = [(dbPage.items ?? []).filter((x) => x.merkle_root === root && x.status_index != null).map((x) => String(x.status_index))];",
                why="tam ngung lo lay chi so tu CSDL (F1: khong phu thuoc CSDL)"),
     # Phase 2 (S7.10): nut 'Ky va thu hoi DID' chi cho root. Khong co doan P3_SEGS nen chay ca pha 2 (lau hon).
@@ -40,6 +41,42 @@ MUT = {
                old='      if (!v?.refresh) { tx.reset(); setConfirmRoot(""); }',
                new='      { tx.reset(); setConfirmRoot(""); } // MUTATION u6: tra lai sau hanh dong cung xoa banner ket qua giao dich',
                why="find.onSuccess luon reset ke ca khi tra lai sau hanh dong (banner P7.1 mat)"),
+    # 101.2: dot bien cho dac ta 101 (12 muc/trang). Chuoi `old` la MA SAU KHI fixer sua (chua co luc viet; kiem khop DUNG 1 cho khi chay,
+    # khong khop thi bo qua va bao). Cac chuoi duoi day theo dac ta 101 (hang PAGE_SIZE tu lib/pageSize.ts, picked giu khi doi trang, cat cuc bo o Verify).
+    # m1: hang kich thuoc trang ve 20 => P1.1/P4/P9.* do.
+    "m1": dict(file="frontend/src/lib/pageSize.ts", segs="P1-ket,P9a", expect=r"HONG (P1\.1|P9\.1)",
+               old="export const PAGE_SIZE = 12;", new="export const PAGE_SIZE = 20; // MUTATION m1",
+               why="PAGE_SIZE ve 20"),
+    # m2 (101.9: chuoi old cap nhat theo ma that, bien REVIEW_PAGE): khoi phuc xoa muc chon khi doi trang o ReviewPanel => P9.3 do.
+    "m2": dict(file="frontend/src/components/ReviewPanel.tsx", segs="P9c", expect=r"HONG P9\.3",
+               old="<Pager page={page} hasNext={list.data.length >= REVIEW_PAGE}\n            onPage={(p) => { setPage(p); }} />",
+               new="<Pager page={page} hasNext={list.data.length >= REVIEW_PAGE}\n            onPage={(p) => { setPage(p); setPicked(new Set()); }} /> {/* MUTATION m2 */}",
+               why="doi trang xoa muc da chon (ReviewPanel)"),
+    # m3: bo cat cuc bo o Verify => P9.2 do (khong Pager, 15 muc cung luc).
+    "m3": dict(file="frontend/src/pages/Verify.tsx", segs="P9b", expect=r"HONG P9\.2",
+               old="vcs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(", new="vcs.map( /* MUTATION m3 */",
+               why="bo slice o danh sach van bang cua Verify"),
+    # 101.9: dot bien cho yeu cau bo sung (phep tham khao, dong Neo luc, bao cao may chu). Ky vong do lay tu mau chip that o trinh duyet.
+    # n1: phep tham khao DAT lai xam => S4.14b do (pha 2, khong co loc doan nen chay ca pha 2).
+    "n1": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.14b",
+               old='{c.passed === true ? <Badge tone="ok">Đạt</Badge>\n                        : c.passed === null',
+               new='{c.passed === true ? <Badge tone={c.advisory ? "muted" : "ok"}>Đạt</Badge> /* MUTATION n1 */\n                        : c.passed === null',
+               why="phep tham khao dat lai chip xam"),
+    # n2: phep tham khao 'Khong kiem duoc' lai vang => S5.14 do.
+    "n2": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S5\.14",
+               old='<Badge tone={c.advisory ? "muted" : "warn"}>Không kiểm được</Badge>',
+               new='<Badge tone="warn">Không kiểm được</Badge> /* MUTATION n2 */',
+               why="phep tham khao khong kiem duoc lai chip vang"),
+    # n3: bo dong 'Neo luc' => S4.15 do.
+    "n3": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.15",
+               old='{c.name === "Gốc Merkle do đúng đơn vị cấp neo" && c.passed === true && c.vcId\n',
+               new='{false && c.name === "Gốc Merkle do đúng đơn vị cấp neo" && c.passed === true && c.vcId /* MUTATION n3 */\n',
+               why="bo dong 'Neo luc'"),
+    # n4: bao cao may chu tra lai chip xam 'Tham khao' cho phep tham khao => P9.7 do (pha 3, doan P9g).
+    "n4": dict(file=FE + "Verify.tsx", segs="P9g", expect=r"HONG P9\.7",
+               old='                    {c.passed ? (\n                      <Badge tone="ok">Đạt</Badge>\n                    ) : c.advisory ? (',
+               new='                    {c.advisory ? <Badge tone="muted">Tham khảo</Badge> /* MUTATION n4 */ : c.passed ? (\n                      <Badge tone="ok">Đạt</Badge>\n                    ) : c.advisory ? (',
+               why="bao cao may chu: phep tham khao dat tra lai chip xam 'Tham khao'"),
     "u3": dict(file=FE + "Holder.tsx", segs="P3", expect=r"HONG P3\.1",
                old="const t = setInterval(() => { if (!document.hidden) void sync(); }, SYNC_EVERY_MS);",
                new="const t = setInterval(() => { void sync(); }, SYNC_EVERY_MS); // MUTATION u3",
@@ -54,7 +91,7 @@ def sha(p):
     return hashlib.sha256(open(p, "rb").read()).hexdigest()
 
 def run(name):
-    m = MUT[name]; path = os.path.join(ROOT, m["file"]); os.makedirs(BAK, exist_ok=True)
+    m = MUT[name]; path = os.path.join(ROOT, m["file"] if m["file"].startswith("frontend/") else m["file"]); os.makedirs(BAK, exist_ok=True)
     bak = os.path.join(BAK, f"{name}-" + os.path.basename(path))
     shutil.copy2(path, bak); before = sha(path)
     src = open(path, encoding="utf-8").read()

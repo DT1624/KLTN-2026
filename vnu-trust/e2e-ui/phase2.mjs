@@ -50,6 +50,26 @@ async function verifyLink(browser, link, who = "ANON") {
     return { verdict, groups, text: await body(a.page) };
   } finally { await a.ctx.close(); }
 }
+// Dac ta 101 muc 14-15: doc cac phep THAM KHAO (advisory) va dong "Neo luc" tren trang xac minh. Mau lay tu class cua chip (token tailwind)
+// VA tu computed style, de khong phu thuoc ten class. Ky vong KHONG lay tu ma san pham: xanh = cung mau chip 'Dat' cua phep bat buoc.
+async function advView(link) {
+  const a = await H.newActor(browser, "ANON");
+  try {
+    await a.page.goto(link);
+    await a.page.getByRole("button", { name: "Xác minh", exact: true }).click();
+    await visible(a.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh được đầy đủ/ }), 70000);
+    await sleep(500);
+    const r = await a.page.evaluate(() => {
+      const lis = [...document.querySelectorAll("li")];
+      const row = (re) => { const li = lis.find((x) => re.test(x.innerText) && x.querySelector("span.chip")); if (!li) return null; const chip = [...li.querySelectorAll("span.chip")].at(-1); return { text: li.innerText.replace(/\s+/g, " "), chip: chip.innerText.trim(), cls: chip.className, color: getComputedStyle(chip).color }; };
+      const core = lis.find((x) => /Chữ ký của đơn vị cấp hợp lệ|Gốc Merkle do đúng đơn vị cấp neo/.test(x.innerText) && x.querySelector("span.chip"));
+      const coreChip = core ? [...core.querySelectorAll("span.chip")].at(-1) : null;
+      return { did: row(/DID đơn vị cấp còn hoạt động/), trust: row(/Đơn vị cấp còn được tin cậy/), coreOk: coreChip ? { chip: coreChip.innerText.trim(), color: getComputedStyle(coreChip).color } : null, anchorRow: row(/Gốc Merkle do đúng đơn vị cấp neo/), body: document.body.innerText };
+    });
+    return r;
+  } finally { await a.ctx.close(); }
+}
+const tone = (r) => (r ? (/text-success/.test(r.cls) ? "xanh" : /text-warning/.test(r.cls) ? "vang" : /text-muted/.test(r.cls) ? "xam" : /text-son/.test(r.cls) ? "do" : "?") : "(khong co dong)");
 const isThat = (v) => /Văn bằng thật|đều thật/.test(v.verdict);
 const allDat = (v) => Object.keys(v.groups).length === 3 && Object.values(v.groups).every((x) => x === "Đạt");
 const gs = (v) => JSON.stringify(v.groups);
@@ -170,10 +190,11 @@ try {
     await art.getByRole("checkbox").check();
     const prev = Object.values(links).filter((x) => typeof x === "string" && x.includes("/verify/")).at(-1) ?? "";
     await a.page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
-    const l = a.page.locator('span.hex[title*="/verify/"]').first();
+    // Giao dien lien ket chia se doi (commit dbbbd85, QR): lien ket nam trong o nhap aria-label "Lien ket chia se", khong con span.hex[title]
+    const l = a.page.getByLabel("Liên kết chia sẻ");
     await l.waitFor({ timeout: 20000 });
-    for (let i = 0; i < 40 && (await l.getAttribute("title")) === prev; i++) await sleep(250); // cho lien ket MOI thay lien ket cu
-    links[key] = await l.getAttribute("title");
+    for (let i = 0; i < 40 && (await l.inputValue()) === prev; i++) await sleep(250); // cho lien ket MOI thay lien ket cu
+    links[key] = await l.inputValue();
     await art.getByRole("checkbox").uncheck().catch(() => {});
     await inspect(a, "chia-se-" + key); return links[key];
   }
@@ -195,6 +216,16 @@ try {
       rec("S4.2s", "luot xac minh 1 lien ket: fullnode dem 0 lan get_status, >=3 lan get_status_list (thu hoi/tam ngung/da dung)", "get_status=0; get_status_list>=3", `get_status=${d("status_list::get_status")}; get_status_list=${d("status_list::get_status_list")}; ${gs(v)}`, d("status_list::get_status") === 0 && d("status_list::get_status_list") >= 3 && allDat(v));
     }
   });
+  await seg("S4-tham-khao-dat", async () => {
+    const r = await advView(links.D);
+    const lbl = [r.did, r.trust].map((x) => (x ? /\(tham khảo\)/.test(x.text) && !/\(cảnh báo\)/.test(x.text) : false));
+    rec("S4.14a", "101/14: 2 phep tham khao hien nhan '(tham khao)', khong con '(canh bao)'", "ca 2 dong co '(tham khao)'", `did=${r.did?.text.slice(0, 80)}; trust=${r.trust?.text.slice(0, 80)}`, lbl.every(Boolean));
+    rec("S4.14b", "101/14: phep tham khao DAT -> chu 'Dat' mau XANH, cung mau chip 'Dat' cua phep bat buoc", "chip 'Dat' xanh x2, mau == mau phep bat buoc", `did=${r.did?.chip}/${tone(r.did)}/${r.did?.color}; trust=${r.trust?.chip}/${tone(r.trust)}/${r.trust?.color}; batBuoc=${r.coreOk?.chip}/${r.coreOk?.color}`,
+      r.did?.chip === "Đạt" && r.trust?.chip === "Đạt" && tone(r.did) === "xanh" && tone(r.trust) === "xanh" && !!r.coreOk && r.did.color === r.coreOk.color && r.trust.color === r.coreOk.color);
+    const m = r.body.match(/Neo lúc ([^;\n]*); khi đó đơn vị có quyền cấp loại ([^\n(]*)/);
+    rec("S4.15", "101/15: hien 'Neo luc <gio:phut ngay/thang/nam>; khi do don vi co quyen cap loai <ten loai>' (van bang cua D = Bang cu nhan)", "co dong; thoi diem dang hh:mm d/m/yyyy; loai 'Bang cu nhan'", `${m ? m[0].slice(0, 120) : "(khong co dong 'Neo luc')"}`,
+      !!m && /\d{1,2}:\d{2}/.test(m[1]) && /\d{1,2}\/\d{1,2}\/\d{4}/.test(m[1]) && /Bằng cử nhân/.test(m[2]));
+  });
   await seg("S4-verifier-co-vi", async () => {
     await H.relogin(A.V); await A.V.page.goto(links.M);
     // 85.6 (A2, dac ta doi 03/12/2026): mac dinh KHONG gui ban trinh bay len may chu, nen khong co /record. Muon co lich su
@@ -213,7 +244,9 @@ try {
     const a5 = [{ re: /^http500 \[ANON\] POST http:\/\/127\.0\.0\.1:4189\/v1\/view/, why: "S5 failViews" }, { re: /^requestfailed \[ANON\].*4189\/v1\/view/, why: "S5 hangViews" }, { re: /^console\.error \[ANON\].*ERR_EMPTY_RESPONSE/, why: "S5 hangViews" }];
     H.allow.push(...a5);
     await ctl({ failViews: true });
-    const v = await verifyLink(browser, links.M); await ctl({ failViews: false });
+    const v = await verifyLink(browser, links.M); const g14 = await advView(links.M); await ctl({ failViews: false });
+    rec("S5.14", "101/14: chuoi khong tra loi -> phep tham khao 'Khong kiem duoc' mau XAM (khong vang, khong do)", "chip 'Khong kiem duoc', tone xam x2", `did=${g14.did?.chip}/${tone(g14.did)}; trust=${g14.trust?.chip}/${tone(g14.trust)}`,
+      g14.did?.chip === "Không kiểm được" && g14.trust?.chip === "Không kiểm được" && tone(g14.did) === "xam" && tone(g14.trust) === "xam");
     const chainGroups = ["Đúng đơn vị cấp", "Hiệu lực văn bằng"].map((g) => v.groups[g]);
     rec("S5.1", "chuoi tra 500 cho moi view: KHONG ket luan 'that'; nhom phu thuoc chuoi khong 'Dat'", "verdict != that; 'Dung don vi cap' va 'Hieu luc' != Dat", `${v.verdict} | ${gs(v)}`, !isThat(v) && chainGroups.every((x) => x !== "Đạt"));
     rec("S5.1b", "(thong tin) nhom 'Toan ven' tinh cuc bo khi chuoi hong", "ghi nhan", v.groups["Toàn vẹn dữ liệu"], true);
@@ -286,6 +319,12 @@ try {
     await inspect(A.AD, "admin-tam-ngung-B");
     const v = await verifyLink(browser, links.M);
     const warn = /Cần lưu ý|không còn|tạm ngưng|bị khoá|không còn được tin cậy/i.test(v.text);
+    {
+      const r = await advView(links.M);
+      rec("S7.2b", "101/14: issuer B bi tam ngung -> 'Don vi cap con duoc tin cay' trat: chip VANG (khong do), kem cau giai thich 'van bang neo truoc do van co the hop le'; nhan '(tham khao)'", "tone vang; text co 'tam ngung|thu hoi|het han' va 'neo truoc do van co the hop le'; '(tham khao)'",
+        `${tone(r.trust)}; ${r.trust?.text.slice(0, 200)}`,
+        tone(r.trust) === "vang" && /tạm ngưng|thu hồi|hết hạn/.test(r.trust.text) && /trước đó vẫn có thể (hợp lệ|còn hiệu lực)/.test(r.trust.text) && /\(tham khảo\)/.test(r.trust.text));
+    }
     rec("S7.2", "xac minh VC cua issuer dang bi tam ngung: co CANH BAO ro (quyet dinh #5: chi la canh bao, khong chan)", "hien canh bao ve don vi; neu 'that' thi kem 'Can luu y'", `${v.verdict} | ${gs(v)} | canhBao=${warn}`, warn);
   });
   await seg("S7-C-bi-chan-khi-cha-tam-ngung", async () => {

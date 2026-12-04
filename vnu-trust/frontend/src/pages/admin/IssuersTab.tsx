@@ -9,10 +9,11 @@ import { VC_TYPES, maskLabel } from "../../lib/constants";
 import { Section, Alert, Mono, Badge, RoleStatusBadge, Spinner, Empty, Field } from "../../components/ui";
 import TxProgress, { SignSheet } from "../../components/ChainTx";
 import Pager from "../../components/Pager";
+import { PAGE_SIZE } from "../../lib/pageSize";
 import type { RoleRow } from "./OverviewTab";
 
 /** Số đơn vị cấp bằng mỗi trang (limit gửi lên máy chủ). */
-const PAGE = 50;
+const PAGE = PAGE_SIZE;
 
 /**
  * Phê duyệt và quản lý đơn vị cấp bằng.

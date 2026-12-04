@@ -6,9 +6,10 @@ import { useTitle } from "../hooks/useTitle";
 import { Section, Alert, Spinner, Empty, Badge, Mono } from "../components/ui";
 import { ValidityMeter } from "../components/charts";
 import Pager from "../components/Pager";
+import { PAGE_SIZE } from "../lib/pageSize";
 
 /** Số lần xác minh mỗi trang (limit gửi lên máy chủ). */
-const PAGE = 50;
+const PAGE = PAGE_SIZE;
 
 interface HistoryRow {
   id: string; vp_id: string; overall_valid: boolean;

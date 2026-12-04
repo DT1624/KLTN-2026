@@ -30,7 +30,7 @@ export interface SharePayload {
 }
 
 export interface ChainViews {
-  getRoot(root: string): Promise<{ exists: boolean; issuer: string; vcType: number; revoked: boolean } | null>;
+  getRoot(root: string): Promise<{ exists: boolean; issuer: string; vcType: number; revoked: boolean; anchoredAt?: number } | null>;
   /** Cả dải bit trạng thái (16384 byte) của đơn vị cấp; purpose 0 thu hồi, 1 tạm ngưng, 2 đã dùng. */
   getStatusList(issuer: string, purpose: 0 | 1 | 2): Promise<Uint8Array | null>;
   hasActiveDid(address: string): Promise<boolean | null>;
@@ -53,6 +53,8 @@ export interface ClientReport {
   checks: ClientCheck[];
   /** Loại văn bằng lấy từ CHUỖI (root.vcType), không phải từ bằng chứng do người giữ tự khai. */
   vcTypeByVcId: Record<string, number>;
+  /** Thời điểm neo (giây Unix, từ chuỗi) theo vcId; chỉ để hiển thị, không ảnh hưởng kết luận. */
+  anchoredAtByVcId?: Record<string, number>;
 }
 
 // Tên loại VC theo bit vcType (khớp constants.move). Chép từ vcBuild.ts (vcKindOf + TYPE_NAME):
@@ -105,6 +107,7 @@ export function statusReader(
 export async function verifyPayload(p: SharePayload, views: ChainViews, now: number = Date.now()): Promise<ClientReport> {
   const checks: ClientCheck[] = [];
   const vcTypeByVcId: Record<string, number> = {};
+  const anchoredAtByVcId: Record<string, number> = {};
   const add = (
     group: CheckGroup,
     name: string,
@@ -252,6 +255,7 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
         who ? "Người neo gốc trên chuỗi chính là đơn vị cấp ghi trong văn bằng." : "Gốc Merkle trên chuỗi do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.", ex);
       const types = Array.isArray(vc.type) ? vc.type : [];
       vcTypeByVcId[vcId] = Number(root.vcType);
+      if (typeof root.anchoredAt === "number" && root.anchoredAt > 0) anchoredAtByVcId[vcId] = root.anchoredAt;
       const nameOk = types.includes(typeNameOf(Number(root.vcType)));
       const evOk = Number(e.vcType) === Number(root.vcType);
       const kindOk = nameOk && evOk;
@@ -336,7 +340,7 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     : core.some((c) => c.passed === null)
       ? null
       : true;
-  return { overallValid, checks, vcTypeByVcId };
+  return { overallValid, checks, vcTypeByVcId, anchoredAtByVcId };
 }
 
 const toU = (x: unknown): number => Number(x);
@@ -415,7 +419,7 @@ export function chainViews(): ChainViews {
           }
           const r = await call("getRoot", [arg]);
           if (!r || r.length < 6) return null;
-          return { exists: r[0] === true, issuer: String(r[1]), vcType: toU(r[2]), revoked: r[5] === true };
+          return { exists: r[0] === true, issuer: String(r[1]), vcType: toU(r[2]), revoked: r[5] === true, anchoredAt: toU(r[4]) };
         })();
         rootMemo.set(k, v);
         // Không đệm kết quả null: lần hỏi sau (ví dụ tải lại) được thử lại.

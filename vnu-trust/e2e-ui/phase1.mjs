@@ -271,7 +271,9 @@ try {
   await A.page.getByRole("button", { name: "Nhận token thử nghiệm" }).click();
   const gotTok = await visible(A.page.getByText("Đã nhận token thử nghiệm"), 20000);
   const mint1 = (await chainLog()).faucetMints;
-  const balAfter = await bodyText(A.page);
+  // 101.9: so du lam moi sau thong bao (truy van chay sau); doc ngay sau toast thi dua (run2: soDu="0"). Doi toi da 15 s cho so du > 0, KHONG noi kiem tra.
+  let balAfter = await bodyText(A.page);
+  for (let i = 0; i < 30 && !/Số dư\s*\n*\s*[1-9]/.test(balAfter); i++) { await sleep(500); balAfter = await bodyText(A.page); }
   rec("2.1", "faucet gia cap gas qua nut 'Nhan token'", "thong bao da nhan + so du > 0 + 1 lan mint", `thongbao=${gotTok}; mints=${mint1 - mint0}; soDu="${(balAfter.match(/Số dư\s*\n*\s*([\d.,]+)/) ?? [])[1]}" (truoc="${(balBefore.match(/Số dư\s*\n*\s*([\d.,…]+)/) ?? [])[1]}")`, gotTok && mint1 - mint0 === 1 && /Số dư\s*\n*\s*[1-9]/.test(balAfter));
   await inspect(A, "account-sau-faucet");
   const regBtn = A.page.getByRole("button", { name: "Ký và đăng ký DID" });

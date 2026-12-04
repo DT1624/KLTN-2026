@@ -11,9 +11,10 @@ import TxProgress, { SignSheet } from "../components/ChainTx";
 import GasPanel from "../components/GasPanel";
 import Rosette from "../components/Rosette";
 import Pager from "../components/Pager";
+import { PAGE_SIZE } from "../lib/pageSize";
 
 /** Số quản trị viên mỗi trang (limit gửi lên máy chủ). */
-const ADMINS_PAGE = 50;
+const ADMINS_PAGE = PAGE_SIZE;
 
 interface RoleRow {
   address: string;

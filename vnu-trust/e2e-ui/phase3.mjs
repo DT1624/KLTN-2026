@@ -1,4 +1,4 @@
-// PHA 3 (TASK 90.6): giao dien cua vong 89-90 (phan trang, giam goi nen, thu hoi lo >100) tren fullnode GIA.
+// PHA 3 (TASK 90.6): giao dien cua vong 89-90 (phan trang 12 muc/trang theo dac ta 101, giam goi nen, thu hoi lo 120) tren fullnode GIA.
 // Cach dung du lieu (da chon, ghi ro):
 //  - Tai khoan (admin AD, issuer B, holder H) tao THAT qua giao dien; root cap admin, duyet B (nhu pha 2).
 //  - Du lieu lon duoc GIEO VAO CSDL cach ly vnu_trust_ui bang SQL (credentials + vc_envelopes) va vao fullnode gia bang
@@ -145,24 +145,26 @@ try {
     rec("P1.0", `gieo ${N} van bang that (ky + niem phong) vao hop thu mu + goc/chi so tren fullnode gia`, `${N} hang credentials/vc_envelopes; fullnode co goc count=${N}`, `ids=${seeded.ids.length}; holder=${seeded.holder === ADDR.H}`, seeded.ids.length === N && seeded.holder === ADDR.H);
   });
   await seg("P1-ket", async () => {
+    // Dac ta 101: 12 muc/trang (truoc day 20). 45 van bang => 12/12/12/9, "Trang 1/4".
     A.H1 = await openHolderFresh(browser, "H-may-moi", WORDS.H);
     const got = await waitVault(A.H1.page, N);
-    const t0 = await waitTitles(A.H1.page, 20);
+    const t0 = await waitTitles(A.H1.page, 12);
     const art1 = await A.H1.page.locator("article").count();
     const pager1 = (await body(A.H1.page)).match(/Trang \d+\/\d+/)?.[0];
     const seen = new Set(t0.map(certOf));
-    await A.H1.page.getByRole("button", { name: /Trang sau/ }).first().click(); await sleep(800);
-    const t1 = await waitTitles(A.H1.page, 20); const art2 = await A.H1.page.locator("article").count();
-    t1.forEach((t) => seen.add(certOf(t)));
-    await A.H1.page.getByRole("button", { name: /Trang sau/ }).first().click(); await sleep(800);
-    const t2 = await waitTitles(A.H1.page, 5); const art3 = await A.H1.page.locator("article").count();
-    t2.forEach((t) => seen.add(certOf(t)));
+    const arts = [art1];
+    for (const want of [12, 12, 9]) {
+      // tryClick (dinh nghia o P9 bang function-hoisting khong dung duoc), dung click co han: neu nut khong bam duoc thi ca hong theo so bai, khong ngat doan
+      await A.H1.page.getByRole("button", { name: /Trang sau/ }).first().click({ timeout: 4000 }).catch(() => {}); await sleep(800);
+      const t = await waitTitles(A.H1.page, want, 4000); arts.push(await A.H1.page.locator("article").count());
+      t.forEach((x) => seen.add(certOf(x)));
+    }
     const nextDisabled = await A.H1.page.getByRole("button", { name: /Trang sau/ }).first().isDisabled();
-    rec("P1.1", `ket ${N} van bang: ${N} vao ket; trang 1 hien 20, trang 2 hien 20, trang 3 hien 5; xem du ${N}, khong trung`,
-      "vaoKet=45; 20/20/5 bai; tap hop 45 ma khac nhau; 'Trang 1/3'; trang cuoi het nut Trang sau",
-      `vaoKet=${got}; bai=${art1}/${art2}/${art3}; khacNhau=${seen.size}; pager=${pager1}; nutSauTrangCuoiTat=${nextDisabled}`,
-      got && art1 === 20 && art2 === 20 && art3 === 5 && seen.size === N && pager1 === "Trang 1/3" && nextDisabled);
-    await inspect(A.H1, "ket-45-trang-3");
+    rec("P1.1", `ket ${N} van bang: ${N} vao ket; moi trang 12 (dac ta 101); 12/12/12/9 bai; xem du ${N}, khong trung`,
+      "vaoKet=45; 12/12/12/9 bai; tap hop 45 ma khac nhau; 'Trang 1/4'; trang cuoi het nut Trang sau",
+      `vaoKet=${got}; bai=${arts.join("/")}; khacNhau=${seen.size}; pager=${pager1}; nutSauTrangCuoiTat=${nextDisabled}`,
+      got && arts.join("/") === "12/12/12/9" && seen.size === N && pager1 === "Trang 1/4" && nextDisabled);
+    await inspect(A.H1, "ket-45-trang-4");
     const c = A.H1.inbox, by = c.by(), total = c.reqs.length;
     // Ky vong lay tu ma (inbox.ts): scan 1 trang (<200 muc) => 1 scan; 45 ung vien <= 50 => 1 open-batch; 1 ack-batch. Khong co GET /inbox/<tag>.
     const single = c.reqs.filter((x) => x.startsWith("GET /inbox/") && x !== "GET /inbox/scan");
@@ -176,18 +178,19 @@ try {
   // ======================= P2: chon o trang 1 + trang 2, tao lien ket =======================
   await seg("P2-chia-se", async () => {
     A.H2 = await openHolderFresh(browser, "H-chia-se", WORDS.H);
-    await waitVault(A.H2.page, N); await waitTitles(A.H2.page, 20);
+    await waitVault(A.H2.page, N); await waitTitles(A.H2.page, 12);
     const p = A.H2.page;
     const art1 = p.locator("article").first(); const name1 = certOf(await art1.locator("h3").innerText());
     await art1.getByRole("checkbox").check();
-    await p.getByRole("button", { name: /Trang sau/ }).first().click(); await sleep(800); await waitTitles(p, 20);
+    await p.getByRole("button", { name: /Trang sau/ }).first().click(); await sleep(800); await waitTitles(p, 12);
     const art2 = p.locator("article").first(); const name2 = certOf(await art2.locator("h3").innerText());
     await art2.getByRole("checkbox").check();
     const picked = (await body(p)).match(/(\d+) văn bằng đã chọn/)?.[1];
     await p.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
-    const l = p.locator('span.hex[title*="/verify/"]').first();
+    // Giao dien lien ket chia se doi (commit dbbbd85, QR): lien ket nam trong o nhap aria-label "Lien ket chia se", khong con span.hex[title]
+    const l = p.getByLabel("Liên kết chia sẻ");
     await l.waitFor({ timeout: 30000 }).catch(() => {});
-    const link = (await l.getAttribute("title").catch(() => null)) ?? "";
+    const link = (await l.inputValue().catch(() => "")) ?? "";
     const err = (await p.locator("[role=alert], .text-son").allInnerTexts()).join(" | ").replace(/\s+/g, " ").slice(0, 160);
     const v = await H.newActor(browser, "ANON-p2");
     let verdict = "(khong co lien ket)", groups = {}, text = "";
@@ -236,21 +239,20 @@ try {
     await A.H3.ctx.close();
   });
 
-  // ======================= P4: admin > 50 muc =======================
+  // ======================= P4: admin nhieu muc (dac ta 101: 12 muc/trang, truoc day 50) =======================
   await seg("P4-admin-phan-trang", async () => {
     const mkRows = (n) => Array.from({ length: n }, (_, i) => ({ address: "0x" + (i + 1).toString(16).padStart(64, "0"), did: "did:vnu:0x" + (i + 1).toString(16).padStart(64, "0"), label: `Muc mau ${String(i).padStart(3, "0")}`, createdAt: new Date(Date.now() - i * 1000).toISOString(), activeOnChain: true }));
     const mock = async (page, re, getTotal, urls) => {
       await page.route(re, (route) => {
         const u = new URL(route.request().url()); urls.push(u.search);
-        const limit = Number(u.searchParams.get("limit") ?? 50), off = Number(u.searchParams.get("offset") ?? 0);
+        const limit = Number(u.searchParams.get("limit") ?? 12), off = Number(u.searchParams.get("offset") ?? 0);
         route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: mkRows(getTotal()).slice(off, off + limit) }) });
       });
     };
-    const rowsOf = (page) => page.locator("tbody tr").count();
     const textOf = async (page, re) => re.test(await body(page));
     for (const [what, actor, url, re, label, emptyMsg] of [
       ["don vi cap", "AD", "/admin?tab=cap-bang", /\/api\/admin\/issuers\?/, "Đơn vị cấp bằng", /Không còn đơn vị cấp bằng ở trang này/],
-      ["quan tri vien", "R", "/root", /\/api\/admin\/admins\?limit=50/, "Quản trị viên hiện có", /Không còn quản trị viên ở trang này/],
+      ["quan tri vien", "R", "/root", /\/api\/admin\/admins\?/, "Quản trị viên hiện có", /Không còn quản trị viên ở trang này/],
     ]) {
       const page = A[actor].page; let total = 60; const urls = [];
       await mock(page, re, () => total, urls);
@@ -258,30 +260,33 @@ try {
       // chi dem bang cua phan dang xet: bang co chua 'Muc mau'
       const tbl = page.locator("table").filter({ hasText: "Muc mau" });
       const r1 = await tbl.locator("tbody tr").count();
-      const has0 = await textOf(page, /Muc mau 000/); const has55 = await textOf(page, /Muc mau 055/);
-      await page.getByRole("button", { name: /Trang sau/ }).first().click(); await sleep(1500);
+      const has0 = await textOf(page, /Muc mau 000/); const has12 = await textOf(page, /Muc mau 012/);
+      await page.getByRole("button", { name: /Trang sau/ }).first().click({ timeout: 4000 }).catch(() => {}); await sleep(1500);
       const r2 = await tbl.locator("tbody tr").count();
-      const has55b = await textOf(page, /Muc mau 055/), has59 = await textOf(page, /Muc mau 059/), has0b = await textOf(page, /Muc mau 000/);
-      const nextOff = await page.getByRole("button", { name: /Trang sau/ }).first().isDisabled();
-      rec(`P4.${what === "don vi cap" ? 1 : 2}`, `admin: >50 ${what} (60 muc, page.route): trang 1 co 50, trang 2 co 10 va thay muc 55..59`,
-        "trang 1: 50 hang, co muc 000, khong co muc 055; trang 2: 10 hang, co 055 va 059, het nut Trang sau; yeu cau dung limit=50&offset=0/50",
-        `${r1}/${r2} hang; t1(000=${has0},055=${has55}); t2(000=${has0b},055=${has55b},059=${has59}); nutSauTat=${nextOff}; url=${JSON.stringify(urls)}`,
-        r1 === 50 && !has55 && has0 && r2 === 10 && has55b && has59 && !has0b && nextOff && urls.some((s) => /limit=50&offset=0/.test(s)) && urls.some((s) => /limit=50&offset=50/.test(s)));
-      // Trang cuoi rong: dung 50 muc => trang 2 rong nhung van quay lai duoc.
-      total = 50;
+      const has12b = await textOf(page, /Muc mau 012/), has23 = await textOf(page, /Muc mau 023/), has24 = await textOf(page, /Muc mau 024/), has0b = await textOf(page, /Muc mau 000/);
+      for (let i = 0; i < 3; i++) { await page.getByRole("button", { name: /Trang sau/ }).first().click({ timeout: 4000 }).catch(() => {}); await sleep(900); }
+      const r5 = await tbl.locator("tbody tr").count();
+      const has59 = await textOf(page, /Muc mau 059/), has48 = await textOf(page, /Muc mau 048/);
+      rec(`P4.${what === "don vi cap" ? 1 : 2}`, `admin: nhieu ${what} (60 muc, page.route), 12 muc/trang (dac ta 101): trang 1 co 12, trang 2 co 12 (012..023), trang 5 co 048..059`,
+        "trang 1: 12 hang, co muc 000, khong co 012; trang 2: 12 hang, co 012 va 023, khong 000 va 024; trang 5: 12 hang, co 048 va 059; yeu cau dung limit=12&offset=0/12/48",
+        `${r1}/${r2}/${r5} hang; t1(000=${has0},012=${has12}); t2(000=${has0b},012=${has12b},023=${has23},024=${has24}); t5(048=${has48},059=${has59}); url=${JSON.stringify(urls)}`,
+        r1 === 12 && !has12 && has0 && r2 === 12 && has12b && has23 && !has24 && !has0b && r5 === 12 && has48 && has59
+          && urls.some((s) => /limit=12&offset=0/.test(s)) && urls.some((s) => /limit=12&offset=12/.test(s)) && urls.some((s) => /limit=12&offset=48/.test(s)));
+      // Trang cuoi rong: dung 12 muc => trang 2 rong nhung van quay lai duoc.
+      total = 12;
       await page.reload(); await sleep(2500); // tai lai de ve trang 1 (spaGo cung tuyen khong dat lai trang)
       const nextBtn = page.getByRole("button", { name: /Trang sau/ }).first();
       const hasPager = await nextBtn.isVisible().catch(() => false);
-      await nextBtn.click(); await sleep(1500);
+      await nextBtn.click({ timeout: 5000 }).catch(() => {}); await sleep(1500);
       const emptyShown = await textOf(page, emptyMsg);
       const prev = page.getByRole("button", { name: /Trang trước/ }).first();
       const prevOn = await prev.isEnabled().catch(() => false);
-      await prev.click(); await sleep(1500);
+      await prev.click({ timeout: 5000 }).catch(() => {}); await sleep(1500);
       const rBack = await tbl.locator("tbody tr").count();
-      rec(`P4.${what === "don vi cap" ? 3 : 4}`, `admin: ${what} dung 50 muc => trang 2 rong, van quay lai duoc`,
-        "co nut Trang sau; trang 2 bao 'Khong con ... o trang nay'; Trang truoc bat; quay lai thay 50 hang",
+      rec(`P4.${what === "don vi cap" ? 3 : 4}`, `admin: ${what} dung 12 muc => trang 2 rong, van quay lai duoc`,
+        "co nut Trang sau; trang 2 bao 'Khong con ... o trang nay'; Trang truoc bat; quay lai thay 12 hang",
         `pager=${hasPager}; thongBaoRong=${emptyShown}; truocBat=${prevOn}; quayLai=${rBack} hang`,
-        hasPager && emptyShown && prevOn && rBack === 50);
+        hasPager && emptyShown && prevOn && rBack === 12);
       await page.unroute(re);
     }
   });
@@ -377,7 +382,7 @@ try {
   });
 
   await seg("P7-admin-khong-thay-nut-thu-hoi-lo-co-tam-ngung-lo", async () => {
-    // Lo 120 chi so (> 100 cua trang CSDL), CSDL chi 3 hang; trang danh sach CSDL (neu co goi) tra 500: admin thuong KHONG co nut
+    // Dac ta 101: trang giao dien nay la 12 muc; lo 120 chi so van lon hon nhieu lan 1 trang (truoc day so voi trang 100) va chi so lay tu CHUOI, khong tu trang. CSDL chi 3 hang; trang danh sach CSDL (neu co goi) tra 500: admin thuong KHONG co nut
     // thu hoi lo, co "Tam ngung ca lo" gui 1 tx status_list::suspend voi DU 120 chi so lay tu get_root_indices.
     const b = await seedAdminBatch({ chainCount: 120, dbRows: 3 });
     const page = A.AD.page;
@@ -429,6 +434,207 @@ try {
       rr1 === 0 && m1[2] === "0" && !saiLoi && again && ok && rr2 === 1 && m2[2] === "3");
     await inspect(a(), "p8");
     await page.unroute(/\/v1\/transactions$/);
+  });
+
+  // ======================= P9: dac ta 101 - moi danh sach giao dien 12 muc/trang =======================
+  // Du lieu lon cua P9a, P9d, P9e, P9f duoc GIA LAP bang page.route (trang chi la phep cat o giao dien; backend that da duoc P4 kiem rieng);
+  // P9b (Verify 15 van bang) va P9c (ReviewPanel) dung du lieu gieo that + fullnode gia co trang thai.
+  // Ly do cac ca: "dac ta 101: 12 muc/trang"; ReviewPanel phai GIU cac muc da chon khi chuyen trang.
+  const tryClick = (loc, ms = 4000) => loc.click({ timeout: ms }).then(() => true, () => false);
+  const nextBtn = (page) => page.getByRole("button", { name: /Trang sau/ }).first();
+  const prevBtn = (page) => page.getByRole("button", { name: /Trang trước/ }).first();
+  const pagerTxt = async (page) => (await body(page)).match(/Trang \d+(\/\d+)?/)?.[0] ?? "(khong co Pager)";
+  const mkNamed = (prefix, n) => Array.from({ length: n }, (_, i) => ({ address: "0x" + (i + 1).toString(16).padStart(64, "0"), did: "did:vnu:0x" + (i + 1).toString(16).padStart(64, "0"), label: `${prefix} ${String(i).padStart(3, "0")}`, createdAt: new Date(Date.now() - i * 1000).toISOString(), activeOnChain: true }));
+  /** Gia lap danh sach phia may chu (limit/offset) va ghi lai chuoi truy van. */
+  const mockList = async (page, re, rowsAll, urls, dflt = 12) => page.route(re, (route) => {
+    const u = new URL(route.request().url()); urls.push(u.search);
+    const limit = Number(u.searchParams.get("limit") ?? dflt), off = Number(u.searchParams.get("offset") ?? 0);
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: rowsAll.slice(off, off + limit) }) });
+  });
+
+  await seg("P9a-tong-quan-quan-tri-vien", async () => {
+    // Dac ta 101 muc 10: bang quan tri vien o Tong quan goi ?limit=12&offset=, co Pager; sang trang thi offset=12.
+    const page = A.AD.page, urls = [], re = /\/api\/admin\/admins\?/;
+    await mockList(page, re, mkNamed("Muc qtv", 30), urls, 100);
+    await spaGo(page, "/admin?tab=tong-quan"); await sleep(2500);
+    const tbl = page.locator("table").filter({ hasText: "Muc qtv" });
+    const r1 = await tbl.locator("tbody tr").count(); const pg1 = await pagerTxt(page);
+    const clicked = await tryClick(nextBtn(page)); await sleep(1500);
+    const r2 = await tbl.locator("tbody tr").count(); const t2 = await body(page);
+    const first = urls[0] ?? "";
+    rec("P9.1", "OverviewTab: bang quan tri vien 12 muc/trang (dac ta 101): goi limit=12&offset=0, co Pager, sang trang 2 goi offset=12 va hien Muc qtv 012",
+      "trang 1: 12 hang + Pager; goi dau limit=12&offset=0; trang 2: 12 hang, co 'Muc qtv 012', khong 'Muc qtv 000', goi offset=12",
+      `trang1=${r1} hang; pager='${pg1}'; bamSau=${clicked}; trang2=${r2} hang; co012=${/Muc qtv 012/.test(t2)}; co000=${/Muc qtv 000/.test(t2)}; url=${JSON.stringify(urls)}`,
+      r1 === 12 && pg1 !== "(khong co Pager)" && /limit=12&offset=0/.test(first) && clicked && r2 === 12 && /Muc qtv 012/.test(t2) && !/Muc qtv 000/.test(t2) && urls.some((x) => /limit=12&offset=12/.test(x)));
+    await page.unroute(re);
+  });
+
+  await seg("P9b-verify-15-van-bang", async () => {
+    // Dac ta 101 muc 11: ban trinh bay 15 van bang => trang 1 co 12, co Pager, trang 2 co 3. (Cung kiem: muc chon giu khi sang trang o Ket.)
+    const h = await openHolderFresh(browser, "H-vp15", WORDS.H);
+    await waitVault(h.page, N); await waitTitles(h.page, 12);
+    const p = h.page;
+    const boxes = p.locator("article").getByRole("checkbox");
+    for (let i = 0; i < 12; i++) await p.locator("article").nth(i).getByRole("checkbox").check();
+    await p.getByRole("button", { name: /Trang sau/ }).first().click(); await sleep(800); await waitTitles(p, 12);
+    for (let i = 0; i < 3; i++) await p.locator("article").nth(i).getByRole("checkbox").check();
+    const picked = (await body(p)).match(/(\d+) văn bằng đã chọn/)?.[1];
+    await p.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
+    // Giao dien lien ket chia se doi (commit dbbbd85, QR): lien ket nam trong o nhap aria-label "Lien ket chia se", khong con span.hex[title]
+    const l = p.getByLabel("Liên kết chia sẻ");
+    await l.waitFor({ timeout: 30000 }).catch(() => {});
+    const link = (await l.inputValue().catch(() => "")) ?? "";
+    const v = await H.newActor(browser, "ANON-p9b");
+    let n1 = -1, n2 = -1, pg1 = "(khong co Pager)", clicked = false, verdict = "(khong co lien ket)";
+    if (link) {
+      await v.page.goto(link); await v.page.getByRole("button", { name: "Xác minh", exact: true }).click();
+      const hv = v.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh được đầy đủ/ });
+      if (await visible(hv, 70000)) { await sleep(600); verdict = (await hv.first().innerText()).trim(); }
+      const sec = v.page.locator("section").filter({ has: v.page.locator("h2", { hasText: /^Văn bằng trong bản trình bày$/ }) });
+      n1 = await sec.locator("li:has(h3)").count(); pg1 = await pagerTxt(v.page);
+      clicked = await tryClick(nextBtn(v.page)); await sleep(800);
+      n2 = await sec.locator("li:has(h3)").count();
+      await inspect(v, "verify-15");
+    }
+    await v.ctx.close();
+    rec("P9.2", "Verify: ban trinh bay 15 van bang => 'Van bang trong ban trinh bay' trang 1 co 12 muc, co Pager 'Trang 1/2', trang 2 co 3 (dac ta 101)",
+      "da chon 15; co lien ket; trang 1: 12 muc, Pager 'Trang 1/2'; sang trang 2: 3 muc",
+      `chon=${picked}; link=${!!link}; ${verdict}; trang1=${n1}; pager='${pg1}'; bamSau=${clicked}; trang2=${n2}`,
+      picked === "15" && !!link && n1 === 12 && pg1 === "Trang 1/2" && clicked && n2 === 3);
+    await h.ctx.close();
+  });
+
+  await seg("P9g-bao-cao-may-chu-chip-dat", async () => {
+    // Yeu cau bo sung vong 101: o "Bao cao cua may chu (tham khao)", phep tham khao dat hien chip XANH "Dat", khong con chip xam "Tham khao".
+    // Lien ket that (1 van bang), bat o "Gui ban trinh bay len may chu", xac minh voi backend Go that + fullnode gia.
+    const h = await openHolderFresh(browser, "H-vp-srv", WORDS.H);
+    await waitVault(h.page, N); await waitTitles(h.page, 12);
+    const p = h.page;
+    await p.locator("article").nth(0).getByRole("checkbox").check();
+    await p.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
+    const l = p.getByLabel("Liên kết chia sẻ");
+    await l.waitFor({ timeout: 30000 }).catch(() => {});
+    const link = (await l.inputValue().catch(() => "")) ?? "";
+    const v = await H.newActor(browser, "ANON-p9g");
+    let nAdv = -1, okChips = -1, grayThamKhao = -1, grayBadgeInDetails = -1, advTxt = "(khong co)", hasSrv = false;
+    if (link) {
+      await v.page.goto(link);
+      await v.page.getByText(/Gửi bản trình bày lên máy chủ/).click();
+      await v.page.getByRole("button", { name: "Xác minh", exact: true }).click();
+      const det = v.page.locator("details").filter({ hasText: "Báo cáo của máy chủ (tham khảo)" });
+      hasSrv = await visible(det, 70000);
+      if (hasSrv) {
+        await det.locator("summary").click(); await sleep(600);
+        const rows = det.locator("ol > li");
+        const advRows = rows.filter({ hasText: /Đơn vị cấp còn được tin cậy|Đơn vị cấp còn hoạt động/ });
+        nAdv = await advRows.count();
+        const chipTexts = []; for (let i = 0; i < nAdv; i++) chipTexts.push((await advRows.nth(i).locator("span.chip").last().innerText()).trim());
+        advTxt = JSON.stringify(chipTexts);
+        okChips = chipTexts.filter((t) => t === "Đạt").length;
+        grayThamKhao = await det.locator("span.chip", { hasText: /^Tham khảo$/ }).count();
+        grayBadgeInDetails = await det.locator("span.chip.bg-tint").count();
+      }
+      await inspect(v, "verify-server-report");
+    }
+    await v.ctx.close();
+    rec("P9.7", "Bao cao may chu: phep tham khao dat hien chip xanh 'Dat'; khong con chip xam 'Tham khao' (yeu cau bo sung vong 101)",
+      "co lien ket + bao cao may chu; >=1 phep tham khao (Don vi cap con duoc tin cay); moi phep la chip 'Dat'; 0 chip 'Tham khao'",
+      `link=${!!link}; coBaoCao=${hasSrv}; phepThamKhao=${nAdv}; chip=${advTxt}; chipDat=${okChips}; chipThamKhao=${grayThamKhao}; chipXam=${grayBadgeInDetails}`,
+      !!link && hasSrv && nAdv >= 1 && okChips === nAdv && grayThamKhao === 0);
+    await h.ctx.close();
+  });
+
+  await seg("P9c-review-giu-muc-chon", async () => {
+    // Dac ta 101 muc 5: ReviewPanel 12 muc/trang; muc da chon PHAI giu khi chuyen trang (2 o trang 1 + 1 o trang 2 => 3);
+    // quay lai trang 1 van thay 2 muc tick; "da chon 3"; tam ngung lo gui dung 3 chi so da chon.
+    const b = await seedAdminBatch({ chainCount: 30, dbRows: 30 });
+    const page = A.AD.page;
+    await spaGo(page, "/admin?tab=van-bang"); await sleep(1200);
+    await page.getByLabel(/^Địa chỉ đơn vị cấp bằng/).fill(b.issuer);
+    await page.getByRole("button", { name: "Mở danh sách" }).click();
+    const boxes = page.locator('input[type="checkbox"][aria-label^="Chọn văn bằng chỉ số"]');
+    await boxes.first().waitFor({ timeout: 20000 }).catch(() => {});
+    const idxOf = async (i) => Number(((await boxes.nth(i).getAttribute("aria-label")) ?? "").match(/(\d+)$/)?.[1]);
+    const rows1 = await boxes.count();
+    const picked = [];
+    for (const i of [0, 1]) { picked.push(await idxOf(i)); await boxes.nth(i).check(); }
+    const hasPager = await tryClick(nextBtn(page)); await sleep(1500);
+    let rows2 = -1, onP2 = "";
+    if (hasPager) { rows2 = await boxes.count(); picked.push(await idxOf(0)); await boxes.nth(0).check(); onP2 = (await body(page)).match(/đã chọn\s*\d+/)?.[0] ?? ""; }
+    const back = hasPager && await tryClick(prevBtn(page)); await sleep(1500);
+    const stillChecked = back ? await page.locator('input[type="checkbox"][aria-label^="Chọn văn bằng chỉ số"]:checked').count() : -1;
+    const shown = (await body(page)).match(/đã chọn\s*(\d+)/)?.[1] ?? "(khong thay)";
+    await page.getByLabel(/^Lý do \(ghi lên chuỗi/).fill("Xem xet P9c").catch(() => {});
+    const before = (await txAll("status_list::suspend", ADDR.AD)).length;
+    const act = page.getByRole("button", { name: /Ký và tạm ngưng \d+ văn bằng/ }).first();
+    const label = (await act.innerText({ timeout: 3000 }).catch(() => "")).trim();
+    const sent3 = label === "Ký và tạm ngưng 3 văn bằng";
+    if (sent3 && (await act.isEnabled())) await act.click();
+    let txs = []; for (let i = 0; i < 40 && !txs.length && sent3; i++) { txs = (await txAll("status_list::suspend", ADDR.AD)).slice(before).filter((l) => l.success); if (!txs.length) await sleep(500); }
+    const sent = txs.flatMap(argIdx).sort((x, y) => x - y);
+    const want = [...picked].sort((x, y) => x - y);
+    const ui = sent3 ? await visible(page.getByText(/Đã tạm ngưng 3 văn bằng/), 20000) : false;
+    rec("P9.3", "ReviewPanel (12 muc/trang, dac ta 101): chon 2 o trang 1 + 1 o trang 2, quay lai trang 1 van thay 2 muc tick, 'da chon 3', tam ngung gui dung 3 chi so",
+      "trang 1 co 12 hop chon; co Pager; trang 2 'da chon 3'; quay lai: 2 hop tick, 'da chon 3'; nut 'Ky va tam ngung 3 van bang'; 1 tx suspend voi dung 3 chi so da chon; UI 'Da tam ngung 3 van bang'",
+      `hopTrang1=${rows1}; coPager=${hasPager}; hopTrang2=${rows2}; trang2:'${onP2}'; quayLai=${back}; tickLai=${stillChecked}; hienDaChon=${shown}; nut='${label}'; daChon=${JSON.stringify(want)}; gui=${JSON.stringify(sent)}; ui=${ui}`,
+      rows1 === 12 && hasPager && rows2 === 12 && /3$/.test(onP2) && back && stillChecked === 2 && shown === "3" && sent3 && JSON.stringify(sent) === JSON.stringify(want) && ui);
+    await inspect(A.AD, "p9c-review");
+  });
+
+  await seg("P9d-nhat-ky-doi-nhom-ve-trang-0", async () => {
+    // Dac ta 101 muc 9: AuditTab limit=12, dung Pager; dang o trang 2 ma doi nhom loc thi ve offset=0 (trang 1).
+    const page = A.AD.page, urls = [], re = /\/api\/admin\/audit\?/;
+    const rowsAll = Array.from({ length: 30 }, (_, i) => ({ id: 1000 - i, actor: "0x" + "a".repeat(64), action: i % 2 ? "vc.issue" : "authority.grant_admin", target: null, detail: null, created_at: new Date(Date.now() - i * 1000).toISOString() }));
+    await mockList(page, re, rowsAll, urls, 50);
+    await spaGo(page, "/admin?tab=nhat-ky"); await sleep(2500);
+    const rowsOf = () => page.locator("table.table-interactive tbody tr").count();
+    const r1 = await rowsOf();
+    const clicked = await tryClick(nextBtn(page)); await sleep(1500);
+    const p2 = await pagerTxt(page); const off2 = urls.some((x) => /limit=12&offset=12/.test(x));
+    const nBefore = urls.length; // 101.9: trang 1 co the lay tu bo nho dem cua react-query (khong co request moi), nen KHONG dung "goi cuoi" lam bang chung; chi can khong co request offset=12 nao SAU khi doi nhom
+    await page.getByLabel("Nhóm thao tác").selectOption("authority"); await sleep(1500);
+    const p3 = await pagerTxt(page); const rAfter = await rowsOf();
+    const lastUrl = urls[urls.length - 1] ?? ""; const after = urls.slice(nBefore);
+    rec("P9.4", "AuditTab (dac ta 101): limit=12, Pager; o trang 2 doi nhom loc => ve trang 1 (offset=0)",
+      "trang 1: 12 hang, limit=12&offset=0; bam Trang sau => 'Trang 2', goi offset=12; doi nhom => 'Trang 1', khong co request offset=12 nao sau khi doi nhom",
+      `trang1=${r1} hang; bamSau=${clicked}; sauBam='${p2}'; goiOffset12=${off2}; sauDoiNhom='${p3}' (${rAfter} hang loc); goiCuoi=${lastUrl}; requestSauDoi=${JSON.stringify(after)}; url=${JSON.stringify(urls)}`,
+      r1 === 12 && /limit=12&offset=0/.test(urls[0] ?? "") && clicked && p2 === "Trang 2" && off2 && p3 === "Trang 1" && rAfter > 0 && !after.some((x) => /offset=12/.test(x)));
+    await page.unroute(re);
+  });
+
+  await seg("P9e-issuer-don-vi-con", async () => {
+    // Dac ta 101 muc 4: bang don vi cap con phan trang cuc bo 12 (30 muc => 12/12/6, 'Trang 1/3'). Gia lap /auth/me (canDelegate) va /issuer/delegation.
+    const page = A.B.page, reMe = /\/api\/auth\/me$/, reDel = /\/api\/issuer\/delegation$/;
+    await page.route(reMe, async (route) => { const r = await route.fetch(); const j = await r.json(); if (j?.data?.onChain) j.data.onChain.canDelegate = true; await route.fulfill({ response: r, body: JSON.stringify(j) }); });
+    const subs = mkNamed("Don vi con", 30).map((x) => ({ address: x.address, label: x.label, vcTypeMask: 16, expiresAt: 0, status: "active" }));
+    await page.route(reDel, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { canDelegate: true, delegableMask: 16, expiresAt: 0, subIssuers: subs, source: "chain" } }) }));
+    await page.goto(UI + "/issuer?tab=uy-quyen"); await sleep(3500);
+    const tbl = page.locator("table").filter({ hasText: "Don vi con" });
+    const counts = [await tbl.locator("tbody tr").count()]; const pg1 = await pagerTxt(page);
+    const quiet = await page.locator("button.btn-quiet").filter({ hasText: /^Don vi con/ }).count();
+    let ok2 = true;
+    for (let i = 0; i < 2; i++) { ok2 = (await tryClick(nextBtn(page))) && ok2; await sleep(900); counts.push(await tbl.locator("tbody tr").count()); }
+    rec("P9.5", "Issuer: bang don vi cap con (30 muc, gia lap) phan trang cuc bo 12/12/6, 'Trang 1/3'; nut chon don vi con trong ReviewPanel cung toi da 12",
+      "12/12/6 hang; Pager 'Trang 1/3'; 12 nut don vi con o trang 1",
+      `hang=${counts.join("/")}; pager='${pg1}'; bamSau=${ok2}; nutDonViCon=${quiet}`,
+      counts.join("/") === "12/12/6" && pg1 === "Trang 1/3" && ok2 && quiet === 12);
+    await page.unroute(reMe); await page.unroute(reDel);
+  });
+
+  await seg("P9f-verifier-lich-su", async () => {
+    // Dac ta 101 muc 6: lich su xac minh limit=12 (truoc day 50), Pager; trang 2 goi offset=12.
+    const page = A.AD.page, urls = [], re = /\/api\/verify\/history\?/;
+    const rowsAll = Array.from({ length: 30 }, (_, i) => ({ id: `h${i}`, vp_id: `vp${i}`, overall_valid: true, report: { holderDid: "did:vnu:0x" + (i + 1).toString(16).padStart(64, "0"), credentials: [] }, created_at: new Date(Date.now() - i * 1000).toISOString() }));
+    await mockList(page, re, rowsAll, urls, 50);
+    await spaGo(page, "/verifier"); await sleep(2500);
+    const r1 = await page.locator("tbody tr").count();
+    const clicked = await tryClick(nextBtn(page)); await sleep(1500);
+    const r2 = await page.locator("tbody tr").count();
+    rec("P9.6", "Verifier lich su (dac ta 101): limit=12, 12 hang/trang, Pager; trang 2 goi offset=12",
+      "goi dau limit=12&offset=0; 12 hang; bam Trang sau => 12 hang, goi offset=12",
+      `trang1=${r1}; bamSau=${clicked}; trang2=${r2}; url=${JSON.stringify(urls)}`,
+      /limit=12&offset=0/.test(urls[0] ?? "") && r1 === 12 && clicked && r2 === 12 && urls.some((x) => /limit=12&offset=12/.test(x)));
+    await page.unroute(re);
   });
 } finally {
   H.report({ phase: 3 });

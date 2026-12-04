@@ -20,6 +20,7 @@ import { TabBar, TabPanel, useTabs } from "../components/Tabs";
 import TxProgress, { SignSheet } from "../components/ChainTx";
 import GasPanel from "../components/GasPanel";
 import Pager from "../components/Pager";
+import { PAGE_SIZE } from "../lib/pageSize";
 import ReviewPanel from "../components/ReviewPanel";
 import { openRecord, sealCredential } from "../lib/vcStore";
 import { openVault, type VaultRecord } from "../lib/vault";
@@ -188,10 +189,13 @@ function DelegationPanel() {
   const [reason, setReason] = useState("");
   // Thao tác gần nhất, để thông báo đúng động từ và hiện tiến trình ở đúng khung.
   const [lastAct, setLastAct] = useState<"approve" | "suspended" | "revoked" | null>(null);
+  const [subPage, setSubPage] = useState(0);
 
   if (info.isLoading) return <Spinner />;
   if (!info.data) return <Alert tone="bad" title="Không đọc được quyền uỷ quyền">{String(info.error ?? "")}</Alert>;
   const d = info.data;
+  const subPages = Math.max(1, Math.ceil(d.subIssuers.length / PAGE_SIZE));
+  const curSubPage = Math.min(subPage, subPages - 1);
   const myExpiry = d.expiresAt;
   const expiresUnix = expiresAt ? Math.floor(new Date(expiresAt).getTime() / 1000) : 0;
   const expiryOk = myExpiry === 0 || (expiresUnix !== 0 && expiresUnix <= myExpiry);
@@ -287,7 +291,7 @@ function DelegationPanel() {
               <table className="table">
                 <thead><tr><th>Địa chỉ</th><th>Phạm vi</th><th>Hạn</th><th>Trạng thái</th><th></th></tr></thead>
                 <tbody>
-                  {d.subIssuers.map((s) => (
+                  {d.subIssuers.slice(curSubPage * PAGE_SIZE, (curSubPage + 1) * PAGE_SIZE).map((s) => (
                     <tr key={s.address}>
                       <td><Mono value={s.address} />{s.label && <div className="text-sm text-muted">{s.label}</div>}</td>
                       <td>{maskLabel(s.vcTypeMask)}</td>
@@ -304,6 +308,7 @@ function DelegationPanel() {
                 </tbody>
               </table>
             </div>
+            <Pager page={curSubPage} pages={subPages} hasNext={curSubPage < subPages - 1} onPage={setSubPage} />
           </div>
         )}
       </Section>
@@ -705,7 +710,7 @@ function IssueCard() {
 }
 
 /** Số văn bằng đã cấp mỗi trang (limit gửi lên máy chủ). */
-const ISSUED_PAGE = 50;
+const ISSUED_PAGE = PAGE_SIZE;
 
 /** Danh sách văn bằng đã cấp, kèm thao tác tạm ngưng / thu hồi tự ký. */
 function IssuedList({ onNew }: { onNew: () => void }) {
