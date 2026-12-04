@@ -1,0 +1,115 @@
+{
+ "n": 714,
+ "failed": 3,
+ "gasOctas": 117796100,
+ "gasMOVE": 1.177961,
+ "byFn": {
+  "aptos_account::transfer": {
+   "n": 152,
+   "fail": 0,
+   "octas": 10658300
+  },
+  "did_registry::register_did": {
+   "n": 66,
+   "fail": 0,
+   "octas": 4990700
+  },
+  "authority::grant_admin": {
+   "n": 5,
+   "fail": 0,
+   "octas": 225300
+  },
+  "authority::approve_issuer": {
+   "n": 26,
+   "fail": 1,
+   "octas": 1432400
+  },
+  "vc_anchor::anchor_batch": {
+   "n": 104,
+   "fail": 0,
+   "octas": 41763100
+  },
+  "status_list::suspend": {
+   "n": 109,
+   "fail": 0,
+   "octas": 9883800
+  },
+  "status_list::reinstate": {
+   "n": 107,
+   "fail": 0,
+   "octas": 9523700
+  },
+  "status_list::revoke": {
+   "n": 46,
+   "fail": 0,
+   "octas": 34419100
+  },
+  "authority::revoke_issuer": {
+   "n": 18,
+   "fail": 0,
+   "octas": 547900
+  },
+  "vc_anchor::admin_revoke_root": {
+   "n": 11,
+   "fail": 0,
+   "octas": 556600
+  },
+  "did_registry::suspend_own_did": {
+   "n": 3,
+   "fail": 0,
+   "octas": 55300
+  },
+  "did_registry::reactivate_own_did": {
+   "n": 2,
+   "fail": 0,
+   "octas": 41000
+  },
+  "authority::admin_suspend_did": {
+   "n": 2,
+   "fail": 0,
+   "octas": 53100
+  },
+  "authority::admin_reactivate_did": {
+   "n": 2,
+   "fail": 0,
+   "octas": 57100
+  },
+  "did_registry::update_did_document": {
+   "n": 1,
+   "fail": 0,
+   "octas": 18800
+  },
+  "authority::suspend_issuer": {
+   "n": 2,
+   "fail": 0,
+   "octas": 59500
+  },
+  "authority::reactivate_issuer": {
+   "n": 2,
+   "fail": 0,
+   "octas": 58900
+  },
+  "authority::admin_revoke_did": {
+   "n": 2,
+   "fail": 0,
+   "octas": 55200
+  },
+  "vc_anchor::reissue": {
+   "n": 26,
+   "fail": 0,
+   "octas": 2429600
+  },
+  "authority::revoke_admin": {
+   "n": 1,
+   "fail": 0,
+   "octas": 18700
+  },
+  "authority::renew_issuer": {
+   "n": 27,
+   "fail": 2,
+   "octas": 948000
+  }
+ },
+ "firstTs": 1796358762689611,
+ "lastTs": 1796363577295538
+}

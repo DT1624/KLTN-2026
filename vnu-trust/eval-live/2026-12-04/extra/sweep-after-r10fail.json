@@ -1,0 +1,579 @@
+{
+ "runs": [
+  {
+   "at": "2026-12-04T04:43:04.540Z",
+   "dry": false,
+   "bank": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2",
+   "bankAfter": "450259600",
+   "movedOcta": "211584000",
+   "rows": [
+    {
+     "name": "r1-20261204043435-issuer",
+     "address": "0x88a5ca109fbcd4c23263b7a8821ffb87d343e18ada261868b9c4f5522393ed18",
+     "balance": "76046800",
+     "amount": "75046800",
+     "hash": "0x5cbab19916999c51e183c5ba03144bbeff1b4ceb2529f37e34cc5099c4a11307",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r1-20261204043435-h1",
+     "address": "0x68b3e232b4f86f9b40e69481e581d4f72b6ae331199bb077c856ebdabcccc73e",
+     "balance": "9956800",
+     "amount": "8956800",
+     "hash": "0x76ca0e0acc33a2356aa0f30b9600e8cf09d964aa80fc3a9899e3f536155af8ea",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r1-20261204043435-h2",
+     "address": "0xea9a04bd607b61c8a2ef25ef549cad6bb4f1ca6868e205848402a66d67835483",
+     "balance": "9956700",
+     "amount": "8956700",
+     "hash": "0x0f44f086f09472085f7a4aaa0f863773c6fb356789986e0b6557b803ef5d59a5",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r1-20261204043435-h3",
+     "address": "0x30af45dc1ec66db08b0688a361abe7b0a81345e1dc4824563d7f36c6c6215f20",
+     "balance": "9902400",
+     "amount": "8902400",
+     "hash": "0x1be89f218d4f6ac87b70c0af726e5df51b4057e6acd2f7831586d89dccf9df9c",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r1-20261204043435-verifier",
+     "address": "0x1163d79cb8008c25ec5aee4c4ec76e435f4adcae0fff5789bc8a337f3cf23fcd",
+     "balance": "5000000",
+     "amount": "4000000",
+     "hash": "0xa7505a581f0748ddc082fd6ec048c3106ce6212c360c4520bbba62af0c60e829",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r2-20261204043824-issuer",
+     "address": "0xfec1f1f8219d03839889baf7a206ccf7afe023872c3c703e1060e006319d0e83",
+     "balance": "75952400",
+     "amount": "74952400",
+     "hash": "0x6bb8c6cb4aeabf30e2985ff4fe85306617e8d8d8499a6a306e761e387ac075f0",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r2-20261204043824-h1",
+     "address": "0x08d5588323e9c53b9032b11c3f5d824d0e973b57cd74950540a1d81c3222b345",
+     "balance": "9913000",
+     "amount": "8913000",
+     "hash": "0x8b51212eb5fd072d2a40b87c3b99b094fbc29d2aef46c410afd2d4763e7c201b",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r2-20261204043824-h2",
+     "address": "0xdb950d366b6932359dcd0636d0aa4822ead338ee7a755f863136bcc4bea1d346",
+     "balance": "9956000",
+     "amount": "8956000",
+     "hash": "0xdfdd6219612dd7ca1c81a816afb81fe78055d67a8f43b1e3a495f78bca74e9e5",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r2-20261204043824-h3",
+     "address": "0x651863d9982a8bcc71b436875934d73bbad0300f2e9c8ccc80cd142dd5c73e85",
+     "balance": "9899900",
+     "amount": "8899900",
+     "hash": "0xc03d037bfb3ab6816d34d482664eff04b22839621f172281f66412021e63f3f1",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r2-20261204043824-verifier",
+     "address": "0x95fde43f1ec3ac8d488a0278b34ab2d2abdaf16dec171be3acfa10d2e3e8c16e",
+     "balance": "5000000",
+     "amount": "4000000",
+     "hash": "0x01cee45eb6033bebfd1a0556b2f0afebbead98914427ad12de67909af51c81cc",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    }
+   ]
+  },
+  {
+   "at": "2026-12-04T04:47:43.441Z",
+   "dry": false,
+   "bank": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2",
+   "bankAfter": "440361300",
+   "movedOcta": "105703700",
+   "rows": [
+    {
+     "name": "r3-20261204044306-issuer",
+     "address": "0xf90ed1c043ab7dcd4c6e148a5f1fb89b155bc5e6a1df5ac62ac454520ea858f4",
+     "balance": "75868000",
+     "amount": "74868000",
+     "hash": "0xc5c5d9831d3f01f17479d716014eb5047b06612c96f7e639c4b98a4daec89a41",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r3-20261204044306-h1",
+     "address": "0x1579ba39608b266db7234b4dead47746ee15adb2ae8bfb5291b1055f1f59b0a5",
+     "balance": "9967100",
+     "amount": "8967100",
+     "hash": "0xaa2a4216ad567c628d109f58e4898d4b39fd3b8ca666b62bd29d50bbd7ea69a1",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r3-20261204044306-h2",
+     "address": "0xbcc1c30f73f324e3de6db960e8f92d1c888fedfdb3d9844bd8084f8881b4cda1",
+     "balance": "9912800",
+     "amount": "8912800",
+     "hash": "0x1579f2d869e6c86901404f87db279c86496700b1a20a32c5e5994b6f282aa171",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r3-20261204044306-h3",
+     "address": "0xd24e61c8ce02c11f84a7ad8b9c4b84dfb3137104ebae196b57a9baadaa6eaa1d",
+     "balance": "9955800",
+     "amount": "8955800",
+     "hash": "0xd0a5bde80627bcd844948572fbacc6f3ce3e8675c0f462e2a40ae3e738255ab9",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r3-20261204044306-verifier",
+     "address": "0x34326760d57f53c0a34775b62a3117a530fc826d7f75c6e507d0ad740d8752fd",
+     "balance": "5000000",
+     "amount": "4000000",
+     "hash": "0x610b3f9f9a1d356be99e4cba42f8b261e0fb042cfe4ca47d3e5f06fe4b23acd5",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    }
+   ]
+  },
+  {
+   "at": "2026-12-04T04:52:18.722Z",
+   "dry": false,
+   "bank": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2",
+   "bankAfter": "430251300",
+   "movedOcta": "105492000",
+   "rows": [
+    {
+     "name": "r4-20261204044744-issuer",
+     "address": "0x2a11869c52d84e2293a6c9b1de96fdb1715ef02bd8267e96ddccafb187687023",
+     "balance": "75734400",
+     "amount": "74734400",
+     "hash": "0x99a520b8df7c6019c841b0ac97113d9b33126d0e972dfe6f30103f5a3677f505",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r4-20261204044744-h1",
+     "address": "0xf1e8d372a2f3af675b1ef6787231e841d8d05931ff7eb0072e3d1d0840b736be",
+     "balance": "9955900",
+     "amount": "8955900",
+     "hash": "0xe7c16e707ed4e17f96d96609e0724433a47f1e8fcdaa35b6536411250c3508ff",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r4-20261204044744-h2",
+     "address": "0xcda0d3ecb49116c7974f0050244cce76f6114681c808ce7d12b7880d3a1247f1",
+     "balance": "9912400",
+     "amount": "8912400",
+     "hash": "0x66168c8feade6a44a4127199772eee1ee496bc07cf3b9657361203632fbe7035",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r4-20261204044744-h3",
+     "address": "0x0908b4ef5d579d86ad1b902572ae070a3e289698282221b742a38f9e8a675b99",
+     "balance": "9889300",
+     "amount": "8889300",
+     "hash": "0xe5634c6d33b6a9b1be18e1677572b1d25e2eaa96529656bd2f54f38cd956a123",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r4-20261204044744-verifier",
+     "address": "0x84e202f5b5b72582962e80c58f7fba1f704bc5c1317ea81cc2536568536edbf2",
+     "balance": "5000000",
+     "amount": "4000000",
+     "hash": "0x9f88591abaf91128529bdb40e6f7ba12a8cb99042f76f149760a0162584893cb",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    }
+   ]
+  },
+  {
+   "at": "2026-12-04T04:58:03.567Z",
+   "dry": false,
+   "bank": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2",
+   "bankAfter": "420216700",
+   "movedOcta": "105567400",
+   "rows": [
+    {
+     "name": "r5-20261204045325-issuer",
+     "address": "0xbba719fe21b408aaed5a2ff2718c952b4bbf31295caf5612524dbbf1d09e0e45",
+     "balance": "75758900",
+     "amount": "74758900",
+     "hash": "0x8f9b22152d5aecc650ac19f4bdf869ff5a32eb260016adb454ccdf00cfd9df25",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r5-20261204045325-h1",
+     "address": "0x619faee6b38105351b8e2afb08684fb4e46c56518c43e1764bda6c2d31099212",
+     "balance": "9955200",
+     "amount": "8955200",
+     "hash": "0x2b092ec21fd4f068bdc69e20a24f22a78bc3d509e99edca490830d917b7a5615",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r5-20261204045325-h2",
+     "address": "0x02d9c6de36a6f7133e547d2aab1ca758bfe98acc0c038e0d1fae6f1160b40c5c",
+     "balance": "9954700",
+     "amount": "8954700",
+     "hash": "0x198c8c01fc2f8ef309676f109f28d419550b3745682c66b16e94b9edab659ad6",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r5-20261204045325-h3",
+     "address": "0xf3e806863e2ae3ff7933dae3bfbfa1c23a058f9b8d4cc564a616c9b75c7a2130",
+     "balance": "9898600",
+     "amount": "8898600",
+     "hash": "0x7bd31480297172494a66413a002c6bc65b4c2d397ad87ff4265b7c608e70f846",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r5-20261204045325-verifier",
+     "address": "0xfe98b9fdc9a95e0b552f1aa9429c37d38b12395aaf70a6ac589a3b4c7ce2bcc1",
+     "balance": "5000000",
+     "amount": "4000000",
+     "hash": "0x5fb0b35badebf9c5c68335191420c38893a194e5004b1cf333dc380bb9067d60",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    }
+   ]
+  },
+  {
+   "at": "2026-12-04T05:02:42.795Z",
+   "dry": false,
+   "bank": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2",
+   "bankAfter": "410260800",
+   "movedOcta": "105646100",
+   "rows": [
+    {
+     "name": "r6-20261204045805-issuer",
+     "address": "0x8bcd91076a988e165c77ec9377837ad7d5bdb33c976fc1a946d79c1464a74b19",
+     "balance": "75924300",
+     "amount": "74924300",
+     "hash": "0xa976aacc001e042f9186644fb21a546183601af6c57781642b2e957e05677fa6",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r6-20261204045805-h1",
+     "address": "0x8c470c3b539335690dfc6e5d5d30a1a77f5bff077681dc6d1b1af628b413f5d0",
+     "balance": "9902800",
+     "amount": "8902800",
+     "hash": "0xe4e44b83065eaa5682e5d56cfbd954099e4b8019729adfa721feacfda99a0592",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r6-20261204045805-h2",
+     "address": "0x3fc353bd2e6d4ff5fbf632bf7d2c5fa6f82dbb192d96c16739d7f2fe67736cc4",
+     "balance": "9954800",
+     "amount": "8954800",
+     "hash": "0xb16dd7c11c94b5b007f5c6866d81ee6b827d84c0c87cc69fb1386ca7b8de999f",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r6-20261204045805-h3",
+     "address": "0xefccb6a2f345e696d8e2cef29568d812930fc545495ff107206f6d31bad55302",
+     "balance": "9864200",
+     "amount": "8864200",
+     "hash": "0x57a4159ce52dda1b275a9f2fe4913579747008e6fbd200f9f45f66447410e527",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r6-20261204045805-verifier",
+     "address": "0x5316450b871f4d57621b6a0870b606235204daf511a63ead96a23d3b24ca4b3e",
+     "balance": "5000000",
+     "amount": "4000000",
+     "hash": "0xb737f11338cd9ad504e791ef22c6fd04271f69db8650c3fd8710e328c1f16211",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    }
+   ]
+  },
+  {
+   "at": "2026-12-04T05:07:25.953Z",
+   "dry": false,
+   "bank": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2",
+   "bankAfter": "400349900",
+   "movedOcta": "105691100",
+   "rows": [
+    {
+     "name": "r7-20261204050244-issuer",
+     "address": "0x7628feba530aa8808c60676695acc9f224cfa934b78d33876cfe9c164a51b130",
+     "balance": "75873200",
+     "amount": "74873200",
+     "hash": "0x62e9555763d1faa8d76d3092d429921258c47b8856eb2dd023ffd6a0375398f4",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r7-20261204050244-h1",
+     "address": "0x626c27c097948a0b42d68e8e549eb43a2bae70f1e3b1ecc77a5b5a22b418defd",
+     "balance": "9909400",
+     "amount": "8909400",
+     "hash": "0x39c238ff815b15564ec75087b4ff6d66907527151c01bdb7db3c5a5d91c0f215",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r7-20261204050244-h2",
+     "address": "0x15d6c27577491b3a8de9467cd8055fecded25c33278815f17dd0756ce3557eee",
+     "balance": "9954400",
+     "amount": "8954400",
+     "hash": "0x46a42a6de0d7486377b967f581053ece68ff5f1a6fb5e2b0360ea81d90e0cc45",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r7-20261204050244-h3",
+     "address": "0x31fa8e566027f03aaf0156bdf5c15b679c3ebdaa83ecb25579de4d87c68295b3",
+     "balance": "9954100",
+     "amount": "8954100",
+     "hash": "0x96b55513b424d58b1a76149e69741cdd26d7f603499bcf5ab811f0b10a29bf1a",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r7-20261204050244-verifier",
+     "address": "0x6c2f691005c12dd8025e87f1eec7b29871832a5d9714ec6102f824dede493346",
+     "balance": "5000000",
+     "amount": "4000000",
+     "hash": "0x6a86b0b77eb50a229342190c65257008806b7a9e17854b4ea04febecbcf47bd9",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    }
+   ]
+  },
+  {
+   "at": "2026-12-04T05:12:10.649Z",
+   "dry": false,
+   "bank": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2",
+   "bankAfter": "390097300",
+   "movedOcta": "105349400",
+   "rows": [
+    {
+     "name": "r8-20261204050727-issuer",
+     "address": "0x0404e2e6582dd905da99e3b2cbb8530e8d31c07c6b2721ce613bf114e8de92ff",
+     "balance": "75677800",
+     "amount": "74677800",
+     "hash": "0xebc713818aff2601792ec0130b9f3dc53f2b765f8d214496f7314c611a6d879e",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r8-20261204050727-h1",
+     "address": "0x597a2cdad16a8e7d398cdec2e1f1c2b34e8634e8ea637352923ab8d988dba0f1",
+     "balance": "9954200",
+     "amount": "8954200",
+     "hash": "0x335f82e6b090b25a3d89d0623f25bcf345a8bc93be27a3946638f13154f187b7",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r8-20261204050727-h2",
+     "address": "0x696b2f04b60cc2d4ab6a44c268f68a8a1403dcc0f6cb1a716387a6f4ad78ea20",
+     "balance": "9816000",
+     "amount": "8816000",
+     "hash": "0xdce0dfcb4b3d8cc2e2492bef6cc94a226fef95c090c2b0686479a20abe655945",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r8-20261204050727-h3",
+     "address": "0xe0c633b467ab7b707575d2569dffbd870c7476feac3fe03bc4e299b861460abf",
+     "balance": "9901400",
+     "amount": "8901400",
+     "hash": "0x14738302610e3af6a259b7d174afac9671a47e0185b0d8fc6327cd23c6f31c1c",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r8-20261204050727-verifier",
+     "address": "0x38903dee528239c4f92199d49e351e0ee667939babdda919df3300c76e5e58ae",
+     "balance": "5000000",
+     "amount": "4000000",
+     "hash": "0x016b170e90a3b5aee31e07d3b3e805a4813aaf11edcd11c12dd3e21b25e47044",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    }
+   ]
+  },
+  {
+   "at": "2026-12-04T05:21:23.081Z",
+   "dry": false,
+   "bank": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2",
+   "bankAfter": "380128900",
+   "movedOcta": "105633600",
+   "rows": [
+    {
+     "name": "r9-20261204051211-issuer",
+     "address": "0x77aac2850e32cd4ad77cfb656019d3c029cdbf27dd9849f533fe8a545e2593f5",
+     "balance": "75822200",
+     "amount": "74822200",
+     "hash": "0x7c2de221484afc1364c3c0ea7d93297edd9c6396ca816e6d302c8658ed8685b7",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r9-20261204051211-h1",
+     "address": "0x11e6557459f18eb0c09fa343e986d1ac381ecd215fdcd2bb11f0da7f2e410b6d",
+     "balance": "9968600",
+     "amount": "8968600",
+     "hash": "0xea340400d64f73e3c40416e509c07a89f6068c13db924bf9d277e2b7b343acb8",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r9-20261204051211-h2",
+     "address": "0x9a51404183fe5efbe473b58632566aa5e5cc89591a81ef51b3b5cabc21dbf70b",
+     "balance": "9889500",
+     "amount": "8889500",
+     "hash": "0xfa68a8f4681a6f5665b47d8a17f15faa184fdafb1512c5b0499d760f1959ab15",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r9-20261204051211-h3",
+     "address": "0x7c142eba4e01d6acce3d718beb766c6f5e8b6ece0129bfd87542854cbc3f7ed6",
+     "balance": "9953300",
+     "amount": "8953300",
+     "hash": "0xe7b82fc3d84facd5458626d7cf8c170fca99018a42263966660e6a7190975356",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    },
+    {
+     "name": "r9-20261204051211-verifier",
+     "address": "0x64ef80c16b56457d9ef95c4fd06701b54a5f0ce1235236227c59459456c72a09",
+     "balance": "5000000",
+     "amount": "4000000",
+     "hash": "0x80dd76f807b33330afeafa8dcdbf104dd110a4972d79ca1ee984708fa2dca6a8",
+     "ok": true,
+     "vm": "Executed successfully",
+     "dry": false,
+     "gas": 185
+    }
+   ]
+  },
+  {
+   "at": "2026-12-04T05:22:20.617Z",
+   "dry": false,
+   "bank": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2",
+   "bankAfter": "380128900",
+   "movedOcta": "0",
+   "rows": []
+  }
+ ]
+}

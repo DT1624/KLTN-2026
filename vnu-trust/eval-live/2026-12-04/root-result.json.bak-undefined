@@ -1,0 +1,92 @@
+{
+ "rr1": {
+  "ok": true,
+  "hash": "0xa5f41188574ec3de8ab2edd02254b2bc1bc056bfc3fd419df2b98a43cbf052a9",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 499,
+  "fn": "vc_anchor::admin_revoke_root",
+  "at": "2026-12-04T04:37:57Z"
+ },
+ "rr2": {
+  "ok": true,
+  "hash": "0x6bedc4cbbea25c92c2dad6d67ee2028f1b5d352b341d4ae09c699c2da4029676",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 532,
+  "fn": "vc_anchor::admin_revoke_root",
+  "at": "2026-12-04T04:41:45Z"
+ },
+ "rr3": {
+  "ok": true,
+  "hash": "0xd591f7dd3294346f3443b2cbcb834c822b1d55f8fafdcfaaa73e5771f8140f3d",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 467,
+  "fn": "vc_anchor::admin_revoke_root",
+  "at": "2026-12-04T04:46:29Z"
+ },
+ "rr4": {
+  "ok": true,
+  "hash": "0x338bbe6dae35af9640a55c58eb7719d687f1371e666d147e7429547caf62fa45",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 494,
+  "fn": "vc_anchor::admin_revoke_root",
+  "at": "2026-12-04T04:51:03Z"
+ },
+ "rr5": {
+  "ok": true,
+  "hash": "0xd19a3b79f523064278ed001650ac9bfe5233adc5430bb75b59688d1426099934",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 539,
+  "fn": "vc_anchor::admin_revoke_root",
+  "at": "2026-12-04T04:56:48Z"
+ },
+ "rr6": {
+  "ok": true,
+  "hash": "0xb57c839cc15ffa259afac01dc7a21f4038342094ac36d122db2c8e408b721763",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 520,
+  "fn": "vc_anchor::admin_revoke_root",
+  "at": "2026-12-04T05:01:26Z"
+ },
+ "rr7": {
+  "ok": true,
+  "hash": "0xb2408be3946e0afd10337be147b134cfadfd6c4504f166e473a9deac2cb66b9c",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 543,
+  "fn": "vc_anchor::admin_revoke_root",
+  "at": "2026-12-04T05:06:08Z"
+ },
+ "rr8": {
+  "ok": true,
+  "hash": "0xf6a5cea7e7b1e9e6461f7cfbfb699eb5119dd633ab1993abd417deeb0c926296",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 493,
+  "fn": "vc_anchor::admin_revoke_root",
+  "at": "2026-12-04T05:10:51Z"
+ },
+ "rr9": {
+  "ok": true,
+  "hash": "0x280aecb9483619d85f06dc5af21730c47c816dd9a3df041078b109d0d9c79fbb",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 536,
+  "fn": "vc_anchor::admin_revoke_root",
+  "at": "2026-12-04T05:19:58Z"
+ },
+ "rr10": {
+  "ok": true,
+  "hash": "0x928da6d5005e53e451345e3631f22b3641619462d3f273a83e7b7b06d322eb4d",
+  "success": true,
+  "vm_status": "Executed successfully",
+  "gas_used": 495,
+  "fn": "vc_anchor::admin_revoke_root",
+  "at": "2026-12-04T05:26:28Z"
+ }
+}

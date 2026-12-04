@@ -1,0 +1,226 @@
+{
+ "stamp": "20261204053003",
+ "wallets": {
+  "a2": {
+   "name": "fl-20261204053003-a2",
+   "address": "0xc484ee3e5529a46bef2f426fd79ef44bd55d1a6e0adc95960d009b317042c2c0"
+  },
+  "a3": {
+   "name": "fl-20261204053003-a3",
+   "address": "0x8e2d58c178f0838286dca6ef979135c5c2a4c4379c924ca647efc0339a333cdc"
+  },
+  "a4": {
+   "name": "fl-20261204053003-a4",
+   "address": "0xb3316d3841c65129468635128f0cfa393c5910c729c0ccc8fc1cc1da6c05d6aa"
+  },
+  "a5": {
+   "name": "fl-20261204053003-a5",
+   "address": "0x6f8b84cb8034be3cabe0e52818af6bd8277d11455b77a1badb3b72dcb93c1e70"
+  },
+  "p": {
+   "name": "fl-20261204053003-p",
+   "address": "0xfc89c324868734d19275cd19f4b2ae66bb82c0aa10560048e8d8b6c9b23afa56"
+  },
+  "s": {
+   "name": "fl-20261204053003-s",
+   "address": "0x48edeb25202edf8be3d3b17b8f00808b06d76459d780ea238a9b21c3ec180b3b"
+  },
+  "s2": {
+   "name": "fl-20261204053003-s2",
+   "address": "0xb46ac262253f3cab682ed8af4a298c3061b4e7580428a00adbf80d437ebbfaa0"
+  },
+  "x1": {
+   "name": "fl-20261204053003-x1",
+   "address": "0x9a768d7a17a03b76942bb071b4354f79f85b37bf7c748fbfb5523e574286e95e"
+  },
+  "x2": {
+   "name": "fl-20261204053003-x2",
+   "address": "0x85e063f584bfc47b4688046b3988cc4095807a2d77b63cfaddc011a80a021b39"
+  },
+  "i1": {
+   "name": "fl-20261204053003-i1",
+   "address": "0x81d7c51805a88537cdf197c8bf50f0af3d9f95371b67092cf50ab6b241774eb5"
+  },
+  "i2": {
+   "name": "fl-20261204053003-i2",
+   "address": "0x468e1054d5e472e4bae6056b1532af0d988e6a4225b5844106a1efb4e8a001cd"
+  },
+  "i3": {
+   "name": "fl-20261204053003-i3",
+   "address": "0x0d576edd55d51a112854b6a96ee4386d7e011143d051f02739246194c2fee284"
+  },
+  "i4": {
+   "name": "fl-20261204053003-i4",
+   "address": "0x0fca5d3d4f234ee8cb2fa7821788886116eaacf35d0357e1d2c2cdcda90eb38f"
+  },
+  "h0": {
+   "name": "fl-20261204053003-h0",
+   "address": "0xa52e408a23f784ff8248f2feb15bdf847377c7e5eb087cebd5297b9dc3ad2cbb"
+  },
+  "h1": {
+   "name": "fl-20261204053003-h1",
+   "address": "0x2fae3b8ddf60ca17561fc86b7a9c25246c417a1614e6b7d322b7361f1aeddb77"
+  },
+  "h2": {
+   "name": "fl-20261204053003-h2",
+   "address": "0x65bdf43306eff708decbef7d82d28e03081ca9d23bf725d6829cb5c078d1d5a9"
+  },
+  "d1": {
+   "name": "fl-20261204053003-d1",
+   "address": "0x1d87bbe9e5ed31779b8da785bfd2c6429f3883ad736db430f32635dad3e5f1ab"
+  },
+  "d2": {
+   "name": "fl-20261204053003-d2",
+   "address": "0x01c3dcd9185dd1ea5fc76fe5ee04036d5022f5a1b895617b77c3a83c7f20f79b"
+  },
+  "d3": {
+   "name": "fl-20261204053003-d3",
+   "address": "0x58544849782fc45a7d00cf72a00701ccceac8d6f5724ecd73c82c448bc6451f3"
+  },
+  "d4": {
+   "name": "fl-20261204053003-d4",
+   "address": "0x9462951f68504bebf288976ed178ce419934da09ce5f0679ffdeedaecdf19979"
+  },
+  "d5": {
+   "name": "fl-20261204053003-d5",
+   "address": "0x18ebb05e359600e3c92df4665777f24c2bc725b59b036b9d99177037dca999cf"
+  },
+  "bank": {
+   "name": "bank",
+   "address": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2"
+  },
+  "admin": {
+   "name": "admin",
+   "address": "0x633bf30e3715a79036c3911956d61f93f3a2cb9bd686fc81695cf97d3b0dd360"
+  }
+ },
+ "done": [
+  "A",
+  "B",
+  "C",
+  "D"
+ ],
+ "rootTransfer": false,
+ "regs": {
+  "a2": {
+   "cid": "bwelc3wycqcyv7nw2zhwksl6m5pz2qjysuhswv3ppjyz46tqhk5wgyxr5fx"
+  },
+  "a4": {
+   "cid": "b7vyp3erh6mdjippne2jce3dhjua57xnpbwegbuee3ez4alm3dbr6swkqfh"
+  },
+  "a5": {
+   "cid": "bfi2aq3a4myfjugomnuuzsvf7nq4536xlbiyqbokrfkrjinu4mtvly5saxa"
+  },
+  "a3": {
+   "cid": "briaavocov6saeecic5bx5y5nkkr2q5yj74ltrhnrvjmmig55zeyaso63sj"
+  },
+  "p": {
+   "cid": "bftkhv2gpe6v3nywvfg24rk76kedf7ia2hhh2kxej3r6d67boab5p6p562w"
+  },
+  "s": {
+   "cid": "bendtw6puoze27sueieyasfwmlprcnsfdsggvbzgvv2oyvbxi3fjozbe3w6"
+  },
+  "i1": {
+   "cid": "bp5uab72j35xcrdfbhw3scqq4vd35kqtyiowiyrc2up4c36dacz4cg4vxzj"
+  },
+  "i2": {
+   "cid": "bovr2b2hn5mtyixtdz2x2oiyzpae2zrcgqzb7z3y3s2fhdpl5hpih4mx6wj"
+  },
+  "x1": {
+   "cid": "bpzu4mttqcqrymap7iumikfkwrbn7s6joovlfbniyzgs7vpb3hkli6zvmry"
+  },
+  "s2": {
+   "cid": "bwcbfizkdmqyifzdh5iebqd6ci7serlwh6akkkxcmpa2ynwzeddnmhdtaud"
+  },
+  "i3": {
+   "cid": "b6du3vmcvzgh7qdayhbwcfcsr5hztz5ljuvvrofvo23rsf2bvkuyxdc4uws"
+  },
+  "h2": {
+   "cid": "bd2u2vyzxkiey54zu3hv2cppltrmcgqpl2hhjw5kn5hlqejdzzs2omqwmva"
+  },
+  "h0": {
+   "cid": "bepsr6memr3arfx53vph5iddqcky5vh2poktxkhybgasnctbvdbvemqn2ma"
+  },
+  "h1": {
+   "cid": "bbawk4tnu3v6rcccpkfukvaqf3g3nufwax6vagrdgm3pbupv4rl7kpn4viz"
+  },
+  "i4": {
+   "cid": "bznszthz233ewghdruy4bup7exnvboehasph753ehczzt3y7kzatlnfjqyt"
+  },
+  "d1": {
+   "cid": "benwh6ynikelnchakgn75jts6h4dea4w32twqwf4feeek6ihpdhqtimnrdc"
+  },
+  "d4": {
+   "cid": "bgam7fsiy3bxfgrl2ledldcx3i27twmztw6x57bug3fz4ia7ecidh35hs5m"
+  },
+  "d5": {
+   "cid": "boghgqrnguxl6l5gicrjllq3j4fbkfmyl4eqlvfzlr2p4debosjvdmcorh6"
+  },
+  "d3": {
+   "cid": "b73zv4m7vq5oo2fm5pivux65vvfahitnxm3yf3vg5tpttfr2vyyexpq5ro2"
+  },
+  "d2": {
+   "cid": "bs5fz5qmcvfel5pyowcpukxrrtklmlzz6ekgyka6xtjf7r6cforyojbtmma"
+  }
+ },
+ "d1SuspendTx": "0x8e93e29251bd2a39661f7a9dabb67a12d1dca74f9a15761d55cb928ff3a6961d",
+ "d2SuspendTx": "0x7e973d06a425a94e0f9256d18bf50a930f8bedc8148996a348ec38a79949a4eb",
+ "d3SuspendTx": "0xdcb9bcb3469aabf929c3406821fa515e24ca010b5cfd279dee70440b14d378a1",
+ "lr": {
+  "root": "0x1826b464b9c436032856fe518d5d22c9e0895638ea3ecb900b6585fc1798fbf9",
+  "vcType": 1,
+  "indices": [
+   54914
+  ],
+  "docs": [
+   {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:522e4f66-9d88-4a44-96ea-cdb4e0f224f2",
+    "type": [
+     "VerifiableCredential",
+     "VNUDegreeCredential"
+    ],
+    "issuer": "did:vnu:0x81d7c51805a88537cdf197c8bf50f0af3d9f95371b67092cf50ab6b241774eb5",
+    "validFrom": "2026-12-03T05:32:04.695Z",
+    "credentialSubject": {
+     "id": "did:vnu:0x2fae3b8ddf60ca17561fc86b7a9c25246c417a1614e6b7d322b7361f1aeddb77",
+     "vnu:fullName": "Nguyen Van A",
+     "vnu:birthDate": "2004-05-17",
+     "vnu:degree": "Cu nhan Khoa hoc May tinh",
+     "vnu:classification": "Gioi",
+     "vnu:graduationYear": 2026
+    },
+    "credentialStatus": [
+     {
+      "id": "https://vnu-trust-go.onrender.com/api/status/0x81d7c51805a88537cdf197c8bf50f0af3d9f95371b67092cf50ab6b241774eb5/revocation#54914",
+      "type": "BitstringStatusListEntry",
+      "statusPurpose": "revocation",
+      "statusListIndex": "54914",
+      "statusListCredential": "https://vnu-trust-go.onrender.com/api/status/0x81d7c51805a88537cdf197c8bf50f0af3d9f95371b67092cf50ab6b241774eb5/revocation"
+     },
+     {
+      "id": "https://vnu-trust-go.onrender.com/api/status/0x81d7c51805a88537cdf197c8bf50f0af3d9f95371b67092cf50ab6b241774eb5/suspension#54914",
+      "type": "BitstringStatusListEntry",
+      "statusPurpose": "suspension",
+      "statusListIndex": "54914",
+      "statusListCredential": "https://vnu-trust-go.onrender.com/api/status/0x81d7c51805a88537cdf197c8bf50f0af3d9f95371b67092cf50ab6b241774eb5/suspension"
+     }
+    ]
+   }
+  ],
+  "items": [
+   {
+    "merkleProof": [],
+    "proofValue": "0xeb7e721720f5a3ce22413d3da0dd7394f6c13a5252b6f835eb0267fbb8fbe2b39fc7519b3614e3b3dac2d97003afcfec88888332e9daecc30bdabc5365ee3e0e"
+   }
+  ],
+  "txHash": "0x6c556facc9586f10abf3e6bb85d24c52bad0c49a09d54b80fe7d4581b2d6e3c1"
+ },
+ "lvRevokeTx": "0xd1b4c1bf27a046b77135d420b4c2408d4adb629771a32ef5450544ed50ccdcfb",
+ "lvId": "urn:uuid:7ed8a7d3-b697-4e45-ad01-994cf1db8c4c"
+}
