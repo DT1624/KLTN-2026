@@ -31,7 +31,7 @@ services:
       - key: CHAIN_ID
         value: "250"
       - key: CONTRACT_ADDRESS
-        value: "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e"
+        value: "0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630"
       - key: DID_METHOD
         value: did:vnu
       # Kho tài liệu DID ghim qua Pinata. Nên dùng gateway riêng (dạng https://<tên>.mypinata.cloud/ipfs).
