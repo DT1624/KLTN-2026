@@ -573,7 +573,8 @@ jobs:
   deploy:
     name: Triển khai (Render + Vercel)
     needs: [static, integration, e2e]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # !cancelled() + kiểm từng job: tránh success() ngầm bị kéo skipped bởi job plan (tổ tiên) ở lượt push.
+    if: ${{ !cancelled() && needs.static.result == 'success' && needs.integration.result == 'success' && needs.e2e.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
