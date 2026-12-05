@@ -33,7 +33,7 @@ module vnu::did_registry {
 
     /// Moi chuoi DID cua he thong deu thuoc phuong thuc nay.
     const DID_PREFIX:           vector<u8> = b"did:vnu:";
-    /// "did:vnu:" + phan giua + "0x" + 64 hex. 128 la du rong ma van chan rac.
+    /// "did:vnu:0x" + 64 hex (dang he thong sinh); hop dong cho phep them doan giua. 128 la du rong ma van chan rac.
     const MAX_DID_LEN:          u64 = 128;
 
     /// Khong ep mot ho CID cu the (v0 `Qm...` va v1 `bafy...` deu hop le),
@@ -48,7 +48,7 @@ module vnu::did_registry {
     struct DIDRecord has copy, drop, store {
         id: u64,
         owner: address,
-        /// vd "did:vnu:holder:0x<64 hex>" - luon ket thuc bang dia chi chu so huu
+        /// vd "did:vnu:0x<64 hex>" (he thong chi sinh dang nay; hop dong chi ep tien to va duoi la dia chi chu)
         did_string: vector<u8>,
         /// CID cua DID Document tren IPFS
         document_cid: vector<u8>,
@@ -369,7 +369,7 @@ module vnu::did_registry {
         });
     }
 
-    /// "did:vnu:" + ... + dia chi chu so huu (0x + 64 hex thuong), toi da 128 byte.
+    /// "did:vnu:" + [doan giua, chi de tuong thich] + dia chi chu so huu (0x + 64 hex thuong), toi da 128 byte.
     /// Rang buoc hau to chan viec chiem truoc DID cua nguoi khac.
     fun assert_valid_did_string(did: &vector<u8>, owner: address) {
         let prefix = DID_PREFIX;

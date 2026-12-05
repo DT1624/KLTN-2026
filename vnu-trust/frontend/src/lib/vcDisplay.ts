@@ -20,7 +20,10 @@ export interface SubjectView {
 const LABELS: Array<[string, string]> = [
   ["vnu:fullName", "Họ và tên"],
   ["vnu:dateOfBirth", "Ngày sinh"],
+  ["vnu:birthDate", "Ngày sinh"],
   ["vnu:studentId", "Mã sinh viên"],
+  ["vnu:degree", "Văn bằng"],
+  ["vnu:degreeName", "Tên văn bằng"],
   ["vnu:major", "Ngành"],
   ["vnu:faculty", "Khoa hoặc trường"],
   ["vnu:graduationYear", "Năm tốt nghiệp"],
@@ -51,7 +54,7 @@ export function subjectView(vc: unknown): SubjectView {
     const v = subj[key];
     if (v === undefined || v === null || v === "") continue;
     const s = show(v);
-    rows.push({ key, label, value: key === "vnu:dateOfBirth" ? showDate(s) : s });
+    rows.push({ key, label, value: key === "vnu:dateOfBirth" || key === "vnu:birthDate" ? showDate(s) : s });
   }
   for (const [key, v] of Object.entries(subj)) {
     if (key === "id" || key === "vnu:courses" || KNOWN.has(key) || v === undefined || v === null || v === "") continue;

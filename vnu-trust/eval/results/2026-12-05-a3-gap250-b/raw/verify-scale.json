@@ -1,0 +1,1079 @@
+{
+ "pkg": "0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630",
+ "viewGapMs": 250,
+ "runs": 9,
+ "combos": [
+  {
+   "U": 1,
+   "B": 1,
+   "predictedViews": 9,
+   "units": [
+    "round-1.json"
+   ],
+   "samples": [
+    {
+     "ms": 4464,
+     "netMs": 2227,
+     "waitMs": 2237,
+     "views": 9,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 1,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 1
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 8055,
+     "netMs": 5813,
+     "waitMs": 2242,
+     "views": 9,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 1,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 1
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 4740,
+     "netMs": 2493,
+     "waitMs": 2247,
+     "views": 9,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 1,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 1
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 5592,
+     "netMs": 3347,
+     "waitMs": 2244,
+     "views": 9,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 1,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 1
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 6228,
+     "netMs": 3985,
+     "waitMs": 2243,
+     "views": 9,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 1,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 1
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 7052,
+     "netMs": 4806,
+     "waitMs": 2246,
+     "views": 9,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 1,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 1
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 7056,
+     "netMs": 4810,
+     "waitMs": 2246,
+     "views": 9,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 1,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 1
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 4623,
+     "netMs": 2378,
+     "waitMs": 2245,
+     "views": 9,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 1,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 1
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 5829,
+     "netMs": 3582,
+     "waitMs": 2248,
+     "views": 9,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 1,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 1
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    }
+   ],
+   "ks": [
+    "1"
+   ],
+   "summary": {
+    "ms": {
+     "p50": 5829,
+     "p95": 7655.4,
+     "min": 4464,
+     "max": 8055,
+     "cv": 0.21
+    },
+    "netMs": {
+     "p50": 3582,
+     "p95": 5411.8,
+     "min": 2227,
+     "max": 5813,
+     "cv": 0.337
+    },
+    "views": {
+     "p50": 9,
+     "p95": 9,
+     "min": 9,
+     "max": 9,
+     "cv": 0
+    },
+    "n": 9,
+    "n429Samples": 0,
+    "nError": 0
+   }
+  },
+  {
+   "U": 1,
+   "B": 4,
+   "predictedViews": 15,
+   "units": [
+    "round-1.json"
+   ],
+   "samples": [
+    {
+     "ms": 6787,
+     "netMs": 3055,
+     "waitMs": 3733,
+     "views": 15,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 4,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 8814,
+     "netMs": 5076,
+     "waitMs": 3738,
+     "views": 15,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 4,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 7125,
+     "netMs": 3381,
+     "waitMs": 3743,
+     "views": 15,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 4,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 6823,
+     "netMs": 3081,
+     "waitMs": 3742,
+     "views": 15,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 4,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 9064,
+     "netMs": 5323,
+     "waitMs": 3740,
+     "views": 15,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 4,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 10506,
+     "netMs": 6772,
+     "waitMs": 3734,
+     "views": 15,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 4,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 9670,
+     "netMs": 5928,
+     "waitMs": 3742,
+     "views": 15,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 4,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 8300,
+     "netMs": 4571,
+     "waitMs": 3729,
+     "views": 15,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 4,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 9052,
+     "netMs": 5309,
+     "waitMs": 3743,
+     "views": 15,
+     "viewsByName": {
+      "has_active_did": 2,
+      "get_root": 4,
+      "is_active_issuer": 1,
+      "get_info": 1,
+      "get_status_list": 3,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    }
+   ],
+   "ks": [
+    "1",
+    "4",
+    "16",
+    "64"
+   ],
+   "summary": {
+    "ms": {
+     "p50": 8814,
+     "p95": 10171.6,
+     "min": 6787,
+     "max": 10506,
+     "cv": 0.155
+    },
+    "netMs": {
+     "p50": 5076,
+     "p95": 6434.4,
+     "min": 3055,
+     "max": 6772,
+     "cv": 0.278
+    },
+    "views": {
+     "p50": 15,
+     "p95": 15,
+     "min": 15,
+     "max": 15,
+     "cv": 0
+    },
+    "n": 9,
+    "n429Samples": 0,
+    "nError": 0
+   }
+  },
+  {
+   "U": 2,
+   "B": 4,
+   "predictedViews": 21,
+   "units": [
+    "round-1.json",
+    "round-2.json"
+   ],
+   "samples": [
+    {
+     "ms": 9828,
+     "netMs": 4596,
+     "waitMs": 5232,
+     "views": 21,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 4,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 10551,
+     "netMs": 5313,
+     "waitMs": 5238,
+     "views": 21,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 4,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 9690,
+     "netMs": 4448,
+     "waitMs": 5242,
+     "views": 21,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 4,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 13474,
+     "netMs": 8239,
+     "waitMs": 5235,
+     "views": 21,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 4,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 10847,
+     "netMs": 5610,
+     "waitMs": 5237,
+     "views": 21,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 4,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 9331,
+     "netMs": 4094,
+     "waitMs": 5237,
+     "views": 21,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 4,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 12201,
+     "netMs": 6960,
+     "waitMs": 5240,
+     "views": 21,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 4,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 10549,
+     "netMs": 5315,
+     "waitMs": 5233,
+     "views": 21,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 4,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 12296,
+     "netMs": 7055,
+     "waitMs": 5241,
+     "views": 21,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 4,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    }
+   ],
+   "ks": [
+    "1",
+    "1",
+    "4",
+    "4"
+   ],
+   "summary": {
+    "ms": {
+     "p50": 10551,
+     "p95": 13002.8,
+     "min": 9331,
+     "max": 13474,
+     "cv": 0.127
+    },
+    "netMs": {
+     "p50": 5315,
+     "p95": 7765.4,
+     "min": 4094,
+     "max": 8239,
+     "cv": 0.243
+    },
+    "views": {
+     "p50": 21,
+     "p95": 21,
+     "min": 21,
+     "max": 21,
+     "cv": 0
+    },
+    "n": 9,
+    "n429Samples": 0,
+    "nError": 0
+   }
+  },
+  {
+   "U": 4,
+   "B": 4,
+   "predictedViews": 33,
+   "units": [
+    "round-1.json",
+    "round-2.json",
+    "round-3.json",
+    "round-4.json"
+   ],
+   "samples": [
+    {
+     "ms": 16526,
+     "netMs": 8303,
+     "waitMs": 8223,
+     "views": 33,
+     "viewsByName": {
+      "has_active_did": 5,
+      "get_root": 4,
+      "is_active_issuer": 4,
+      "get_info": 4,
+      "get_status_list": 12,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 13957,
+     "netMs": 5719,
+     "waitMs": 8238,
+     "views": 33,
+     "viewsByName": {
+      "has_active_did": 5,
+      "get_root": 4,
+      "is_active_issuer": 4,
+      "get_info": 4,
+      "get_status_list": 12,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 17983,
+     "netMs": 9749,
+     "waitMs": 8234,
+     "views": 33,
+     "viewsByName": {
+      "has_active_did": 5,
+      "get_root": 4,
+      "is_active_issuer": 4,
+      "get_info": 4,
+      "get_status_list": 12,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 19061,
+     "netMs": 10824,
+     "waitMs": 8238,
+     "views": 33,
+     "viewsByName": {
+      "has_active_did": 5,
+      "get_root": 4,
+      "is_active_issuer": 4,
+      "get_info": 4,
+      "get_status_list": 12,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 16304,
+     "netMs": 8069,
+     "waitMs": 8235,
+     "views": 33,
+     "viewsByName": {
+      "has_active_did": 5,
+      "get_root": 4,
+      "is_active_issuer": 4,
+      "get_info": 4,
+      "get_status_list": 12,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 17128,
+     "netMs": 8894,
+     "waitMs": 8234,
+     "views": 33,
+     "viewsByName": {
+      "has_active_did": 5,
+      "get_root": 4,
+      "is_active_issuer": 4,
+      "get_info": 4,
+      "get_status_list": 12,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 18471,
+     "netMs": 10236,
+     "waitMs": 8234,
+     "views": 33,
+     "viewsByName": {
+      "has_active_did": 5,
+      "get_root": 4,
+      "is_active_issuer": 4,
+      "get_info": 4,
+      "get_status_list": 12,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 18507,
+     "netMs": 10269,
+     "waitMs": 8238,
+     "views": 33,
+     "viewsByName": {
+      "has_active_did": 5,
+      "get_root": 4,
+      "is_active_issuer": 4,
+      "get_info": 4,
+      "get_status_list": 12,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 26372,
+     "netMs": 18132,
+     "waitMs": 8241,
+     "views": 33,
+     "viewsByName": {
+      "has_active_did": 5,
+      "get_root": 4,
+      "is_active_issuer": 4,
+      "get_info": 4,
+      "get_status_list": 12,
+      "get_root_indices": 4
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    }
+   ],
+   "ks": [
+    "1",
+    "1",
+    "1",
+    "1"
+   ],
+   "summary": {
+    "ms": {
+     "p50": 17983,
+     "p95": 23447.6,
+     "min": 13957,
+     "max": 26372,
+     "cv": 0.187
+    },
+    "netMs": {
+     "p50": 9749,
+     "p95": 15208.8,
+     "min": 5719,
+     "max": 18132,
+     "cv": 0.34
+    },
+    "views": {
+     "p50": 33,
+     "p95": 33,
+     "min": 33,
+     "max": 33,
+     "cv": 0
+    },
+    "n": 9,
+    "n429Samples": 0,
+    "nError": 0
+   }
+  },
+  {
+   "U": 2,
+   "B": 8,
+   "predictedViews": 29,
+   "units": [
+    "round-1.json",
+    "round-2.json"
+   ],
+   "samples": [
+    {
+     "ms": 16031,
+     "netMs": 8804,
+     "waitMs": 7226,
+     "views": 29,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 8,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 8
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 13691,
+     "netMs": 6455,
+     "waitMs": 7236,
+     "views": 29,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 8,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 8
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 19726,
+     "netMs": 12492,
+     "waitMs": 7234,
+     "views": 29,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 8,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 8
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 13819,
+     "netMs": 6591,
+     "waitMs": 7228,
+     "views": 29,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 8,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 8
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 14709,
+     "netMs": 7483,
+     "waitMs": 7226,
+     "views": 29,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 8,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 8
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 18305,
+     "netMs": 11083,
+     "waitMs": 7222,
+     "views": 29,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 8,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 8
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 14494,
+     "netMs": 7278,
+     "waitMs": 7216,
+     "views": 29,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 8,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 8
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 16883,
+     "netMs": 9646,
+     "waitMs": 7236,
+     "views": 29,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 8,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 8
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    },
+    {
+     "ms": 18179,
+     "netMs": 10941,
+     "waitMs": 7238,
+     "views": 29,
+     "viewsByName": {
+      "has_active_did": 3,
+      "get_root": 8,
+      "is_active_issuer": 2,
+      "get_info": 2,
+      "get_status_list": 6,
+      "get_root_indices": 8
+     },
+     "http": {
+      "n429": 0,
+      "retries": 0
+     },
+     "had429": false
+    }
+   ],
+   "ks": [
+    "1",
+    "1",
+    "4",
+    "4",
+    "16",
+    "16",
+    "64",
+    "64"
+   ],
+   "summary": {
+    "ms": {
+     "p50": 16031,
+     "p95": 19157.6,
+     "min": 13691,
+     "max": 19726,
+     "cv": 0.135
+    },
+    "netMs": {
+     "p50": 8804,
+     "p95": 11928.4,
+     "min": 6455,
+     "max": 12492,
+     "cv": 0.244
+    },
+    "views": {
+     "p50": 29,
+     "p95": 29,
+     "min": 29,
+     "max": 29,
+     "cv": 0
+    },
+    "n": 9,
+    "n429Samples": 0,
+    "nError": 0
+   }
+  }
+ ],
+ "note": "Payload v2 tong hop: evidence tro goc/dia chi/chi so THAT da neo tren production, VC va chu ky la gia nen cac phep toan ven do; tap loi goi chuoi giong het van bang that (1+2B+6U view, cong GET /approvals moi don vi). ms gom khoang nghi giua view (viewGapMs) va thoi gian lui khi 429 (luot co had429 nen loc khi tinh); netMs tru khoang nghi. Cac to hop xen ke moi vong, moi luot makeViews moi."
+}

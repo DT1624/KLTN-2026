@@ -115,7 +115,7 @@ Muốn làm bất cứ việc gì cũng phải có **DID đang hoạt động**.
 `approve_issuer` đòi mask khác 0 và chỉ gồm 6 bit trên. `issue_vc` đòi `vc_type`
 là **đúng một** bit và bit đó nằm trong mask của issuer.
 
-Chuỗi DID: `did:vnu:` + phần giữa tuỳ ý + địa chỉ chủ (`0x` + 64 hex thường), tối đa 128 byte.
+Chuỗi DID: `did:vnu:` + phần giữa tuỳ ý + địa chỉ chủ (`0x` + 64 hex thường), tối đa 128 byte. Hệ thống (giao diện, backend) chỉ sinh và chỉ chấp nhận khi đăng ký dạng `did:vnu:<địa chỉ>`; đoạn giữa chỉ để tương thích, không mang vai trò.
 
 ## Kiểm thử
 

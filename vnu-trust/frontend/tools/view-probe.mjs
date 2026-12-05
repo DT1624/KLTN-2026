@@ -75,7 +75,7 @@ check("chain_id 250", info.chain_id === 250, `chain_id=${info.chain_id}`);
   const ds = body?.[0]?.did_string;
   const did = typeof ds === "string" ? utf8OfHex(ds) : "";
   check("get_did_by_owner(co DID): [ {did_string: hex} ]", status === 200 && Array.isArray(body) && typeof ds === "string" && /^0x([0-9a-f]{2})+$/.test(ds), `did_string=${String(ds).slice(0, 24)}...`);
-  check("did_string giai ma utf8 = did:vnu:holder:<owner> (Issuer.tsx:345-347)", did.endsWith(`:${ISSUER}`) && did.startsWith("did:"), did);
+  check("did_string giai ma utf8 = did:vnu:<owner> (Issuer.tsx:345-347)", did.endsWith(`:${ISSUER}`) && did.startsWith("did:"), did);
   check("suspended_by co mat (Account.tsx:176)", typeof body?.[0]?.suspended_by === "string", String(body?.[0]?.suspended_by));
 }
 {

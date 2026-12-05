@@ -174,6 +174,32 @@ func (a *API) GetIPFS(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// GetApproval: chứng thư phê duyệt đơn vị cấp là công khai, vì CID và băm của nó đã
+// nằm trên chuỗi (get_info) và trình duyệt tự băm để đối chiếu. Chỉ phục vụ đúng loại
+// VNUDelegationCredential; cố ý không mở rộng isPublicPinned để GET /api/ipfs/{cid}
+// không phát lại thứ khác.
+func (a *API) GetApproval(w http.ResponseWriter, r *http.Request) error {
+	cid, err := httpx.CID(r.PathValue("cid"), "cid")
+	if err != nil {
+		return err
+	}
+	const notFound = "Không có chứng thư phê duyệt tại CID này"
+	v, err := a.IPFS.FetchJSON(r.Context(), cid)
+	if err != nil {
+		// Lỗi 4xx (mock không có CID) coi là không có chứng thư; 5xx/502 giữ nguyên.
+		if he, ok := err.(*httpx.Error); ok && he.Status >= 400 && he.Status < 500 {
+			return httpx.NotFound(notFound)
+		}
+		return err
+	}
+	obj, ok := v.(map[string]any)
+	if !ok || obj["type"] != "VNUDelegationCredential" {
+		return httpx.NotFound(notFound)
+	}
+	httpx.OK(w, http.StatusOK, v)
+	return nil
+}
+
 func (a *API) PinIPFS(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		JSON map[string]any `json:"json"`

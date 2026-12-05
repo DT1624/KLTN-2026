@@ -174,7 +174,16 @@ MUTATIONS = [
      "\tif got != want && !strings.HasSuffix(expectedFn, \"::renew_issuer\") {\n\t\treturn nil, httpx.BadRequest(\"Người gửi giao dịch không khớp"),
     ("G-renew-recheck", "mock-Go", "backend-go/internal/handlers/authority.go",
      'if info == nil || info.Status != "active" || info.ExpiresAt != expiresAt {', "if false {"),
+    # Vong 116 (A1): GET /approvals/{cid} (GetApproval, handlers.go); nguyen van da doi chieu voi ma cua fixer.
+    ("G-approval-type-guard", "contract-Go", "backend-go/internal/handlers/handlers.go",
+     '\tif !ok || obj["type"] != "VNUDelegationCredential" {', "\tif !ok || obj == nil {"),  # giu obj duoc dung de bien dich
+    ("G-approval-cid-check", "contract-Go", "backend-go/internal/handlers/handlers.go",
+     'func (a *API) GetApproval(w http.ResponseWriter, r *http.Request) error {\n\tcid, err := httpx.CID(r.PathValue("cid"), "cid")\n\tif err != nil {\n\t\treturn err\n\t}\n',
+     'func (a *API) GetApproval(w http.ResponseWriter, r *http.Request) error {\n\tcid := r.PathValue("cid")\n\tvar err error\n'),
+    ("G-approval-404-map", "contract-Go", "backend-go/internal/handlers/handlers.go",
+     "he.Status >= 400 && he.Status < 500 {\n\t\t\treturn httpx.NotFound(notFound)", "he.Status >= 400 && he.Status < 500 && false {\n\t\t\treturn httpx.NotFound(notFound)"),
 ]
+
 
 
 def sha(path):
@@ -194,10 +203,26 @@ def fresh_db():
                         "-U", "vnu_trust", "-d", DB], stdin=f, check=True, capture_output=True)
 
 
+def contract_address():
+    path = os.path.join(ROOT, "chain.env")
+    try:
+        for line in open(path):
+            if line.startswith("CONTRACT_ADDRESS="):
+                v = line.strip().split("=", 1)[1]
+                if v:
+                    return v
+    except OSError as e:
+        sys.exit(f"khong doc duoc {path}: {e}")
+    sys.exit(f"thieu CONTRACT_ADDRESS trong {path}")
+
+
 def start(port, strict_mock, extra=None):
     env = dict(os.environ, DB_NAME=DB, PORT=str(port), LOG_LEVEL="warn",
                RATE_LIMIT_PER_MIN="100000", AUTH_RATE_LIMIT_PER_MIN="5000",
                VERIFY_ONCHAIN="true" if strict_mock else "false")
+    # Vong 110 (tai cai o 116): dich vu doc backend-go/.env (goi local) con fullnode gia theo chain.env;
+    # phai truyen CONTRACT_ADDRESS tu chain.env nhu scripts/test.sh, neu khong luot moc mock do 2/14.
+    env["CONTRACT_ADDRESS"] = contract_address()
     if strict_mock:
         env["CHAIN_FULLNODE"] = "http://localhost:4099/v1"
     if extra:

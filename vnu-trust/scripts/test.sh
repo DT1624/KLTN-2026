@@ -109,6 +109,7 @@ step_frontend() {
   run "Hoa văn đối chiếu (rosette)"                    "cd '$ROOT/frontend' && $TSX tests/rosette-check.ts | tee \$FULL | tail -1"
   # Xác minh trong trình duyệt
   run "Xác minh: ba nhóm toàn vẹn, đơn vị cấp, hiệu lực"     "cd '$ROOT/frontend' && $TSX tests/verify-check.ts | tee \$FULL | tail -1"                 # GĐ2
+  run "Xác minh: nội dung văn bằng thành dòng có nhãn tiếng Việt" "cd '$ROOT/frontend' && $TSX tests/vc-display-check.ts | tee \$FULL | tail -1"
   run "Xác minh: đọc cả dải bit, không lộ chỉ số"            "cd '$ROOT/frontend' && $TSX tests/verify-bitstring-check.ts | tee \$FULL | tail -1"
   run "Xác minh: chỉ số thuộc đúng lô đã neo (get_root_indices)" "cd '$ROOT/frontend' && $TSX tests/verify-batch-index-check.ts | tee \$FULL | tail -1"  # 92 F3
   run "Xác minh: loại văn bằng neo, DID đơn vị cấp chỉ cảnh báo, fullnode 429" "cd '$ROOT/frontend' && $TSX tests/verify-audit85-check.ts | tee \$FULL | tail -1"  # đợt kiểm 85

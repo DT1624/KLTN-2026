@@ -37,7 +37,7 @@ const attempt = async <T,>(f: () => Promise<T> | T): Promise<{ v?: T; err?: stri
 const has = (n: string) => typeof V[n] === "function";
 
 const holder = wallet(), issuer = wallet(), stranger = wallet();
-const plain = { id: "urn:uuid:11111111-1111-4111-8111-111111111111", credentialSubject: { id: `did:vnu:holder:${holder.address}`, degree: "Bachelor" } };
+const plain = { id: "urn:uuid:11111111-1111-4111-8111-111111111111", credentialSubject: { id: `did:vnu:${holder.address}`, degree: "Bachelor" } };
 const vcIdHash = rawHash(plain.id);
 const to = [
   { address: holder.address, role: "holder" as const, ed25519PubHex: holder.publicKeyHex },
@@ -345,6 +345,69 @@ console.log("\n=== (f) getEscrow / setEscrow ===");
   check("(f) setEscrow(true) => true; vi khac van false; chu hoa/thuong cung khoa", IB.getEscrow(a) === true && IB.getEscrow(a.toUpperCase().replace("0X", "0x")) === true && IB.getEscrow(b) === false);
   IB.setEscrow(a, false);
   check("(f) tat lai => false", IB.getEscrow(a) === false);
+}
+
+console.log("\n=== (p) che do into='pending' (05/12/2026): cat vao ngan cho nhan, nguoi hoc tu nhan ===");
+// Dac ta: muc khop -> ngan "pending" (KHONG vao "holder"), KHONG kiem noi dung (Merkle sai / khong giai ma duoc van cat
+// de nguoi hoc thay va xoa), roi ack. Phong bi bi trao (ackSecret khong khop) -> khong cat, khong ack (nhu che do holder).
+// Da co trong holder/pending hoac nguoi hoc da tu choi -> khong cat lai nhung van ack (de may chu don).
+{
+  const hp = wallet(); const HP = mkW(hp);
+  const G = await mkItem(1, hp), M = await mkItem(2, hp, { badMerkle: true }), U = await mkItem(3, hp);
+  const corrupt = { ...U, envelope: { ...U.envelope, ct: U.envelope.ct.slice(0, -4) + (U.envelope.ct.endsWith("AAAA") ? "BBBB" : "AAAA") } };
+  const srv = mkServer([G, M, corrupt]);
+  const vault = VT.openVault(HP, VT.memoryVaultStore());
+  const r = await attempt(() => IB.syncInbox(HP, vault, { keep: false, fetchJson: srv.fetchJson as any, into: "pending" }));
+  const pend = await vault.list("pending");
+  check("(p1) 3 muc vao ngan cho (ke ca Merkle sai, khong giai ma duoc), khong muc nao vao ket, khong loi",
+    !r.err && r.v?.received === 3 && r.v?.failed.length === 0 && pend.length === 3 && (await vault.list("holder")).length === 0, JSON.stringify(r.v ?? r.err));
+  check("(p1) ack du 3 muc, keep=false, con tro len 3", srv.acks().length === 3 && srv.acks().every((a) => a.body.keep === false) && cur(HP) === "3", `acks=${srv.acks().length} cur=${cur(HP)}`);
+  const eM = await attempt(() => vault.acceptPending(M.meta.vcId));
+  const eU = await attempt(() => vault.acceptPending(corrupt.meta.vcId));
+  const eG = await attempt(() => vault.acceptPending(G.meta.vcId));
+  check("(p2) nhan: hop le vao ket; Merkle sai va khong giai ma duoc bi tu choi, van o ngan cho",
+    !eG.err && !!eM.err && !!eU.err && !!(await vault.get("holder", G.meta.vcId)) && (await vault.list("pending")).length === 2, `${eM.err} | ${eU.err}`);
+
+  // dong bo lai tu dau: khong nhan doi, van ack
+  ls.delete(`vnu-inbox:${hp.address.toLowerCase()}`);
+  const srv2 = mkServer([G, M, corrupt]);
+  const r2 = await IB.syncInbox(HP, vault, { keep: false, fetchJson: srv2.fetchJson as any, into: "pending" });
+  check("(p3) dong bo lai: muc da co (ket hoac ngan cho) khong cat lai, received=0, van ack 3",
+    r2.received === 0 && (await vault.list("pending")).length === 2 && srv2.acks().length === 3, JSON.stringify(r2));
+
+  // tu choi: xoa khoi ngan cho + ghi nho; dong bo lai khong hien lai
+  await vault.remove("pending", M.meta.vcId); IB.addDeclined(HP.address, M.meta.vcId);
+  ls.delete(`vnu-inbox:${hp.address.toLowerCase()}`);
+  const srv3 = mkServer([G, M, corrupt]);
+  const r3 = await IB.syncInbox(HP, vault, { keep: false, fetchJson: srv3.fetchJson as any, into: "pending" });
+  check("(p4) muc da tu choi khong quay lai ngan cho, van duoc ack",
+    r3.received === 0 && !(await vault.get("pending", M.meta.vcId)) && srv3.acks().some((a) => a.path === `/inbox/${M.tag}/ack`));
+  check("(p4) danh sach tu choi theo vi (vi khac khong bi anh huong)", IB.getDeclined(HP.address).has(M.meta.vcId) && !IB.getDeclined(HW.address).has(M.meta.vcId));
+
+  // reackAll gom ca ngan cho
+  const srv4 = mkServer([G, M, corrupt]);
+  const rr = await IB.reackAll(HP, vault, true, srv4.fetchJson as any);
+  check("(p5) reackAll ack ca ket (1) va ngan cho (1 con lai), keep=true", rr.acked === 2 && srv4.acks().every((a) => a.body.keep === true), JSON.stringify(rr));
+}
+{
+  // phong bi bi trao trong che do pending: khong cat, khong ack
+  const hA = wallet(), hB = wallet(); const HA = mkW(hA);
+  const X = await mkItem(1, hA), Y = await mkItem(2, hB);
+  const srv = mkServer([{ ...X, envelope: Y.envelope }]);
+  const vault = VT.openVault(HA, VT.memoryVaultStore());
+  const r = await IB.syncInbox(HA, vault, { keep: true, fetchJson: srv.fetchJson as any, into: "pending" });
+  check("(p6) phong bi bi trao: khong vao ngan cho, khong ack, bao loi dung ly do",
+    r.received === 0 && (await vault.list("pending")).length === 0 && srv.acks().length === 0 && r.failed.some((f) => /không mở được bằng ví này/.test(f.reason)), JSON.stringify(r));
+}
+{
+  // da co trong ket (vd. nhap tu sao luu) thi khong dua vao ngan cho
+  const hk = wallet(); const HK = mkW(hk);
+  const K = await mkItem(1, hk);
+  const vault = VT.openVault(HK, VT.memoryVaultStore());
+  await vault.put("holder", K.meta.vcId, K.envelope, { ...K.meta, holderDid: HK.did, holderAddress: HK.address, merkleProof: K.meta.merkleProof });
+  const srv = mkServer([K]);
+  const r = await IB.syncInbox(HK, vault, { keep: false, fetchJson: srv.fetchJson as any, into: "pending" });
+  check("(p7) da co trong ket => khong vao ngan cho, van ack", r.received === 0 && (await vault.list("pending")).length === 0 && srv.acks().length === 1, JSON.stringify(r));
 }
 
 const failed = rows.filter((r) => !r.ok);

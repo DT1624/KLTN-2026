@@ -51,6 +51,7 @@ Mọi phản hồi đều dùng chung một phong bì:
 | `POST` | `/api/inbox/ack-batch` | **Không đăng nhập.** Thân `.strict()` `{items: [{tag, ackSecret, keep: boolean}]}`, 1..50 mục, cùng thứ tự kiểm định dạng như `open-batch` (`keep` bắt buộc như ack đơn). Từng mục có ngữ nghĩa của `/inbox/{tag}/ack`, luôn HTTP 200: `{items: [{tag, status: "ok", deliveredAt, purgeAfter} \| {tag, status: "not_found"} \| {tag, status: "forbidden"}]}`, đúng thứ tự gửi |
 | `POST` | `/api/inbox/{tag}/ack` | **Không đăng nhập.** Thân `.strict()` `{ackSecret: ^0x[0-9a-f]{64}$, keep: boolean}`. Thứ tự: định dạng `tag` (400) → thân (400) → `tag` tồn tại (404) → `SHA3-256(32 byte thô của ackSecret)` = `ack_hash` (403 "Bí mật xác nhận không đúng") → `delivered_at = coalesce(delivered_at, now())`, `purge_after = keep ? NULL : now() + INBOX_RETENTION_DAYS` (mặc định 30 ngày; mỗi lần ack đặt lại). 200 `{deliveredAt, purgeAfter}`. Ticker (`PURGE_INTERVAL_SEC`, mặc định 3600) xoá `vc_envelopes` có `purge_after < now()` |
 | `GET` | `/api/ipfs/{cid}` | Gateway: chỉ trả DID Document; JSON khác → 404. Từ C4 **không** phát lại phong bì văn bằng `{aad,alg,ct,iv,recipients,v}` và bản trình bày đã mã hoá `{alg,ct,iv,v}` (→ 404) |
+| `GET` | `/api/approvals/{cid}` | Công khai, không cần token: chỉ trả chứng thư `VNUDelegationCredential` (để trình duyệt tự băm và so với `get_info` trên chuỗi). CID sai dạng → 400; không có CID / JSON loại khác → 404 "Không có chứng thư phê duyệt tại CID này" |
 
 ### Cần đăng nhập
 

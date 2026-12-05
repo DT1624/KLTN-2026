@@ -77,6 +77,24 @@ MUT = {
                old='                    {c.passed ? (\n                      <Badge tone="ok">Đạt</Badge>\n                    ) : c.advisory ? (',
                new='                    {c.advisory ? <Badge tone="muted">Tham khảo</Badge> /* MUTATION n4 */ : c.passed ? (\n                      <Badge tone="ok">Đạt</Badge>\n                    ) : c.advisory ? (',
                why="bao cao may chu: phep tham khao dat tra lai chip xam 'Tham khao'"),
+    # 113 (05/12/2026). v1: cap lo chi danh dau dong loi DAU TIEN (S2.7 phai do); v2: cong "chi hien noi dung khi xac thuc"
+    # de lot truong hop chua kiem xong (ho ten lo ra trang khi chuoi hong: S5.1c phai do). (Ban v2 cu "dung san noi dung
+    # trong <details> dong" la dot bien TUONG DUONG: <details> dong thi noi dung van khong hien, nen da bo.)
+    "v1": dict(file=FE + "Issuer.tsx", phase="2", segs="", expect=r"HONG S2\.7",
+               old="        probs.forEach((p, i) => {\n          if (p === null) return;",
+               new="        probs.slice(0, probs.findIndex((x) => x !== null) + 1).forEach((p, i) => { // MUTATION v1\n          if (p === null) return;",
+               why="cap lo chi danh dau dong loi dau tien"),
+    "v2": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S5\.1c",
+               old="  if (authentic !== true) {\n    return (\n      <div className=\"mt-3\">",
+               new="  if (authentic === false) { // MUTATION v2: chua kiem xong (null) van hien noi dung\n    return (\n      <div className=\"mt-3\">",
+               why="noi dung hien ca khi chua kiem xong don vi cap (chuoi khong tra loi)"),
+    # 116 (A1/A2). w1: go viec hien ten don vi o Verify.tsx (S4.17 phai do); w2: go muc "Nguoi xuat trinh" (S4.18 phai do).
+    "w1": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.17",
+               old="                {issuerName && (", new="                {false && issuerName && ( // MUTATION w1: khong hien ten don vi",
+               why="trang xac minh khong hien ten/ma don vi cap da doi chieu chung thu phe duyet"),
+    "w2": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.18",
+               old="  const presenter = client && (", new="  const presenter = false && client && ( // MUTATION w2: bo muc Nguoi xuat trinh",
+               why="trang xac minh khong con muc 'Nguoi xuat trinh' (S4.18 do; S4.16, S5.1d cung do)"),
     "u3": dict(file=FE + "Holder.tsx", segs="P3", expect=r"HONG P3\.1",
                old="const t = setInterval(() => { if (!document.hidden) void sync(); }, SYNC_EVERY_MS);",
                new="const t = setInterval(() => { void sync(); }, SYNC_EVERY_MS); // MUTATION u3",

@@ -281,3 +281,4 @@ chỉ → *"DID người nhận phải kết thúc bằng địa chỉ…"*. Gia
 - **Thu hồi cả lô** trên các lô của đợt đo ngày 04/12 (số liệu khoá luận lấy từ đó).
 
 Sau buổi luyện ở local: `make down` (giữ dữ liệu) — hoặc dựng lại sạch như lúc tạo gói local (xem `~/.vnu-trust-local/README.md`).
+/u

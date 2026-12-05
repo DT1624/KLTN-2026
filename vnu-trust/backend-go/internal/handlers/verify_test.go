@@ -16,8 +16,8 @@ import (
 // credentialStatus → chữ ký → hạn.
 
 const (
-	bpIssuerDID = "did:vnu:issuer:0xa1"
-	bpHolderDID = "did:vnu:holder:0xh1"
+	bpIssuerDID = "did:vnu:0x00000000000000000000000000000000000000000000000000000000000000a1"
+	bpHolderDID = "did:vnu:0x00000000000000000000000000000000000000000000000000000000000000b1"
 )
 
 var bpExpires = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -105,12 +105,14 @@ func TestBindingProblem_Mismatches(t *testing.T) {
 		post func(f *bpFixture) // chạy sau khi ký
 		want string
 	}{
-		{"issuer khac", func(d map[string]any, _ *db.Credential) { d["issuer"] = "did:vnu:issuer:0xevil" }, nil,
+		{"issuer khac", func(d map[string]any, _ *db.Credential) {
+			d["issuer"] = "did:vnu:0x00000000000000000000000000000000000000000000000000000000000000e1"
+		}, nil,
 			"issuer trong văn bằng không khớp đơn vị cấp đã ghi"},
 		{"issuer doi tuong khong co id", func(d map[string]any, _ *db.Credential) { d["issuer"] = map[string]any{"name": "x"} }, nil,
 			"issuer trong văn bằng không khớp đơn vị cấp đã ghi"},
 		{"subject.id khac nguoi trinh bay", func(d map[string]any, _ *db.Credential) {
-			d["credentialSubject"] = map[string]any{"id": "did:vnu:holder:0xother"}
+			d["credentialSubject"] = map[string]any{"id": "did:vnu:0x00000000000000000000000000000000000000000000000000000000000000c1"}
 		}, nil, "credentialSubject.id không khớp người nhận đã ghi"},
 		{"thieu credentialSubject", func(d map[string]any, _ *db.Credential) { delete(d, "credentialSubject") }, nil,
 			"credentialSubject.id không khớp người nhận đã ghi"},
@@ -173,7 +175,7 @@ func TestBindingProblem_Mismatches(t *testing.T) {
 // Thứ tự kiểm: khi nhiều trường cùng lệch, lý do ĐẦU TIÊN theo thứ tự đặc tả được báo.
 func TestBindingProblem_CheckOrder(t *testing.T) {
 	f := newBP(t, func(d map[string]any, vc *db.Credential) {
-		d["issuer"] = "did:vnu:issuer:0xevil"
+		d["issuer"] = "did:vnu:0x00000000000000000000000000000000000000000000000000000000000000e1"
 		d["credentialSubject"] = map[string]any{"id": "x"}
 		delete(d, "credentialStatus")
 		d["validUntil"] = "2030-01-01T00:00:00Z"

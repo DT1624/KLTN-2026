@@ -48,7 +48,7 @@ if (process.argv.includes("--live")) {
   const h32 = "0x" + "ab".repeat(32);
   const cid = "0x" + Buffer.from("bafkreiabcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqr").toString("hex"); // register_did van nhan cid
   const cases: [string, unknown[]][] = [
-    ["did_registry::register_did", ["0x" + Buffer.from(`did:vnu:holder:${sender}`).toString("hex"), cid, h32]],
+    ["did_registry::register_did", ["0x" + Buffer.from(`did:vnu:${sender}`).toString("hex"), cid, h32]],
     ["authority::approve_issuer", ["0x00000000000000000000000000000000000000000000000000000000000abc", "63", "0x", "0x", "0"]],
     ["authority::accept_root", []],
     // Goi v2 (contracts-v2): vector<u64> chi so + goc Merkle 32 byte. CHI chay duoc khi goi v2 DA publish

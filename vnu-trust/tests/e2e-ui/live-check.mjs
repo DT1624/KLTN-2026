@@ -136,6 +136,7 @@ try {
       t0 = t();
       const cb = page.locator('article:has-text("Đang hiệu lực"), article:has-text("Còn hiệu lực")').locator('input[type=checkbox]:not([disabled])').first();
       await cb.check();
+      if (process.env.SHARE_TTL) await page.selectOption("#ttl", process.env.SHARE_TTL); // thoi han lien ket (giay), mac dinh cua giao dien la 1 gio
       await page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
       await page.getByRole("heading", { name: "Liên kết đã sẵn sàng" }).waitFor({ timeout: 60000 });
       shareLink = await page.getByLabel("Liên kết chia sẻ").inputValue(); // từ commit 3bd54e7 liên kết nằm trong ô nhập (readOnly), không còn là văn bản
@@ -241,10 +242,12 @@ try {
       const art = page.locator('article:has-text("Đã thu hồi")').first();
       await art.locator('input[type=checkbox]').evaluate((el) => { el.disabled = false; });
       await art.locator('input[type=checkbox]').check();
+      if (process.env.SHARE_TTL) await page.selectOption("#ttl", process.env.SHARE_TTL); // thoi han lien ket (giay), mac dinh cua giao dien la 1 gio
       await page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
       const ready = await page.getByRole("heading", { name: "Liên kết đã sẵn sàng" }).waitFor({ timeout: 60000 }).then(() => true, () => false);
       const link = ready ? await page.getByLabel("Liên kết chia sẻ").inputValue() : null;
       row("3.present", "tao lien ket cho VC da thu hoi (go disabled o kiem thu)", !!link, 0);
+      if (link) { try { fs.writeFileSync(path.join(os.tmpdir(), "live-share-link-revoked.txt"), link, { mode: 0o600 }); } catch { /* bo qua */ } }
       if (link) {
         await sleep(30000); // de nut day cua fullnode cong khai nguoi (ket 222 VC vua doc het han muc)
         let v, verdict = "", body = "", t0 = t();

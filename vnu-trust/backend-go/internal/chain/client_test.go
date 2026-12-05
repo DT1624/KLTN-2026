@@ -39,7 +39,7 @@ func TestNormalizeAddress(t *testing.T) {
 func TestUTF8ToHexRoundTrip(t *testing.T) {
 	// Fullnode nhận vector<u8> dưới dạng CHUỖI HEX; truyền mảng số sẽ bị từ chối
 	// với "expect string<hex>".
-	for _, s := range []string{"did:vnu:holder:0x1", "tiếng Việt có dấu", ""} {
+	for _, s := range []string{"did:vnu:0x0000000000000000000000000000000000000000000000000000000000000001", "tiếng Việt có dấu", ""} {
 		if got := HexToUTF8(UTF8ToHex(s)); got != s {
 			t.Errorf("khứ hồi hỏng: %q -> %q", s, got)
 		}

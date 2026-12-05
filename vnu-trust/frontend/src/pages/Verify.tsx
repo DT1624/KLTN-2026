@@ -8,7 +8,8 @@ import { openPresentation, parseShareInput } from "../lib/vcStore";
 import type { ShareBlob } from "../lib/vcCrypto";
 import { chainViews, verifyPayload, type CheckFact, type CheckGroup, type ClientReport, type SharePayload } from "../lib/verify";
 import { credentialTitle, statusBase } from "../lib/vcBuild";
-import { subjectName, subjectView } from "../lib/vcDisplay";
+import { subjectName } from "../lib/vcDisplay";
+import CredentialFields from "../components/CredentialFields";
 import { Alert, Spinner, Mono, Empty, Row, StatusBadge, Badge, Section } from "../components/ui";
 import { IconCheck, IconCross } from "../components/icons";
 import Rosette from "../components/Rosette";
@@ -35,6 +36,12 @@ function statusListUrl(issuerDid: string): string | null {
   return m ? `${statusBase()}/status/${m[1]!.toLowerCase()}/revocation` : null;
 }
 
+/** Địa chỉ cuối DID đơn vị cấp, chuẩn hoá (0x + 64 hex thường) để tra tên đã kiểm. */
+function issuerAddrOfDid(did: string): string {
+  const m = did.match(/(0x[0-9a-fA-F]{1,64})$/);
+  return m ? "0x" + m[1]!.slice(2).toLowerCase().padStart(64, "0") : "";
+}
+
 interface VerifyResult {
   client: ClientReport | null;
   server: VerificationReport | null;
@@ -42,6 +49,7 @@ interface VerifyResult {
   legacy: boolean;
   vp: Record<string, unknown>;
   evidence: SharePayload["evidence"];
+  holderPublicKeyHex?: string;
 }
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -70,11 +78,27 @@ function CheckFacts({ facts }: { facts: CheckFact[] }) {
   );
 }
 
-/** Ngày giờ ISO → ngày kiểu Việt Nam; không hợp lệ thì null. */
-const viDate = (x: unknown): string | null => {
-  const t = typeof x === "string" ? Date.parse(x) : NaN;
-  return Number.isNaN(t) ? null : new Date(t).toLocaleDateString("vi-VN");
-};
+/**
+ * Nội dung người trình bày KHAI cho một văn bằng không qua kiểm tra (toàn vẹn / đơn vị cấp) hoặc chưa kiểm xong.
+ * Thu gọn mặc định, chỉ dựng khi mở, khung đỏ và nhãn "CHƯA xác thực": để bên xác minh biết họ đã được đưa gì
+ * (đối chất, báo gian lận), nhưng không thể đọc nhầm thành nội dung đã xác minh.
+ */
+function UnverifiedContent({ vc }: { vc: Record<string, unknown> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="mt-2" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer text-sm text-son select-none">Xem nội dung được khai (CHƯA xác thực)</summary>
+      {open && (
+        <div className="mt-2 rounded-sheet border border-son p-3">
+          <p className="mb-2 text-sm font-semibold text-son">
+            Chưa xác thực: nội dung này có thể đã bị sửa hoặc làm giả. Không dùng để kết luận.
+          </p>
+          <CredentialFields vc={vc} />
+        </div>
+      )}
+    </details>
+  );
+}
 
 /**
  * Nội dung một văn bằng cho bên xác minh. CHỈ hiện khi `authentic === true` (verify.ts: toàn vẹn + đơn vị cấp đều
@@ -85,15 +109,16 @@ function CredentialContent({ vc, authentic, validity }: {
 }) {
   if (authentic !== true) {
     return (
-      <p className="mt-3 text-sm text-muted">
-        {authentic === null
-          ? "Chưa hiện nội dung: chưa kiểm xong đơn vị cấp với chuỗi. Thử xác minh lại sau."
-          : "Không hiện nội dung: văn bằng không qua phép kiểm toàn vẹn hoặc đơn vị cấp, nội dung không đáng tin."}
-      </p>
+      <div className="mt-3">
+        <p className="text-sm text-muted">
+          {authentic === null
+            ? "Chưa hiện nội dung: chưa kiểm xong đơn vị cấp với chuỗi. Thử xác minh lại sau."
+            : "Không hiện nội dung: văn bằng không qua phép kiểm toàn vẹn hoặc đơn vị cấp, nội dung không đáng tin."}
+        </p>
+        <UnverifiedContent vc={vc} />
+      </div>
     );
   }
-  const { rows, courses } = subjectView(vc);
-  const until = viDate(vc.validUntil);
   return (
     <div className="mt-3">
       {validity !== true && (
@@ -103,22 +128,7 @@ function CredentialContent({ vc, authentic, validity }: {
             : "Nội dung đúng của đơn vị cấp, nhưng văn bằng không còn hiệu lực (xem nhóm “Hiệu lực văn bằng”)."}
         </p>
       )}
-      <dl className="space-y-2">
-        {rows.map((r) => (
-          <Row key={r.key} label={r.label}>{r.label === r.key ? <span className="hex">{r.value}</span> : r.value}</Row>
-        ))}
-        {until && <Row label="Hết hạn">{until}</Row>}
-      </dl>
-      {courses.length > 0 && (
-        <div className="mt-3 overflow-x-auto">
-          <table className="table">
-            <thead><tr><th>Học phần</th><th>Tín chỉ</th><th>Điểm</th></tr></thead>
-            <tbody>
-              {courses.map((c, k) => <tr key={k}><td>{c.name}</td><td>{c.credits}</td><td>{c.grade}</td></tr>)}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <CredentialFields vc={vc} />
     </div>
   );
 }
@@ -156,6 +166,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
           const vc = isRecord(v) ? v : {};
           const id = vcIdAt(v, i);
           const issuer = typeof vc.issuer === "string" ? vc.issuer : "";
+          const issuerName = issuer ? client?.issuerNameByAddress?.[issuerAddrOfDid(issuer)] : undefined;
           const from = typeof vc.validFrom === "string" ? Date.parse(vc.validFrom) : NaN;
           return (
             <li key={`${id}-${i}`} className="flex items-start gap-4 border-b border-rule py-4 last:border-b-0">
@@ -166,6 +177,13 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
                     ? credentialTitle(isRecord(v) ? v : null, client.vcTypeByVcId[id]!)
                     : "Văn bằng (chưa xác nhận loại trên chuỗi)"}
                 </h3>
+                {issuerName && (
+                  <p className="mt-1 text-sm text-muted">
+                    <span className="font-semibold text-ink">{issuerName.name}</span>
+                    {issuerName.code ? ` · mã ${issuerName.code}` : ""}
+                    <span className="block text-sm text-muted">Tên đã đối chiếu chứng thư phê duyệt trên chuỗi</span>
+                  </p>
+                )}
                 {issuer && <p className="mt-1 text-sm text-muted">Cấp bởi <Mono value={issuer} /></p>}
                 {!Number.isNaN(from) && (
                   <p className="mt-1 text-sm text-muted">Có hiệu lực từ ngày {new Date(from).toLocaleDateString("vi-VN")}</p>
@@ -177,19 +195,48 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
         })}
       </ul>
       <Pager page={page} pages={pages} hasNext={page < pages - 1} onPage={setPage} />
-      {typeof vp.holder === "string" && (
+      {typeof vp.holder === "string" && !client && (
         <dl className="space-y-3 mt-4">
-          {holderNames.length > 0 && (
-            <Row label="Họ tên người trình bày">
-              {holderNames.join("; ")}
-              <span className="block text-sm text-muted">
-                {holderNames.length > 1 ? "Các văn bằng ghi họ tên khác nhau, cần đối chiếu thêm." : "Theo văn bằng đã được đơn vị cấp ký."}
-              </span>
-            </Row>
-          )}
           <Row label="Người trình bày"><Mono value={vp.holder} /></Row>
         </dl>
       )}
+    </Section>
+  );
+
+  // Mục "Người xuất trình": chỉ đọc kết quả các phép kiểm đã có trong client.checks, không kiểm lại.
+  const checkOf = (name: string) => client?.checks.find((c) => c.name === name);
+  const sigPassed = [checkOf("Chữ ký của người giữ văn bằng")?.passed, checkOf("Khoá người giữ khớp DID")?.passed];
+  const sigKeyState: boolean | null = sigPassed.some((p) => p === false) ? false : sigPassed.every((p) => p === true) ? true : null;
+  const didActive = checkOf("DID người giữ còn hoạt động")?.passed;
+  const createdMs = typeof vp.created === "string" ? Date.parse(vp.created) : NaN;
+  const presenter = client && (
+    <Section title="Người xuất trình">
+      <dl className="space-y-3">
+        <Row label="DID">{typeof vp.holder === "string" ? <Mono value={vp.holder} /> : "không rõ"}</Row>
+        <Row label="Khoá đã ký bản trình bày">
+          {result.holderPublicKeyHex ? <Mono value={result.holderPublicKeyHex} /> : "không rõ"}
+        </Row>
+        <Row label="Thời điểm tạo bản trình bày">
+          {Number.isNaN(createdMs) ? "không rõ" : new Date(createdMs).toLocaleString("vi-VN")}
+        </Row>
+        {holderNames.length > 0 && (
+          <Row label="Họ tên">
+            {holderNames.join("; ")}
+            <span className="block text-sm text-muted">
+              {holderNames.length > 1 ? "Các văn bằng ghi họ tên khác nhau, cần đối chiếu thêm." : "Theo văn bằng đã được đơn vị cấp ký."}
+            </span>
+          </Row>
+        )}
+        <Row label="Chữ ký và khoá">
+          {sigKeyState === true ? "Đạt" : sigKeyState === false ? "Không đạt" : "Chưa kiểm xong"}
+        </Row>
+        <Row label="DID còn hoạt động">
+          {didActive === true ? "Đạt" : didActive === false ? "Không đạt" : "Không đọc được chuỗi"}
+        </Row>
+      </dl>
+      <p className="mt-4 text-sm text-muted">
+        Chữ ký chỉ chứng minh người tạo liên kết này giữ khoá của DID trên vào thời điểm tạo. Hệ thống chưa chống việc liên kết bị chuyển tiếp cho người khác hay bản trình bày bị dùng lại, vì bên xác minh chưa gửi thử thách (nonce) riêng. Muốn chắc người đang đứng trước mặt là chủ văn bằng, hãy yêu cầu họ tạo liên kết mới ngay lúc đó hoặc đối chiếu giấy tờ.
+      </p>
     </Section>
   );
 
@@ -285,6 +332,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
         <Alert tone="warn" title="Báo cáo của máy chủ">{serverErr}</Alert>
       )}
       {content}
+      {presenter}
     </div>
   );
 }
@@ -375,6 +423,7 @@ export default function Verify() {
       return {
         client, server, serverErr, legacy: !isV2, vp,
         evidence: isV2 ? (p.evidence as SharePayload["evidence"]) : [],
+        holderPublicKeyHex: isV2 && typeof p.holderPublicKeyHex === "string" ? p.holderPublicKeyHex : undefined,
       } as VerifyResult;
     },
     onSuccess: (r) => { setResult(r); setErr(""); },

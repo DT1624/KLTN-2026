@@ -30,6 +30,9 @@ let gri_mode: "ok" | "http500" | "scalar" | "junk" = "ok"; // che do cua get_roo
 const setBit = (b: Uint8Array, i: number) => { b[i >> 3]! |= 0x80 >> (i % 8); };
 const getBit = (b: Uint8Array, i: number) => ((b[i >> 3]! & (0x80 >> (i % 8))) !== 0);
 const hex = (b: Uint8Array) => "0x" + Buffer.from(b).toString("hex");
+// 116 (A1): get_info cua fullnode gia. CID dang CIDv1 hop le; vector<u8> = "0x"+hex(utf8). Hash tra CHU HOA de phu duong ha thuong.
+const APPROVAL_CID = "b" + "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwxyz".slice(0, 58);
+const APPROVAL_HASH_UP = "0x" + "AB12CD34".repeat(8);
 const listsOf = (a: string): Lists => chainState.get(a) ?? { revoked: new Uint8Array(SIZE), suspended: new Uint8Array(SIZE), used: new Uint8Array(SIZE) };
 
 const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -53,6 +56,10 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     }
     if (name === "has_active_did") return out([activeDids.has(String(args[0]))]);
     if (name === "is_active_issuer") return out([activeIssuers.has(String(args[0]))]);
+    if (name === "get_info") {
+      // (approved_by, vc_type_mask, cid vector<u8>, hash vector<u8>, expires_at, status) nhu hop dong; chi don vi co vai tro
+      return out([ "0x" + "1".repeat(64), "7", "0x" + Buffer.from(APPROVAL_CID, "utf8").toString("hex"), APPROVAL_HASH_UP, "0", 1 ]);
+    }
     if (name === "get_status") {
       const l = listsOf(String(args[0])), i = Number(args[1]);
       return out([getBit(l.used, i), getBit(l.revoked, i), getBit(l.suspended, i)]);
@@ -152,8 +159,20 @@ const cnt = (fn: string) => calls.filter((c) => c.fn === fn).length;
   const bad = c.filter((x: any) => x.passed === false);
   check("W2 chi so 131000 ngoai lo => dung 1 phep passed=false gan vcId cua van bang thu 3", bad.length === 1 && bad[0].vcId === b.vcs[2].id, JSON.stringify(c));
   check("W2 => overallValid=false", r.overallValid === false, String(r.overallValid));
-  const other = r.checks.filter((x: any) => x.passed !== true && x.name !== IDX_NAME);
-  check("W2 hong DUNG LY DO: moi phep khac deu dat", other.length === 0, JSON.stringify(other));
+  // Vong 116: phep advisory "Ten don vi cap da duoc phe duyet" can getApprovalDoc (dich vu /approvals/<cid>), duoi tsx khong co backend
+  // => null co chu dich; no la phep tham khao phu thuoc dich vu, ngoai pham vi bo nay (ca rieng W2b khang dinh no).
+  const NAME_CHECK = "Tên đơn vị cấp đã được phê duyệt";
+  const other = r.checks.filter((x: any) => x.passed !== true && x.name !== IDX_NAME && x.name !== NAME_CHECK);
+  check("W2 hong DUNG LY DO: moi phep khac deu dat (tru phep ten don vi, xem W2b)", other.length === 0, JSON.stringify(other));
+  // W2b: get_info tra loi, nhung khong tai duoc chung thu => null, advisory, KHONG lam hong overall; facts mang CID/bam theo chuoi.
+  const nm = r.checks.filter((x: any) => x.name === NAME_CHECK);
+  check("W2b phep ten don vi: moi van bang 1 phep, advisory, passed=null, thong diep 'Khong tai duoc chung thu phe duyet'",
+    nm.length === 3 && nm.every((x: any) => x.advisory === true && x.passed === null && x.detail === "Không tải được chứng thư phê duyệt để đối chiếu."), JSON.stringify(nm));
+  const f0 = nm[0]?.facts ?? [];
+  const fv = (l: string) => f0.find((f: any) => f.label === l)?.value;
+  check("W2b facts 'CID chung thu' = dung chuoi CID da ma hoa hex (giai hex->utf8 cua chainViews that)", fv("CID chứng thư") === APPROVAL_CID, JSON.stringify(f0));
+  check("W2b facts 'Bam chung thu (theo chuoi)' ha thuong", fv("Băm chứng thư (theo chuỗi)") === APPROVAL_HASH_UP.toLowerCase(), JSON.stringify(f0));
+  check("W2b get_info duoc hoi, moi dia chi DUNG 1 lan (memo)", cnt("get_info") === 1, `${cnt("get_info")}`);
 }
 
 // ---------- W3. view loi / sai dang => khong dat ----------

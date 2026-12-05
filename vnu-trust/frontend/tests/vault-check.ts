@@ -237,6 +237,50 @@ console.log("\n=== Sao luu: export -> import ===");
   check("Tep rong import 0 ban", rr.imported === 0 && rr.rejected.length === 0);
 }
 
+console.log("\n=== ngan cho nhan (pending, 05/12/2026) ===");
+// Dac ta: put("pending") KHONG kiem (ke ca phong bi khong mo duoc); acceptPending kiem day du nhu put("holder"),
+// hong thi nem va ngan cho giu nguyen; ngan cho khong lan vao list("holder"); sao luu mang theo ngan cho.
+{
+  const pv = V.openVault(holder as any, V.memoryVaultStore());
+  const good = items[0]!, other = items[1]!;
+  await pv.put("pending", good.vcId, good.env, metaOf(0));
+  check("pending: put hop le => nam o list('pending'), KHONG o list('holder')",
+    (await pv.list("pending")).length === 1 && (await pv.list("holder")).length === 0);
+  // phong bi cua van bang khac gan vao vcId nay (AAD sai) va hash sai: put("holder") se tu choi, put("pending") van cat
+  const badId = uuid();
+  const e1 = await throws(() => pv.put("pending", badId, other.env, metaOf(1, { contentHash: "0x" + "1".repeat(64) })));
+  check("pending: put KHONG kiem (phong bi/hash sai van cat de nguoi hoc thay va xoa)", e1 === "" && !!(await pv.get("pending", badId)), e1);
+  const strangerEnv = await encryptCredential(good.plain, vcIdHash(good.vcId), [{ address: stranger.address, role: "holder", ed25519PubHex: stranger.publicKeyHex }]);
+  const sId = uuid();
+  await pv.put("pending", sId, strangerEnv, metaOf(0));
+  check("pending: phong bi khong giai ma duoc bang vi nay van cat", !!(await pv.get("pending", sId)));
+
+  const acc = await pv.acceptPending(good.vcId);
+  check("acceptPending hop le => vao holder, roi khoi pending",
+    acc.side === "holder" && !!(await pv.get("holder", good.vcId)) && !(await pv.get("pending", good.vcId)));
+  const ebad = await throws(() => pv.acceptPending(badId));
+  check("acceptPending hash sai => nem loi, KHONG vao holder, van o pending",
+    ebad !== "" && !(await pv.get("holder", badId)) && !!(await pv.get("pending", badId)), ebad);
+  const es = await throws(() => pv.acceptPending(sId));
+  check("acceptPending phong bi cua vi khac => nem loi 'Khong giai ma duoc', van o pending",
+    /giải mã/.test(es) && !!(await pv.get("pending", sId)), es);
+  const egone = await throws(() => pv.acceptPending(uuid()));
+  check("acceptPending vcId khong co => nem loi ro", /chờ nhận/.test(egone), egone);
+
+  const file = await pv.exportBackup();
+  const pv2 = V.openVault(holder as any, V.memoryVaultStore());
+  const imp = await pv2.importBackup(file);
+  check("sao luu mang theo ngan cho: nhap lai du 1 holder + 2 pending, khong tu choi",
+    imp.rejected.length === 0 && (await pv2.list("holder")).length === 1 && (await pv2.list("pending")).length === 2, JSON.stringify(imp));
+  // nhap tu sao luu / cat vao holder thi muc cho cung vcId tu bien mat
+  const pv3 = V.openVault(holder as any, V.memoryVaultStore());
+  await pv3.put("pending", items[2]!.vcId, items[2]!.env, metaOf(2));
+  await pv3.put("holder", items[2]!.vcId, items[2]!.env, metaOf(2));
+  check("put('holder') thanh cong => xoa muc cho trung vcId", !(await pv3.get("pending", items[2]!.vcId)) && !!(await pv3.get("holder", items[2]!.vcId)));
+  await pv.remove("pending", badId);
+  check("remove('pending') xoa dung muc", !(await pv.get("pending", badId)) && !!(await pv.get("pending", sId)));
+}
+
 console.log("\n=== idbVaultStore (IndexedDB gia) ===");
 {
   const s = V.idbVaultStore();

@@ -5,6 +5,10 @@
  * khoá dẫn từ khoá riêng của ví rồi mới vào kho; kho (IndexedDB) chỉ thấy bản mã. Hàng bị
  * chép sang id khác không mở được vì AAD = id. `put()` tự kiểm trước khi ghi: hỏng thì ném
  * lỗi và không ghi gì.
+ *
+ * Ngăn "pending" (05/12/2026): văn bằng mới về từ hộp thư, CHƯA được người học nhận. Ghi vào ngăn
+ * này KHÔNG kiểm gì (kể cả phong bì không giải mã được) để người học thấy và tự quyết: xem trước
+ * rồi nhận (`acceptPending`, lúc đó mới kiểm đầy đủ như `put("holder")`) hoặc xoá.
  */
 import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
@@ -13,7 +17,8 @@ import { checkCredential, decryptCredential, fromB64url, toB64url, type VcEnvelo
 import { vcIdHash } from "./vcid";
 import { leafOf, verifyProof } from "./merkle";
 
-export type VaultSide = "holder" | "issuer";
+export type VaultSide = "holder" | "issuer" | "pending";
+const SIDES: readonly VaultSide[] = ["holder", "issuer", "pending"];
 
 export interface VaultMeta {
   issuerAddress: string; issuerDid: string;
@@ -45,6 +50,8 @@ export interface Vault {
   get(side: VaultSide, vcId: string): Promise<VaultRecord | null>;
   list(side: VaultSide): Promise<VaultRecord[]>;
   remove(side: VaultSide, vcId: string): Promise<void>;
+  /** Chuyển một văn bằng chờ nhận sang két người giữ: kiểm đầy đủ như put("holder"); hỏng thì ném lỗi, ngăn chờ giữ nguyên. */
+  acceptPending(vcId: string): Promise<VaultRecord>;
   latestStoredAt(): Promise<string | null>;
   exportBackup(): Promise<VaultBackupFile>;
   importBackup(file: VaultBackupFile): Promise<{ imported: number; rejected: { vcId: string; reason: string }[] }>;
@@ -160,7 +167,7 @@ export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore
     try {
       const plain = await gcm("decrypt", vaultKey, fromB64url(row.iv), fromB64url(row.ct), row.id);
       const rec = JSON.parse(dec.decode(plain)) as VaultRecord;
-      if (!rec || typeof rec.vcId !== "string" || (rec.side !== "holder" && rec.side !== "issuer")) return null;
+      if (!rec || typeof rec.vcId !== "string" || !SIDES.includes(rec.side)) return null;
       if (idOf(rec.side, rec.vcId) !== row.id) return null;
       return rec;
     } catch {
@@ -180,6 +187,12 @@ export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore
     get skipped() { return skipped; },
 
     async put(side, vcId, envelope, meta) {
+      if (side === "pending") {
+        // Chưa nhận: cất nguyên trạng (đã mã hoá bằng khoá két), không kiểm, để người học xem và quyết định.
+        const rec: VaultRecord = { vcId, side, envelope, meta, storedAt: new Date().toISOString() };
+        await store.put(await seal(rec));
+        return rec;
+      }
       let plain: Record<string, unknown>;
       try {
         plain = await decryptCredential(envelope, { address: wallet.address, privateKey: ikm });
@@ -197,6 +210,8 @@ export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore
       if (problems.length) throw new Error("Văn bằng không đạt kiểm tra, không cất vào két: " + problems.join("; "));
       const rec: VaultRecord = { vcId, side, envelope, meta, storedAt: new Date().toISOString() };
       await store.put(await seal(rec));
+      // Đã có trong két người giữ (nhận, hoặc nhập từ sao lưu) thì không còn "chờ nhận" nữa.
+      if (side === "holder") await store.delete(idOf("pending", vcId));
       return rec;
     },
 
@@ -219,6 +234,12 @@ export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore
 
     async remove(side, vcId) {
       await store.delete(idOf(side, vcId));
+    },
+
+    async acceptPending(vcId) {
+      const p = await vault.get("pending", vcId);
+      if (!p) throw new Error("Không còn văn bằng này trong danh sách chờ nhận");
+      return vault.put("holder", vcId, p.envelope, p.meta); // put("holder") tự xoá mục chờ khi thành công
     },
 
     async latestStoredAt() {

@@ -56,6 +56,7 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/status/{issuer}/{purpose}", httpx.Handler(a.StatusList))
 	mux.Handle("GET /api/did/resolve", httpx.Handler(a.ResolveDIDHandler))
 	mux.Handle("GET /api/ipfs/{cid}", httpx.Handler(a.GetIPFS))
+	mux.Handle("GET /api/approvals/{cid}", httpx.Handler(a.GetApproval))
 	mux.Handle("GET /api/did/by-address/{address}", httpx.Handler(a.ResolveDIDByAddressHandler))
 	mux.Handle("POST /api/entities/register", httpx.Handler(a.RegisterEntity))
 	mux.Handle("GET /api/entities/by-address/{address}", httpx.Handler(a.EntityByAddressPublic))

@@ -9,9 +9,10 @@
  * Phần `verifyPayload` không đụng `import.meta.env`, để chạy được dưới tsx (Node). Tầng
  * chuỗi (`chain.ts`) chỉ được nạp động bên trong `chainViews()`.
  */
-import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, verifySignature } from "./wallet";
+import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, verifySignature, type UnlockedWallet } from "./wallet";
 import { leafOf, verifyProof } from "./merkle";
 import { maskLabel } from "./constants";
+import { hexToBytes } from "./bcs";
 
 export interface SharePayload {
   v: 2;
@@ -30,6 +31,49 @@ export interface SharePayload {
   }>;
 }
 
+/** Một văn bằng đã giải mã kèm siêu dữ liệu trong két, để dựng bản trình bày. */
+export interface PresentItem {
+  vcId: string;
+  plain: Record<string, unknown>;
+  meta: {
+    issuerAddress: string; vcType: number; statusIndex: number | null;
+    merkleRoot: string | null; merkleProof: string[] | null | undefined; proofValue: string;
+  };
+}
+
+/**
+ * Dựng bản trình bày do CHÍNH ví này ký, kèm bằng chứng lấy từ két (không từ máy chủ). Dùng cho chia sẻ,
+ * và để người học tự chạy `verifyPayload` trên văn bằng đang chờ nhận. `issuerKeys`: khoá công khai theo địa
+ * chỉ đơn vị cấp (lấy từ danh bạ; verifyPayload tự kiểm khoá dẫn ra đúng địa chỉ nên không cần tin nguồn).
+ */
+export function presentationPayload(
+  wallet: UnlockedWallet, items: PresentItem[], issuerKeys: Map<string, string>, created: string = new Date().toISOString(),
+): SharePayload {
+  const vp = {
+    "@context": ["https://www.w3.org/2018/credentials/v1"],
+    type: ["VerifiablePresentation"],
+    holder: wallet.did,
+    verifiableCredential: items.map((x) => x.plain),
+    created,
+  };
+  return {
+    v: 2,
+    vp,
+    holderProof: signMessage(wallet, canonicalize(vp)),
+    holderPublicKeyHex: wallet.publicKeyHex,
+    evidence: items.map(({ vcId, plain, meta: m }) => ({
+      vcId: typeof plain.id === "string" ? plain.id : vcId,
+      issuerAddress: m.issuerAddress,
+      issuerPublicKeyHex: issuerKeys.get(m.issuerAddress) ?? "",
+      vcType: m.vcType,
+      statusIndex: m.statusIndex ?? -1,
+      merkleRoot: m.merkleRoot ?? "",
+      merkleProof: m.merkleProof ?? [],
+      proofValue: m.proofValue,
+    })),
+  };
+}
+
 export interface ChainViews {
   getRoot(root: string): Promise<{
     exists: boolean; issuer: string; vcType: number; revoked: boolean; anchoredAt?: number;
@@ -42,6 +86,12 @@ export interface ChainViews {
   isActiveIssuer(address: string): Promise<boolean | null>;
   /** Mọi chỉ số trạng thái của một lô đã neo (vc_anchor::get_root_indices); gốc chưa neo ⇒ []; không đọc được ⇒ null. Đối số chỉ có gốc. */
   getRootIndices(root: string): Promise<number[] | null>;
+  /** authority::get_info của một địa chỉ (phê duyệt đơn vị cấp); không đọc được ⇒ null. Tuỳ chọn: thiếu thì bỏ phép kiểm tên. */
+  getIssuerInfo?(address: string): Promise<{
+    approvedBy: string; vcTypeMask: number; cid: string; hash: string; expiresAt: number; status: number;
+  } | null>;
+  /** Chứng thư phê duyệt (GET /api/approvals/{cid}); 404 ⇒ { missing: true }; lỗi khác ⇒ null. Tuỳ chọn. */
+  getApprovalDoc?(cid: string): Promise<{ doc: Record<string, unknown> } | { missing: true } | null>;
 }
 
 export type CheckGroup = "integrity" | "issuer" | "validity";
@@ -73,6 +123,8 @@ export interface ClientReport {
    * Không xét nhóm hiệu lực: văn bằng đã thu hồi vẫn là nội dung thật của đơn vị cấp.
    */
   authenticByVcId: Record<string, boolean | null>;
+  /** Tên (và mã) đơn vị cấp theo địa chỉ chuẩn hoá; chỉ chứa đơn vị qua phép kiểm "Tên đơn vị cấp đã được phê duyệt". Chỉ để hiển thị. */
+  issuerNameByAddress: Record<string, { name: string; code?: string }>;
 }
 
 /** Gộp trạng thái các phép kiểm: có false ⇒ false; còn null ⇒ null; còn lại true. Danh sách rỗng ⇒ false. */
@@ -174,6 +226,55 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     let v = issuerCache.get(a);
     if (!v) issuerCache.set(a, (v = safe(() => views.isActiveIssuer(a))));
     return v;
+  };
+
+  // Đệm theo địa chỉ (get_info) và theo CID (chứng thư phê duyệt): mỗi thứ chỉ hỏi một lần trong lượt xác minh.
+  const infoCache = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getIssuerInfo"]>>>>>();
+  const docCache = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getApprovalDoc"]>>>>>();
+  const getInfo = (a: string) => {
+    let v = infoCache.get(a);
+    if (!v) infoCache.set(a, (v = safe(async () => views.getIssuerInfo!(a))));
+    return v;
+  };
+  const getDoc = (cid: string) => {
+    let v = docCache.get(cid);
+    if (!v) docCache.set(cid, (v = safe(async () => views.getApprovalDoc!(cid))));
+    return v;
+  };
+  const issuerNameByAddress: Record<string, { name: string; code?: string }> = {};
+  // Phép kiểm tên theo đúng thứ tự quyết định của đặc tả; chỉ đơn vị đạt mới vào issuerNameByAddress.
+  const checkIssuerName = async (addr: string): Promise<{ passed: boolean | null; detail: string; facts: CheckFact[] }> => {
+    const info = await getInfo(addr);
+    if (info === null) return { passed: null, detail: "Không đọc được chuỗi để kiểm chứng thư phê duyệt đơn vị cấp.", facts: [] };
+    const idFacts = [...txt("CID chứng thư", info.cid), ...hex("Băm chứng thư (theo chuỗi)", info.hash)];
+    const bad = (detail: string) => ({ passed: false as const, detail, facts: idFacts });
+    if (info.cid === "" || info.hash === "") return bad("Đơn vị cấp chưa có chứng thư phê duyệt ghi tên trên chuỗi.");
+    const d = await getDoc(info.cid);
+    if (d === null) return { passed: null, detail: "Không tải được chứng thư phê duyệt để đối chiếu.", facts: idFacts };
+    if ("missing" in d) return bad("Không tìm thấy chứng thư phê duyệt có băm đã neo trên chuỗi.");
+    const doc = d.doc;
+    let docHash = "";
+    try {
+      docHash = sha3_256Hex(doc).toLowerCase();
+    } catch {
+      docHash = "";
+    }
+    if (docHash !== info.hash) return bad("Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).");
+    if (doc.type !== "VNUDelegationCredential" || normAddr(doc.subject) !== addr) return bad("Chứng thư phê duyệt không dành cho đơn vị cấp này.");
+    if (normAddr(doc.issuerAddress) !== info.approvedBy) return bad("Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
+    if (typeof doc.name !== "string" || doc.name.trim() === "") return bad("Chứng thư phê duyệt không ghi tên đơn vị.");
+    const name = doc.name.trim();
+    const code = typeof doc.code === "string" && doc.code.trim() !== "" ? doc.code.trim() : undefined;
+    issuerNameByAddress[addr] = code ? { name, code } : { name };
+    return {
+      passed: true,
+      detail: `Chứng thư phê duyệt khớp bản băm trên chuỗi: ${name}${code ? ` (${code})` : ""}.`,
+      facts: [
+        ...txt("Tên đơn vị", name), ...txt("Mã đơn vị", code),
+        ...hex("Người phê duyệt (theo chuỗi)", info.approvedBy), ...time("Thời điểm phê duyệt", doc.approvedAt),
+        ...idFacts,
+      ],
+    };
   };
 
   // Một reader cho cả lượt xác minh: đệm dải bit theo (đơn vị cấp, purpose).
@@ -284,6 +385,7 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
       ] });
 
     const root = await getRoot(e.merkleRoot);
+    let anchoredByIssuer = false;
     if (root === null) {
       const d = "Không đọc được chuỗi để kiểm gốc Merkle.";
       add("issuer", "Gốc Merkle có trên chuỗi", null, d, ex);
@@ -297,6 +399,7 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
       add("issuer", "Gốc Merkle có trên chuỗi", true, "Gốc Merkle đã được neo trên chuỗi.",
         { ...ex, facts: [...hex("Gốc Merkle", e.merkleRoot), ...(Number(root.count) > 0 ? txt("Số văn bằng trong lô", Number(root.count)) : [])] });
       const who = normAddr(root.issuer) === issuerAddr;
+      anchoredByIssuer = who;
       add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", who,
         who ? "Người neo gốc trên chuỗi chính là đơn vị cấp ghi trong văn bằng." : "Gốc Merkle trên chuỗi do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.",
         { ...ex, facts: [...hex("Người neo (theo chuỗi)", normAddr(root.issuer)), ...time("Thời điểm neo", root.anchoredAt)] });
@@ -325,6 +428,12 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
         "Đơn vị cấp đã bị tạm ngưng hoặc thu hồi quyền; văn bằng thật đã cấp trước đó vẫn có thể còn hiệu lực, cần cấp trên xem xét.",
         "Không đọc được chuỗi để kiểm quyền đơn vị cấp.");
       add("issuer", "Đơn vị cấp còn được tin cậy", a.passed, a.detail, { advisory: true, vcId });
+      // Tên đơn vị: chỉ hỏi get_info khi gốc do đúng địa chỉ này neo (địa chỉ chưa từng có vai trò thì view abort,
+      // sẽ bị hiểu nhầm là chuỗi hỏng). Là phép tham khảo: tên do chứng thư phê duyệt khai, không quyết định tính hợp lệ.
+      if (anchoredByIssuer && typeof views.getIssuerInfo === "function" && typeof views.getApprovalDoc === "function") {
+        const n = await checkIssuerName(issuerAddr);
+        add("issuer", "Tên đơn vị cấp đã được phê duyệt", n.passed, n.detail, { advisory: true, vcId, facts: n.facts });
+      }
     } else {
       add("issuer", "DID đơn vị cấp còn hoạt động", false, "Không rút được địa chỉ đơn vị cấp.", ex);
     }
@@ -405,7 +514,7 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     const own = combine(core.filter((c) => c.vcId === id && (c.group === "integrity" || c.group === "issuer")));
     authenticByVcId[id] = vpIntegrity === false || own === false ? false : vpIntegrity === null || own === null ? null : true;
   }
-  return { overallValid, checks, vcTypeByVcId, anchoredAtByVcId, authenticByVcId };
+  return { overallValid, checks, vcTypeByVcId, anchoredAtByVcId, authenticByVcId, issuerNameByAddress };
 }
 
 const toU = (x: unknown): number => Number(x);
@@ -434,7 +543,7 @@ export function chainViews(): ChainViews {
     const m = e instanceof Error ? e.message : String(e);
     return /429|too many|rate.?limit|Không kết nối được fullnode|failed to fetch|networkerror/i.test(m);
   };
-  const call = async (pick: "getRoot" | "getStatusList" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices", args: unknown[]): Promise<unknown[] | null> => {
+  const call = async (pick: "getRoot" | "getStatusList" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices" | "getInfo", args: unknown[]): Promise<unknown[] | null> => {
     try {
       const c = await import("./chain");
       if (!c.chainConfigured()) return null;
@@ -469,6 +578,8 @@ export function chainViews(): ChainViews {
   // Gom getRoot theo gốc trong một instance: các lời gọi song song cùng gốc dùng chung một Promise.
   const rootMemo = new Map<string, Promise<Awaited<ReturnType<ChainViews["getRoot"]>>>>();
   const indicesMemo = new Map<string, Promise<number[] | null>>();
+  const infoMemo = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getIssuerInfo"]>>>>>();
+  const docMemo = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getApprovalDoc"]>>>>>();
   const hashArgOf = async (hex: string) => (await import("./chain")).hashArg(hex);
   return {
     getRoot(root) {
@@ -538,6 +649,47 @@ export function chainViews(): ChainViews {
     async isActiveIssuer(address) {
       const r = await call("isActiveIssuer", [address]);
       return r && typeof r[0] === "boolean" ? r[0] : null;
+    },
+    getIssuerInfo(address) {
+      const k = address.toLowerCase();
+      let v = infoMemo.get(k);
+      if (!v) {
+        v = (async () => {
+          const r = await call("getInfo", [address]);
+          if (!r || r.length < 6) return null;
+          let cid: string;
+          try {
+            cid = new TextDecoder("utf-8", { fatal: true }).decode(hexToBytes(String(r[2])));
+          } catch {
+            return null;
+          }
+          const h = String(r[3]).toLowerCase();
+          return {
+            approvedBy: normAddr(String(r[0])), vcTypeMask: toU(r[1]), cid, hash: h === "0x" ? "" : h,
+            expiresAt: toU(r[4]), status: toU(r[5]),
+          };
+        })();
+        infoMemo.set(k, v);
+        void v.then((x) => { if (x === null && infoMemo.get(k) === v) infoMemo.delete(k); });
+      }
+      return v;
+    },
+    getApprovalDoc(cid) {
+      let v = docMemo.get(cid);
+      if (!v) {
+        v = (async () => {
+          try {
+            const { api } = await import("./api");
+            const d = await api.get<unknown>("/approvals/" + encodeURIComponent(cid));
+            return isObj(d) ? { doc: d } : null;
+          } catch (e) {
+            return (e as { status?: unknown } | null)?.status === 404 ? { missing: true as const } : null;
+          }
+        })();
+        docMemo.set(cid, v);
+        void v.then((x) => { if (x === null && docMemo.get(cid) === v) docMemo.delete(cid); });
+      }
+      return v;
     },
   };
 }

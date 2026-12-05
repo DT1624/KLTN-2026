@@ -490,6 +490,37 @@ export function makeViews(counter = { n: 0, waitMs: 0, rtt: [], by: {} }) {
       }
       return out;
     },
+    /**
+     * Ban ghi phe duyet cua don vi cap (authority::get_info): [approved_by, mask, cid hex, hash hex, expires_at, status].
+     * Giai nhu chainViews() cua giao dien: cid = utf8 cua hex, hash ha thuong ("0x" => ""); sai dinh dang => null.
+     */
+    async getIssuerInfo(address) {
+      const r = await q(`${MOD.auth}::get_info`, [address]);
+      if (!Array.isArray(r) || r.length < 6) return null;
+      const cidHex = String(r[2]).replace(/^0x/, "");
+      if (cidHex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(cidHex)) return null;
+      const h = String(r[3]).toLowerCase();
+      return {
+        approvedBy: normAddr(r[0]), vcTypeMask: Number(r[1]),
+        cid: Buffer.from(cidHex, "hex").toString("utf8"), hash: h === "0x" ? "" : h,
+        expiresAt: Number(r[4]), status: Number(r[5]),
+      };
+    },
+    /** Chung thu phe duyet qua GET /approvals/{cid} (cong khai). 404 => {missing:true}; loi khac => null. */
+    async getApprovalDoc(cid) {
+      for (let i = 0; i < 3; i++) {
+        let res;
+        try { res = await fetch(`${CFG.API}/approvals/${encodeURIComponent(cid)}`, { signal: AbortSignal.timeout(60_000) }); }
+        catch { await sleep(2000); continue; }
+        if (res.status === 404) return { missing: true };
+        if ([429, 502, 503, 504].includes(res.status)) { await sleep(4000); continue; }
+        if (res.status !== 200) return null;
+        let body; try { body = await res.json(); } catch { return null; }
+        const doc = body?.data;
+        return doc && typeof doc === "object" && !Array.isArray(doc) ? { doc } : null;
+      }
+      return null;
+    },
   };
 }
 

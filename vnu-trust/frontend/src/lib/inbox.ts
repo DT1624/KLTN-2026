@@ -4,7 +4,8 @@
  * Máy chủ không biết văn bằng của ai: nó chỉ giữ phong bì kèm khoá công khai tạm `epk` của mục
  * holder. Ví quét danh sách `epk`, tự tính thẻ hộp thư từ khoá riêng của mình, và chỉ tải phong
  * bì có thẻ khớp (thẻ không khớp ⇒ máy chủ trả 404). Mỗi phong bì tải được phải qua két tự kiểm
- * (vault.put) rồi mới xác nhận ("ack") với máy chủ.
+ * (vault.put) rồi mới xác nhận ("ack") với máy chủ. Chế độ `into: "pending"` (giao diện người học, 05/12/2026)
+ * cất vào ngăn chờ nhận không kiểm rồi ack; người học xem trước, kiểm với chuỗi và tự nhận (vault.acceptPending).
  *
  * Tệp này KHÔNG đọc import.meta.env ở cấp module và không import ./api tĩnh, để chạy được dưới Node.
  */
@@ -33,6 +34,7 @@ const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const addrKey = (address: string) => address.toLowerCase();
 const cursorKey = (address: string) => `vnu-inbox:${addrKey(address)}`;
 const escrowKey = (address: string) => `vnu-escrow:${addrKey(address)}`;
+const declinedKey = (address: string) => `vnu-declined:${addrKey(address)}`;
 
 function readCursor(address: string): number {
   try {
@@ -54,10 +56,36 @@ export function setEscrow(address: string, on: boolean): void {
   try { localStorage.setItem(escrowKey(address), on ? "1" : "0"); } catch { /* bỏ qua */ }
 }
 
+/**
+ * Văn bằng người học đã từ chối / xoá khỏi danh sách chờ (theo máy). Lần đồng bộ sau gặp lại thì vẫn ack
+ * (để máy chủ dọn) nhưng không đưa vào danh sách chờ nữa. Chỉ có tác dụng trên thiết bị này: văn bằng đã
+ * neo trên chuỗi vẫn tồn tại và đơn vị cấp không được báo (hộp thư mù không có kênh ngược).
+ */
+export function getDeclined(address: string): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(declinedKey(address)) ?? "[]");
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+export function addDeclined(address: string, vcId: string): void {
+  const s = getDeclined(address);
+  s.add(vcId);
+  try { localStorage.setItem(declinedKey(address), JSON.stringify([...s])); } catch { /* bỏ qua */ }
+}
+
 // ---------- Đồng bộ ----------
 
 export interface InboxFailure { reason: string; vcId?: string }
 export interface SyncResult { received: number; failed: InboxFailure[] }
+
+/**
+ * Nơi cất văn bằng mới. "holder": cất thẳng vào két (phải qua vault.put tự kiểm, hỏng thì không ack, thử
+ * lại lần sau). "pending": cất vào ngăn chờ nhận KHÔNG kiểm nội dung (kể cả không giải mã được) rồi ack;
+ * người học xem trước và tự nhận hoặc xoá. Giao diện người học dùng "pending".
+ */
+export type SyncInto = "holder" | "pending";
 
 const keyOf = (w: VaultWallet) => ({ address: w.address, privateKey: w.keyPair.privateKey });
 
@@ -67,9 +95,11 @@ const keyOf = (w: VaultWallet) => ({ address: w.address, privateKey: w.keyPair.p
  * trước mục lỗi đầu tiên, nên mục lỗi được thử lại ở lần đồng bộ sau.
  */
 export async function syncInbox(
-  wallet: VaultWallet, vault: Vault, opts: { keep: boolean; fetchJson?: FetchJson },
+  wallet: VaultWallet, vault: Vault, opts: { keep: boolean; fetchJson?: FetchJson; into?: SyncInto },
 ): Promise<SyncResult> {
   const fetchJson = opts.fetchJson ?? defaultFetchJson;
+  const into: SyncInto = opts.into ?? "holder";
+  const declined = into === "pending" ? getDeclined(wallet.address) : new Set<string>();
   const key = keyOf(wallet);
   const failed: InboxFailure[] = [];
   let received = 0;
@@ -115,13 +145,17 @@ export async function syncInbox(
           continue;
         }
         const { envelope, meta } = got;
+        // Phong bì máy chủ trả không khớp mục đã quét (tráo/nhầm): ở MỌI chế độ đều không cất, không ack — ack sẽ
+        // làm máy chủ dọn mất bản thật; để lần sau thử lại.
         if (ackSecretOf(envelope, key) !== c.ackSecret) {
           failed.push({ vcId: meta.vcId, reason: "Phong bì không mở được bằng ví này" });
           ok[c.i] = false;
           continue;
         }
         try {
-          if (!(await vault.get("holder", meta.vcId))) {
+          const known = !!(await vault.get("holder", meta.vcId))
+            || (into === "pending" && (declined.has(meta.vcId) || !!(await vault.get("pending", meta.vcId))));
+          if (!known) {
             const vm: VaultMeta = {
               issuerAddress: meta.issuerAddress, issuerDid: meta.issuerDid,
               holderDid: wallet.did, holderAddress: wallet.address,
@@ -129,7 +163,8 @@ export async function syncInbox(
               statusIndex: meta.statusIndex, merkleRoot: meta.merkleRoot, merkleProof: meta.merkleProof ?? [],
               contentHash: meta.contentHash, proofValue: meta.proofValue, anchorTxHash: meta.anchorTxHash,
             };
-            await vault.put("holder", meta.vcId, envelope, vm);
+            // Ngăn chờ nhận cất cả phong bì giải mã không được / nội dung không khớp: người học thấy và xoá.
+            await vault.put(into, meta.vcId, envelope, vm);
             received++;
           }
         } catch (e) {
@@ -195,7 +230,7 @@ export async function reackAll(
   const key = keyOf(wallet);
   const out: ReackResult = { acked: 0, gone: 0, failed: [] };
   const todo: { vcId: string; tag: string; ackSecret: string }[] = [];
-  for (const rec of await vault.list("holder")) {
+  for (const rec of [...await vault.list("holder"), ...await vault.list("pending")]) {
     const tag = inboxTagOf(rec.envelope, key);
     const ackSecret = ackSecretOf(rec.envelope, key);
     if (!tag || !ackSecret) {

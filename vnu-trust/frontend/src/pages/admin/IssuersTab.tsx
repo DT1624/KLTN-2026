@@ -60,6 +60,11 @@ function ApproveIssuerCard() {
   const [address, setAddress] = useState("");
   const [mask, setMask] = useState(1);
   const [expiresAt, setExpiresAt] = useState("");
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  // Giới hạn theo đặc tả chứng thư: tên 1-120, mã tối đa 40 ký tự.
+  const nameOk = name.trim().length >= 1 && name.trim().length <= 120;
+  const codeOk = code.trim().length <= 40;
 
   const isRoot = root.data?.callerIsRoot ?? false;
   const expiresUnix = expiresAt ? Math.floor(new Date(expiresAt).getTime() / 1000) : 0;
@@ -81,6 +86,9 @@ function ApproveIssuerCard() {
           vcTypeMask: mask,
           expiresAt: expiresUnix,
           approvedAt: new Date().toISOString(),
+          name: name.trim(),
+          // Mã rỗng thì không có khoá `code` (tuần tự hoá tất định).
+          ...(code.trim() ? { code: code.trim() } : {}),
         };
         const hash = sha3_256Hex(doc);
         const { cid } = await api.post<{ cid: string }>("/ipfs/pin", {
@@ -103,6 +111,8 @@ function ApproveIssuerCard() {
           txHash: out.hash,
         });
         setAddress("");
+        setName("");
+        setCode("");
         qc.invalidateQueries({ queryKey: ["admin"] });
         return r;
       },
@@ -123,6 +133,11 @@ function ApproveIssuerCard() {
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); approve(); }}>
           <Field label="Địa chỉ ví đơn vị" value={address} onChange={setAddress} mono required
             placeholder="0x…" />
+
+          <Field label="Tên đơn vị" value={name} onChange={setName} required
+            hint={name.trim().length > 120 ? "Tên tối đa 120 ký tự." : undefined} />
+          <Field label="Mã đơn vị (tuỳ chọn)" value={code} onChange={setCode}
+            hint={code.trim().length > 40 ? "Mã tối đa 40 ký tự." : undefined} />
 
           <fieldset>
             <legend className="label">Loại văn bằng được cấp</legend>
@@ -155,7 +170,7 @@ function ApproveIssuerCard() {
             type="datetime-local"
             hint="Để trống nếu quyền không có ngày hết hạn." />
 
-          <button className="btn-primary" disabled={!address.trim() || mask === 0 || tx.busy}>
+          <button className="btn-primary" disabled={!address.trim() || !nameOk || !codeOk || mask === 0 || tx.busy}>
             {tx.busy ? tx.label : "Ký và phê duyệt"}
           </button>
         </form>

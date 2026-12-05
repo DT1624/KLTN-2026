@@ -21,8 +21,8 @@ func TestCanonicalJSONMatchesTypeScript(t *testing.T) {
 		{"số nguyên không có phần thập phân", `{"a":1,"b":100}`, `{"a":1,"b":100}`},
 		{"tiếng Việt có dấu", `{"ten":"Nguyễn Văn A"}`, `{"ten":"Nguyễn Văn A"}`},
 		{"mảng rỗng và đối tượng rỗng", `{"a":[],"b":{}}`, `{"a":[],"b":{}}`},
-		{"VC thật", `{"@context":["https://www.w3.org/2018/credentials/v1"],"type":["VerifiableCredential"],"issuer":"did:vnu:issuer:0x2","credentialSubject":{"id":"did:vnu:holder:0x1","vnu:gpa":"3.4","vnu:degreeName":"CNTT"}}`,
-			`{"@context":["https://www.w3.org/2018/credentials/v1"],"credentialSubject":{"id":"did:vnu:holder:0x1","vnu:degreeName":"CNTT","vnu:gpa":"3.4"},"issuer":"did:vnu:issuer:0x2","type":["VerifiableCredential"]}`},
+		{"VC thật", `{"@context":["https://www.w3.org/2018/credentials/v1"],"type":["VerifiableCredential"],"issuer":"did:vnu:0x0000000000000000000000000000000000000000000000000000000000000002","credentialSubject":{"id":"did:vnu:0x0000000000000000000000000000000000000000000000000000000000000001","vnu:gpa":"3.4","vnu:degreeName":"CNTT"}}`,
+			`{"@context":["https://www.w3.org/2018/credentials/v1"],"credentialSubject":{"id":"did:vnu:0x0000000000000000000000000000000000000000000000000000000000000001","vnu:degreeName":"CNTT","vnu:gpa":"3.4"},"issuer":"did:vnu:0x0000000000000000000000000000000000000000000000000000000000000002","type":["VerifiableCredential"]}`},
 		// Các ca dưới đây từng LỆCH với JavaScript (S-05): bản Go từ chối cấp văn bằng
 		// có "Kinh tế & QTKD". Giá trị kỳ vọng sinh từ canonicalize() của backend TS.
 		{"không escape & như JSON.stringify", `{"f":"Kinh tế & QTKD"}`, `{"f":"Kinh tế & QTKD"}`},

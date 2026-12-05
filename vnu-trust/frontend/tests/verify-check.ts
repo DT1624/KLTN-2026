@@ -9,7 +9,7 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
-import { verifyPayload, type ChainViews, type ClientReport, type CheckGroup } from "../src/lib/verify";
+import { presentationPayload, verifyPayload, type ChainViews, type ClientReport, type CheckGroup } from "../src/lib/verify";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -46,6 +46,11 @@ interface World {
   nullFor: Set<"getRoot" | "getStatus" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices">; // "getStatus" = getStatusList tra null (ten giu de kich ban khong doi)
   /** Moi loi goi toi view mock (ten + doi so), de kiem "khong gui chi so cho nut" va "mot loi goi moi goc". */
   calls: Array<{ fn: string; args: unknown[] }>;
+  /** 116 (A1): get_info theo dia chi (undefined => null = chuoi khong tra loi) va chung thu phe duyet theo CID
+   *  (doc | "missing" => 404 | null => khong tai duoc). Ham getIssuerInfo/getApprovalDoc chi co khi khong nam trong `omit`. */
+  issuerInfo?: Map<string, { approvedBy: string; vcTypeMask: number; cid: string; hash: string; expiresAt: number; status: number } | null>;
+  approvals?: Map<string, Record<string, unknown> | "missing" | null>;
+  omit?: Set<"getIssuerInfo" | "getApprovalDoc">;
 }
 const bitKey = (issuer: string, idx: number) => `${issuer}#${idx}`;
 function views(w: World): ChainViews {
@@ -69,6 +74,16 @@ function views(w: World): ChainViews {
     },
     hasActiveDid: async (a) => (w.nullFor.has("hasActiveDid") ? null : w.activeDids.has(a)),
     isActiveIssuer: async (a) => (w.nullFor.has("isActiveIssuer") ? null : w.activeIssuers.has(a)),
+    ...(w.issuerInfo && !w.omit?.has("getIssuerInfo") ? {
+      getIssuerInfo: async (a: string) => (w.calls.push({ fn: "getIssuerInfo", args: [a] }), w.issuerInfo!.get(a) ?? null),
+    } : {}),
+    ...(w.approvals && !w.omit?.has("getApprovalDoc") ? {
+      getApprovalDoc: async (cid: string) => {
+        w.calls.push({ fn: "getApprovalDoc", args: [cid] });
+        const d = w.approvals!.get(cid);
+        return d === undefined || d === null ? null : d === "missing" ? { missing: true as const } : { doc: d };
+      },
+    } : {}),
   } as ChainViews; // getRootIndices: giao dien moi (92.2); ep kieu de tsc khong bat loi khi ChainViews chua co ham do
 }
 
@@ -367,6 +382,29 @@ async function main() {
     check("authentic: don vi cap het quyen (chi canh bao) => van true", auth(await run(s8), s8).every((x) => x === true));
   }
 
+  // ----- presentationPayload (05/12/2026): dung chung cho chia se va kiem van bang cho nhan -----
+  {
+    const s = scenario();
+    const keys = new Map([[s.issuer.address, s.issuer.publicKeyHex]]);
+    const items = s.vcs.map((v, i) => ({ vcId: v.id, plain: v, meta: {
+      issuerAddress: s.issuer.address, vcType: 1, statusIndex: 5 + i, merkleRoot: s.evidence[i].merkleRoot,
+      merkleProof: s.evidence[i].merkleProof, proofValue: s.evidence[i].proofValue } }));
+    const p = presentationPayload(s.holder, items, keys);
+    const r = await verifyPayload(p, views(s.world), NOW);
+    check("presentationPayload: ban trinh bay tu dung => overallValid=true, moi VC authentic", r.overallValid === true
+      && s.vcs.every((v) => r.authenticByVcId[v.id] === true), JSON.stringify(r.checks.filter((c) => c.passed !== true)));
+    // Doi chieu tung truong bang chung voi bang chung kich ban dung tay (nguon doc lap).
+    check("presentationPayload: bang chung trung bang chung dung tay", JSON.stringify(p.evidence) === JSON.stringify(s.evidence), JSON.stringify(p.evidence[0]));
+    check("presentationPayload: holder = DID vi, khoa cong khai = khoa vi", p.vp.holder === s.holder.did && p.holderPublicKeyHex === s.holder.publicKeyHex);
+    const pMissing = presentationPayload(s.holder, items, new Map());
+    const rm = await verifyPayload(pMissing, views(s.world), NOW);
+    check("presentationPayload: thieu khoa don vi cap => chu ky don vi cap KHONG dat, authentic false",
+      rm.checks.some((c) => c.name === "Chữ ký của đơn vị cấp" && c.passed === false) && s.vcs.every((v) => rm.authenticByVcId[v.id] === false));
+    const pNull = presentationPayload(s.holder, [{ ...items[0]!, meta: { ...items[0]!.meta, statusIndex: null, merkleRoot: null, merkleProof: null } }], keys);
+    check("presentationPayload: meta thieu goc/chi so => gia tri rong ('' / -1 / [])",
+      pNull.evidence[0]!.merkleRoot === "" && pNull.evidence[0]!.statusIndex === -1 && Array.isArray(pNull.evidence[0]!.merkleProof) && pNull.evidence[0]!.merkleProof.length === 0);
+  }
+
   // ----- facts (05/12/2026): du kien chi tiet de hien thi, KHONG goi them chuoi, KHONG doi ket luan -----
   {
     const fact = (r: ClientReport, name: string, vcId: string | undefined, label: string) =>
@@ -393,7 +431,11 @@ async function main() {
       fact(r, "Gốc Merkle chưa bị thu hồi", v0.id, "Thời điểm thu hồi") === undefined);
     // Khong goi them chuoi: moi goc dung mot getRoot, mot getRootIndices; khong co ham view moi.
     const fns = new Set(s.world.calls.map((c) => c.fn));
-    check("facts: khong them loai loi goi chuoi nao", [...fns].every((f) => ["getRoot", "getRootIndices", "getStatusList"].includes(f)), [...fns].join(","));
+    // DAC TA DOI (vong 116, A1): ChainViews them getIssuerInfo/getApprovalDoc (phep kiem ten don vi cap); danh sach cho phep
+    // them hai ten do. Kich ban nay KHONG cap hai ham do (world.issuerInfo undefined) nen thuc te van chi co 3 loai.
+    check("facts: khong them loai loi goi chuoi nao", [...fns].every((f) => ["getRoot", "getRootIndices", "getStatusList", "getIssuerInfo", "getApprovalDoc"].includes(f)), [...fns].join(","));
+    check("facts: khong co phep ten khi views khong cap getIssuerInfo/getApprovalDoc", !fns.has("getIssuerInfo") && !fns.has("getApprovalDoc")
+      && r.checks.every((c) => c.name !== "Tên đơn vị cấp đã được phê duyệt") && Object.keys(r.issuerNameByAddress).length === 0);
     check("facts: moi goc dung mot getRoot", s.world.calls.filter((c) => c.fn === "getRoot").length === 1,
       String(s.world.calls.filter((c) => c.fn === "getRoot").length));
 
@@ -407,6 +449,133 @@ async function main() {
     const rb = await run(sb);
     check("facts: phep khong dat van co facts, va ket luan khong doi vi facts", rb.overallValid === false
       && (rb.checks.find((c) => c.name === "Chữ ký của đơn vị cấp" && c.vcId === sb.vcs[0].id)?.facts?.length ?? 0) > 0);
+  }
+
+  // ----- 116 (A1): phep "Ten don vi cap da duoc phe duyet" (advisory) -----
+  {
+    const NAME = "Tên đơn vị cấp đã được phê duyệt";
+    const CID = "b" + "a2".repeat(29);
+    const admin = mkWallet("issuer");
+    const nameCheck = (r: ClientReport, vcId: string) => r.checks.find((c) => c.name === NAME && c.vcId === vcId);
+    const fact = (r: ClientReport, vcId: string, label: string) => nameCheck(r, vcId)?.facts?.find((f) => f.label === label)?.value;
+    /** Dung kich ban + chung thu phe duyet + get_info khop (hash that = sha3_256Hex(doc)); mutDoc sua doc TRUOC khi tinh bam. */
+    const withApproval = (mutDoc?: (d: Record<string, unknown>, s: Scn) => void, mutInfo?: (i: any, d: Record<string, unknown>) => void, mutWorld?: (w: World) => void) => {
+      const s = scenario();
+      const doc: Record<string, unknown> = {
+        type: "VNUDelegationCredential", name: "Trường Đại học Công nghệ", code: "UET-01",
+        issuer: admin.did, issuerAddress: admin.address, subject: s.issuer.address,
+        vcTypeMask: 25, expiresAt: 0, approvedAt: "2026-12-05T01:02:03.000Z",
+      };
+      mutDoc?.(doc, s);
+      const info = { approvedBy: admin.address, vcTypeMask: 25, cid: CID, hash: sha3_256Hex(doc), expiresAt: 0, status: 1 };
+      mutInfo?.(info, doc);
+      s.world.issuerInfo = new Map([[s.issuer.address, info]]);
+      s.world.approvals = new Map([[info.cid || CID, doc]]);
+      mutWorld?.(s.world);
+      return { s, doc, info };
+    };
+    /** Bao cao CO phep ten phai cung overallValid + authenticByVcId voi bao cao KHONG co hai ham (advisory). */
+    const sameVerdict = async (s: Scn, r: ClientReport) => {
+      const base = scenario();
+      base.payload = s.payload; base.world = { ...s.world, issuerInfo: undefined, approvals: undefined, calls: [] };
+      const rb = await run(base);
+      return rb.overallValid === r.overallValid && JSON.stringify(rb.authenticByVcId) === JSON.stringify(r.authenticByVcId);
+    };
+    const expectName = async (label: string, a: ReturnType<typeof withApproval>, passed: boolean | null, detail: string) => {
+      const r = await run(a.s);
+      const c = nameCheck(r, a.s.vcs[0].id);
+      check(`ten don vi: ${label} => passed=${passed}, detail dung nguyen van`,
+        !!c && c.passed === passed && c.detail === detail && c.advisory === true && c.group === "issuer",
+        JSON.stringify(c && { p: c.passed, d: c.detail, adv: c.advisory, g: c.group }));
+      check(`ten don vi: ${label} => khong doi overallValid/authenticByVcId (advisory)`, await sameVerdict(a.s, r));
+      check(`ten don vi: ${label} => ${passed === true ? "co" : "khong co"} trong issuerNameByAddress`,
+        (a.s.issuer.address in r.issuerNameByAddress) === (passed === true), JSON.stringify(r.issuerNameByAddress));
+      return r;
+    };
+
+    // dat
+    {
+      const a = withApproval();
+      const r = await expectName("hop le", a, true, "Chứng thư phê duyệt khớp bản băm trên chuỗi: Trường Đại học Công nghệ (UET-01).");
+      const e = r.issuerNameByAddress[a.s.issuer.address];
+      check("ten don vi: dat => issuerNameByAddress = {name, code}", e?.name === "Trường Đại học Công nghệ" && e?.code === "UET-01", JSON.stringify(e));
+      const v0 = a.s.vcs[0].id;
+      check("ten don vi: dat => facts Ten don vi / Ma don vi", fact(r, v0, "Tên đơn vị") === "Trường Đại học Công nghệ" && fact(r, v0, "Mã đơn vị") === "UET-01");
+      check("ten don vi: dat => facts Nguoi phe duyet (theo chuoi) = approvedBy", fact(r, v0, "Người phê duyệt (theo chuỗi)") === admin.address.toLowerCase(), String(fact(r, v0, "Người phê duyệt (theo chuỗi)")));
+      check("ten don vi: dat => facts CID + bam chung thu = gia tri chuoi", fact(r, v0, "CID chứng thư") === CID && fact(r, v0, "Băm chứng thư (theo chuỗi)") === a.info.hash);
+      check("ten don vi: dat => facts Thoi diem phe duyet co mat", fact(r, v0, "Thời điểm phê duyệt") !== undefined);
+      check("ten don vi: dat => phep nam ngay sau 'Đơn vị cấp còn được tin cậy'", (() => {
+        const i = r.checks.findIndex((c) => c.vcId === v0 && c.name === "Đơn vị cấp còn được tin cậy");
+        return i >= 0 && r.checks[i + 1]?.name === NAME;
+      })());
+      check("ten don vi: bao cao hop le van overallValid=true", r.overallValid === true);
+    }
+    // name/code cat khoang trang; code rong => khong co khoa code
+    {
+      const a = withApproval((d) => { d.name = "  Khoa Toán  "; d.code = "   "; });
+      const r = await expectName("name cần trim, code toàn khoảng trắng", a, true, "Chứng thư phê duyệt khớp bản băm trên chuỗi: Khoa Toán.");
+      const e = r.issuerNameByAddress[a.s.issuer.address];
+      check("ten don vi: code rong => entry {name} khong co khoa code", e?.name === "Khoa Toán" && !("code" in e!), JSON.stringify(e));
+      check("ten don vi: code rong => khong co fact 'Mã đơn vị'", fact(r, a.s.vcs[0].id, "Mã đơn vị") === undefined);
+    }
+    // bam lech: doc bi sua ten SAU khi neo bam
+    {
+      const a = withApproval();
+      a.s.world.approvals!.set(CID, { ...(a.s.world.approvals!.get(CID) as object), name: "Truong gia mao" });
+      const r = await expectName("doc bị sửa tên (băm lệch)", a, false, "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).");
+      check("ten don vi: khong khop bam => van co facts CID + bam chuoi", fact(r, a.s.vcs[0].id, "CID chứng thư") === CID && fact(r, a.s.vcs[0].id, "Băm chứng thư (theo chuỗi)") === a.info.hash && fact(r, a.s.vcs[0].id, "Tên đơn vị") === undefined);
+    }
+    await expectName("subject khác đơn vị cấp", withApproval((d, s) => { d.subject = s.other.address; }), false, "Chứng thư phê duyệt không dành cho đơn vị cấp này.");
+    await expectName("type sai", withApproval((d) => { d.type = "VNUDegreeCredential"; }), false, "Chứng thư phê duyệt không dành cho đơn vị cấp này.");
+    await expectName("issuerAddress ≠ approvedBy", withApproval((d, s) => { d.issuerAddress = s.other.address; }), false, "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
+    await expectName("thiếu name", withApproval((d) => { delete d.name; }), false, "Chứng thư phê duyệt không ghi tên đơn vị.");
+    await expectName("name toàn khoảng trắng", withApproval((d) => { d.name = "   "; }), false, "Chứng thư phê duyệt không ghi tên đơn vị.");
+    await expectName("name không phải chuỗi", withApproval((d) => { d.name = 42; }), false, "Chứng thư phê duyệt không ghi tên đơn vị.");
+    await expectName("cid rỗng", withApproval(undefined, (i) => { i.cid = ""; }), false, "Đơn vị cấp chưa có chứng thư phê duyệt ghi tên trên chuỗi.");
+    await expectName("băm rỗng", withApproval(undefined, (i) => { i.hash = ""; }), false, "Đơn vị cấp chưa có chứng thư phê duyệt ghi tên trên chuỗi.");
+    await expectName("doc missing (404)", withApproval(undefined, undefined, (w) => { w.approvals!.set(CID, "missing"); }), false, "Không tìm thấy chứng thư phê duyệt có băm đã neo trên chuỗi.");
+    await expectName("info null (chuỗi không trả lời)", withApproval(undefined, undefined, (w) => { w.issuerInfo!.clear(); }), null, "Không đọc được chuỗi để kiểm chứng thư phê duyệt đơn vị cấp.");
+    await expectName("doc null (không tải được)", withApproval(undefined, undefined, (w) => { w.approvals!.set(CID, null); }), null, "Không tải được chứng thư phê duyệt để đối chiếu.");
+    // thu tu quyet dinh: cid rong thang truoc, khong hoi doc
+    {
+      const a = withApproval(undefined, (i) => { i.cid = ""; });
+      await run(a.s);
+      check("ten don vi: cid rong => khong goi getApprovalDoc", !a.s.world.calls.some((c) => c.fn === "getApprovalDoc"));
+    }
+    // thu tu: bam lech thang truoc subject sai
+    {
+      const a = withApproval((d, s) => { d.subject = s.other.address; });
+      a.s.world.approvals!.set(CID, { ...(a.s.world.approvals!.get(CID) as object), name: "doi sau khi neo" });
+      await expectName("băm lệch ưu tiên hơn subject sai", a, false, "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).");
+    }
+    // goc do dia chi khac neo => khong hoi get_info, khong co phep ten
+    {
+      const a = withApproval();
+      for (const v of a.s.world.roots.values()) v.issuer = a.s.other.address;
+      const r = await run(a.s);
+      check("ten don vi: goc do dia chi khac neo => khong goi getIssuerInfo/getApprovalDoc",
+        !a.s.world.calls.some((c) => c.fn === "getIssuerInfo" || c.fn === "getApprovalDoc"), a.s.world.calls.map((c) => c.fn).join(","));
+      check("ten don vi: goc do dia chi khac neo => khong co phep ten, issuerNameByAddress rong, overallValid=false",
+        r.checks.every((c) => c.name !== NAME) && Object.keys(r.issuerNameByAddress).length === 0 && r.overallValid === false);
+    }
+    // views thieu ham
+    for (const omit of [["getIssuerInfo"], ["getApprovalDoc"], ["getIssuerInfo", "getApprovalDoc"]] as const) {
+      const a = withApproval(undefined, undefined, (w) => { w.omit = new Set(omit); });
+      const r = await run(a.s);
+      check(`ten don vi: views thieu ${omit.join("+")} => khong co phep ten, khong goi ham nao`,
+        r.checks.every((c) => c.name !== NAME) && Object.keys(r.issuerNameByAddress).length === 0
+        && !a.s.world.calls.some((c) => c.fn === "getIssuerInfo" || c.fn === "getApprovalDoc") && r.overallValid === true);
+    }
+    // dem: nhieu VC cung don vi => 1 lan moi ham, phep ten xuat hien cho tung VC
+    {
+      const a = withApproval();
+      const r = await run(a.s);
+      const n = (fn: string) => a.s.world.calls.filter((c) => c.fn === fn).length;
+      check("ten don vi: 2 VC cung don vi => getIssuerInfo dung 1 lan, getApprovalDoc dung 1 lan", n("getIssuerInfo") === 1 && n("getApprovalDoc") === 1, `${n("getIssuerInfo")}/${n("getApprovalDoc")}`);
+      check("ten don vi: moi VC co mot phep ten", r.checks.filter((c) => c.name === NAME).length === 2 && a.s.vcs.every((v) => nameCheck(r, v.id)?.passed === true));
+      check("ten don vi: getIssuerInfo hoi dung dia chi don vi cap, getApprovalDoc dung CID tren chuoi",
+        (a.s.world.calls.find((c) => c.fn === "getIssuerInfo")?.args[0] === a.s.issuer.address) && a.s.world.calls.find((c) => c.fn === "getApprovalDoc")?.args[0] === CID);
+    }
   }
 }
 

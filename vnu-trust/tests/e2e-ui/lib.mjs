@@ -36,6 +36,24 @@ const INTENDED_4XX = [
   /^GET .*\/api\/entities?\/.*$/,
 ];
 
+/**
+ * 05/12/2026: van bang moi ve nam o muc "Van bang cho nhan"; nguoi hoc xem truoc roi bam nhan. Bam "Nhan tat ca ..."
+ * (hoac "Nhan vao ket" khi chi co 1 muc) cho toi khi het muc cho. Tra true khi het muc cho, false khi het gio
+ * (vd. con muc khong dat kiem tra nen khong nhan duoc).
+ */
+export async function acceptPending(page, ms = 60000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if ((await page.getByText(/^Văn bằng chờ nhận \(\d+\)/).count()) === 0) return true;
+    const all = page.getByRole("button", { name: /^Nhận tất cả văn bằng đạt kiểm tra \([1-9]/ });
+    if ((await all.count()) && (await all.isEnabled())) { await all.click(); await sleep(1000); continue; }
+    const one = page.getByRole("button", { name: "Nhận vào két" });
+    if ((await one.count()) && (await one.first().isEnabled())) { await one.first().click(); await sleep(1000); continue; }
+    await sleep(500);
+  }
+  return false;
+}
+
 export function createHarness(phase) {
   const H = { noise: [], cases: [], findings: [], expected: {}, mobile: [], step: "init", shotN: 0, allow: [] /* [{re, why}] 4xx/loi co chu y theo kich ban */ };
   H.rec = (id, desc, expect, actual, ok) => { H.cases.push({ id, desc, expect, actual: String(actual), ok: !!ok }); console.log(`${ok ? "DAT " : "HONG"} ${id} ${desc} -> ${String(actual).slice(0, 200)}`); };

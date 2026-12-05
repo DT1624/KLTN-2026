@@ -43,7 +43,7 @@ function mkWallet(role: "issuer" | "holder"): UnlockedWallet {
   const priv = ed25519.utils.randomPrivateKey();
   const pubHex = "0x" + Buffer.from(ed25519.getPublicKey(priv)).toString("hex");
   const address = addressFromPublicKeyHex(pubHex);
-  return { address, publicKeyHex: pubHex, did: `did:vnu:${role}:${address}`, role, label: role, keyPair: { privateKey: priv, publicKeyHex: pubHex, address } } as UnlockedWallet;
+  return { address, publicKeyHex: pubHex, did: `did:vnu:${address}`, role, label: role, keyPair: { privateKey: priv, publicKeyHex: pubHex, address } } as UnlockedWallet;
 }
 const NOW = Date.now();
 const iso = (ms: number) => new Date(ms).toISOString();

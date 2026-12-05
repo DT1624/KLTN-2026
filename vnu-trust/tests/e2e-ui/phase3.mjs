@@ -13,7 +13,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium, PASS } from "./lib.mjs";
-import { createHarness, findChrome, UI, OUT, sleep, CHAIN } from "./lib.mjs";
+import { createHarness, findChrome, UI, OUT, sleep, CHAIN, acceptPending } from "./lib.mjs";
 import { ROOT_MNEMONIC } from "./config.mjs";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
@@ -80,7 +80,8 @@ async function openHolderFresh(browser, who, words, opts = {}) {
   await spaGo(a.page, "/holder");
   return a;
 }
-const waitVault = async (page, n, ms = 90000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if ((await vaultCount(page)) === n) return true; await sleep(500); } return false; };
+// 05/12/2026: van bang moi nam o muc cho nhan; nhan het roi moi dem so van bang trong ket.
+const waitVault = async (page, n, ms = 90000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if ((await vaultCount(page)) === n) return true; await acceptPending(page, 3000); await sleep(500); } return false; };
 const titles = (page) => page.locator("article h3").allInnerTexts();
 const certOf = (t) => (t.match(/P3-[A-Z]-\d{3}/) ?? [])[0];
 async function waitTitles(page, n, ms = 60000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { const t = (await titles(page)).filter((x) => certOf(x)); if (t.length >= n) return t; await sleep(400); } return (await titles(page)).filter((x) => certOf(x)); }
@@ -130,6 +131,7 @@ try {
     await spaGo(A.R.page, "/admin?tab=cap-bang");
     await A.R.page.getByLabel(/Địa chỉ ví đơn vị/).fill(ADDR.B);
     await A.R.page.getByLabel(/Chứng chỉ ngắn hạn/).check();
+    await A.R.page.getByLabel("Tên đơn vị").fill("Trường Đại học Kinh tế (pha 3)"); // 116 (A1)
     await A.R.page.getByRole("button", { name: "Ký và phê duyệt" }).click();
     const ap = await visible(A.R.page.getByText("Đã phê duyệt đơn vị cấp bằng"), 40000);
     rec("S0.2", "root cap admin cho AD va duyet B (mask co bit 16)", "UI bao ca hai", `grant=${g}; approve=${ap}`, g && ap);

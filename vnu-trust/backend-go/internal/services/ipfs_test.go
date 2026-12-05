@@ -10,7 +10,7 @@ import (
 var cidRe = regexp.MustCompile(`^b[a-z2-7]{58}$`)
 
 func TestMockCIDShape(t *testing.T) {
-	for _, in := range []string{"", "a", "{\"id\":\"did:vnu:holder:0x1\"}", "tiếng Việt", string(make([]byte, 5000))} {
+	for _, in := range []string{"", "a", "{\"id\":\"did:vnu:0x0000000000000000000000000000000000000000000000000000000000000001\"}", "tiếng Việt", string(make([]byte, 5000))} {
 		cid := mockCID([]byte(in))
 		if !cidRe.MatchString(cid) {
 			t.Errorf("mockCID(%.20q) = %q khong dung dang CIDv1", in, cid)

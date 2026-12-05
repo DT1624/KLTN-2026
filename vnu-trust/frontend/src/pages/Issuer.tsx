@@ -187,6 +187,11 @@ function DelegationPanel() {
   const [mask, setMask] = useState(0);
   const [expiresAt, setExpiresAt] = useState("");
   const [reason, setReason] = useState("");
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  // Giới hạn theo đặc tả chứng thư: tên 1-120, mã tối đa 40 ký tự.
+  const nameOk = name.trim().length >= 1 && name.trim().length <= 120;
+  const codeOk = code.trim().length <= 40;
   // Thao tác gần nhất, để thông báo đúng động từ và hiện tiến trình ở đúng khung.
   const [lastAct, setLastAct] = useState<"approve" | "suspended" | "revoked" | null>(null);
   const [subPage, setSubPage] = useState(0);
@@ -214,13 +219,16 @@ function DelegationPanel() {
           vcTypeMask: mask,
           expiresAt: expiresUnix,
           approvedAt: new Date().toISOString(),
+          name: name.trim(),
+          // Mã rỗng thì không có khoá `code` (tuần tự hoá tất định).
+          ...(code.trim() ? { code: code.trim() } : {}),
         };
         const { cid } = await api.post<{ cid: string }>("/ipfs/pin", { json: doc, name: `delegation-${address.trim().slice(0, 10)}` });
         return [address.trim(), u64Arg(mask), bytesArg(cid), hashArg(sha3_256Hex(doc)), u64Arg(expiresUnix)];
       },
       index: async (out) => {
         const r = await api.post("/issuer/sub-issuers", { address: address.trim(), vcTypeMask: mask, expiresAt: expiresUnix, txHash: out.hash });
-        setAddress(""); setMask(0); setExpiresAt("");
+        setAddress(""); setMask(0); setExpiresAt(""); setName(""); setCode("");
         qc.invalidateQueries({ queryKey: ["issuer", "delegation"] });
         return r;
       },
@@ -254,6 +262,10 @@ function DelegationPanel() {
         <div className="mt-5 grid md:grid-cols-2 gap-4">
           <Field label="Địa chỉ ví đơn vị được uỷ quyền (đã đăng ký DID, chưa từng là đơn vị cấp bằng)" value={address} onChange={setAddress} mono placeholder="0x…" />
           <Field label={myExpiry === 0 ? "Hạn (để trống = vĩnh viễn)" : "Hạn (bắt buộc, không vượt hạn của bạn)"} value={expiresAt} type="datetime-local" onChange={setExpiresAt} />
+          <Field label="Tên đơn vị" value={name} onChange={setName} required
+            hint={name.trim().length > 120 ? "Tên tối đa 120 ký tự." : undefined} />
+          <Field label="Mã đơn vị (tuỳ chọn)" value={code} onChange={setCode}
+            hint={code.trim().length > 40 ? "Mã tối đa 40 ký tự." : undefined} />
         </div>
         <fieldset className="mt-4 min-w-0">
           <legend className="label mb-2">Loại văn bằng được giao</legend>
@@ -269,7 +281,7 @@ function DelegationPanel() {
         {!expiryOk && <div className="mt-3"><Alert tone="warn" title="Hạn không hợp lệ">Đơn vị được uỷ quyền không được có hạn dài hơn hạn uỷ quyền của bạn.</Alert></div>}
         <div className="mt-5 space-y-4">
           <button className="btn-primary" type="button"
-            disabled={tx.busy || mask === 0 || address.trim().length < 3 || !expiryOk} onClick={approve}>
+            disabled={tx.busy || mask === 0 || address.trim().length < 3 || !nameOk || !codeOk || !expiryOk} onClick={approve}>
             Ký và uỷ quyền
           </button>
           {!statusPhase && <TxProgress tx={tx} okTitle="Đã uỷ quyền" />}
@@ -524,6 +536,9 @@ function IssueCard() {
   const [problemsByRow, setProblemsByRow] = useState<Record<number, string[]>>({});
   const [generalProblems, setGeneralProblems] = useState<string[]>([]);
   const problemCount = Object.values(problemsByRow).reduce((n, a) => n + a.length, 0) + generalProblems.length;
+  // Dòng có người nhận không hợp lệ trên chuỗi (DID không có / không hoạt động / không khớp ví): bỏ được bằng một nút.
+  // Chỉ số theo `rows` lúc bấm cấp; bỏ hay thêm dòng khác thì xoá đánh dấu để không lệch dòng.
+  const [badRecipients, setBadRecipients] = useState<number[]>([]);
 
   const [vcType, setVcType] = useState<number>(1);
   // Để trống = văn bằng vĩnh viễn. Hợp lý với bằng tốt nghiệp, nhưng bảng điểm và
@@ -534,8 +549,15 @@ function IssueCard() {
 
   const setRow = (i: number, k: keyof RecipientForm, v: string) =>
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const clearMarks = () => { setProblemsByRow({}); setGeneralProblems([]); setBadRecipients([]); };
   const addRow = () => setRows((rs) => (rs.length >= MAX_BATCH_ITEMS ? rs : [...rs, emptyRecipient()]));
-  const removeRow = (i: number) => setRows((rs) => (rs.length <= 1 ? rs : rs.filter((_, j) => j !== i)));
+  const removeRow = (i: number) => { clearMarks(); setRows((rs) => (rs.length <= 1 ? rs : rs.filter((_, j) => j !== i))); };
+  /** Bỏ mọi dòng có người nhận không hợp lệ; đơn vị cấp bấm cấp lại cho phần còn lại (không tự cấp). */
+  const dropBadRecipients = () => {
+    const bad = new Set(badRecipients);
+    clearMarks();
+    setRows((rs) => { const kept = rs.filter((_, j) => !bad.has(j)); return kept.length ? kept : [emptyRecipient()]; });
+  };
 
   const firstProblem = rows.map((r, i) => {
     const p = recipientProblem(kind, r);
@@ -546,8 +568,7 @@ function IssueCard() {
     if (!wallet) return;
     setDone(null);
     setVaultWarn(null);
-    setProblemsByRow({});
-    setGeneralProblems([]);
+    clearMarks();
     const snapshot = rows.map((r) => ({ ...r }));
     const type = vcType;
     const isLive = live;
@@ -563,9 +584,26 @@ function IssueCard() {
           if (p) throw new Error(`Dòng ${i + 1}: ${p}`);
         });
         // M-1 / A2 (GĐ4): kiểm DID từng người nhận với chuỗi TRƯỚC khi niêm phong, vì máy chủ không còn biết người nhận.
+        // Kiểm HẾT mọi dòng rồi đánh dấu từng dòng lỗi (không dừng ở dòng đầu). Chuỗi không trả lời thì là lỗi chung
+        // (thử lại sau), không đánh dấu dòng để không ai bỏ nhầm người nhận hợp lệ.
         const probs = await mapChunked(snapshot, 8, (r) => recipientChainProblem(r, isLive));
-        const bad = probs.findIndex((p) => p !== null);
-        if (bad >= 0) throw new Error(`Dòng ${bad + 1}: ${probs[bad]}`);
+        const byRow: Record<number, string[]> = {};
+        const bad: number[] = [];
+        let unchecked = 0;
+        probs.forEach((p, i) => {
+          if (p === null) return;
+          if (p === NO_CHAIN_CHECK) { unchecked++; return; }
+          (byRow[i] ??= []).push(`Dòng ${i + 1}: ${p}`);
+          bad.push(i);
+        });
+        if (bad.length || unchecked) {
+          setProblemsByRow(byRow);
+          setBadRecipients(bad);
+          if (unchecked) setGeneralProblems([`${NO_CHAIN_CHECK} ở ${unchecked} dòng (nút chuỗi không trả lời). Thử lại sau.`]);
+          throw new Error(bad.length
+            ? `Có ${bad.length} người nhận không hợp lệ — xem từng dòng, hoặc bấm "Bỏ ${bad.length} dòng lỗi" rồi cấp lại`
+            : NO_CHAIN_CHECK);
+        }
         const indices = await takeFreeIndices(snapshot.length);
         const built = snapshot.map((r, i) => ({ r, b: buildCredential(wallet, type, r, indices[i]!, expiresAt, null) }));
         // P3 + GĐ4: nội dung KHÔNG rời trình duyệt dạng rõ — niêm phong cho hộp thư mù của holder và
@@ -687,6 +725,16 @@ function IssueCard() {
           {firstProblem && !tx.busy && <p className="text-sm text-muted">{firstProblem}</p>}
           {problemCount > 0 && !tx.busy && (
             <p className="text-sm text-muted">Lô có {problemCount} lỗi — xem từng dòng, sửa rồi ký lại.</p>
+          )}
+          {badRecipients.length > 0 && !tx.busy && (
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className="btn-secondary" onClick={dropBadRecipients}>
+                Bỏ {badRecipients.length} dòng lỗi
+              </button>
+              <span className="text-sm text-muted">
+                Bỏ các người nhận không có DID hợp lệ khỏi lô, rồi bấm ký và cấp cho {Math.max(rows.length - badRecipients.length, 0)} người còn lại.
+              </span>
+            </div>
           )}
           {generalProblems.length > 0 && (
             <Alert tone="bad" title="Lô không qua bước kiểm trước khi ký">

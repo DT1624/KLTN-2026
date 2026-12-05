@@ -352,12 +352,15 @@ try {
   rec("4.2", "admin vao duoc /admin tab 'Don vi cap bang'", "thay muc 'Phe duyet don vi cap bang'", `${adminOk}; url=${A.page.url().replace(UI, "")}`, adminOk);
   await inspect(A, "admin-cap-bang");
   await A.page.getByLabel(/Địa chỉ ví đơn vị/).fill(addrB);
+  // 116 (A1): chung thu phe duyet bat buoc co ten don vi; nut ky tat khi thieu ten.
   const signBtn = A.page.getByRole("button", { name: "Ký và phê duyệt" });
+  const noNameDisabled = await signBtn.isDisabled();
+  await A.page.getByLabel("Tên đơn vị").fill("Trường Đại học Công nghệ (pha 1)");
   const enabledDefault = await signBtn.isEnabled();
   await A.page.getByLabel("Bằng cử nhân").uncheck();
   const disabledMask0 = await signBtn.isDisabled();
   const maskTxt = await A.page.getByText(/Quyền hiện tại:/).innerText();
-  rec("4.3", "mask 0 thi nut 'Ky va phe duyet' tat", "mac dinh bat, bo het loai thi tat", `macDinh=${enabledDefault}; mask0Tat=${disabledMask0}; "${maskTxt}"`, enabledDefault && disabledMask0);
+  rec("4.3", "mask 0 thi nut 'Ky va phe duyet' tat", "mac dinh bat, bo het loai thi tat", `macDinh=${enabledDefault}; mask0Tat=${disabledMask0}; thieuTenTat=${noNameDisabled}; "${maskTxt}"`, enabledDefault && disabledMask0 && noNameDisabled);
   await inspect(A, "admin-mask-0");
   const delegBox = A.page.getByLabel(/Chứng chỉ uỷ quyền/);
   const delegDisabled = await delegBox.isDisabled();

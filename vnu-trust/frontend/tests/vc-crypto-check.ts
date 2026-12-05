@@ -67,13 +67,13 @@ const vcIdHash = vcIdHashOf(vcId);
 const STATUS_IDX = 4097; // chi so bit trong danh sach trang thai (goi v2)
 const vc = {
   "@context": ["https://www.w3.org/2018/credentials/v1"], id: vcId, type: ["VerifiableCredential"],
-  issuer: `did:vnu:issuer:${issuer.address}`, issuanceDate: new Date().toISOString(),
+  issuer: `did:vnu:${issuer.address}`, issuanceDate: new Date().toISOString(),
   credentialStatus: ["revocation", "suspension"].map((purpose) => ({
     id: `https://vnu.example/api/status/${issuer.address}/${purpose}#${STATUS_IDX}`, type: "BitstringStatusListEntry",
     statusPurpose: purpose, statusListIndex: String(STATUS_IDX),
     statusListCredential: `https://vnu.example/api/status/${issuer.address}/${purpose}`,
   })),
-  credentialSubject: { id: `did:vnu:holder:${holder.address}`, "vnu:studentId": "22028334", "vnu:degreeName": "Cử nhân Công nghệ thông tin", "vnu:gpa": "3.42" },
+  credentialSubject: { id: `did:vnu:${holder.address}`, "vnu:studentId": "22028334", "vnu:degreeName": "Cử nhân Công nghệ thông tin", "vnu:gpa": "3.42" },
 };
 const contentHash = sha3_256Hex(vc);
 const env = await encryptCredential(vc, vcIdHash, [
@@ -104,11 +104,11 @@ check("Sửa khoá bọc của holder → phát hiện", await throws(() => decr
 check("Đổi aad (ghép phong bì sang văn bằng khác) → phát hiện", await throws(() => decryptCredential({ ...env, aad: envelopeAad(vcIdHashOf("urn:uuid:khac")) }, holder)));
 
 console.log("\n=== Ví holder tự kiểm sau khi giải mã (thay phép kiểm hash máy chủ không còn làm được) ===");
-const exp = { vcId, contentHash, holderDid: `did:vnu:holder:${holder.address}`, vcIdHash };
+const exp = { vcId, contentHash, holderDid: `did:vnu:${holder.address}`, vcIdHash };
 check("Văn bằng đúng → không có vấn đề nào", checkCredential(byHolder, exp, env).length === 0);
 const bad = { ...byHolder, credentialSubject: { ...(byHolder.credentialSubject as object), "vnu:gpa": "4.00" } };
 check("Issuer neo hash A nhưng gửi nội dung B → ví báo lệch hash", checkCredential(bad, exp).some((p) => p.includes("Hash")));
-check("Văn bằng cấp cho DID khác → ví báo", checkCredential(byHolder, { ...exp, holderDid: "did:vnu:holder:0x1" }).length > 0);
+check("Văn bằng cấp cho DID khác → ví báo", checkCredential(byHolder, { ...exp, holderDid: "did:vnu:0x0000000000000000000000000000000000000000000000000000000000000001" }).length > 0);
 
 // Gói v2: chỉ số bit nằm TRONG nội dung đã ký; ví đối chiếu với status_index mà máy chủ trả (statusIndex).
 const expV2 = { ...exp, statusIndex: STATUS_IDX };

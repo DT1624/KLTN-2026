@@ -115,7 +115,7 @@ check("Đọc được sequence_number của người gửi", acct.status === 20
   `sequence=${acct.body?.sequence_number}`);
 
 
-const did = `did:vnu:holder:${SENDER}`;
+const did = `did:vnu:${SENDER}`;
 const cid = "bafkreiabcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqr";
 const docHash = hex(sha3_256(new TextEncoder().encode("{}")));
 

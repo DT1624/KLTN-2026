@@ -5,12 +5,12 @@ import QRCode from "qrcode";
 import { api, type Credential, type EffectiveStatus, type ShareToken } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
-import { canonicalize, signMessage, sha3_256Hex } from "../lib/wallet";
+import { sha3_256Hex } from "../lib/wallet";
 import { openRecord, sealPresentation, type OpenedCredential } from "../lib/vcStore";
 import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
 import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
 import { markBackup } from "../lib/backup";
-import { chainViews, statusReader, type ChainViews, type SharePayload } from "../lib/verify";
+import { chainViews, presentationPayload, statusReader, type ChainViews, type SharePayload } from "../lib/verify";
 import { credentialTitle } from "../lib/vcBuild";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
 import { explorerTxUrl } from "../lib/chain";
@@ -18,6 +18,7 @@ import { Section, Ledger, StatusBadge, Alert, Spinner, Empty, Mono, Badge } from
 import { SplitPane } from "../components/Tabs";
 import Rosette from "../components/Rosette";
 import Pager from "../components/Pager";
+import PendingCredentials from "../components/PendingCredentials";
 import { PAGE_SIZE } from "../lib/pageSize";
 
 /** Hộp thư được kiểm lại mỗi 5 phút khi trang đang mở. */
@@ -31,6 +32,16 @@ const VAULT_PAGE = PAGE_SIZE;
 
 /** Số liên kết chia sẻ mỗi trang (limit gửi lên máy chủ). */
 const SHARES_PAGE = PAGE_SIZE;
+
+/** Khoá công khai của các đơn vị cấp (danh bạ công khai). Không tin máy chủ: verify.ts kiểm khoá dẫn ra đúng địa chỉ. */
+async function issuerKeysOf(addrs: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const addr of new Set(addrs)) {
+    const e = await api.get<{ public_key_hex: string }>(`/entities/by-address/${addr}`);
+    out.set(addr, e.public_key_hex);
+  }
+  return out;
+}
 
 /** Bản ghi trong két → dạng Credential để dùng lại giao diện danh sách; trạng thái do chuỗi quyết định. */
 function credentialOfRecord(r: VaultRecord, st: EffectiveStatus): Credential {
@@ -146,7 +157,8 @@ export default function Holder() {
     syncing.current = true;
     setSyncBusy(true);
     try {
-      const r = await syncInbox(wallet, vault, { keep: escrowRef.current });
+      // Văn bằng mới vào ngăn CHỜ NHẬN; người học xem trước, kiểm với chuỗi rồi tự nhận hoặc từ chối.
+      const r = await syncInbox(wallet, vault, { keep: escrowRef.current, into: "pending" });
       if (r.received > 0) {
         void qc.invalidateQueries({ queryKey: ["vault"] });
         window.dispatchEvent(new Event("vnu-vault"));
@@ -154,11 +166,11 @@ export default function Holder() {
       if (r.failed.length) {
         setSyncMsg({
           tone: "warn",
-          text: `Nhận ${r.received} văn bằng mới, ${r.failed.length} mục chưa xử lý được (sẽ thử lại ở lần sau): `
+          text: `Có ${r.received} văn bằng mới chờ nhận, ${r.failed.length} mục chưa xử lý được (sẽ thử lại ở lần sau): `
             + r.failed.slice(0, 3).map((f) => f.reason).join("; "),
         });
       } else {
-        setSyncMsg({ tone: "ok", text: r.received ? `Đã nhận ${r.received} văn bằng mới vào két.` : "Hộp thư không có văn bằng mới." });
+        setSyncMsg({ tone: "ok", text: r.received ? `Có ${r.received} văn bằng mới đang chờ bạn nhận.` : "Hộp thư không có văn bằng mới." });
       }
     } catch (e) {
       setSyncMsg({ tone: "bad", text: `Không kiểm tra được hộp thư: ${(e as Error).message}` });
@@ -251,7 +263,7 @@ export default function Holder() {
 
   const inboxSection = (
     <Section title="Hộp thư nhận văn bằng"
-      description="Máy chủ không biết văn bằng nào của ai. Trình duyệt của bạn tự tìm văn bằng gửi cho ví này, kiểm tra rồi cất vào két.">
+      description="Máy chủ không biết văn bằng nào của ai. Trình duyệt của bạn tự tìm văn bằng gửi cho ví này và đưa vào danh sách chờ nhận.">
       <label className="flex items-start gap-3">
         <input type="checkbox" className="w-5 h-5 mt-0.5" checked={escrow} disabled={!vault}
           onChange={(e) => { void toggleEscrow(e.target.checked); }} />
@@ -294,46 +306,15 @@ export default function Holder() {
         plains.set(r.vcId, plain);
       }
 
-      const vp = {
-        "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiablePresentation"],
-        holder: wallet.did,
-        verifiableCredential: selected.map((r) => plains.get(r.vcId)!),
-        created: new Date().toISOString(),
-      };
-
-      // Ký ngay trong trình duyệt — khoá riêng không rời khỏi máy.
-      const proofValue = signMessage(wallet, canonicalize(vp));
-      const vpHash = sha3_256Hex(vp);
-
       // Khoá công khai của từng đơn vị cấp, để người xác minh tự kiểm chữ ký trong trình duyệt.
       // Không cần tin máy chủ: verify.ts kiểm khoá này phải dẫn ra đúng địa chỉ đơn vị cấp.
-      const issuerKeys = new Map<string, string>();
-      for (const addr of new Set(selected.map((r) => r.meta.issuerAddress))) {
-        const e = await api.get<{ public_key_hex: string }>(`/entities/by-address/${addr}`);
-        issuerKeys.set(addr, e.public_key_hex);
-      }
-      // Bằng chứng lấy từ két trên thiết bị, không phải từ máy chủ.
-      const payload: SharePayload = {
-        v: 2,
-        vp,
-        holderProof: proofValue,
-        holderPublicKeyHex: wallet.publicKeyHex,
-        evidence: selected.map((r) => {
-          const plain = plains.get(r.vcId);
-          const m = r.meta;
-          return {
-            vcId: typeof plain?.id === "string" ? plain.id : r.vcId,
-            issuerAddress: m.issuerAddress,
-            issuerPublicKeyHex: issuerKeys.get(m.issuerAddress) ?? "",
-            vcType: m.vcType,
-            statusIndex: m.statusIndex ?? -1,
-            merkleRoot: m.merkleRoot ?? "",
-            merkleProof: m.merkleProof ?? [],
-            proofValue: m.proofValue,
-          };
-        }),
-      };
+      const issuerKeys = await issuerKeysOf(selected.map((r) => r.meta.issuerAddress));
+      // Ký ngay trong trình duyệt — khoá riêng không rời khỏi máy. Bằng chứng lấy từ két, không từ máy chủ.
+      const payload: SharePayload = presentationPayload(
+        wallet, selected.map((r) => ({ vcId: r.vcId, plain: plains.get(r.vcId)!, meta: r.meta })), issuerKeys);
+      const vp = payload.vp;
+      const proofValue = payload.holderProof;
+      const vpHash = sha3_256Hex(vp);
       // Chỉ gửi bản ĐÃ MÃ HOÁ; khoá nằm trong fragment liên kết, máy chủ không nhận.
       const { blob, key } = await sealPresentation(payload);
 
@@ -472,6 +453,8 @@ export default function Holder() {
         </p>
       </header>
 
+      {wallet && vault && <PendingCredentials wallet={wallet} vault={vault} />}
+
       {list.length > 0 && (
         <Ledger items={[
           { label: "Còn hiệu lực (trang này)", value: active.length },
@@ -482,7 +465,7 @@ export default function Holder() {
 
       {records.length === 0 ? (
         <Empty title="Chưa có văn bằng nào trên thiết bị này"
-          hint="Khi đơn vị đào tạo cấp văn bằng cho DID của bạn, văn bằng sẽ về qua hộp thư và hiện ở đây. Đổi máy thì nhập tệp sao lưu ở phần Két bên dưới."
+          hint="Khi đơn vị đào tạo cấp văn bằng cho DID của bạn, văn bằng về qua hộp thư, nằm ở mục chờ nhận để bạn xem và nhận vào đây. Đổi máy thì nhập tệp sao lưu ở phần Két bên dưới."
           action={<Link to="/account" className="btn-secondary">Xem DID của tôi</Link>} />
       ) : (
         <SplitPane side={side}>

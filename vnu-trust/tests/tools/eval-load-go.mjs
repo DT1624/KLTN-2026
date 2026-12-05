@@ -137,7 +137,7 @@ function fill(from, to) {
   // Văn bằng độn của nhiều đơn vị cấp giả (mỗi đơn vị tối đa 100.000 chỉ số), kèm phong bì có thẻ hộp thư.
   psql(`
 INSERT INTO credentials (vc_id, issuer_did, issuer_address, vc_type, content_hash, proof_value, issued_at, tx_hash, status_index, merkle_root, merkle_proof, anchor_tx_hash)
-SELECT 'urn:uuid:' || gen_random_uuid(), 'did:vnu:issuer:' || a, a, 1,
+SELECT 'urn:uuid:' || gen_random_uuid(), 'did:vnu:' || a, a, 1,
        '0x' || md5(i::text) || md5((i+1)::text), repeat('ab', 64), now() - (i || ' seconds')::interval,
        '0x' || md5('t' || i) || md5('u' || i), i % 100000,
        '0x' || md5('r' || (i / 64)) || md5('s' || (i / 64)), '[]'::jsonb, '0x' || md5('t' || i) || md5('u' || i)

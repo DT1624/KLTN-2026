@@ -212,7 +212,7 @@ func TestAssertShareBlob(t *testing.T) {
 }
 
 func TestIsPublicPinned(t *testing.T) {
-	did := map[string]any{"@context": []any{"x"}, "id": "did:vnu:holder:0x1"}
+	did := map[string]any{"@context": []any{"x"}, "id": "did:vnu:0x0000000000000000000000000000000000000000000000000000000000000001"}
 	if !isPublicPinned(did) {
 		t.Error("DID Document phai phuc vu cong khai")
 	}

@@ -222,7 +222,7 @@ STRUCTS = [
     S("DIDRecord", "copy, drop, store", [
         ("id", "u64", "id tang dan, = did_count luc dang ky"),
         ("owner", "address", "chu so huu"),
-        ("did_string", "vector<u8>", 'vd "did:vnu:holder:0x<64 hex>" - luon ket thuc bang dia chi chu'),
+        ("did_string", "vector<u8>", 'vd "did:vnu:0x<64 hex>" - luon ket thuc bang dia chi chu'),
         ("document_cid", "vector<u8>", "CID cua DID Document tren IPFS"),
         ("document_hash", "vector<u8>", "SHA3-256 cua DID Document, 32 byte"),
         ("status", "u8", "1 ACTIVE | 2 SUSPENDED | 3 REVOKED"),

@@ -142,6 +142,36 @@ console.log("\n=== 59.2. Bản trình bày phải có 1–20 văn bằng ===");
   }
 }
 
+console.log("\n=== GET /approvals/{cid} (chứng thư phê duyệt đơn vị cấp, công khai) ===");
+{
+  const NOAPP = /^Không có chứng thư phê duyệt tại CID này$/;
+  const pin = async (json, name) => (await call("POST", "/ipfs/pin", { json, name }, who.admin.token)).data?.data?.cid;
+  const issuerAddr = newKey().address;
+  const cred = {
+    type: "VNUDelegationCredential", name: "Trường Đại học Công nghệ (kiểm thử hợp đồng)", code: "UET-01",
+    issuer: who.admin.did, issuerAddress: who.admin.address, subject: issuerAddr,
+    vcTypeMask: 25, expiresAt: 0, approvedAt: "2026-12-05T00:00:00.000Z",
+  };
+  const cid = await pin(cred, "approval");
+  check("ghim được chứng thư phê duyệt", /^b[a-z2-7]{58}$/.test(cid ?? ""), `cid=${cid}`);
+  const ok = await call("GET", `/approvals/${cid}`);
+  check("GET /approvals/{cid} không token → 200, data trùng khít chứng thư đã ghim (có name, code)",
+    ok.status === 200 && canonical(ok.data?.data) === canonical(cred) && ok.data.data.name === cred.name && ok.data.data.code === "UET-01",
+    `HTTP ${ok.status} ${JSON.stringify(ok.data?.data ?? ok.data).slice(0, 100)}`);
+  // Tuyến DID không phát lại chứng thư (handlers.go GetIPFS: 'Không có nội dung công khai tại CID này').
+  expect("GET /ipfs/{cid} của chứng thư phê duyệt vẫn → 404", await call("GET", `/ipfs/${cid}`), 404, /^Không có nội dung công khai tại CID này$/);
+  const didDoc = { "@context": ["https://www.w3.org/ns/did/v1"], id: who.admin.did };
+  expect("GET /approvals/{cid} của DID Document → 404", await call("GET", `/approvals/${await pin(didDoc, "did")}`), 404, NOAPP);
+  const other = { type: "VNUDelegationCredentialX", name: "khong phai chung thu", subject: issuerAddr };
+  expect("GET /approvals/{cid} của JSON khác type → 404", await call("GET", `/approvals/${await pin(other, "other")}`), 404, NOAPP);
+  const notype = { name: "thieu type", subject: issuerAddr };
+  expect("GET /approvals/{cid} của JSON không có type → 404", await call("GET", `/approvals/${await pin(notype, "notype")}`), 404, NOAPP);
+  const unpinned = "b" + "a2".repeat(29);
+  check("CID thử đúng dạng CIDv1", /^b[a-z2-7]{58}$/.test(unpinned));
+  expect("GET /approvals/{cid} CID đúng dạng nhưng chưa ghim → 404", await call("GET", `/approvals/${unpinned}`), 404, NOAPP);
+  expect("GET /approvals/abc (sai dạng) → 400", await call("GET", "/approvals/abc"), 400, /^cid: CID không đúng định dạng IPFS$/);
+}
+
 const failed = rows.filter((r) => !r.ok);
 console.log(`\n${rows.length - failed.length}/${rows.length} PASS` + (failed.length ? `  — ${failed.length} FAIL` : "  — hợp đồng API của backend Go đúng"));
 process.exit(failed.length ? 1 : 0);
