@@ -174,7 +174,7 @@ try {
         row("2.verify", "xac minh: ba nhom xanh", /thật/.test(verdict) && allOk, t() - t0, `${verdict} ${JSON.stringify(groups)}`);
         await openPassed(v.page); // 117: moi phep nam trong <details> "Xem chi tiet phep kiem"
         const vbody = await v.page.evaluate(() => document.body.innerText);
-        row("2.idx", "co phep 'Chi so thuoc dung lo da neo' (nhom hieu luc) va dat; chuoi duoc hoi get_root_indices", /Chỉ số thuộc đúng lô đã neo/.test(vbody) && (chainViews.get_root_indices ?? 0) > 0, 0, `get_root_indices=${chainViews.get_root_indices ?? 0}`);
+        row("2.idx", "co phep 'Chi so trang thai hop le' (nhom hieu luc; 126: gop phep) va dat; chuoi duoc hoi get_root_indices", /Chỉ số trạng thái hợp lệ/.test(vbody) && (chainViews.get_root_indices ?? 0) > 0, 0, `get_root_indices=${chainViews.get_root_indices ?? 0}`);
         row("2.views", "chuoi: goi get_status_list, KHONG goi get_status", (chainViews.get_status_list ?? 0) > 0 && !chainViews.get_status, 0, JSON.stringify(chainViews));
         {
           const d = await v.page.evaluate(() => {

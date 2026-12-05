@@ -127,7 +127,7 @@ function setup(specs: Spec[]) {
   const payload = { v: 2, vp, holderProof: signMessage(holder, canonicalize(vp)), holderPublicKeyHex: holder.publicKeyHex, evidence };
   return { payload, vcs };
 }
-const N_USED = "Chỉ số trạng thái đã được cấp", N_REV = "Văn bằng chưa bị thu hồi", N_SUS = "Văn bằng không bị tạm ngưng";
+const N_USED = "Chỉ số trạng thái hợp lệ", N_REV = "Văn bằng chưa bị thu hồi", N_SUS = "Văn bằng không bị tạm ngưng";
 const cnt = (fn: string) => calls.filter((c) => c.fn === fn).length;
 const listCalls = (issuer?: string) => calls.filter((c) => c.fn === "get_status_list" && (!issuer || String(c.args[0]).toLowerCase() === issuer.toLowerCase()));
 const purposeCount = (issuer: string, p: number) => listCalls(issuer).filter((c) => Number(c.args[1]) === p).length;

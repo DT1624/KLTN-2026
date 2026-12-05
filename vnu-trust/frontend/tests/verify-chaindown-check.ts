@@ -117,9 +117,10 @@ try {
   }
   const ms = [...msList].sort((a, b) => a - b)[Math.floor(LAP_DO / 2)];
   check("chuoi chan: ket luan KHONG dat (overallValid !== true)", r.overallValid !== true, `overallValid=${r.overallValid}`);
-  const chainDep = ["DID người giữ còn hoạt động", "Gốc Merkle có trên chuỗi", "Gốc Merkle do đúng đơn vị cấp neo", "Loại văn bằng khớp loại đã neo",
-    "DID đơn vị cấp còn hoạt động", "Đơn vị cấp còn được tin cậy", "Gốc Merkle chưa bị thu hồi", "Chỉ số trạng thái đã được cấp",
-    "Văn bằng chưa bị thu hồi", "Văn bằng không bị tạm ngưng", "Chỉ số thuộc đúng lô đã neo"];
+  // 126: gop phep (dac ta 06/12) - cac phep phu thuoc chuoi theo ten moi
+  const chainDep = ["DID người trình bày còn hoạt động", "Gốc Merkle do đơn vị cấp neo trên chuỗi", "Loại văn bằng khớp loại đã neo",
+    "Đơn vị cấp còn được tin cậy", "Gốc Merkle chưa bị thu hồi", "Chỉ số trạng thái hợp lệ",
+    "Văn bằng chưa bị thu hồi", "Văn bằng không bị tạm ngưng"];
   const fakePass = r.checks.filter((c) => chainDep.includes(c.name) && c.passed === true);
   check("chuoi chan: moi phep phu thuoc chuoi (hieu luc / don vi cap) deu KHONG dat (null/false)", fakePass.length === 0 && chainDep.every((n) => r.checks.some((c) => c.name === n)), JSON.stringify(fakePass.map((c) => c.name)));
   check("chuoi chan: co it nhat mot phep passed=null (khong kiem duoc)", r.checks.some((c) => c.passed === null), "khong co phep null nao");

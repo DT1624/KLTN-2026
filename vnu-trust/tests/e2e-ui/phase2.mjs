@@ -88,9 +88,9 @@ async function advView(link) {
     const r = await a.page.evaluate(() => {
       const lis = [...document.querySelectorAll("li.grid")]; // 120: chi dong phep (CheckRow); the van bang la li.flex, khong lay nham
       const row = (re) => { const li = lis.find((x) => re.test(x.innerText) && x.querySelector("span.chip")); if (!li) return null; const chip = [...li.querySelectorAll("span.chip")].at(-1); return { text: li.innerText.replace(/\s+/g, " "), chip: chip.innerText.trim(), cls: chip.className, color: getComputedStyle(chip).color }; };
-      const core = lis.find((x) => /Chữ ký của đơn vị cấp hợp lệ|Gốc Merkle do đúng đơn vị cấp neo/.test(x.innerText) && x.querySelector("span.chip"));
+      const core = lis.find((x) => /Chữ ký của đơn vị cấp hợp lệ|Gốc Merkle do đơn vị cấp neo trên chuỗi/.test(x.innerText) && x.querySelector("span.chip"));
       const coreChip = core ? [...core.querySelectorAll("span.chip")].at(-1) : null;
-      return { did: row(/DID đơn vị cấp còn hoạt động/), trust: row(/Đơn vị cấp còn được tin cậy/), name: row(/Tên đơn vị cấp đã được phê duyệt/), coreOk: coreChip ? { chip: coreChip.innerText.trim(), color: getComputedStyle(coreChip).color } : null, anchorRow: row(/Gốc Merkle do đúng đơn vị cấp neo/), body: document.body.innerText };
+      return { trust: row(/Đơn vị cấp còn được tin cậy/), name: row(/Tên đơn vị cấp đã được phê duyệt/), coreOk: coreChip ? { chip: coreChip.innerText.trim(), color: getComputedStyle(coreChip).color } : null, anchorRow: row(/Gốc Merkle do đơn vị cấp neo trên chuỗi/), body: document.body.innerText };
     });
     return r;
   } finally { await a.ctx.close(); }
@@ -388,7 +388,7 @@ try {
         && v.cards.some((c) => c.title === "Chứng chỉ ngắn hạn — An toàn thông tin cơ bản") && v.cards.some((c) => /^Bằng cử nhân — .+/.test(c.title)));
     // (d) 120: moi phep nam trong <details> "Xem chi tiet phep kiem" (khong con "Xem N phep kiem dat"): khi dong khong co ten phep, khi mo co du.
     //     "Chu ky cua nguoi giu van bang" la phep cua ban trinh bay, nay chi tom o muc "Nguoi xuat trinh" (dong 'Chu ky va khoa'), khong con o chi tiet the.
-    const need = ["Gốc Merkle do đúng đơn vị cấp neo", "DID đơn vị cấp còn hoạt động"];
+    const need = ["Gốc Merkle do đơn vị cấp neo trên chuỗi", "Đơn vị cấp còn được tin cậy"]; // 126: gop phep (dac ta 06/12)
     rec("S4.22", "120 (d): phep KHONG co trong trang khi details dong; mo details => truy cap duoc; nut la 'Xem chi tiet phep kiem'", "closedText khong chua ten phep; text (da mo) chua du; co 'Xem chi tiet phep kiem'; khong 'Xem N phep kiem dat'",
       `dong=${need.map((n) => v.closedText.includes(n)).join("/")}; mo=${need.map((n) => v.text.includes(n)).join("/")}; xem=${/Xem chi tiết phép kiểm/.test(v.closedText)}; cu=${/Xem \d+ phép kiểm đạt/.test(v.closedText)}`,
       need.every((n) => !v.closedText.includes(n)) && need.every((n) => v.text.includes(n)) && /Xem chi tiết phép kiểm/.test(v.closedText) && !/Xem \d+ phép kiểm đạt/.test(v.closedText));
@@ -425,10 +425,11 @@ try {
   });
   await seg("S4-tham-khao-dat", async () => {
     const r = await advView(links.D);
-    const lbl = [r.did, r.trust].map((x) => (x ? /\(tham khảo\)/.test(x.text) && !/\(cảnh báo\)/.test(x.text) : false));
-    rec("S4.14a", "101/14: 2 phep tham khao hien nhan '(tham khao)', khong con '(canh bao)'", "ca 2 dong co '(tham khao)'", `did=${r.did?.text.slice(0, 80)}; trust=${r.trust?.text.slice(0, 80)}`, lbl.every(Boolean));
-    rec("S4.14b", "101/14: phep tham khao DAT -> chu 'Dat' mau XANH, cung mau chip 'Dat' cua phep bat buoc", "chip 'Dat' xanh x2, mau == mau phep bat buoc", `did=${r.did?.chip}/${tone(r.did)}/${r.did?.color}; trust=${r.trust?.chip}/${tone(r.trust)}/${r.trust?.color}; batBuoc=${r.coreOk?.chip}/${r.coreOk?.color}`,
-      r.did?.chip === "Đạt" && r.trust?.chip === "Đạt" && tone(r.did) === "xanh" && tone(r.trust) === "xanh" && !!r.coreOk && r.did.color === r.coreOk.color && r.trust.color === r.coreOk.color);
+    // 126: gop phep (dac ta 06/12): 2 phep tham khao la "Đơn vị cấp còn được tin cậy" + "Tên đơn vị cấp đã được phê duyệt" (truoc: DID don vi + tin cay)
+    const lbl = [r.name, r.trust].map((x) => (x ? /\(tham khảo\)/.test(x.text) && !/\(cảnh báo\)/.test(x.text) : false));
+    rec("S4.14a", "101/14: 2 phep tham khao hien nhan '(tham khao)', khong con '(canh bao)'", "ca 2 dong co '(tham khao)'", `ten=${r.name?.text.slice(0, 80)}; trust=${r.trust?.text.slice(0, 80)}`, lbl.every(Boolean));
+    rec("S4.14b", "101/14: phep tham khao DAT -> chu 'Dat' mau XANH, cung mau chip 'Dat' cua phep bat buoc", "chip 'Dat' xanh x2, mau == mau phep bat buoc", `ten=${r.name?.chip}/${tone(r.name)}/${r.name?.color}; trust=${r.trust?.chip}/${tone(r.trust)}/${r.trust?.color}; batBuoc=${r.coreOk?.chip}/${r.coreOk?.color}`,
+      r.name?.chip === "Đạt" && r.trust?.chip === "Đạt" && tone(r.name) === "xanh" && tone(r.trust) === "xanh" && !!r.coreOk && r.name.color === r.coreOk.color && r.trust.color === r.coreOk.color);
     const m = r.body.match(/Neo lúc ([^;\n]*); khi đó đơn vị có quyền cấp loại ([^\n(]*)/);
     rec("S4.15", "101/15: hien 'Neo luc <gio:phut ngay/thang/nam>; khi do don vi co quyen cap loai <ten loai>' (van bang cua D = Bang cu nhan)", "co dong; thoi diem dang hh:mm d/m/yyyy; loai 'Bang cu nhan'", `${m ? m[0].slice(0, 120) : "(khong co dong 'Neo luc')"}`,
       !!m && /\d{1,2}:\d{2}/.test(m[1]) && /\d{1,2}\/\d{1,2}\/\d{4}/.test(m[1]) && /Bằng cử nhân/.test(m[2]));
@@ -473,8 +474,8 @@ try {
     H.allow.push(...a5);
     await ctl({ failViews: true });
     const v = await verifyLink(browser, links.M); const g14 = await advView(links.M); await ctl({ failViews: false });
-    rec("S5.14", "101/14: chuoi khong tra loi -> phep tham khao 'Khong kiem duoc' mau XAM (khong vang, khong do)", "chip 'Khong kiem duoc', tone xam x2", `did=${g14.did?.chip}/${tone(g14.did)}; trust=${g14.trust?.chip}/${tone(g14.trust)}`,
-      g14.did?.chip === "Không kiểm được" && g14.trust?.chip === "Không kiểm được" && tone(g14.did) === "xam" && tone(g14.trust) === "xam");
+    rec("S5.14", "101/14: chuoi khong tra loi -> phep tham khao 'Khong kiem duoc' mau XAM (khong vang, khong do)", "chip 'Khong kiem duoc', tone xam (126: chi con phep tin cay; phep ten khong phat ra khi chua doc duoc goc)", `trust=${g14.trust?.chip}/${tone(g14.trust)}; ten=${g14.name ? "co" : "khong"}`,
+      g14.trust?.chip === "Không kiểm được" && tone(g14.trust) === "xam");
     const chainGroups = ["Đúng đơn vị cấp", "Hiệu lực văn bằng"].map((g) => v.groups[g]);
     rec("S5.1", "chuoi tra 500 cho moi view: KHONG ket luan 'that'; nhom phu thuoc chuoi khong 'Dat'", "verdict != that; 'Dung don vi cap' va 'Hieu luc' != Dat", `${v.verdict} | ${gs(v)}`, !isThat(v) && chainGroups.every((x) => x !== "Đạt"));
     rec("S5.1b", "(thong tin) nhom 'Toan ven' tinh cuc bo khi chuoi hong", "ghi nhan", v.groups["Toàn vẹn dữ liệu"], true);

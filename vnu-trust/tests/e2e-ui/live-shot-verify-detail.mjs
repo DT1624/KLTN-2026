@@ -14,7 +14,7 @@ import { findChrome, openPassed } from "./lib.mjs";
 const SHOT = process.env.SHOT_DIR ?? "/home/tad/KLTN/KLTN_TranAnhDuong_22028334/figures/screenshots";
 const read = (f) => { try { return fs.readFileSync(path.join(os.tmpdir(), f), "utf8").trim(); } catch { return null; } };
 const okLink = read("live-share-link.txt"), revLink = read("live-share-link-revoked.txt");
-const CHECK = process.env.CHECK ?? "Văn bằng nằm trong gốc Merkle";
+const CHECK = process.env.CHECK ?? "Văn bằng khớp gốc Merkle";
 
 const browser = await chromium.launch({ executablePath: findChrome(), headless: true, args: ["--no-sandbox"] });
 

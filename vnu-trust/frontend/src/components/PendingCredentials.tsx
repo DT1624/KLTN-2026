@@ -263,9 +263,9 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
           const plain = o && "plain" in o ? o.plain : null;
           const st = rep?.statusByVcId?.[r.vcId];
           const validity = rep ? combine(rep.checks.filter((c) => c.group === "validity" && !c.advisory)) : null;
-          const root = rep && factOf(rep, "Gốc Merkle có trên chuỗi", "Gốc Merkle");
-          const count = rep && factOf(rep, "Gốc Merkle có trên chuỗi", "Số văn bằng trong lô");
-          const at = rep && factOf(rep, "Gốc Merkle do đúng đơn vị cấp neo", "Thời điểm neo");
+          const root = rep && factOf(rep, "Gốc Merkle do đơn vị cấp neo trên chuỗi", "Gốc Merkle");
+          const count = rep && factOf(rep, "Gốc Merkle do đơn vị cấp neo trên chuỗi", "Số văn bằng trong lô");
+          const at = rep && factOf(rep, "Gốc Merkle do đơn vị cấp neo trên chuỗi", "Thời điểm neo");
           return (
             <li key={r.vcId} className="sheet p-5">
               <h3 className="text-base font-semibold">

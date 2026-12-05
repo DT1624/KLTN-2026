@@ -144,7 +144,7 @@ function CheckRow({ c, client }: { c: ClientCheck; client: ClientReport }) {
           {c.name}
           {c.advisory && <Note as="span" className="ml-2 font-normal">(tham khảo)</Note>}
         </p>
-        {c.name === "Gốc Merkle do đúng đơn vị cấp neo" && c.passed === true && c.vcId
+        {c.name === "Gốc Merkle do đơn vị cấp neo trên chuỗi" && c.passed === true && c.vcId
           && client.anchoredAtByVcId?.[c.vcId] !== undefined && client.vcTypeByVcId[c.vcId] !== undefined && (
           <Note className="mt-0.5 break-words">
             {`Neo lúc ${new Date(client.anchoredAtByVcId[c.vcId]! * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} ${new Date(client.anchoredAtByVcId[c.vcId]! * 1000).toLocaleDateString("vi-VN")}; khi đó đơn vị có quyền cấp loại ${VC_TYPES.find((t) => t.bit === client.vcTypeByVcId[c.vcId!])?.label ?? `#${client.vcTypeByVcId[c.vcId]}`} (chuỗi đã kiểm lúc neo)`}
@@ -222,7 +222,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
           // Lô lấy từ chính phép kiểm của văn bằng này (địa chỉ trong bằng chứng), không theo vc.issuer.
           const batchKey = own.find((c) => c.scope === "batch" && c.scopeKey)?.scopeKey;
           const batchRoot = batchKey?.split("|")[0];
-          const batchCount = own.find((c) => c.scope === "batch" && c.name === "Gốc Merkle có trên chuỗi")
+          const batchCount = own.find((c) => c.scope === "batch" && c.name === "Gốc Merkle do đơn vị cấp neo trên chuỗi")
             ?.facts?.find((f) => f.label === "Số văn bằng trong lô")?.value;
           const advisories = own.filter((c) => c.advisory);
           const advisoryBad = advisories.filter((c) => c.passed !== true);
@@ -308,11 +308,11 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
 
   // Mục "Người xuất trình": chỉ đọc kết quả các phép kiểm đã có trong client.checks, không kiểm lại.
   const checkOf = (name: string) => client?.checks.find((c) => c.name === name);
-  const sigPassed = [checkOf("Chữ ký của người giữ văn bằng")?.passed, checkOf("Khoá người giữ khớp DID")?.passed];
+  const sigPassed = [checkOf("Chữ ký người trình bày")?.passed];
   const sigKeyState: boolean | null = sigPassed.some((p) => p === false) ? false : sigPassed.every((p) => p === true) ? true : null;
-  const didActive = checkOf("DID người giữ còn hoạt động")?.passed;
-  // Phép của cả bản trình bày ngoài 3 phép đã tóm ở trên: chỉ hiện khi chưa đạt.
-  const SUMMARISED = ["Chữ ký của người giữ văn bằng", "Khoá người giữ khớp DID", "DID người giữ còn hoạt động"];
+  const didActive = checkOf("DID người trình bày còn hoạt động")?.passed;
+  // Phép của cả bản trình bày ngoài 2 phép đã tóm ở trên: chỉ hiện khi chưa đạt.
+  const SUMMARISED = ["Chữ ký người trình bày", "DID người trình bày còn hoạt động"];
   const presenterBad = client?.checks.filter((c) => c.scope === "presentation" && !SUMMARISED.includes(c.name) && c.passed !== true) ?? [];
   const vpCreated = (vp.proof as { created?: unknown } | undefined)?.created ?? vp.created;
   const createdMs = typeof vpCreated === "string" ? Date.parse(vpCreated) : NaN;

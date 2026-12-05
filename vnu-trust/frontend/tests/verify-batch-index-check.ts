@@ -113,7 +113,7 @@ const buildVc = (issuer: UnlockedWallet, holderDid: string, idx: number) => {
     credentialStatus: [entry("revocation"), entry("suspension")],
   };
 };
-const IDX_NAME = "Chỉ số thuộc đúng lô đã neo";
+const IDX_NAME = "Chỉ số trạng thái hợp lệ";
 const IDXS = [1234, 1500, 131000]; // ngoai 0..2 (purpose) va khong trung 1 ky tu hex cua dia chi bang cach so khop NGUYEN doi so
 interface Built { payload: any; vcs: any[]; issuer: UnlockedWallet; root: string; proofs: string[][]; holder: UnlockedWallet }
 /** Mot lo cua mot issuer: chain luu indices = onChainIndices (mac dinh = IDXS). */

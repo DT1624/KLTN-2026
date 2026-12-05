@@ -70,8 +70,8 @@ MUT = {
                why="phep tham khao khong kiem duoc lai chip vang"),
     # n3: bo dong 'Neo luc' => S4.15 do.
     "n3": dict(file=FE + "Verify.tsx", phase="2", segs="S4-tham-khao-dat", expect=r"HONG S4\.15",
-               old='{c.name === "Gốc Merkle do đúng đơn vị cấp neo" && c.passed === true && c.vcId\n',
-               new='{false && c.name === "Gốc Merkle do đúng đơn vị cấp neo" && c.passed === true && c.vcId /* MUTATION n3 */\n',
+               old='{c.name === "Gốc Merkle do đơn vị cấp neo trên chuỗi" && c.passed === true && c.vcId\n',
+               new='{false && c.name === "Gốc Merkle do đơn vị cấp neo trên chuỗi" && c.passed === true && c.vcId /* MUTATION n3 */\n',
                why="bo dong 'Neo luc'"),
     # n4: bao cao may chu tra lai chip xam 'Tham khao' cho phep tham khao => P9.7 do (pha 3, doan P9g).
     "n4": dict(file=FE + "Verify.tsx", segs="P9g", expect=r"HONG P9\.7",

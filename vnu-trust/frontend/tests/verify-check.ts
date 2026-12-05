@@ -5,7 +5,7 @@
 // Gia tri vcType lay tu constants.move: 1 cu nhan / 2 thac si / 4 tien si (degree), 8 bang diem, 16 chung chi vi mo.
 // 92.2 (dac ta 03/12/2026, F3): them phep "Chi so thuoc dung lo da neo" (nhom validity, KHONG advisory). verify.ts doc
 // get_root_indices(R) MOT lan moi goc (ChainViews.getRootIndices, TRA number[] | null) roi kiem cuc bo; view khong tra loi =>
-// khong dat; KHONG gui chi so cho nut. Gia dinh ten giao dien: ChainViews.getRootIndices(root) va ten phep "Chỉ số thuộc đúng lô đã neo".
+// khong dat; KHONG gui chi so cho nut. Gia dinh ten giao dien: ChainViews.getRootIndices(root) va ten phep "Chỉ số trạng thái hợp lệ".
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
@@ -188,7 +188,7 @@ async function main() {
   // (van bang da neo truoc do van hop le; cung nhom voi "Don vi cap con duoc tin cay"). Truoc day test nay doi overallValid=false.
   {
     const s = scenario(); s.world.activeDids.delete(s.issuer.address); const r = await run(s);
-    const c = r.checks.filter((x) => x.name === "DID đơn vị cấp còn hoạt động");
+    const c = r.checks.filter((x) => x.name === "Đơn vị cấp còn được tin cậy");
     check("DID issuer khong active => phep advisory passed=false (A3: canh bao)", c.length > 0 && c.every((x) => x.advisory === true && x.passed === false), JSON.stringify(c));
     check("DID issuer khong active => overallValid=true (A3: khong lam hong ket luan)", r.overallValid === true, String(r.overallValid));
   }
@@ -242,7 +242,7 @@ async function main() {
   await expectBad("DID holder khong active", ["validity"], (s) => { s.world.activeDids.delete(s.holder.address); });
 
   // ----- 92.2 F3: "Chi so thuoc dung lo da neo" (nhom validity, khong advisory) -----
-  const IDX = "Chỉ số thuộc đúng lô đã neo";
+  const IDX = "Chỉ số trạng thái hợp lệ";
   const idxChecks = (r: ClientReport) => r.checks.filter((c) => c.name === IDX);
   {
     const s = scenario(); const r = await run(s); const c = idxChecks(r);
@@ -418,17 +418,17 @@ async function main() {
     const r = await run(s);
     const v0 = s.vcs[0];
     // Gia tri ky vong tinh doc lap tu du lieu kich ban (bai hoc #1), khong lay tu verify.ts.
-    check("facts: ma bam noi dung = SHA3 cua VC", fact(r, "Văn bằng nằm trong gốc Merkle", v0.id, "Mã băm nội dung (SHA3-256)") === sha3_256Hex(v0));
-    check("facts: goc Merkle = goc trong bang chung", fact(r, "Văn bằng nằm trong gốc Merkle", v0.id, "Gốc Merkle") === s.evidence[0].merkleRoot);
-    check("facts: so tang bang chung = do dai proof", fact(r, "Văn bằng nằm trong gốc Merkle", v0.id, "Số tầng bằng chứng") === String(s.evidence[0].merkleProof.length));
-    check("facts: khoa cong khai nguoi giu", fact(r, "Chữ ký của người giữ văn bằng", undefined, "Khoá công khai người giữ") === s.holder.publicKeyHex);
+    check("facts: ma bam noi dung = SHA3 cua VC", fact(r, "Văn bằng khớp gốc Merkle", v0.id, "Mã băm nội dung (SHA3-256)") === sha3_256Hex(v0));
+    check("facts: goc Merkle = goc trong bang chung", fact(r, "Văn bằng khớp gốc Merkle", v0.id, "Gốc Merkle") === s.evidence[0].merkleRoot);
+    check("facts: so tang bang chung = do dai proof", fact(r, "Văn bằng khớp gốc Merkle", v0.id, "Số tầng bằng chứng") === String(s.evidence[0].merkleProof.length));
+    check("facts: khoa cong khai nguoi giu", fact(r, "Chữ ký người trình bày", undefined, "Khoá công khai người giữ") === s.holder.publicKeyHex);
     check("facts: dia chi suy ra tu khoa don vi cap = dia chi vi don vi cap",
-      fact(r, "Khoá đơn vị cấp khớp địa chỉ", v0.id, "Địa chỉ suy ra từ khoá") === s.issuer.address.toLowerCase());
-    check("facts: so van bang trong lo lay tu chuoi (count)", fact(r, "Gốc Merkle có trên chuỗi", v0.id, "Số văn bằng trong lô") === "2");
+      fact(r, "Chữ ký của đơn vị cấp", v0.id, "Địa chỉ suy ra từ khoá") === s.issuer.address.toLowerCase());
+    check("facts: so van bang trong lo lay tu chuoi (count)", fact(r, "Gốc Merkle do đơn vị cấp neo trên chuỗi", v0.id, "Số văn bằng trong lô") === "2");
     check("facts: thoi diem neo tu chuoi (giay -> ISO)",
-      fact(r, "Gốc Merkle do đúng đơn vị cấp neo", v0.id, "Thời điểm neo") === new Date(ANCHOR * 1000).toISOString());
+      fact(r, "Gốc Merkle do đơn vị cấp neo trên chuỗi", v0.id, "Thời điểm neo") === new Date(ANCHOR * 1000).toISOString());
     check("facts: loai da neo theo chuoi", fact(r, "Loại văn bằng khớp loại đã neo", v0.id, "Loại đã neo (theo chuỗi)") !== undefined);
-    check("facts: chi so trang thai", fact(r, "Chỉ số trạng thái đã được cấp", v0.id, "Chỉ số trạng thái") === "5");
+    check("facts: chi so trang thai", fact(r, "Chỉ số trạng thái hợp lệ", v0.id, "Chỉ số trạng thái") === "5");
     check("facts: DID chu the", fact(r, "Văn bằng cấp cho đúng người giữ", v0.id, "DID chủ thể văn bằng") === s.holder.did);
     check("facts: goc chua thu hoi => khong co 'Thoi diem thu hoi'",
       fact(r, "Gốc Merkle chưa bị thu hồi", v0.id, "Thời điểm thu hồi") === undefined);
@@ -642,7 +642,7 @@ async function diSection() {
     // Nhan hien thi 'Dang chu ky' theo NHANH da dung (E1): chu ky don vi cap theo VC, chu ky nguoi giu theo VP. Gia tri viet tay tu dac ta (nhan tren giao dien).
     const sigForm = (name: string, vcId?: string) => r.checks.filter((c) => c.name === name && (vcId === undefined || c.vcId === vcId)).map((c) => c.facts?.find((f) => f.label === "Dạng chữ ký")?.value);
     const wantVc = vcNew ? "W3C Data Integrity (eddsa-jcs-2022)" : "Chữ ký tách rời (bản cũ)", wantVp = vpNew ? "W3C Data Integrity (eddsa-jcs-2022)" : "Chữ ký tách rời (bản cũ)";
-    const iss = sigForm("Chữ ký của đơn vị cấp"), hol = sigForm("Chữ ký của người giữ văn bằng");
+    const iss = sigForm("Chữ ký của đơn vị cấp"), hol = sigForm("Chữ ký người trình bày");
     check(`DI to hop VC ${vcNew ? "moi" : "cu"} x VP ${vpNew ? "moi" : "cu"}: fact 'Dạng chữ ký' cua don vi cap = "${wantVc}" (moi VC)`, iss.length === s.vcs.length && iss.every((x) => x === wantVc), JSON.stringify(iss));
     check(`DI to hop VC ${vcNew ? "moi" : "cu"} x VP ${vpNew ? "moi" : "cu"}: fact 'Dạng chữ ký' cua nguoi giu = "${wantVp}" (khong lay theo VC)`, hol.length === 1 && hol[0] === wantVp, JSON.stringify(hol));
   }

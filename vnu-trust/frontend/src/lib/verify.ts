@@ -110,6 +110,8 @@ export interface ClientCheck {
   advisory?: boolean;
   vcId?: string;
   facts?: CheckFact[];
+  /** Mã lý do khi không đạt, để phân biệt các trường hợp trong một phép gộp: "expired" | "not-yet-valid". */
+  code?: string;
   /**
    * Phạm vi của phép kiểm, để giao diện gộp các phép lặp giữa nhiều văn bằng (cùng đơn vị, cùng lô).
    * Mỗi văn bằng vẫn được phát đủ phép (vcId giữ nguyên) để authentic/kiểm thử cũ không đổi.
@@ -167,9 +169,9 @@ export function statusOf(own: ClientCheck[], vp: ClientCheck[]): VcStatus {
   if (c) return res("revoked", "Đã bị thu hồi", c);
   c = pick(named("Văn bằng không bị tạm ngưng", false));
   if (c) return res("suspended", "Đang bị tạm ngưng", c);
-  c = pick(named("Văn bằng chưa hết hạn", false));
+  c = pick((x) => x.passed === false && x.code === "expired");
   if (c) return res("expired", "Đã hết hạn", c);
-  c = pick(named("Văn bằng đã có hiệu lực", false));
+  c = pick((x) => x.passed === false && x.code === "not-yet-valid");
   if (c) return res("not-yet-valid", "Chưa tới ngày hiệu lực", c);
   c = pick((x) => x.group === "validity" && x.passed === false);
   if (c) return res("invalid", "Không còn hiệu lực", c);
@@ -206,6 +208,21 @@ const triState = (v: boolean | null, ok: string, bad: string, unknown: string): 
   v === null ? { passed: null, detail: unknown } : v ? { passed: true, detail: ok } : { passed: false, detail: bad };
 
 /**
+ * Gộp nhiều điều kiện con thành một phép: có false ⇒ false (detail nêu mọi điều kiện hỏng, lỗi cục bộ nằm trước
+ * vì false thắng null); còn null ⇒ null; còn lại true. Điều kiện null chưa có `unknown` thì dùng `bad`.
+ */
+const mergeParts = (
+  parts: Array<{ ok: boolean | null; bad: string; unknown?: string }>,
+  okDetail: string,
+): { passed: boolean | null; detail: string } => {
+  const failed = parts.filter((x) => x.ok === false);
+  if (failed.length > 0) return { passed: false, detail: failed.map((x) => x.bad).join(" ") };
+  const unk = parts.find((x) => x.ok === null);
+  if (unk) return { passed: null, detail: unk.unknown ?? unk.bad };
+  return { passed: true, detail: okDetail };
+};
+
+/**
  * Đọc trạng thái (đã dùng / thu hồi / tạm ngưng) của một chỉ số bằng CẢ dải bit của đơn vị cấp
  * (không đọc theo chỉ số, nên fullnode không biết chỉ số nào đang được kiểm). Mỗi (đơn vị cấp, purpose)
  * chỉ một lời gọi trong đời reader. Bất kỳ dải nào không đọc được, hoặc chỉ số ngoài [0,131071] ⇒ null.
@@ -240,7 +257,7 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     name: string,
     passed: boolean | null,
     detail: string,
-    extra?: { advisory?: boolean; vcId?: string; facts?: CheckFact[]; scope?: CheckScope; scopeKey?: string },
+    extra?: { advisory?: boolean; vcId?: string; facts?: CheckFact[]; scope?: CheckScope; scopeKey?: string; code?: string },
   ) => {
     const { scope, scopeKey, ...rest } = extra ?? {};
     // Mặc định: có vcId ⇒ credential, không ⇒ presentation; phép issuer/batch truyền tường minh.
@@ -353,15 +370,6 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
   } catch {
     holderSigOk = false;
   }
-  add("integrity", "Chữ ký của người giữ văn bằng", holderSigOk,
-    holderSigOk ? "Bản trình bày đúng là do chủ khoá công khai ký, chưa bị sửa."
-      : vpHasProof && holderSigWhy ? `Chữ ký người giữ văn bằng không đạt: ${holderSigWhy}`
-        : "Chữ ký người giữ văn bằng không khớp nội dung bản trình bày.",
-    { facts: [
-      ...hex("Khoá công khai người giữ", p?.holderPublicKeyHex), ...txt("Thuật toán chữ ký", "Ed25519"),
-      ...txt("Dạng chữ ký", vpHasProof ? DI_LABEL : LEGACY_LABEL),
-    ] });
-
   let holderKeyAddr = "";
   try {
     holderKeyAddr = normAddr(addressFromPublicKeyHex(p.holderPublicKeyHex));
@@ -369,23 +377,33 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     holderKeyAddr = "";
   }
   const holderKeyOk = holderKeyAddr !== "" && holderKeyAddr === holderAddr;
-  add("integrity", "Khoá người giữ khớp DID", holderKeyOk,
-    holderKeyOk ? "Địa chỉ dẫn từ khoá công khai trùng địa chỉ trong DID người giữ." : "Khoá công khai không sinh ra địa chỉ trong DID người giữ văn bằng.",
-    { facts: [...hex("Địa chỉ suy ra từ khoá", holderKeyAddr), ...hex("Địa chỉ trong DID", holderAddr)] });
+  const holderCheck = mergeParts([
+    {
+      ok: holderSigOk,
+      bad: vpHasProof && holderSigWhy ? `Chữ ký người trình bày không đạt: ${holderSigWhy}` : "Chữ ký người trình bày không khớp nội dung bản trình bày.",
+    },
+    { ok: holderKeyOk, bad: "Khoá công khai không khớp DID người trình bày." },
+  ], "Chữ ký đúng và khoá khớp DID người trình bày.");
+  add("integrity", "Chữ ký người trình bày", holderCheck.passed, holderCheck.detail,
+    { facts: [
+      ...hex("Khoá công khai người giữ", p?.holderPublicKeyHex), ...txt("Thuật toán chữ ký", "Ed25519"),
+      ...txt("Dạng chữ ký", vpHasProof ? DI_LABEL : LEGACY_LABEL),
+      ...hex("Địa chỉ suy ra từ khoá", holderKeyAddr), ...hex("Địa chỉ trong DID", holderAddr),
+    ] });
 
-  add("integrity", "Có ít nhất một văn bằng", vcs.length > 0,
-    vcs.length > 0 ? `Bản trình bày có ${vcs.length} văn bằng.` : "Bản trình bày không chứa văn bằng nào.");
-  const countOk = evs.length === vcs.length;
-  add("integrity", "Bằng chứng đủ cho mọi văn bằng", countOk,
-    countOk ? "Mỗi văn bằng có đúng một mục bằng chứng." : `Có ${vcs.length} văn bằng nhưng ${evs.length} mục bằng chứng.`);
+  const structCheck = mergeParts([
+    { ok: vcs.length > 0, bad: "Bản trình bày không có văn bằng nào." },
+    { ok: evs.length === vcs.length, bad: `Có ${vcs.length} văn bằng nhưng ${evs.length} bằng chứng.` },
+  ], `Bản trình bày có ${vcs.length} văn bằng, mỗi văn bằng có một bằng chứng.`);
+  add("integrity", "Cấu trúc bản trình bày", structCheck.passed, structCheck.detail);
 
-  // DID người giữ còn hoạt động (một lần cho cả bản trình bày)
+  // DID người trình bày còn hoạt động (một lần cho cả bản trình bày)
   if (holderAddr) {
-    const t = triState(await hasDid(holderAddr), "DID người giữ đang hoạt động trên chuỗi.",
-      "DID người giữ văn bằng không còn hoạt động trên chuỗi.", "Không đọc được chuỗi để kiểm DID người giữ.");
-    add("validity", "DID người giữ còn hoạt động", t.passed, t.detail, { facts: hex("DID người giữ", holderDid) });
+    const t = triState(await hasDid(holderAddr), "DID người trình bày đang hoạt động trên chuỗi.",
+      "DID người trình bày không còn hoạt động trên chuỗi.", "Không đọc được chuỗi để kiểm DID người trình bày.");
+    add("validity", "DID người trình bày còn hoạt động", t.passed, t.detail, { facts: hex("DID người giữ", holderDid) });
   } else {
-    add("validity", "DID người giữ còn hoạt động", false, "Không rút được địa chỉ từ DID người giữ văn bằng.");
+    add("validity", "DID người trình bày còn hoạt động", false, "Không rút được địa chỉ từ DID người trình bày.");
   }
 
   // ---------- từng văn bằng ----------
@@ -402,9 +420,6 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
 
     // integrity
     const idOk = e.vcId === vc.id && typeof vc.id === "string";
-    add("integrity", "Bằng chứng đúng văn bằng", idOk,
-      idOk ? "Mã văn bằng trùng mã trong bằng chứng." : "Mã văn bằng không trùng mã trong bằng chứng.",
-      { ...ex, facts: [...hex("Mã văn bằng", vc.id), ...hex("Mã trong bằng chứng", e.vcId)] });
     let merkleOk = false;
     let contentHash = "";
     try {
@@ -413,9 +428,13 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     } catch {
       merkleOk = false;
     }
-    add("integrity", "Văn bằng nằm trong gốc Merkle", merkleOk,
-      merkleOk ? "Nội dung văn bằng khớp gốc Merkle đã neo." : "Nội dung văn bằng không dẫn tới gốc Merkle trong bằng chứng (văn bằng hoặc bằng chứng đã bị sửa).",
+    const proofCheck = mergeParts([
+      { ok: idOk, bad: "Mã văn bằng không trùng mã trong bằng chứng." },
+      { ok: merkleOk, bad: "Bằng chứng Merkle không dẫn tới gốc: nội dung đã bị sửa." },
+    ], "Nội dung khớp gốc Merkle đã neo.");
+    add("integrity", "Văn bằng khớp gốc Merkle", proofCheck.passed, proofCheck.detail,
       { ...ex, facts: [
+        ...hex("Mã văn bằng", vc.id), ...hex("Mã trong bằng chứng", e.vcId),
         ...hex("Mã băm nội dung (SHA3-256)", contentHash), ...hex("Gốc Merkle", e.merkleRoot),
         ...(Array.isArray(e.merkleProof) ? txt("Số tầng bằng chứng", e.merkleProof.length) : []),
       ] });
@@ -444,14 +463,6 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
         return false;
       }
     })();
-    add("issuer", "Chữ ký của đơn vị cấp", sigOk,
-      sigOk ? "Chữ ký đơn vị cấp đúng với nội dung văn bằng."
-        : sigWhy ? `Chữ ký đơn vị cấp không đạt: ${sigWhy}` : "Chữ ký đơn vị cấp không khớp nội dung văn bằng.",
-      { ...ex, facts: [
-        ...hex("Khoá công khai đơn vị cấp", e.issuerPublicKeyHex), ...txt("Thuật toán chữ ký", "Ed25519"),
-        ...txt("Dạng chữ ký", vcHasProof ? DI_LABEL : LEGACY_LABEL),
-      ] });
-
     let keyAddr = "";
     try {
       keyAddr = normAddr(addressFromPublicKeyHex(e.issuerPublicKeyHex));
@@ -460,10 +471,14 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     }
     const vcIssuerAddr = didAddress(vc.issuer);
     const issuerAddrOk = keyAddr !== "" && keyAddr === issuerAddr && issuerAddr === vcIssuerAddr;
-    add("issuer", "Khoá đơn vị cấp khớp địa chỉ", issuerAddrOk,
-      issuerAddrOk ? "Khoá công khai, địa chỉ trong bằng chứng và DID đơn vị cấp trùng nhau."
-        : "Khoá công khai của đơn vị cấp không khớp địa chỉ trong bằng chứng hoặc DID đơn vị cấp trong văn bằng.",
+    const sigCheck = mergeParts([
+      { ok: sigOk, bad: sigWhy ? `Chữ ký đơn vị cấp không đạt: ${sigWhy}` : "Chữ ký đơn vị cấp không khớp nội dung văn bằng." },
+      { ok: issuerAddrOk, bad: "Khoá đơn vị cấp không khớp địa chỉ trong bằng chứng hoặc văn bằng." },
+    ], "Chữ ký đúng và khoá khớp địa chỉ đơn vị cấp.");
+    add("issuer", "Chữ ký của đơn vị cấp", sigCheck.passed, sigCheck.detail,
       { ...ex, facts: [
+        ...hex("Khoá công khai đơn vị cấp", e.issuerPublicKeyHex), ...txt("Thuật toán chữ ký", "Ed25519"),
+        ...txt("Dạng chữ ký", vcHasProof ? DI_LABEL : LEGACY_LABEL),
         ...hex("Địa chỉ suy ra từ khoá", keyAddr), ...hex("Địa chỉ trong bằng chứng", issuerAddr),
         ...hex("Địa chỉ trong DID đơn vị cấp", vcIssuerAddr),
       ] });
@@ -472,21 +487,20 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     let anchoredByIssuer = false;
     if (root === null) {
       const d = "Không đọc được chuỗi để kiểm gốc Merkle.";
-      add("issuer", "Gốc Merkle có trên chuỗi", null, d, exB);
-      add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", null, d, exB);
+      add("issuer", "Gốc Merkle do đơn vị cấp neo trên chuỗi", null, d, exB);
       add("issuer", "Loại văn bằng khớp loại đã neo", null, d, ex);
     } else if (!root.exists) {
-      add("issuer", "Gốc Merkle có trên chuỗi", false, "Gốc Merkle không có trên chuỗi: văn bằng chưa từng được neo.", exB);
-      add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", false, "Không kiểm được vì gốc Merkle không có trên chuỗi.", exB);
+      add("issuer", "Gốc Merkle do đơn vị cấp neo trên chuỗi", false, "Gốc Merkle không có trên chuỗi: văn bằng chưa từng được neo.", exB);
       add("issuer", "Loại văn bằng khớp loại đã neo", false, "Không kiểm được vì gốc Merkle không có trên chuỗi.", ex);
     } else {
-      add("issuer", "Gốc Merkle có trên chuỗi", true, "Gốc Merkle đã được neo trên chuỗi.",
-        { ...exB, facts: [...hex("Gốc Merkle", e.merkleRoot), ...(Number(root.count) > 0 ? txt("Số văn bằng trong lô", Number(root.count)) : [])] });
       const who = normAddr(root.issuer) === issuerAddr;
       anchoredByIssuer = who;
-      add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", who,
-        who ? "Người neo gốc trên chuỗi chính là đơn vị cấp ghi trong văn bằng." : "Gốc Merkle trên chuỗi do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.",
-        { ...exB, facts: [...hex("Người neo (theo chuỗi)", normAddr(root.issuer)), ...time("Thời điểm neo", root.anchoredAt)] });
+      add("issuer", "Gốc Merkle do đơn vị cấp neo trên chuỗi", who,
+        who ? "Gốc Merkle đã được đơn vị cấp neo trên chuỗi." : "Gốc Merkle do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.",
+        { ...exB, facts: [
+          ...hex("Gốc Merkle", e.merkleRoot), ...(Number(root.count) > 0 ? txt("Số văn bằng trong lô", Number(root.count)) : []),
+          ...hex("Người neo (theo chuỗi)", normAddr(root.issuer)), ...time("Thời điểm neo", root.anchoredAt),
+        ] });
       const types = Array.isArray(vc.type) ? vc.type : [];
       vcTypeByVcId[vcId] = Number(root.vcType);
       if (typeof root.anchoredAt === "number" && root.anchoredAt > 0) anchoredAtByVcId[vcId] = root.anchoredAt;
@@ -504,14 +518,13 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     }
 
     if (issuerAddr) {
-      const t = triState(await hasDid(issuerAddr), "DID đơn vị cấp đang hoạt động trên chuỗi.",
-        "DID đơn vị cấp không còn hoạt động trên chuỗi; văn bằng đã neo trước đó vẫn có thể hợp lệ, cần cấp trên xem xét.",
-        "Không đọc được chuỗi để kiểm DID đơn vị cấp.");
-      add("issuer", "DID đơn vị cấp còn hoạt động", t.passed, t.detail, { advisory: true, ...exI });
-      const a = triState(await isIssuer(issuerAddr), "Đơn vị cấp vẫn đang được cấp trên tin cậy.",
-        "Đơn vị cấp đã bị tạm ngưng hoặc thu hồi quyền; văn bằng thật đã cấp trước đó vẫn có thể còn hiệu lực, cần cấp trên xem xét.",
-        "Không đọc được chuỗi để kiểm quyền đơn vị cấp.");
-      add("issuer", "Đơn vị cấp còn được tin cậy", a.passed, a.detail, { advisory: true, ...exI });
+      const didActive = await hasDid(issuerAddr);
+      const trusted = await isIssuer(issuerAddr);
+      const t = mergeParts([
+        { ok: trusted, bad: "Đơn vị cấp đã bị tạm ngưng hoặc thu hồi quyền; văn bằng đã cấp trước đó vẫn có thể còn hiệu lực.", unknown: "Không đọc được chuỗi để kiểm đơn vị cấp." },
+        { ok: didActive, bad: "DID đơn vị cấp không còn hoạt động trên chuỗi; văn bằng đã neo trước đó vẫn có thể hợp lệ.", unknown: "Không đọc được chuỗi để kiểm đơn vị cấp." },
+      ], "Đơn vị cấp còn quyền và DID còn hoạt động.");
+      add("issuer", "Đơn vị cấp còn được tin cậy", t.passed, t.detail, { advisory: true, ...exI });
       // Tên đơn vị: chỉ hỏi get_info khi gốc do đúng địa chỉ này neo (địa chỉ chưa từng có vai trò thì view abort,
       // sẽ bị hiểu nhầm là chuỗi hỏng). Là phép tham khảo: tên do chứng thư phê duyệt khai, không quyết định tính hợp lệ.
       if (anchoredByIssuer && typeof views.getIssuerInfo === "function" && typeof views.getApprovalDoc === "function") {
@@ -519,7 +532,7 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
         add("issuer", "Tên đơn vị cấp đã được phê duyệt", n.passed, n.detail, { advisory: true, ...exI, facts: n.facts });
       }
     } else {
-      add("issuer", "DID đơn vị cấp còn hoạt động", false, "Không rút được địa chỉ đơn vị cấp.", ex);
+      add("issuer", "Đơn vị cấp còn được tin cậy", false, "Không rút được địa chỉ đơn vị cấp.", ex);
     }
 
     // validity
@@ -533,49 +546,47 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
 
     const sIdx = Number(e.statusIndex);
     const st = await readStatus(issuerAddr, sIdx);
+    // Chỉ số phải thuộc đúng lô đã neo: đọc cả danh sách chỉ số của gốc (không gửi chỉ số nào cho nút), kiểm cục bộ.
+    const rootIdx = await getIndices(e.merkleRoot);
+    const cs = Array.isArray(vc.credentialStatus) ? vc.credentialStatus : [];
+    const idxOk = cs.length > 0 && cs.every((s) => isObj(s) && Number(s.statusListIndex) === Number(e.statusIndex));
+    const idxCheck = mergeParts([
+      { ok: st === null ? null : st.used, bad: "Chỉ số trạng thái chưa từng được cấp trên chuỗi.", unknown: "Không đọc được chuỗi để kiểm chỉ số trạng thái." },
+      { ok: rootIdx === null ? null : rootIdx.includes(sIdx), bad: "Chỉ số trạng thái không thuộc lô đã neo.", unknown: "Không đọc được chuỗi để kiểm chỉ số trạng thái." },
+      { ok: idxOk, bad: "Chỉ số trạng thái trong văn bằng khác bằng chứng, hoặc văn bằng thiếu thông tin trạng thái." },
+    ], "Chỉ số trạng thái đã được cấp, thuộc lô đã neo và khớp bằng chứng.");
+    add("validity", "Chỉ số trạng thái hợp lệ", idxCheck.passed, idxCheck.detail,
+      { ...ex, facts: [
+        ...txt("Chỉ số trạng thái", Number.isInteger(sIdx) ? sIdx : undefined),
+        ...(rootIdx === null ? [] : txt("Số chỉ số của lô (theo chuỗi)", rootIdx.length)),
+      ] });
+
     if (st === null) {
       const d = "Không đọc được chuỗi để kiểm trạng thái văn bằng.";
-      add("validity", "Chỉ số trạng thái đã được cấp", null, d, ex);
       add("validity", "Văn bằng chưa bị thu hồi", null, d, ex);
       add("validity", "Văn bằng không bị tạm ngưng", null, d, ex);
     } else {
-      add("validity", "Chỉ số trạng thái đã được cấp", st.used,
-        st.used ? "Chỉ số trạng thái đã được đơn vị cấp sử dụng." : "Chỉ số trạng thái chưa từng được cấp trên chuỗi.",
-        { ...ex, facts: txt("Chỉ số trạng thái", Number.isInteger(sIdx) ? sIdx : undefined) });
       add("validity", "Văn bằng chưa bị thu hồi", !st.revoked,
         st.revoked ? "Văn bằng đã bị thu hồi." : "Văn bằng chưa bị thu hồi.", ex);
       add("validity", "Văn bằng không bị tạm ngưng", !st.suspended,
         st.suspended ? "Văn bằng đang bị tạm ngưng." : "Văn bằng không bị tạm ngưng.", ex);
     }
 
-    // Chỉ số phải thuộc đúng lô đã neo: đọc cả danh sách chỉ số của gốc (không gửi chỉ số nào cho nút), kiểm cục bộ.
-    const rootIdx = await getIndices(e.merkleRoot);
-    if (rootIdx === null) {
-      add("validity", "Chỉ số thuộc đúng lô đã neo", null, "Không đọc được chuỗi để kiểm chỉ số thuộc lô đã neo.", ex);
-    } else {
-      const inRoot = rootIdx.includes(sIdx);
-      add("validity", "Chỉ số thuộc đúng lô đã neo", inRoot,
-        inRoot ? "Chỉ số trạng thái nằm trong danh sách chỉ số của lô đã neo." : "Chỉ số trạng thái không thuộc lô đã neo (văn bằng có thể bị neo lại vào gốc khác).",
-        { ...ex, facts: txt("Số chỉ số của lô (theo chuỗi)", rootIdx.length) });
-    }
-
-    const cs = Array.isArray(vc.credentialStatus) ? vc.credentialStatus : [];
-    const idxOk = cs.length > 0 && cs.every((s) => isObj(s) && Number(s.statusListIndex) === Number(e.statusIndex));
-    add("validity", "Chỉ số trạng thái khớp bằng chứng", idxOk,
-      idxOk ? "Mọi chỉ số trạng thái trong văn bằng trùng chỉ số trong bằng chứng." : "Chỉ số trạng thái ghi trong văn bằng khác chỉ số trong bằng chứng, hoặc văn bằng không có thông tin trạng thái.", ex);
-
     const from = typeof vc.validFrom === "string" ? Date.parse(vc.validFrom) : NaN;
     const fromOk = !Number.isNaN(from) && from <= now;
-    add("validity", "Văn bằng đã có hiệu lực", fromOk,
-      fromOk ? "Đã tới ngày bắt đầu hiệu lực." : "Chưa tới ngày bắt đầu hiệu lực (hoặc ngày không hợp lệ).",
-      { ...ex, facts: time("Bắt đầu hiệu lực", vc.validFrom) });
+    let untilOk = true;
     if (vc.validUntil !== undefined) {
       const until = typeof vc.validUntil === "string" ? Date.parse(vc.validUntil) : NaN;
-      const untilOk = !Number.isNaN(until) && now < until;
-      add("validity", "Văn bằng chưa hết hạn", untilOk,
-        untilOk ? "Văn bằng còn trong thời hạn." : "Văn bằng đã hết hạn (hoặc ngày hết hạn không hợp lệ).",
-        { ...ex, facts: time("Hết hạn", vc.validUntil) });
+      untilOk = !Number.isNaN(until) && now < until;
     }
+    const timeCheck = mergeParts([
+      { ok: fromOk, bad: "Chưa tới ngày hiệu lực (hoặc ngày không hợp lệ)." },
+      { ok: untilOk, bad: "Văn bằng đã hết hạn (hoặc ngày hết hạn không hợp lệ)." },
+    ], "Văn bằng đang trong thời hạn hiệu lực.");
+    // code giữ phân biệt hết hạn / chưa hiệu lực cho statusOf (hết hạn ưu tiên như trước).
+    add("validity", "Văn bằng trong thời hạn hiệu lực", timeCheck.passed, timeCheck.detail,
+      { ...ex, ...(!untilOk ? { code: "expired" } : !fromOk ? { code: "not-yet-valid" } : {}),
+        facts: [...time("Bắt đầu hiệu lực", vc.validFrom), ...time("Hết hạn", vc.validUntil)] });
 
     const subj = isObj(vc.credentialSubject) ? vc.credentialSubject.id : undefined;
     const subjOk = typeof subj === "string" && subj === holderDid && subj !== vc.issuer;

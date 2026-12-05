@@ -516,7 +516,7 @@ async function phaseA() {
     const builtMix = await L.makePayload(call, H1, [L.entryOfLot(LOTS.L1, 0, I1), L.entryOfLot(LOTS.LE, 0, I1)]);
     const cvMix = await L.clientVerify(builtMix.payload);
     const gMix = L.groupStates(cvMix.report), fMix = L.failedChecks(cvMix.report);
-    C("F5.20", group, "VC co validUntil trong qua khu: verify trinh duyet DO nhom hieu luc, 'Văn bằng chưa hết hạn'", "validity=red + buoc hết hạn do", `groups=${JSON.stringify(gMix)} fails=${fMix.join(" | ")}`, gMix.validity === "red" && fMix.some((f) => /^validity:.*Văn bằng chưa hết hạn/.test(f)));
+    C("F5.20", group, "VC co validUntil trong qua khu: verify trinh duyet DO nhom hieu luc, 'Văn bằng trong thời hạn hiệu lực' (126: gộp phép)", "validity=red + buoc hết hạn do", `groups=${JSON.stringify(gMix)} fails=${fMix.join(" | ")}`, gMix.validity === "red" && fMix.some((f) => /^validity:.*Văn bằng trong thời hạn hiệu lực/.test(f)));
     C("F6.1", group6, "VP gom 1 VC tot + 1 VC het han: nhom toan ven van XANH, overallValid=false", "integrity=green, overallValid=false", `groups=${JSON.stringify(gMix)} overall=${cvMix.report.overallValid}`, gMix.integrity === "green" && cvMix.report.overallValid === false);
     const shMix = await L.createShare(call, H1, builtMix, 600, "POST /holder/presentations (F6)");
     if (shMix.token) {

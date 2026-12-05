@@ -115,16 +115,14 @@ const bitOf = (s: Scn, i: number) => s.world.bits.get(bitKey(s.issuer.address, 5
 
 async function main() {
   // ===== 1. scope + scopeKey theo bang dac ta 1.1 =====
+  // 126: gop phep (dac ta 06/12): 13 phep chinh + 2 tham khao; ten moi thay cho ten cu.
   const SCOPE: Record<string, string> = {
-    "Chữ ký của người giữ văn bằng": "presentation", "Khoá người giữ khớp DID": "presentation", "Có ít nhất một văn bằng": "presentation",
-    "Bằng chứng đủ cho mọi văn bằng": "presentation", "DID người giữ còn hoạt động": "presentation",
-    "DID đơn vị cấp còn hoạt động": "issuer", "Đơn vị cấp còn được tin cậy": "issuer", "Tên đơn vị cấp đã được phê duyệt": "issuer",
-    "Gốc Merkle có trên chuỗi": "batch", "Gốc Merkle do đúng đơn vị cấp neo": "batch", "Gốc Merkle chưa bị thu hồi": "batch",
-    "Bằng chứng đúng văn bằng": "credential", "Văn bằng nằm trong gốc Merkle": "credential", "Chữ ký của đơn vị cấp": "credential",
-    "Khoá đơn vị cấp khớp địa chỉ": "credential", "Loại văn bằng khớp loại đã neo": "credential",
-    "Chỉ số trạng thái đã được cấp": "credential", "Văn bằng chưa bị thu hồi": "credential", "Văn bằng không bị tạm ngưng": "credential",
-    "Chỉ số thuộc đúng lô đã neo": "credential", "Chỉ số trạng thái khớp bằng chứng": "credential", "Văn bằng đã có hiệu lực": "credential",
-    "Văn bằng cấp cho đúng người giữ": "credential",
+    "Chữ ký người trình bày": "presentation", "Cấu trúc bản trình bày": "presentation", "DID người trình bày còn hoạt động": "presentation",
+    "Đơn vị cấp còn được tin cậy": "issuer", "Tên đơn vị cấp đã được phê duyệt": "issuer",
+    "Gốc Merkle do đơn vị cấp neo trên chuỗi": "batch", "Gốc Merkle chưa bị thu hồi": "batch",
+    "Văn bằng khớp gốc Merkle": "credential", "Chữ ký của đơn vị cấp": "credential", "Loại văn bằng khớp loại đã neo": "credential",
+    "Chỉ số trạng thái hợp lệ": "credential", "Văn bằng chưa bị thu hồi": "credential", "Văn bằng không bị tạm ngưng": "credential",
+    "Văn bằng trong thời hạn hiệu lực": "credential", "Văn bằng cấp cho đúng người giữ": "credential",
   };
   const scopeAll = (label: string, s: Scn, r: ClientReport, expectNames: string[]) => {
     const bad = r.checks.filter((c) => SCOPE[c.name] !== c.scope);
@@ -151,14 +149,14 @@ async function main() {
   {
     const s = scenario(); s.world.nullFor.add("getRoot"); const r = await run(s);
     scopeAll("getRoot null", s, r, ALL.filter((n) => n !== "Tên đơn vị cấp đã được phê duyệt"));
-    const b = r.checks.filter((c) => ["Gốc Merkle có trên chuỗi", "Gốc Merkle do đúng đơn vị cấp neo", "Gốc Merkle chưa bị thu hồi"].includes(c.name));
-    check("scope [getRoot null]: ba phep lo deu passed=null va scope batch", b.length === 9 && b.every((c) => c.passed === null && c.scope === "batch"));
+    const b = r.checks.filter((c) => ["Gốc Merkle do đơn vị cấp neo trên chuỗi", "Gốc Merkle chưa bị thu hồi"].includes(c.name));
+    check("scope [getRoot null]: hai phep lo (126: gop 3->2) deu passed=null va scope batch", b.length === 6 && b.every((c) => c.passed === null && c.scope === "batch"));
   }
   {
     const s = scenario(); s.world.roots.clear(); const r = await run(s);
     scopeAll("goc khong ton tai", s, r, ALL.filter((n) => n !== "Tên đơn vị cấp đã được phê duyệt"));
     const b = r.checks.filter((c) => c.scope === "batch");
-    check("scope [!exists]: 9 phep batch (3 ten x 3 VC), deu passed=false", b.length === 9 && b.every((c) => c.passed === false));
+    check("scope [!exists]: 6 phep batch (126: 2 ten x 3 VC), deu passed=false", b.length === 6 && b.every((c) => c.passed === false));
     const k = r.checks.filter((c) => c.name === "Loại văn bằng khớp loại đã neo");
     check("scope [!exists]: 'Loai van bang khop' van la credential", k.length === 3 && k.every((c) => c.scope === "credential" && c.passed === false));
   }
@@ -181,20 +179,21 @@ async function main() {
     check(`statusOf ${label} => ${state} / "${lab}"`, !!st && st.state === state && st.label === lab && (reason === undefined || st.reason === reason), JSON.stringify(st));
     return { s, r };
   };
+  // 126: gop phep (dac ta 06/12) - state + label GIU NGUYEN; chi cau chu `reason` (lay tu detail cua dieu kien con) doi theo ten/dieu kien gop.
   const base1 = () => scenario(1);
   await only("hop le", base1, "valid", "Hợp lệ", "");
-  await only("1 bi sua (sua truong VC, ky lai VP)", () => { const s = base1(); s.payload.vp.verifiableCredential[0].credentialSubject["vnu:major"] = "Y"; resign(s); return s; }, "tampered", "Bị sửa hoặc bằng chứng sai", "Nội dung văn bằng không dẫn tới gốc Merkle trong bằng chứng (văn bằng hoặc bằng chứng đã bị sửa).");
-  await only("2 sai don vi (goc do dia chi khac neo)", () => { const s = base1(); for (const v of s.world.roots.values()) v.issuer = s.other.address; return s; }, "unauthorized", "Không do đơn vị có quyền cấp", "Gốc Merkle trên chuỗi do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.");
+  await only("1 bi sua (sua truong VC, ky lai VP)", () => { const s = base1(); s.payload.vp.verifiableCredential[0].credentialSubject["vnu:major"] = "Y"; resign(s); return s; }, "tampered", "Bị sửa hoặc bằng chứng sai", "Bằng chứng Merkle không dẫn tới gốc: nội dung đã bị sửa.");
+  await only("2 sai don vi (goc do dia chi khac neo)", () => { const s = base1(); for (const v of s.world.roots.values()) v.issuer = s.other.address; return s; }, "unauthorized", "Không do đơn vị có quyền cấp", "Gốc Merkle do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.");
   await only("3 chua kiem duoc (getRoot null)", () => { const s = base1(); s.world.nullFor.add("getRoot"); return s; }, "unknown", "Chưa kiểm được với chuỗi", "Không đọc được chuỗi để kiểm gốc Merkle.");
   await only("4 sai nguoi giu", () => { const s0 = scenario(1); return scenario(1, [{ subject: s0.other.did }]); }, "wrong-holder", "Không cấp cho người trình bày", "Chủ thể văn bằng không phải người trình bày, hoặc trùng với đơn vị cấp.");
   await only("5a thu hoi (bit)", () => { const s = base1(); bitOf(s, 0).revoked = true; return s; }, "revoked", "Đã bị thu hồi", "Văn bằng đã bị thu hồi.");
   await only("5b thu hoi (goc, ca lo)", () => { const s = base1(); for (const v of s.world.roots.values()) Object.assign(v, { revoked: true, revokedAt: ANCHOR + 60 }); return s; }, "revoked", "Đã bị thu hồi", "Gốc Merkle đã bị thu hồi: cả lô văn bằng mất hiệu lực.");
   await only("6 tam ngung", () => { const s = base1(); bitOf(s, 0).suspended = true; return s; }, "suspended", "Đang bị tạm ngưng", "Văn bằng đang bị tạm ngưng.");
   await only("7 het han", () => scenario(1, [{ extra: { validUntil: iso(NOW - 1000) } }]), "expired", "Đã hết hạn", "Văn bằng đã hết hạn (hoặc ngày hết hạn không hợp lệ).");
-  await only("8 chua toi ngay hieu luc", () => scenario(1, [{ extra: { validFrom: iso(NOW + 86_400_000) } }]), "not-yet-valid", "Chưa tới ngày hiệu lực", "Chưa tới ngày bắt đầu hiệu lực (hoặc ngày không hợp lệ).");
+  await only("8 chua toi ngay hieu luc", () => scenario(1, [{ extra: { validFrom: iso(NOW + 86_400_000) } }]), "not-yet-valid", "Chưa tới ngày hiệu lực", "Chưa tới ngày hiệu lực (hoặc ngày không hợp lệ).");
   await only("9 hieu luc khac sai (chi so chua cap)", () => { const s = base1(); bitOf(s, 0).used = false; return s; }, "invalid", "Không còn hiệu lực", "Chỉ số trạng thái chưa từng được cấp trên chuỗi.");
-  await only("9b DID nguoi giu khong active (phep presentation) => invalid", () => { const s = base1(); s.world.activeDids.delete(s.holder.address); return s; }, "invalid", "Không còn hiệu lực", "DID người giữ văn bằng không còn hoạt động trên chuỗi.");
-  await only("10 hieu luc chua kiem duoc (dai bit null)", () => { const s = base1(); s.world.nullFor.add("getStatus"); return s; }, "unknown", "Chưa kiểm được với chuỗi", "Không đọc được chuỗi để kiểm trạng thái văn bằng.");
+  await only("9b DID nguoi giu khong active (phep presentation) => invalid", () => { const s = base1(); s.world.activeDids.delete(s.holder.address); return s; }, "invalid", "Không còn hiệu lực", "DID người trình bày không còn hoạt động trên chuỗi.");
+  await only("10 hieu luc chua kiem duoc (dai bit null)", () => { const s = base1(); s.world.nullFor.add("getStatus"); return s; }, "unknown", "Chưa kiểm được với chuỗi", "Không đọc được chuỗi để kiểm chỉ số trạng thái.");
   await only("11 hop le du phep tham khao sai (don vi khong con tin cay + DID don vi khong active)", () => { const s = base1(); s.world.activeIssuers.clear(); s.world.activeDids.delete(s.issuer.address); return s; }, "valid", "Hợp lệ", "");
   { // chu ky holder sai: phep presentation integrity => moi VC tampered
     const s = scenario(2); s.payload.holderProof = signMessage(s.other, canonicalize(s.payload.vp)); const r = await run(s);
@@ -221,7 +220,7 @@ async function main() {
     const failing = r.checks.filter((c) => c.passed === false && !c.advisory);
     check("2b-a VP hong chu ky: the van 'Hợp lệ' (chi tinh phep cua rieng van bang)", card.status?.state === "valid" && card.status.label === "Hợp lệ", JSON.stringify(card.status));
     check("2b-a VP hong chu ky: overallValid=false, moi phep khong dat thuoc ban trinh bay (scope presentation) va co 'Chữ ký của người giữ văn bằng'",
-      r.overallValid === false && failing.length >= 1 && failing.every((c) => c.scope === "presentation") && failing.some((c) => c.name === "Chữ ký của người giữ văn bằng"), JSON.stringify(failing.map((c) => [c.name, c.scope])));
+      r.overallValid === false && failing.length >= 1 && failing.every((c) => c.scope === "presentation") && failing.some((c) => c.name === "Chữ ký người trình bày"), JSON.stringify(failing.map((c) => [c.name, c.scope])));
     check("2b-a VP hong chu ky: ba nhom cua rieng van bang deu Dat (true), ownChecksOf khong co phep presentation",
       card.groups.map((g) => g.s).join() === "true,true,true" && card.own.every((c) => c.scope !== "presentation") && card.own.length > 0, JSON.stringify([card.groups.map((g) => g.s), card.own.map((c) => c.scope)]));
     check("2b-a VP hong chu ky: noi dung AN: authentic=false, contentNote 'vpOnly', dong don vi 'claimed' (chua xac thuc) theo vc.issuer",
@@ -278,7 +277,7 @@ async function main() {
   }
   { // ownChecksOf thuan: phep scope presentation KHONG tinh vao the du mang vcId (verifyPayload khong sinh, nhung rao nay giu the khong 'tampered' vi ban trinh bay)
     const ok: ClientCheck = { group: "integrity", name: "Chữ ký của đơn vị cấp", passed: true, detail: "d", scope: "credential", vcId: "v1" };
-    const vpBad: ClientCheck = { group: "integrity", name: "Chữ ký của người giữ văn bằng", passed: false, detail: "d", scope: "presentation", vcId: "v1" };
+    const vpBad: ClientCheck = { group: "integrity", name: "Chữ ký người trình bày", passed: false, detail: "d", scope: "presentation", vcId: "v1" };
     const rep = { overallValid: false, checks: [ok, vpBad], vcTypeByVcId: { v1: 1 }, anchoredAtByVcId: {}, authenticByVcId: { v1: true }, issuerNameByAddress: {}, statusByVcId: { v1: { state: "valid", label: "Hợp lệ", reason: "" } } } as unknown as ClientReport;
     const c = cardOf(rep, { issuer: "did:vnu:0x1" }, "v1");
     check("ownChecksOf: phep presentation (du co vcId) bi loai khoi the: own = [phep credential], nhom Toan ven = true", c.own.length === 1 && c.own[0]!.name === "Chữ ký của đơn vị cấp" && c.groups[0]!.s === true, JSON.stringify([c.own.map((x) => x.name), c.groups.map((g) => g.s)]));
@@ -347,16 +346,16 @@ async function main() {
   {
     const s = scenario(3); const r = await run(s);
     const iss = mergeChecks(r.checks, "issuer");
-    check("mergeChecks issuer: 3 phep (DID don vi, tin cay, ten) x 3 VC => 3 dong gop, moi dong ap cho 3 VC",
-      iss.length === 3 && iss.every((m) => m.merged && m.vcIds.length === 3 && s.vcs.every((v) => m.vcIds.includes(v.id))), JSON.stringify(iss.map((m) => [m.check.name, m.merged, m.vcIds.length])));
+    check("mergeChecks issuer: 2 phep (tin cay, ten; 126: gop DID don vi vao tin cay) x 3 VC => 2 dong gop, moi dong ap cho 3 VC",
+      iss.length === 2 && iss.every((m) => m.merged && m.vcIds.length === 3 && s.vcs.every((v) => m.vcIds.includes(v.id))), JSON.stringify(iss.map((m) => [m.check.name, m.merged, m.vcIds.length])));
     const bat = mergeChecks(r.checks, "batch");
-    check("mergeChecks batch: 3 phep x 3 VC => 3 dong gop (ap cho 3 VC)", bat.length === 3 && bat.every((m) => m.merged && m.vcIds.length === 3));
+    check("mergeChecks batch: 2 phep (126: gop 3->2) x 3 VC => 2 dong gop (ap cho 3 VC)", bat.length === 2 && bat.every((m) => m.merged && m.vcIds.length === 3));
     const cred = mergeChecks(r.checks, "credential");
-    check("mergeChecks credential: 12 ten phep (khong co validUntil), moi dong co it nhat 1 vcId, moi VC xuat hien trong moi ten",
-      cred.every((m) => m.vcIds.length >= 1) && new Set(cred.map((m) => m.check.name)).size === 12 && [...new Set(cred.map((m) => m.check.name))].every((n) => s.vcs.every((v) => cred.some((m) => m.check.name === n && m.vcIds.includes(v.id)))), `${new Set(cred.map((m) => m.check.name)).size}`);
+    check("mergeChecks credential: 8 ten phep (126: gop phep, thoi han la 1 phep), moi dong co it nhat 1 vcId, moi VC xuat hien trong moi ten",
+      cred.every((m) => m.vcIds.length >= 1) && new Set(cred.map((m) => m.check.name)).size === 8 && [...new Set(cred.map((m) => m.check.name))].every((n) => s.vcs.every((v) => cred.some((m) => m.check.name === n && m.vcIds.includes(v.id)))), `${new Set(cred.map((m) => m.check.name)).size}`);
     const pre = mergeChecks(r.checks, "presentation");
-    check("mergeChecks presentation: 5 phep, khong co vcIds", pre.length === 5 && pre.every((m) => m.vcIds.length === 0 && m.merged), JSON.stringify(pre.map((m) => [m.check.name, m.vcIds.length])));
-    check("mergeChecks: thu tu xuat hien giu nguyen (DID don vi -> tin cay -> ten)", iss.map((m) => m.check.name).join("|") === "DID đơn vị cấp còn hoạt động|Đơn vị cấp còn được tin cậy|Tên đơn vị cấp đã được phê duyệt");
+    check("mergeChecks presentation: 3 phep (126: gop 5->3), khong co vcIds", pre.length === 3 && pre.every((m) => m.vcIds.length === 0 && m.merged), JSON.stringify(pre.map((m) => [m.check.name, m.vcIds.length])));
+    check("mergeChecks: thu tu xuat hien giu nguyen (tin cay -> ten)", iss.map((m) => m.check.name).join("|") === "Đơn vị cấp còn được tin cậy|Tên đơn vị cấp đã được phê duyệt");
     check("mergeChecks: tong so check dau vao khong mat (moi scope cong lai)", ["issuer", "batch", "credential", "presentation"].reduce((n, sc) => n + r.checks.filter((c) => c.scope === sc).length, 0) === r.checks.length);
 
     // tach khi detail khac / passed khac (cung scopeKey, cung ten)
@@ -366,8 +365,8 @@ async function main() {
     const m1 = mergeChecks(clone, "issuer").filter((m) => m.check.name === "Đơn vị cấp còn được tin cậy");
     check("mergeChecks: 1 trong 3 co detail khac => TACH thanh 3 dong rieng (merged=false, moi dong 1 vcId)", m1.length === 3 && m1.every((m) => !m.merged && m.vcIds.length === 1), JSON.stringify(m1.map((m) => [m.merged, m.vcIds.length])));
     const clone2 = r.checks.map((c) => ({ ...c }));
-    clone2.filter((c) => c.name === "Gốc Merkle có trên chuỗi")[2]!.passed = false;
-    const m2 = mergeChecks(clone2, "batch").filter((m) => m.check.name === "Gốc Merkle có trên chuỗi");
+    clone2.filter((c) => c.name === "Gốc Merkle do đơn vị cấp neo trên chuỗi")[2]!.passed = false;
+    const m2 = mergeChecks(clone2, "batch").filter((m) => m.check.name === "Gốc Merkle do đơn vị cấp neo trên chuỗi");
     check("mergeChecks: passed khac (detail trung) => TACH, giu ca dong passed=false", m2.length === 3 && m2.filter((m) => m.check.passed === false).length === 1);
     const clone3 = r.checks.map((c) => ({ ...c }));
     clone3.filter((c) => c.name === "Đơn vị cấp còn được tin cậy").forEach((c, i) => { c.advisory = i === 0 ? false : true; });
@@ -379,9 +378,10 @@ async function main() {
     const m4 = mergeChecks(clone4, "issuer").filter((m) => m.check.name === "Đơn vị cấp còn được tin cậy");
     check("mergeChecks: scopeKey khac => hai nhom (1 dong + 1 dong gop 2 VC)", m4.length === 2 && m4.map((m) => m.vcIds.length).sort().join() === "1,2", JSON.stringify(m4.map((m) => m.vcIds.length)));
     const g = groupByScopeKey(m4.concat(mergeChecks(clone4, "issuer").filter((m) => m.check.name !== "Đơn vị cấp còn được tin cậy")));
-    check("groupByScopeKey: gom theo scopeKey, giu thu tu xuat hien (nhom dau = 0xkhac vi dong tin cay dau tien)", g.length === 2 && g[0]!.key === "0xkhac" && g[0]!.items.length === 1 && g[1]!.key === s.issuer.address.toLowerCase() && g[1]!.items.length === 3, JSON.stringify(g.map((x) => [x.key, x.items.length])));
+    // 126: gop phep (dac ta 06/12): moi don vi con 2 dong issuer, moi lo 2 dong batch (truoc la 3)
+    check("groupByScopeKey: gom theo scopeKey, giu thu tu xuat hien (nhom dau = 0xkhac vi dong tin cay dau tien)", g.length === 2 && g[0]!.key === "0xkhac" && g[0]!.items.length === 1 && g[1]!.key === s.issuer.address.toLowerCase() && g[1]!.items.length === 2, JSON.stringify(g.map((x) => [x.key, x.items.length])));
     const g2 = groupByScopeKey(mergeChecks(r.checks, "batch"));
-    check("groupByScopeKey: 1 lo => 1 nhom 3 dong; rong => []", g2.length === 1 && g2[0]!.items.length === 3 && groupByScopeKey([]).length === 0);
+    check("groupByScopeKey: 1 lo => 1 nhom 3 dong; rong => []", g2.length === 1 && g2[0]!.items.length === 2 && groupByScopeKey([]).length === 0);
   }
   {
     // hai lo cua cung don vi: scopeKey batch khac nhau => 2 nhom
@@ -389,7 +389,7 @@ async function main() {
     const b = scenario(1); // lo khac (don vi khac): ghep checks de kiem group
     const ra = await run(s), rb = await run(b);
     const g = groupByScopeKey(mergeChecks([...ra.checks, ...rb.checks], "batch"));
-    check("groupByScopeKey: hai lo khac nhau => 2 nhom (khong gop nham giua cac lo)", g.length === 2 && g[0]!.items.length === 3 && g[1]!.items.length === 3);
+    check("groupByScopeKey: hai lo khac nhau => 2 nhom (khong gop nham giua cac lo)", g.length === 2 && g[0]!.items.length === 2 && g[1]!.items.length === 2);
     const gi = groupByScopeKey(mergeChecks([...ra.checks, ...rb.checks], "issuer"));
     check("groupByScopeKey: hai don vi khac nhau => 2 nhom issuer", gi.length === 2);
   }
@@ -402,6 +402,89 @@ async function main() {
     check("summarizeStates: rong => ''", summarizeStates({}) === "" && summarizeStates(undefined) === "");
     check("summarizeStates: khong co van bang hop le => '0/2 ...'", summarizeStates({ a: S("revoked", "Đã bị thu hồi"), b: S("expired", "Đã hết hạn") }) === "0/2 văn bằng hợp lệ · 1 đã bị thu hồi · 1 đã hết hạn");
   }
-  finish();
 }
-main().catch((e) => { console.error(e); process.exit(2); });
+
+// ===== 126: gop phep kiem (dac ta 06/12): moi dieu kien con hong rieng le, ba trang thai, code han, so phep =====
+async function mergeSection() {
+  const N_SIG_H = "Chữ ký người trình bày", N_STRUCT = "Cấu trúc bản trình bày", N_DID_H = "DID người trình bày còn hoạt động";
+  const N_PROOF = "Văn bằng khớp gốc Merkle", N_SIG_I = "Chữ ký của đơn vị cấp", N_ROOT = "Gốc Merkle do đơn vị cấp neo trên chuỗi";
+  const N_TRUST = "Đơn vị cấp còn được tin cậy", N_IDX = "Chỉ số trạng thái hợp lệ", N_TIME = "Văn bằng trong thời hạn hiệu lực";
+  const one = (r: ClientReport, name: string, vcId?: string) => r.checks.filter((c) => c.name === name && (vcId === undefined || c.vcId === vcId));
+  /** Pha hong dung mot dieu kien con: phep gop `name` phai passed=want, detail chua `phrase`, va khong chua `not` (neu co). */
+  const sub = async (label: string, name: string, mk: () => Scn, want: boolean | null, phrase: string, not?: string) => {
+    const s = mk(); const r = await run(s); const c = one(r, name)[0];
+    check(`126 gop [${label}]: "${name}" passed=${want}, detail nhac "${phrase}"${not ? `, khong nhac "${not}"` : ""}`,
+      !!c && c.passed === want && c.detail.includes(phrase) && (not === undefined || !c.detail.includes(not)), JSON.stringify(c));
+    return { s, r };
+  };
+  const R = (s: Scn) => s.world;
+  // (c) tung dieu kien con hong rieng le
+  await sub("chu ky VP sai", N_SIG_H, () => { const s = scenario(1); s.payload.holderProof = signMessage(s.other, canonicalize(s.payload.vp)); return s; }, false, "không khớp nội dung bản trình bày", "Khoá công khai không khớp");
+  await sub("khoa VP khac DID", N_SIG_H, () => { const s = scenario(1); s.payload.holderPublicKeyHex = s.other.publicKeyHex; s.payload.holderProof = signMessage(s.other, canonicalize(s.payload.vp)); return s; }, false, "Khoá công khai không khớp DID người trình bày", "không khớp nội dung bản trình bày");
+  await sub("khong co van bang", N_STRUCT, () => { const s = scenario(1); s.payload.vp.verifiableCredential = []; s.payload.evidence = []; resign(s); return s; }, false, "không có văn bằng nào", "bằng chứng");
+  await sub("thieu bang chung", N_STRUCT, () => { const s = scenario(2); s.payload.evidence = s.payload.evidence.slice(0, 1); return s; }, false, "Có 2 văn bằng nhưng 1 bằng chứng", "không có văn bằng nào");
+  await sub("ma van bang khac ma bang chung", N_PROOF, () => { const s = scenario(1); s.payload.evidence[0].vcId = "urn:uuid:khac"; return s; }, false, "Mã văn bằng không trùng mã trong bằng chứng", "đã bị sửa");
+  await sub("noi dung bi sua", N_PROOF, () => { const s = scenario(1); s.payload.vp.verifiableCredential[0].credentialSubject["vnu:major"] = "Y"; resign(s); return s; }, false, "nội dung đã bị sửa", "Mã văn bằng không trùng");
+  await sub("chu ky don vi sai", N_SIG_I, () => { const s = scenario(1); s.payload.evidence[0].proofValue = signMessage(s.other, canonicalize(s.payload.vp.verifiableCredential[0])); return s; }, false, "Chữ ký đơn vị cấp không khớp nội dung", "Khoá đơn vị cấp không khớp");
+  await sub("khoa don vi khac dia chi", N_SIG_I, () => { const s = scenario(1); s.payload.evidence[0].issuerPublicKeyHex = s.other.publicKeyHex; s.payload.evidence[0].proofValue = signMessage(s.other, canonicalize(s.payload.vp.verifiableCredential[0])); return s; }, false, "Khoá đơn vị cấp không khớp địa chỉ", "Chữ ký đơn vị cấp không khớp");
+  await sub("goc khong co tren chuoi", N_ROOT, () => { const s = scenario(1); R(s).roots.clear(); return s; }, false, "không có trên chuỗi", "địa chỉ khác");
+  await sub("goc do dia chi khac neo", N_ROOT, () => { const s = scenario(1); for (const v of R(s).roots.values()) v.issuer = s.other.address; return s; }, false, "địa chỉ khác neo", "không có trên chuỗi");
+  await sub("don vi bi tam ngung quyen", N_TRUST, () => { const s = scenario(1); R(s).activeIssuers.clear(); return s; }, false, "tạm ngưng hoặc thu hồi quyền", "DID đơn vị cấp không còn");
+  await sub("DID don vi khong active", N_TRUST, () => { const s = scenario(1); R(s).activeDids.delete(s.issuer.address); return s; }, false, "DID đơn vị cấp không còn hoạt động", "tạm ngưng");
+  await sub("chi so chua cap", N_IDX, () => { const s = scenario(1); bitOf(s, 0).used = false; return s; }, false, "chưa từng được cấp", "không thuộc lô");
+  await sub("chi so ngoai lo", N_IDX, () => { const s = scenario(1); for (const k of R(s).rootIndices.keys()) R(s).rootIndices.set(k, [99]); return s; }, false, "không thuộc lô đã neo", "chưa từng được cấp");
+  await sub("chi so VC khac bang chung", N_IDX, () => { const s = scenario(2); s.payload.evidence[0].statusIndex = 6; return s; }, false, "khác bằng chứng", "chưa từng được cấp");
+  await sub("chua toi ngay hieu luc", N_TIME, () => scenario(1, [{ extra: { validFrom: iso(NOW + 86_400_000) } }]), false, "Chưa tới ngày hiệu lực", "hết hạn");
+  await sub("het han", N_TIME, () => scenario(1, [{ extra: { validUntil: iso(NOW - 1000) } }]), false, "đã hết hạn", "Chưa tới ngày");
+  // dieu kien con hong rieng le thi cac phep gop KHAC van dat (chi mot phep hong)
+  { const s = scenario(1); bitOf(s, 0).used = false; const r = await run(s);
+    const bad = r.checks.filter((c) => !c.advisory && c.passed !== true).map((c) => c.name);
+    check("126 gop: chi so chua cap => chi dung phep 'Chỉ số trạng thái hợp lệ' khong dat", bad.length === 1 && bad[0] === N_IDX, JSON.stringify(bad)); }
+
+  // (b) ba trang thai: false thang null; null khi chi con null; local false + chuoi null => false
+  { const s = scenario(1); bitOf(s, 0).used = false; s.world.nullFor.add("getRootIndices"); const r = await run(s); const c = one(r, N_IDX)[0];
+    check("126 ba trang thai: chi so chua cap (false) + get_root_indices null => false (false thang null), detail la dieu kien hong",
+      c?.passed === false && c.detail.includes("chưa từng được cấp") && !c.detail.includes("Không đọc được chuỗi"), JSON.stringify(c)); }
+  { const s = scenario(1); s.world.nullFor.add("getRootIndices"); const r = await run(s); const c = one(r, N_IDX)[0];
+    check("126 ba trang thai: chi con get_root_indices null => null", c?.passed === null && c.detail.includes("Không đọc được chuỗi"), JSON.stringify(c)); }
+  { const s = scenario(1); s.world.nullFor.add("getStatus"); const r = await run(s); const c = one(r, N_IDX)[0];
+    check("126 ba trang thai: doc dai bit null, cac dieu kien con khac dat => null", c?.passed === null, JSON.stringify(c)); }
+  { const s = scenario(1); s.payload.evidence[0].statusIndex = 6; s.world.nullFor.add("getRootIndices"); const r = await run(s); const c = one(r, N_IDX)[0];
+    check("126 ba trang thai: chi so VC khac bang chung (loi cuc bo) + get_root_indices null => false", c?.passed === false && c.detail.includes("khác bằng chứng"), JSON.stringify(c)); }
+  { const s = scenario(1); s.world.activeIssuers.clear(); s.world.nullFor.add("hasActiveDid"); const r = await run(s); const c = one(r, N_TRUST)[0];
+    check("126 ba trang thai: don vi het quyen (false) + DID null => 'Đơn vị cấp còn được tin cậy' false, van la tham khao (advisory)", c?.passed === false && c.advisory === true, JSON.stringify(c)); }
+  { const s = scenario(1); s.world.nullFor.add("isActiveIssuer"); const r = await run(s); const c = one(r, N_TRUST)[0];
+    check("126 ba trang thai: isActiveIssuer null, DID active => null, advisory", c?.passed === null && c.advisory === true, JSON.stringify(c)); }
+  { const s = scenario(1); s.payload.evidence[0].proofValue = signMessage(s.other, canonicalize(s.payload.vp.verifiableCredential[0])); s.world.nullFor.add("getRoot"); const r = await run(s);
+    check("126 ba trang thai: chu ky don vi sai (cuc bo) + chuoi null => overallValid=false va state 'tampered/unauthorized' (khong 'unknown')",
+      r.overallValid === false && one(r, N_SIG_I)[0]?.passed === false && ["unauthorized", "tampered"].includes(r.statusByVcId[s.vcs[0].id]!.state), JSON.stringify([r.overallValid, r.statusByVcId])); }
+
+  // (a) code han: expired / not-yet-valid
+  { const s = scenario(1, [{ extra: { validUntil: iso(NOW - 1000) } }]); const r = await run(s); const c = one(r, N_TIME)[0];
+    check("126 code: het han => ClientCheck.code='expired', state 'expired'", c?.code === "expired" && r.statusByVcId[s.vcs[0].id]!.state === "expired", JSON.stringify([c, r.statusByVcId])); }
+  { const s = scenario(1, [{ extra: { validFrom: iso(NOW + 86_400_000) } }]); const r = await run(s); const c = one(r, N_TIME)[0];
+    check("126 code: chua hieu luc => ClientCheck.code='not-yet-valid', state 'not-yet-valid'", c?.code === "not-yet-valid" && r.statusByVcId[s.vcs[0].id]!.state === "not-yet-valid", JSON.stringify([c, r.statusByVcId])); }
+  { const s = scenario(1, [{ extra: { validFrom: iso(NOW + 86_400_000), validUntil: iso(NOW - 1000) } }]); const r = await run(s); const c = one(r, N_TIME)[0];
+    check("126 code: vua chua toi ngay vua het han => 'expired' uu tien (ket luan nhu truoc khi gop), detail neu ca hai",
+      c?.code === "expired" && r.statusByVcId[s.vcs[0].id]!.state === "expired" && c.detail.includes("Chưa tới ngày") && c.detail.includes("hết hạn"), JSON.stringify([c, r.statusByVcId])); }
+  { const s = scenario(1); const r = await run(s); const c = one(r, N_TIME)[0];
+    check("126 code: trong han => passed=true va khong co code", c?.passed === true && c.code === undefined, JSON.stringify(c)); }
+  { // code chi lam viec trong statusOf: phep gop co code khac => state tuong ung (ham thuan)
+    const mk = (code: string | undefined): ClientCheck => ({ group: "validity", name: N_TIME, passed: false, detail: "x", scope: "credential", vcId: "v", ...(code ? { code } : {}) });
+    check("126 statusOf thuan: code 'expired' => expired; 'not-yet-valid' => not-yet-valid; khong code => invalid",
+      statusOf([mk("expired")], []).state === "expired" && statusOf([mk("not-yet-valid")], []).state === "not-yet-valid" && statusOf([mk(undefined)], []).state === "invalid"); }
+
+  // (d) so phep phat ra cho 1 van bang hop le: 13 chinh (3 ban trinh bay + 10 van bang) + 2 tham khao
+  { const s = scenario(1); const r = await run(s);
+    const core = r.checks.filter((c) => !c.advisory), adv = r.checks.filter((c) => c.advisory);
+    check("126 so phep: 1 van bang hop le => 13 phep chinh", core.length === 13, `${core.length}: ${core.map((c) => c.name).join(" | ")}`);
+    check("126 so phep: 3 phep muc ban trinh bay + 10 phep muc van bang",
+      core.filter((c) => c.scope === "presentation").length === 3 && core.filter((c) => c.scope !== "presentation").length === 10, JSON.stringify(core.map((c) => [c.name, c.scope])));
+    check("126 so phep: 2 phep tham khao ('Đơn vị cấp còn được tin cậy', 'Tên đơn vị cấp đã được phê duyệt'), deu advisory",
+      adv.length === 2 && adv.map((c) => c.name).sort().join("|") === [N_TRUST, "Tên đơn vị cấp đã được phê duyệt"].sort().join("|"), JSON.stringify(adv.map((c) => c.name)));
+    check("126 so phep: moi ten phep chinh xuat hien dung 1 lan (khong trung)", new Set(core.map((c) => c.name)).size === 13);
+    check("126 so phep: overallValid=true, state 'valid'", r.overallValid === true && r.statusByVcId[s.vcs[0].id]!.state === "valid"); }
+  { const s = scenario(3); const r = await run(s);
+    check("126 so phep: 3 van bang cung lo => 3 + 3*10 = 33 phep chinh (phep van bang lap theo VC)", r.checks.filter((c) => !c.advisory).length === 33, String(r.checks.filter((c) => !c.advisory).length)); }
+}
+main().then(mergeSection).then(() => finish()).catch((e) => { console.error(e); process.exit(2); });

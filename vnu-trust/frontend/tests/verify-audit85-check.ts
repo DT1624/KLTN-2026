@@ -88,7 +88,7 @@ async function partC1A3() {
   }
   {
     const s = scenario(); s.world.activeDids.delete(s.issuer.address); const r = await run(s);
-    const c = r.checks.find((x) => x.name === "DID đơn vị cấp còn hoạt động");
+    const c = r.checks.find((x) => x.name === "Đơn vị cấp còn được tin cậy");
     check("A3: DID issuer khong active => phep 'DID don vi cap con hoat dong' la advisory, passed=false", c?.advisory === true && c.passed === false, JSON.stringify(c));
     check("A3: DID issuer khong active, cac phep loi khac dat => overallValid=true", r.overallValid === true, `overallValid=${r.overallValid}`);
     const hard = r.checks.filter((x) => !x.advisory && x.passed === false);
@@ -96,9 +96,9 @@ async function partC1A3() {
   }
   {
     const s = scenario(); s.world.nullDidFor.add(s.issuer.address); const r = await run(s);
-    const c = r.checks.find((x) => x.name === "DID đơn vị cấp còn hoạt động");
+    const c = r.checks.find((x) => x.name === "Đơn vị cấp còn được tin cậy");
     check("A3: chuoi khong tra loi ve DID issuer => advisory, passed=null (khong tinh la dat)", c?.advisory === true && c.passed === null, JSON.stringify(c));
-    check("A3: chuoi khong tra loi => khong co phep advisory passed=true gia", !r.checks.some((x) => x.advisory && x.name === "DID đơn vị cấp còn hoạt động" && x.passed === true));
+    check("A3: chuoi khong tra loi => khong co phep advisory passed=true gia", !r.checks.some((x) => x.advisory && x.name === "Đơn vị cấp còn được tin cậy" && x.passed === true));
   }
 }
 
