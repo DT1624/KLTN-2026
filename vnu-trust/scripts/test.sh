@@ -114,6 +114,7 @@ step_frontend() {
   run "Xác minh: chỉ số thuộc đúng lô đã neo (get_root_indices)" "cd '$ROOT/frontend' && $TSX tests/verify-batch-index-check.ts | tee \$FULL | tail -1"  # 92 F3
   run "Xác minh: loại văn bằng neo, DID đơn vị cấp chỉ cảnh báo, fullnode 429" "cd '$ROOT/frontend' && $TSX tests/verify-audit85-check.ts | tee \$FULL | tail -1"  # đợt kiểm 85
   run "Xác minh: chuỗi bị chặn thì vẫn kết luận nhanh"       "cd '$ROOT/frontend' && $TSX tests/verify-chaindown-check.ts | tee \$FULL | tail -1"       # 96.2
+  run "Xác minh: phạm vi phép kiểm, trạng thái từng văn bằng, gộp hiển thị" "cd '$ROOT/frontend' && $TSX tests/verify-view-check.ts | tee \$FULL | tail -1"   # 117
   # Két, hộp thư, chia sẻ
   run "Két văn bằng"                                   "cd '$ROOT/frontend' && $TSX tests/vault-check.ts | tee \$FULL | tail -1"       # GĐ1
   run "Hộp thư mù: quét, mở, xác nhận"                 "cd '$ROOT/frontend' && $TSX tests/inbox-check.ts | tee \$FULL | tail -1"       # GĐ4

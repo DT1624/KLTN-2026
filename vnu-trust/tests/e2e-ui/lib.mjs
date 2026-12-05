@@ -183,4 +183,30 @@ export function createHarness(phase) {
   };
   return H;
 }
+// 117: trang xac minh theo the van bang. Cac phep DAT nam trong <details> "Xem N phep kiem dat" (danh sach chi dung khi mo).
+// openPassed: bam moi summary dong cho toi khi het (khoi con co the xuat hien sau khi mo), tra ve so details da mo.
+export async function openPassed(page) {
+  let opened = 0;
+  for (let round = 0; round < 6; round++) {
+    const n = await page.evaluate(() => {
+      const ss = [...document.querySelectorAll("details:not([open]) > summary")].filter((s) => /^Xem \d+ phép kiểm đạt$/.test(s.textContent.trim()));
+      ss.forEach((s) => s.click());
+      return ss.length;
+    });
+    if (!n) break;
+    opened += n; await sleep(250);
+  }
+  return opened;
+}
+// So dong phep kiem (li co chip Dat/Khong dat/Khong kiem duoc/Can luu y trong li > div > p.font-semibold) dang HIEN, tinh ca
+// dong nam trong details dong (khong dung vi phan tu khong ton tai). Tra {visible, passedVisible}.
+export function visibleCheckRows(page) {
+  return page.evaluate(() => {
+    const rows = [...document.querySelectorAll("li")].filter((li) => li.matches("li.grid") && li.querySelector(":scope > div > p.font-semibold"));
+    const shown = rows.filter((li) => li.offsetParent !== null);
+    const passed = shown.filter((li) => /(^|\n)Đạt\s*$/.test(li.innerText.trim()));
+    return { visible: shown.length, passedVisible: passed.length };
+  });
+}
+
 export { chromium, PASS };

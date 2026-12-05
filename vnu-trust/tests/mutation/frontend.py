@@ -33,7 +33,7 @@ M = [
  ("m1_inbox_no_ackSecret_recheck", "inbox.ts", "inbox-check", [("if (ackSecretOf(envelope, key) !== c.ackSecret) {", "if (false) {")]),
  ("m2_inbox_batch_1", "inbox.ts", "inbox-check", [("const BATCH = 50;", "const BATCH = 1;")]),
  ("m3_verify_no_evidence_vctype_eq", "verify.ts", "verify-audit85-check", [("const evOk = Number(e.vcType) === Number(root.vcType);", "const evOk = true;")]),
- ("m4_verify_issuer_did_not_advisory", "verify.ts", "verify-audit85-check", [('"DID đơn vị cấp còn hoạt động", t.passed, t.detail, { advisory: true, vcId });', '"DID đơn vị cấp còn hoạt động", t.passed, t.detail, { vcId });')]),
+ ("m4_verify_issuer_did_not_advisory", "verify.ts", "verify-audit85-check", [('"DID đơn vị cấp còn hoạt động", t.passed, t.detail, { advisory: true, ...exI });', '"DID đơn vị cấp còn hoạt động", t.passed, t.detail, { ...exI });')]),
  ("m5_verify_no_fast_fail", "verify.ts", "verify-audit85-check", [("const FAST_FAIL_MS = 2000;", "const FAST_FAIL_MS = 1e9;")]),
  # 92.8 (spec F3): phep "Chi so thuoc dung lo da neo" (nhom validity, KHONG advisory, doc get_root_indices MOT lan moi goc, KHONG gui chi so cho nut).
  # n1: go phep (luon dat); n2: thanh advisory (khong anh huong overallValid); n3: gui chi so van bang cho nut (goi get_status_list voi
@@ -91,9 +91,22 @@ M = [
  ("u7b_name_no_doc_cache", "verify.ts", "verify-check", [("let v = docCache.get(cid);", "let v: Promise<any> | undefined;")]),
  ("u8_name_no_empty_cid_check", "verify.ts", "verify-check", [('if (info.cid === "" || info.hash === "") return bad(', 'if (false) return bad(')]),
  ("u9_name_without_optional_views_guard", "verify.ts", "verify-check", [('typeof views.getIssuerInfo === "function" && typeof views.getApprovalDoc === "function"', "true")]),
- ("u10_name_not_advisory", "verify.ts", "verify-check", [('n.passed, n.detail, { advisory: true, vcId, facts: n.facts }', 'n.passed, n.detail, { vcId, facts: n.facts }')]),
+ ("u10_name_not_advisory", "verify.ts", "verify-check", [('n.passed, n.detail, { advisory: true, ...exI, facts: n.facts }', 'n.passed, n.detail, { ...exI, facts: n.facts }')]),
  ("u11_info_cid_not_utf8_decoded", "verify.ts", "verify-batch-index-check", [('cid = new TextDecoder("utf-8", { fatal: true }).decode(hexToBytes(String(r[2])));', 'cid = String(r[2]);')]),
  ("u12_info_hash_not_lowercased", "verify.ts", "verify-batch-index-check", [('const h = String(r[3]).toLowerCase();', 'const h = String(r[3]);')]),
+ # 117 (trang xac minh the theo van bang). Bat o verify-view-check (statusOf/scope/mergeChecks/summarizeStates dung du lieu verifyPayload).
+ ("v117_s1_revoked_before_wrong_holder", "verify.ts", "verify-view-check", [('  c = pick(named("Văn bằng cấp cho đúng người giữ", false));\n  if (c) return res("wrong-holder", "Không cấp cho người trình bày", c);\n', ""), ('  c = pick((x) => x.passed === false && (x.name === "Văn bằng chưa bị thu hồi" || x.name === "Gốc Merkle chưa bị thu hồi"));\n  if (c) return res("revoked", "Đã bị thu hồi", c);\n', '  c = pick((x) => x.passed === false && (x.name === "Văn bằng chưa bị thu hồi" || x.name === "Gốc Merkle chưa bị thu hồi"));\n  if (c) return res("revoked", "Đã bị thu hồi", c);\n  c = pick(named("Văn bằng cấp cho đúng người giữ", false));\n  if (c) return res("wrong-holder", "Không cấp cho người trình bày", c);\n')]),
+ ("v117_s2_tampered_own_only", "verify.ts", "verify-view-check", [('let c = pick((x) => x.group === "integrity" && x.passed === false);', 'let c = ownC.find((x) => x.group === "integrity" && x.passed === false);')]),
+ ("v117_s3a_unauthorized_includes_vp", "verify.ts", "verify-view-check", [('c = ownC.find((x) => x.group === "issuer" && x.passed === false);', 'c = pick((x) => x.group === "issuer" && x.passed === false);')]),
+ ("v117_s3b_no_unknown_branch", "verify.ts", "verify-view-check", [('c = pick((x) => (x.group === "integrity" || x.group === "issuer") && x.passed === null);', 'c = undefined;')]),
+ ("v117_s4a_root_missing_no_batch_scope", "verify.ts", "verify-view-check", [('"Gốc Merkle không có trên chuỗi: văn bằng chưa từng được neo.", exB);', '"Gốc Merkle không có trên chuỗi: văn bằng chưa từng được neo.", ex);')]),
+ ("v117_s4b_root_anchor_no_batch_scope", "verify.ts", "verify-view-check", [('{ ...exB, facts: [...hex("Người neo (theo chuỗi)"', '{ ...ex, facts: [...hex("Người neo (theo chuỗi)"')]),
+ ("v117_s4c_root_exists_no_batch_scope", "verify.ts", "verify-view-check", [('{ ...exB, facts: [...hex("Gốc Merkle", e.merkleRoot)', '{ ...ex, facts: [...hex("Gốc Merkle", e.merkleRoot)')]),
+ ("v117_s5_issuer_trusted_no_issuer_scope", "verify.ts", "verify-view-check", [('"Đơn vị cấp còn được tin cậy", a.passed, a.detail, { advisory: true, ...exI }', '"Đơn vị cấp còn được tin cậy", a.passed, a.detail, { advisory: true, ...ex }')]),
+ ("v117_s6a_batch_key_no_issuer", "verify.ts", "verify-view-check", [('scopeKey: `${String(e.merkleRoot).toLowerCase()}|${issuerAddr}` };', 'scopeKey: `${String(e.merkleRoot).toLowerCase()}` };')]),
+ ("v117_s6b_batch_key_not_lowercased", "verify.ts", "verify-view-check", [('scopeKey: `${String(e.merkleRoot).toLowerCase()}|${issuerAddr}` };', 'scopeKey: `${String(e.merkleRoot)}|${issuerAddr}` };')]),
+ ("v117_s7_merge_ignores_detail", "verifyView.ts", "verify-view-check", [(" && c.detail === first.detail", "")]),
+ ("v117_s8_summary_counts_all_valid", "verifyView.ts", "verify-view-check", [('const valid = all.filter((s) => s.state === "valid").length;', 'const valid = all.length;')]),
 ]
 sha = lambda b: hashlib.sha256(b).hexdigest()
 want = sys.argv[1:]

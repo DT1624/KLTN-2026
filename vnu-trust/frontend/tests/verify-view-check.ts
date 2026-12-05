@@ -1,0 +1,319 @@
+// Vong 117: siêu dữ liệu hiển thị của verify.ts (scope/scopeKey, statusOf/statusByVcId) và verifyView.ts (mergeChecks,
+// groupByScopeKey, summarizeStates). Dac ta: .run/agent/117-spec.md muc 1, 2.
+//   ../tests/node_modules/.bin/tsx tests/verify-view-check.ts
+// Du lieu THAT (ky ed25519 that, cay Merkle that) + ChainViews gia co trang thai; gia tri ky vong lay tu bang dac ta
+// (viet tay trong file nay), khong tinh lai bang chinh ham dang kiem.
+import { ed25519 } from "@noble/curves/ed25519";
+import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
+import { buildTree, leafOf } from "../src/lib/merkle";
+import { verifyPayload, statusOf, type ChainViews, type ClientCheck, type ClientReport } from "../src/lib/verify";
+import { mergeChecks, groupByScopeKey, summarizeStates } from "../src/lib/verifyView";
+
+let pass = 0, fail = 0;
+const check = (name: string, ok: boolean, detail = "") => {
+  if (ok) pass++; else fail++;
+  console.log(`${ok ? "DAT " : "LOI "} ${name}${!ok && detail ? "  -> " + detail : ""}`);
+};
+function finish(): never {
+  console.log(`\n${pass}/${pass + fail} ${fail === 0 ? "DAT" : "LOI"}`);
+  process.exit(fail === 0 ? 0 : 1);
+}
+
+function mkWallet(role: "issuer" | "holder"): UnlockedWallet {
+  const priv = ed25519.utils.randomPrivateKey();
+  const pubHex = "0x" + Buffer.from(ed25519.getPublicKey(priv)).toString("hex");
+  const address = addressFromPublicKeyHex(pubHex);
+  return { address, publicKeyHex: pubHex, did: `did:vnu:${address}`, role, label: role, keyPair: { privateKey: priv, publicKeyHex: pubHex, address } };
+}
+const NOW = Date.now();
+const iso = (ms: number) => new Date(ms).toISOString();
+const ANCHOR = 1_700_000_000;
+
+interface World {
+  roots: Map<string, { exists: boolean; issuer: string; vcType: number; revoked: boolean; anchoredAt?: number; count?: number; revokedAt?: number }>;
+  bits: Map<string, { used: boolean; revoked: boolean; suspended: boolean }>;
+  activeDids: Set<string>;
+  activeIssuers: Set<string>;
+  rootIndices: Map<string, number[]>;
+  nullFor: Set<"getRoot" | "getStatus" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices">;
+  issuerInfo: Map<string, { approvedBy: string; vcTypeMask: number; cid: string; hash: string; expiresAt: number; status: number } | null>;
+  approvals: Map<string, Record<string, unknown>>;
+}
+const bitKey = (issuer: string, idx: number) => `${issuer}#${idx}`;
+function views(w: World): ChainViews {
+  return {
+    getRoot: async (r) => (w.nullFor.has("getRoot") ? null : w.roots.get(r) ?? { exists: false, issuer: "0x0", vcType: 0, revoked: false }),
+    getRootIndices: async (r: string) => (w.nullFor.has("getRootIndices") ? null : [...(w.rootIndices.get(r) ?? [])]),
+    getStatusList: async (i, purpose) => {
+      if (w.nullFor.has("getStatus")) return null;
+      const out = new Uint8Array(16384);
+      const key = purpose === 0 ? "revoked" : purpose === 1 ? "suspended" : "used";
+      for (const [k, v] of w.bits) {
+        const h = k.lastIndexOf("#");
+        if (k.slice(0, h) !== i || !v[key]) continue;
+        const n = Number(k.slice(h + 1));
+        out[n >> 3] |= 0x80 >> (n & 7);
+      }
+      return out;
+    },
+    hasActiveDid: async (a) => (w.nullFor.has("hasActiveDid") ? null : w.activeDids.has(a)),
+    isActiveIssuer: async (a) => (w.nullFor.has("isActiveIssuer") ? null : w.activeIssuers.has(a)),
+    getIssuerInfo: async (a: string) => w.issuerInfo.get(a) ?? null,
+    getApprovalDoc: async (cid: string) => { const d = w.approvals.get(cid); return d ? { doc: d } : null; },
+  } as ChainViews;
+}
+
+interface VcOpt { extra?: Record<string, unknown>; subject?: string }
+function buildVc(issuer: UnlockedWallet, holderDid: string, idx: number, extra: Record<string, unknown> = {}) {
+  const list = (p: string) => `https://api.example.test/api/status/${issuer.address}/${p}`;
+  const entry = (p: "revocation" | "suspension") => ({ id: `${list(p)}#${idx}`, type: "BitstringStatusListEntry", statusPurpose: p, statusListIndex: String(idx), statusListCredential: list(p) });
+  return {
+    "@context": ["https://www.w3.org/ns/credentials/v2", { vnu: "https://vnu.edu.vn/credentials/v2#" }],
+    id: `urn:uuid:${crypto.randomUUID()}`,
+    type: ["VerifiableCredential", "VNUDegreeCredential"],
+    issuer: issuer.did,
+    validFrom: iso(NOW - 86_400_000),
+    credentialSubject: { id: holderDid, "vnu:fullName": "Nguyen Van A", "vnu:major": "CNTT", "vnu:studentId": "22028334" },
+    credentialStatus: [entry("revocation"), entry("suspension")],
+    ...extra,
+  };
+}
+
+interface Scn { payload: any; world: World; issuer: UnlockedWallet; holder: UnlockedWallet; other: UnlockedWallet; vcs: any[]; root: string }
+const ADMIN = mkWallet("issuer");
+const CID = "b" + "a2".repeat(29);
+/** n van bang cung don vi, cung lo (chi so 5..5+n-1); opts chinh tung VC (extra truong, chu the khac). */
+function scenario(n = 3, opts: VcOpt[] = []): Scn {
+  const issuer = mkWallet("issuer"), holder = mkWallet("holder"), other = mkWallet("issuer");
+  const vcs = Array.from({ length: n }, (_, i) => buildVc(issuer, opts[i]?.subject ?? holder.did, 5 + i, opts[i]?.extra ?? {}));
+  const { root, proofs } = buildTree(vcs.map((v) => leafOf(sha3_256Hex(v))));
+  const evidence = vcs.map((v, i) => ({
+    vcId: v.id, issuerAddress: issuer.address, issuerPublicKeyHex: issuer.publicKeyHex, vcType: 1,
+    statusIndex: 5 + i, merkleRoot: root, merkleProof: proofs[i]!, proofValue: signMessage(issuer, canonicalize(v)),
+  }));
+  const vp = { "@context": ["https://www.w3.org/ns/credentials/v1"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: vcs, created: iso(NOW) };
+  const payload = { v: 2, vp, holderProof: signMessage(holder, canonicalize(vp)), holderPublicKeyHex: holder.publicKeyHex, evidence };
+  const doc: Record<string, unknown> = {
+    type: "VNUDelegationCredential", name: "Trường Đại học Công nghệ", code: "UET-01", issuer: ADMIN.did, issuerAddress: ADMIN.address,
+    subject: issuer.address, vcTypeMask: 25, expiresAt: 0, approvedAt: "2026-12-05T01:02:03.000Z",
+  };
+  const world: World = {
+    roots: new Map([[root, { exists: true, issuer: issuer.address, vcType: 1, revoked: false, anchoredAt: ANCHOR, count: n }]]),
+    rootIndices: new Map([[root, vcs.map((_, i) => 5 + i)]]),
+    bits: new Map(vcs.map((_, i) => [bitKey(issuer.address, 5 + i), { used: true, revoked: false, suspended: false }])),
+    activeDids: new Set([issuer.address, holder.address]),
+    activeIssuers: new Set([issuer.address]),
+    nullFor: new Set(),
+    issuerInfo: new Map([[issuer.address, { approvedBy: ADMIN.address, vcTypeMask: 25, cid: CID, hash: sha3_256Hex(doc), expiresAt: 0, status: 1 }]]),
+    approvals: new Map([[CID, doc]]),
+  };
+  return { payload, world, issuer, holder, other, vcs, root };
+}
+const resign = (s: Scn) => { s.payload.holderProof = signMessage(s.holder, canonicalize(s.payload.vp)); };
+const run = (s: Scn): Promise<ClientReport> => verifyPayload(s.payload, views(s.world), NOW);
+const bitOf = (s: Scn, i: number) => s.world.bits.get(bitKey(s.issuer.address, 5 + i))!;
+
+async function main() {
+  // ===== 1. scope + scopeKey theo bang dac ta 1.1 =====
+  const SCOPE: Record<string, string> = {
+    "Chữ ký của người giữ văn bằng": "presentation", "Khoá người giữ khớp DID": "presentation", "Có ít nhất một văn bằng": "presentation",
+    "Bằng chứng đủ cho mọi văn bằng": "presentation", "DID người giữ còn hoạt động": "presentation",
+    "DID đơn vị cấp còn hoạt động": "issuer", "Đơn vị cấp còn được tin cậy": "issuer", "Tên đơn vị cấp đã được phê duyệt": "issuer",
+    "Gốc Merkle có trên chuỗi": "batch", "Gốc Merkle do đúng đơn vị cấp neo": "batch", "Gốc Merkle chưa bị thu hồi": "batch",
+    "Bằng chứng đúng văn bằng": "credential", "Văn bằng nằm trong gốc Merkle": "credential", "Chữ ký của đơn vị cấp": "credential",
+    "Khoá đơn vị cấp khớp địa chỉ": "credential", "Loại văn bằng khớp loại đã neo": "credential",
+    "Chỉ số trạng thái đã được cấp": "credential", "Văn bằng chưa bị thu hồi": "credential", "Văn bằng không bị tạm ngưng": "credential",
+    "Chỉ số thuộc đúng lô đã neo": "credential", "Chỉ số trạng thái khớp bằng chứng": "credential", "Văn bằng đã có hiệu lực": "credential",
+    "Văn bằng cấp cho đúng người giữ": "credential",
+  };
+  const scopeAll = (label: string, s: Scn, r: ClientReport, expectNames: string[]) => {
+    const bad = r.checks.filter((c) => SCOPE[c.name] !== c.scope);
+    check(`scope [${label}]: moi phep co scope dung bang dac ta`, bad.length === 0, JSON.stringify(bad.map((c) => [c.name, c.scope])));
+    const miss = expectNames.filter((n) => !r.checks.some((c) => c.name === n));
+    check(`scope [${label}]: co du ten phep can kiem (${expectNames.length})`, miss.length === 0, miss.join(" | "));
+    const iAddr = s.issuer.address.toLowerCase();
+    const wrongKey = r.checks.filter((c) => {
+      const want = c.scope === "issuer" ? iAddr : c.scope === "batch" ? `${s.root.toLowerCase()}|${iAddr}` : undefined;
+      return c.scopeKey !== want;
+    });
+    check(`scope [${label}]: scopeKey = dia chi don vi (issuer), goc|dia chi (batch), khong co o presentation/credential`, wrongKey.length === 0, JSON.stringify(wrongKey.map((c) => [c.name, c.scope, c.scopeKey])));
+    check(`scope [${label}]: phep presentation khong co vcId; phep credential/issuer/batch deu co vcId`,
+      r.checks.every((c) => (c.scope === "presentation") === (c.vcId === undefined)), JSON.stringify(r.checks.filter((c) => (c.scope === "presentation") !== (c.vcId === undefined)).map((c) => c.name)));
+  };
+  const ALL = Object.keys(SCOPE);
+  {
+    const s = scenario(); const r = await run(s);
+    scopeAll("exists, hop le", s, r, ALL);
+    check("scope: so phep moi VC bang nhau (moi VC phat du phep, giao dien tu gop)", s.vcs.every((v) => r.checks.filter((c) => c.vcId === v.id).length === r.checks.filter((c) => c.vcId === s.vcs[0].id).length));
+    check("scope: 3 VC cung don vi cung lo => dung 1 gia tri scopeKey issuer va 1 gia tri scopeKey batch",
+      new Set(r.checks.filter((c) => c.scope === "issuer").map((c) => c.scopeKey)).size === 1 && new Set(r.checks.filter((c) => c.scope === "batch").map((c) => c.scopeKey)).size === 1);
+  }
+  {
+    const s = scenario(); s.world.nullFor.add("getRoot"); const r = await run(s);
+    scopeAll("getRoot null", s, r, ALL.filter((n) => n !== "Tên đơn vị cấp đã được phê duyệt"));
+    const b = r.checks.filter((c) => ["Gốc Merkle có trên chuỗi", "Gốc Merkle do đúng đơn vị cấp neo", "Gốc Merkle chưa bị thu hồi"].includes(c.name));
+    check("scope [getRoot null]: ba phep lo deu passed=null va scope batch", b.length === 9 && b.every((c) => c.passed === null && c.scope === "batch"));
+  }
+  {
+    const s = scenario(); s.world.roots.clear(); const r = await run(s);
+    scopeAll("goc khong ton tai", s, r, ALL.filter((n) => n !== "Tên đơn vị cấp đã được phê duyệt"));
+    const b = r.checks.filter((c) => c.scope === "batch");
+    check("scope [!exists]: 9 phep batch (3 ten x 3 VC), deu passed=false", b.length === 9 && b.every((c) => c.passed === false));
+    const k = r.checks.filter((c) => c.name === "Loại văn bằng khớp loại đã neo");
+    check("scope [!exists]: 'Loai van bang khop' van la credential", k.length === 3 && k.every((c) => c.scope === "credential" && c.passed === false));
+  }
+  {
+    // hai don vi, hai lo: scopeKey phai khac nhau
+    const a = scenario(1), b = scenario(1);
+    const ra = await run(a), rb = await run(b);
+    const ka = ra.checks.find((c) => c.scope === "batch")!.scopeKey, kb = rb.checks.find((c) => c.scope === "batch")!.scopeKey;
+    // v117 s6b: goc Merkle in HOA trong bang chung van cho scopeKey batch ha thuong (ghep dung nhom voi goc viet thuong)
+    const u = scenario(1); const lowerRoot = u.root;
+    u.payload.evidence[0].merkleRoot = "0x" + lowerRoot.slice(2).toUpperCase();
+    const ru = await run(u), ku = ru.checks.find((c) => c.scope === "batch")?.scopeKey;
+    check("scopeKey batch: goc viet HOA van ha thuong", ku === `${lowerRoot.toLowerCase()}|${u.issuer.address}`, String(ku));
+    check("scopeKey batch khac nhau giua hai (goc, don vi) khac nhau", ka !== kb && ka === `${a.root}|${a.issuer.address}`, `${ka} vs ${kb}`);
+  }
+
+  // ===== 2. statusOf: moi nhanh tren du lieu that =====
+  const only = async (label: string, mk: () => Scn, state: string, lab: string, reason?: string) => {
+    const s = mk(); const r = await run(s); const st = r.statusByVcId[s.vcs[0].id];
+    check(`statusOf ${label} => ${state} / "${lab}"`, !!st && st.state === state && st.label === lab && (reason === undefined || st.reason === reason), JSON.stringify(st));
+    return { s, r };
+  };
+  const base1 = () => scenario(1);
+  await only("hop le", base1, "valid", "Hợp lệ", "");
+  await only("1 bi sua (sua truong VC, ky lai VP)", () => { const s = base1(); s.payload.vp.verifiableCredential[0].credentialSubject["vnu:major"] = "Y"; resign(s); return s; }, "tampered", "Bị sửa hoặc bằng chứng sai", "Nội dung văn bằng không dẫn tới gốc Merkle trong bằng chứng (văn bằng hoặc bằng chứng đã bị sửa).");
+  await only("2 sai don vi (goc do dia chi khac neo)", () => { const s = base1(); for (const v of s.world.roots.values()) v.issuer = s.other.address; return s; }, "unauthorized", "Không do đơn vị có quyền cấp", "Gốc Merkle trên chuỗi do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.");
+  await only("3 chua kiem duoc (getRoot null)", () => { const s = base1(); s.world.nullFor.add("getRoot"); return s; }, "unknown", "Chưa kiểm được với chuỗi", "Không đọc được chuỗi để kiểm gốc Merkle.");
+  await only("4 sai nguoi giu", () => { const s0 = scenario(1); return scenario(1, [{ subject: s0.other.did }]); }, "wrong-holder", "Không cấp cho người trình bày", "Chủ thể văn bằng không phải người trình bày, hoặc trùng với đơn vị cấp.");
+  await only("5a thu hoi (bit)", () => { const s = base1(); bitOf(s, 0).revoked = true; return s; }, "revoked", "Đã bị thu hồi", "Văn bằng đã bị thu hồi.");
+  await only("5b thu hoi (goc, ca lo)", () => { const s = base1(); for (const v of s.world.roots.values()) Object.assign(v, { revoked: true, revokedAt: ANCHOR + 60 }); return s; }, "revoked", "Đã bị thu hồi", "Gốc Merkle đã bị thu hồi: cả lô văn bằng mất hiệu lực.");
+  await only("6 tam ngung", () => { const s = base1(); bitOf(s, 0).suspended = true; return s; }, "suspended", "Đang bị tạm ngưng", "Văn bằng đang bị tạm ngưng.");
+  await only("7 het han", () => scenario(1, [{ extra: { validUntil: iso(NOW - 1000) } }]), "expired", "Đã hết hạn", "Văn bằng đã hết hạn (hoặc ngày hết hạn không hợp lệ).");
+  await only("8 chua toi ngay hieu luc", () => scenario(1, [{ extra: { validFrom: iso(NOW + 86_400_000) } }]), "not-yet-valid", "Chưa tới ngày hiệu lực", "Chưa tới ngày bắt đầu hiệu lực (hoặc ngày không hợp lệ).");
+  await only("9 hieu luc khac sai (chi so chua cap)", () => { const s = base1(); bitOf(s, 0).used = false; return s; }, "invalid", "Không còn hiệu lực", "Chỉ số trạng thái chưa từng được cấp trên chuỗi.");
+  await only("9b DID nguoi giu khong active (phep presentation) => invalid", () => { const s = base1(); s.world.activeDids.delete(s.holder.address); return s; }, "invalid", "Không còn hiệu lực", "DID người giữ văn bằng không còn hoạt động trên chuỗi.");
+  await only("10 hieu luc chua kiem duoc (dai bit null)", () => { const s = base1(); s.world.nullFor.add("getStatus"); return s; }, "unknown", "Chưa kiểm được với chuỗi", "Không đọc được chuỗi để kiểm trạng thái văn bằng.");
+  await only("11 hop le du phep tham khao sai (don vi khong con tin cay + DID don vi khong active)", () => { const s = base1(); s.world.activeIssuers.clear(); s.world.activeDids.delete(s.issuer.address); return s; }, "valid", "Hợp lệ", "");
+  { // chu ky holder sai: phep presentation integrity => moi VC tampered
+    const s = scenario(2); s.payload.holderProof = signMessage(s.other, canonicalize(s.payload.vp)); const r = await run(s);
+    check("statusOf: chu ky nguoi giu sai (integrity cua ban trinh bay) => moi VC 'tampered'", s.vcs.every((v) => r.statusByVcId[v.id]?.state === "tampered"), JSON.stringify(r.statusByVcId));
+  }
+  { // phu thuoc rieng tung VC
+    const s = scenario(3); bitOf(s, 1).revoked = true; bitOf(s, 2).suspended = true; const r = await run(s);
+    check("statusOf: trang thai theo TUNG van bang (valid / revoked / suspended), du 3 muc",
+      Object.keys(r.statusByVcId).length === 3 && r.statusByVcId[s.vcs[0].id]!.state === "valid" && r.statusByVcId[s.vcs[1].id]!.state === "revoked" && r.statusByVcId[s.vcs[2].id]!.state === "suspended", JSON.stringify(r.statusByVcId));
+    check("statusByVcId: overallValid khong doi (false khi co VC thu hoi)", r.overallValid === false);
+    check("summarizeStates tu bao cao that: '1/3 văn bằng hợp lệ · 1 đã bị thu hồi · 1 đang bị tạm ngưng'",
+      summarizeStates(r.statusByVcId) === "1/3 văn bằng hợp lệ · 1 đã bị thu hồi · 1 đang bị tạm ngưng", summarizeStates(r.statusByVcId));
+  }
+
+  // ===== 3. uu tien chong =====
+  { // tampered thang revoked
+    const s = scenario(1); bitOf(s, 0).revoked = true; s.payload.vp.verifiableCredential[0].credentialSubject["vnu:major"] = "Y"; resign(s); const r = await run(s);
+    check("uu tien: tampered thang revoked (VC vua sua vua bi thu hoi)", r.statusByVcId[s.vcs[0].id]!.state === "tampered", JSON.stringify(r.statusByVcId));
+  }
+  { // unauthorized thang revoked
+    const s = scenario(1); bitOf(s, 0).revoked = true; for (const v of s.world.roots.values()) v.issuer = s.other.address; const r = await run(s);
+    check("uu tien: unauthorized thang revoked", r.statusByVcId[s.vcs[0].id]!.state === "unauthorized", JSON.stringify(r.statusByVcId));
+  }
+  { // unknown (issuer null) thang revoked
+    const s = scenario(1); bitOf(s, 0).revoked = true; s.world.nullFor.add("getRoot"); const r = await run(s);
+    check("uu tien: unknown (integrity/issuer null) thang revoked", r.statusByVcId[s.vcs[0].id]!.state === "unknown", JSON.stringify(r.statusByVcId));
+  }
+  { // wrong-holder thang revoked (dung thu tu 4 truoc 5)
+    const s0 = scenario(1); const s = scenario(1, [{ subject: s0.other.did }]); bitOf(s, 0).revoked = true; const r = await run(s);
+    check("uu tien: wrong-holder thang revoked", r.statusByVcId[s.vcs[0].id]!.state === "wrong-holder", JSON.stringify(r.statusByVcId));
+  }
+  { // revoked thang suspended va expired
+    const s = scenario(1, [{ extra: { validUntil: iso(NOW - 1000) } }]); bitOf(s, 0).revoked = true; bitOf(s, 0).suspended = true; const r = await run(s);
+    check("uu tien: revoked thang expired va suspended", r.statusByVcId[s.vcs[0].id]!.state === "revoked", JSON.stringify(r.statusByVcId));
+    const s2 = scenario(1, [{ extra: { validUntil: iso(NOW - 1000) } }]); bitOf(s2, 0).suspended = true; const r2 = await run(s2);
+    check("uu tien: suspended thang expired", r2.statusByVcId[s2.vcs[0].id]!.state === "suspended", JSON.stringify(r2.statusByVcId));
+    const s3 = scenario(1, [{ extra: { validUntil: iso(NOW - 1000), validFrom: iso(NOW + 86_400_000) } }]); const r3 = await run(s3);
+    check("uu tien: expired thang not-yet-valid", r3.statusByVcId[s3.vcs[0].id]!.state === "expired", JSON.stringify(r3.statusByVcId));
+    const s4 = scenario(1, [{ extra: { validFrom: iso(NOW + 86_400_000) } }]); bitOf(s4, 0).used = false; const r4 = await run(s4);
+    check("uu tien: not-yet-valid thang invalid (chi so chua cap)", r4.statusByVcId[s4.vcs[0].id]!.state === "not-yet-valid", JSON.stringify(r4.statusByVcId));
+    const s5 = scenario(1); bitOf(s5, 0).used = false; s5.world.nullFor.add("getRootIndices"); const r5 = await run(s5);
+    check("uu tien: invalid (validity false) thang unknown (validity null)", r5.statusByVcId[s5.vcs[0].id]!.state === "invalid", JSON.stringify(r5.statusByVcId));
+  }
+  { // goc bi thu hoi => moi VC cua lo revoked, co fact thoi diem thu hoi
+    const s = scenario(2); for (const v of s.world.roots.values()) Object.assign(v, { revoked: true, revokedAt: ANCHOR + 60 }); const r = await run(s);
+    const f = r.checks.find((c) => c.name === "Gốc Merkle chưa bị thu hồi" && c.vcId === s.vcs[0].id)?.facts?.find((x) => x.label === "Thời điểm thu hồi")?.value;
+    check("goc thu hoi => ca lo 'revoked'; phep batch giu fact thoi diem thu hoi", s.vcs.every((v) => r.statusByVcId[v.id]!.state === "revoked") && f === new Date((ANCHOR + 60) * 1000).toISOString(), `${f} ${JSON.stringify(r.statusByVcId)}`);
+  }
+  { // phep tham khao sai khong doi trang thai (don vi tin cay false) -- tren ham thuan, ca phep advisory dung truoc
+    const adv: ClientCheck = { group: "validity", name: "Văn bằng chưa bị thu hồi", passed: false, detail: "x", advisory: true, scope: "credential", vcId: "v" };
+    check("statusOf thuan: phep advisory passed=false bi bo qua => valid", statusOf([adv], []).state === "valid");
+    const adv2: ClientCheck = { group: "integrity", name: "Chữ ký", passed: false, detail: "x", advisory: true, scope: "credential", vcId: "v" };
+    check("statusOf thuan: integrity advisory=false bi bo qua => valid", statusOf([adv2], []).state === "valid");
+    // v117 s3a: phep issuer=false cua BAN TRINH BAY (khong vcId) khong the lam VC 'unauthorized' (chi xet phep cua chinh VC); phep do cung
+    // khong thuoc nhanh nao khac => valid. verifyPayload hien khong sinh phep issuer khong vcId nen can ca ham thuan.
+    const vpIss: ClientCheck = { group: "issuer", name: "Chữ ký của đơn vị cấp", passed: false, detail: "x", scope: "presentation" };
+    check("statusOf thuan: phep issuer=false cua ban trinh bay khong lam VC 'unauthorized'", statusOf([], [vpIss]).state === "valid", JSON.stringify(statusOf([], [vpIss])));
+    check("statusOf thuan: khong co phep nao => valid, reason rong", JSON.stringify(statusOf([], [])) === JSON.stringify({ state: "valid", label: "Hợp lệ", reason: "" }));
+  }
+
+  // ===== 4. mergeChecks / groupByScopeKey / summarizeStates =====
+  {
+    const s = scenario(3); const r = await run(s);
+    const iss = mergeChecks(r.checks, "issuer");
+    check("mergeChecks issuer: 3 phep (DID don vi, tin cay, ten) x 3 VC => 3 dong gop, moi dong ap cho 3 VC",
+      iss.length === 3 && iss.every((m) => m.merged && m.vcIds.length === 3 && s.vcs.every((v) => m.vcIds.includes(v.id))), JSON.stringify(iss.map((m) => [m.check.name, m.merged, m.vcIds.length])));
+    const bat = mergeChecks(r.checks, "batch");
+    check("mergeChecks batch: 3 phep x 3 VC => 3 dong gop (ap cho 3 VC)", bat.length === 3 && bat.every((m) => m.merged && m.vcIds.length === 3));
+    const cred = mergeChecks(r.checks, "credential");
+    check("mergeChecks credential: 12 ten phep (khong co validUntil), moi dong co it nhat 1 vcId, moi VC xuat hien trong moi ten",
+      cred.every((m) => m.vcIds.length >= 1) && new Set(cred.map((m) => m.check.name)).size === 12 && [...new Set(cred.map((m) => m.check.name))].every((n) => s.vcs.every((v) => cred.some((m) => m.check.name === n && m.vcIds.includes(v.id)))), `${new Set(cred.map((m) => m.check.name)).size}`);
+    const pre = mergeChecks(r.checks, "presentation");
+    check("mergeChecks presentation: 5 phep, khong co vcIds", pre.length === 5 && pre.every((m) => m.vcIds.length === 0 && m.merged), JSON.stringify(pre.map((m) => [m.check.name, m.vcIds.length])));
+    check("mergeChecks: thu tu xuat hien giu nguyen (DID don vi -> tin cay -> ten)", iss.map((m) => m.check.name).join("|") === "DID đơn vị cấp còn hoạt động|Đơn vị cấp còn được tin cậy|Tên đơn vị cấp đã được phê duyệt");
+    check("mergeChecks: tong so check dau vao khong mat (moi scope cong lai)", ["issuer", "batch", "credential", "presentation"].reduce((n, sc) => n + r.checks.filter((c) => c.scope === sc).length, 0) === r.checks.length);
+
+    // tach khi detail khac / passed khac (cung scopeKey, cung ten)
+    const clone = r.checks.map((c) => ({ ...c }));
+    const tgt = clone.filter((c) => c.name === "Đơn vị cấp còn được tin cậy");
+    tgt[1]!.detail = "khac";
+    const m1 = mergeChecks(clone, "issuer").filter((m) => m.check.name === "Đơn vị cấp còn được tin cậy");
+    check("mergeChecks: 1 trong 3 co detail khac => TACH thanh 3 dong rieng (merged=false, moi dong 1 vcId)", m1.length === 3 && m1.every((m) => !m.merged && m.vcIds.length === 1), JSON.stringify(m1.map((m) => [m.merged, m.vcIds.length])));
+    const clone2 = r.checks.map((c) => ({ ...c }));
+    clone2.filter((c) => c.name === "Gốc Merkle có trên chuỗi")[2]!.passed = false;
+    const m2 = mergeChecks(clone2, "batch").filter((m) => m.check.name === "Gốc Merkle có trên chuỗi");
+    check("mergeChecks: passed khac (detail trung) => TACH, giu ca dong passed=false", m2.length === 3 && m2.filter((m) => m.check.passed === false).length === 1);
+    const clone3 = r.checks.map((c) => ({ ...c }));
+    clone3.filter((c) => c.name === "Đơn vị cấp còn được tin cậy").forEach((c, i) => { c.advisory = i === 0 ? false : true; });
+    const m3 = mergeChecks(clone3, "issuer").filter((m) => m.check.name === "Đơn vị cấp còn được tin cậy");
+    check("mergeChecks: advisory khac => TACH", m3.length === 3 && m3.every((m) => !m.merged));
+    // khoa gop co scopeKey: cung ten, scopeKey khac => khong gop
+    const clone4 = r.checks.map((c) => ({ ...c }));
+    clone4.filter((c) => c.name === "Đơn vị cấp còn được tin cậy")[0]!.scopeKey = "0xkhac";
+    const m4 = mergeChecks(clone4, "issuer").filter((m) => m.check.name === "Đơn vị cấp còn được tin cậy");
+    check("mergeChecks: scopeKey khac => hai nhom (1 dong + 1 dong gop 2 VC)", m4.length === 2 && m4.map((m) => m.vcIds.length).sort().join() === "1,2", JSON.stringify(m4.map((m) => m.vcIds.length)));
+    const g = groupByScopeKey(m4.concat(mergeChecks(clone4, "issuer").filter((m) => m.check.name !== "Đơn vị cấp còn được tin cậy")));
+    check("groupByScopeKey: gom theo scopeKey, giu thu tu xuat hien (nhom dau = 0xkhac vi dong tin cay dau tien)", g.length === 2 && g[0]!.key === "0xkhac" && g[0]!.items.length === 1 && g[1]!.key === s.issuer.address.toLowerCase() && g[1]!.items.length === 3, JSON.stringify(g.map((x) => [x.key, x.items.length])));
+    const g2 = groupByScopeKey(mergeChecks(r.checks, "batch"));
+    check("groupByScopeKey: 1 lo => 1 nhom 3 dong; rong => []", g2.length === 1 && g2[0]!.items.length === 3 && groupByScopeKey([]).length === 0);
+  }
+  {
+    // hai lo cua cung don vi: scopeKey batch khac nhau => 2 nhom
+    const s = scenario(2);
+    const b = scenario(1); // lo khac (don vi khac): ghep checks de kiem group
+    const ra = await run(s), rb = await run(b);
+    const g = groupByScopeKey(mergeChecks([...ra.checks, ...rb.checks], "batch"));
+    check("groupByScopeKey: hai lo khac nhau => 2 nhom (khong gop nham giua cac lo)", g.length === 2 && g[0]!.items.length === 3 && g[1]!.items.length === 3);
+    const gi = groupByScopeKey(mergeChecks([...ra.checks, ...rb.checks], "issuer"));
+    check("groupByScopeKey: hai don vi khac nhau => 2 nhom issuer", gi.length === 2);
+  }
+  {
+    const S = (state: any, label: string) => ({ state, label, reason: "" });
+    check("summarizeStates: ca 3 hop le => '3/3 văn bằng hợp lệ'", summarizeStates({ a: S("valid", "Hợp lệ"), b: S("valid", "Hợp lệ"), c: S("valid", "Hợp lệ") }) === "3/3 văn bằng hợp lệ");
+    check("summarizeStates: '2/3 văn bằng hợp lệ · 1 đã bị thu hồi'", summarizeStates({ a: S("valid", "Hợp lệ"), b: S("revoked", "Đã bị thu hồi"), c: S("valid", "Hợp lệ") }) === "2/3 văn bằng hợp lệ · 1 đã bị thu hồi");
+    check("summarizeStates: gop cung nhan, giu thu tu xuat hien, ha chu cai dau",
+      summarizeStates({ a: S("revoked", "Đã bị thu hồi"), b: S("tampered", "Bị sửa hoặc bằng chứng sai"), c: S("revoked", "Đã bị thu hồi"), d: S("valid", "Hợp lệ") }) === "1/4 văn bằng hợp lệ · 2 đã bị thu hồi · 1 bị sửa hoặc bằng chứng sai");
+    check("summarizeStates: rong => ''", summarizeStates({}) === "" && summarizeStates(undefined) === "");
+    check("summarizeStates: khong co van bang hop le => '0/2 ...'", summarizeStates({ a: S("revoked", "Đã bị thu hồi"), b: S("expired", "Đã hết hạn") }) === "0/2 văn bằng hợp lệ · 1 đã bị thu hồi · 1 đã hết hạn");
+  }
+  finish();
+}
+main().catch((e) => { console.error(e); process.exit(2); });

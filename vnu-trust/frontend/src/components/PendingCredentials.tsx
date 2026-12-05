@@ -153,7 +153,7 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
           const broken = !!o && ("error" in o || o.problems.length > 0);
           const authentic = authenticOf(r.vcId);
           const plain = o && "plain" in o ? o.plain : null;
-          const firstBad = rep?.checks.find((c) => !c.advisory && c.passed === false);
+          const st = rep?.statusByVcId?.[r.vcId];
           const validity = rep ? combine(rep.checks.filter((c) => c.group === "validity" && !c.advisory)) : null;
           const root = rep && factOf(rep, "Gốc Merkle có trên chuỗi", "Gốc Merkle");
           const count = rep && factOf(rep, "Gốc Merkle có trên chuỗi", "Số văn bằng trong lô");
@@ -214,7 +214,12 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
                             )}
                           </dl>
                         )}
-                        {firstBad && <p className="mt-2 text-sm text-son">{firstBad.name}: {firstBad.detail}</p>}
+                        {st && (
+                          <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                            <Badge tone={st.state === "valid" ? "ok" : st.state === "unknown" ? "muted" : "bad"}>{st.label}</Badge>
+                            {st.reason && <span className="text-son break-words">{st.reason}</span>}
+                          </p>
+                        )}
                         {authentic === true && validity !== true && (
                           <p className="mt-2 text-sm text-muted">Văn bằng đúng của đơn vị cấp nhưng hiện chưa còn hiệu lực hoặc chưa kiểm được hiệu lực.</p>
                         )}

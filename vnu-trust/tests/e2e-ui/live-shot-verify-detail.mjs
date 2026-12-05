@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { findChrome } from "./lib.mjs";
+import { findChrome, openPassed } from "./lib.mjs";
 
 const SHOT = process.env.SHOT_DIR ?? "/home/tad/KLTN/KLTN_TranAnhDuong_22028334/figures/screenshots";
 const read = (f) => { try { return fs.readFileSync(path.join(os.tmpdir(), f), "utf8").trim(); } catch { return null; } };
@@ -30,13 +30,15 @@ async function open(link, { blockChain = false } = {}) {
   return { ctx, page, verdict: (await page.locator("h2").first().innerText()).trim() };
 }
 const verdictBlock = (page) => page.locator("section.sheet").filter({ has: page.locator("h2") }).first().locator(":scope > div").first();
-const group = (page, title) => page.locator("div").filter({ has: page.locator(`:scope > div > h3:text-is("${title}")`) }).filter({ has: page.locator(":scope > ul") }).first();
+// 117: duoi cac h3 nhom khong con danh sach phep; khoi chi tiet nay la MUC (Section) co h2 trung ten.
+const group = (page, title) => page.locator("section.sheet").filter({ has: page.locator(`h2:text-is("${title}")`) }).first();
 async function shot(loc, name) { await loc.scrollIntoViewIfNeeded(); await loc.screenshot({ path: path.join(SHOT, name) }); console.log("anh", name); }
 
 if (okLink) {
   const { ctx, page, verdict } = await open(okLink);
   console.log("hop le:", verdict);
-  const item = page.locator("li").filter({ has: page.getByText(CHECK, { exact: true }) }).first();
+  await openPassed(page); // phep dat nam trong <details> "Xem N phep kiem dat"
+  const item = page.locator("li.grid").filter({ has: page.getByText(CHECK, { exact: true }) }).first();
   await item.locator("summary").first().click();
   await page.waitForTimeout(400);
   await shot(item, "ui-05b-verify-detail.png");
@@ -46,14 +48,14 @@ if (okLink) {
   const d = await open(okLink, { blockChain: true });
   console.log("chan nut day du:", d.verdict);
   await shot(verdictBlock(d.page), "ui-07v-verify-down-verdict.png");
-  await shot(group(d.page, "Đúng đơn vị cấp"), "ui-07g-verify-down-issuer.png");
+  await shot(group(d.page, "Đơn vị cấp"), "ui-07g-verify-down-issuer.png");
   await d.ctx.close();
 }
 if (revLink) {
   const { ctx, page, verdict } = await open(revLink);
   console.log("da thu hoi:", verdict);
   await shot(verdictBlock(page), "ui-06v-verify-revoked-verdict.png");
-  await shot(group(page, "Hiệu lực văn bằng"), "ui-06g-verify-revoked-validity.png");
+  await shot(group(page, "Văn bằng trong bản trình bày"), "ui-06g-verify-revoked-validity.png");
   await ctx.close();
 }
 await browser.close();

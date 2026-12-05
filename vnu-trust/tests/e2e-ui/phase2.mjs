@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { chromium, PASS } from "./lib.mjs";
-import { createHarness, findChrome, UI, OUT, sleep, acceptPending } from "./lib.mjs";
+import { createHarness, findChrome, UI, OUT, sleep, acceptPending, openPassed, visibleCheckRows } from "./lib.mjs";
 import { ROOT_MNEMONIC } from "./config.mjs";
 
 const GO2 = process.env.GO2_BASE ?? ""; // backend Go thu hai (AUTH_RATE_LIMIT_PER_MIN thap), neu run.sh bat
@@ -48,8 +48,30 @@ async function verifyLink(browser, link, who = "ANON") {
     const verdict = got ? (await hv.first().innerText()).trim() : "(khong co ket luan)";
     const groups = await a.page.evaluate(() => Object.fromEntries([...document.querySelectorAll("h3")].filter((h) => /Đúng đơn vị cấp|Toàn vẹn dữ liệu|Hiệu lực văn bằng/.test(h.textContent)).map((h) => [h.textContent.trim(), h.parentElement.innerText.replace(h.textContent, "").trim()])));
     await inspect(a, "xac-minh-" + (H.shotN + 1), { noMobile: false });
-    return { verdict, groups, text: await body(a.page) };
+    // 117: bo cuc the van bang. Do TRUOC khi mo details: dong phep hien san, the (tieu de + badge), dong tom tat, khoi "ap cho N".
+    const shownRows = await visibleCheckRows(a.page);
+    const cards = await a.page.evaluate(() => [...document.querySelectorAll("li")].filter((li) => li.querySelector(":scope h3")).map((li) => ({ title: li.querySelector("h3").innerText.trim(), badge: (li.querySelector("h3").parentElement.querySelector("span.chip")?.innerText ?? "").trim() })));
+    const summary = await a.page.evaluate(() => ([...document.querySelectorAll("p")].map((p) => p.innerText.trim()).find((t) => /^\d+\/\d+ văn bằng hợp lệ/.test(t))) ?? "");
+    const closedText = await body(a.page);
+    const opened = await openPassed(a.page); // doc moi phep o day tro di
+    const sections = await a.page.evaluate(() => Object.fromEntries([...document.querySelectorAll("section")].map((sec) => [sec.querySelector("h2")?.innerText.trim() ?? "", sec.innerText])));
+    return { verdict, groups, text: await body(a.page), shownRows, cards, summary, closedText, opened, sections };
   } finally { await a.ctx.close(); }
+}
+// 117: anh toan trang cua trang xac minh (de nguoi duyet xem bo cuc the); luu o .run/agent/117-shots/.
+const SHOTS = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../.run/agent/117-shots");
+async function shotVerify(link, file) {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const a = await H.newActor(browser, "ANON");
+  try {
+    await a.page.goto(link);
+    await a.page.getByRole("button", { name: "Xác minh", exact: true }).click();
+    await visible(a.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh được đầy đủ/ }), 70000);
+    await sleep(800);
+    await a.page.setViewportSize({ width: 1100, height: 900 });
+    await a.page.screenshot({ path: path.join(SHOTS, file), fullPage: true });
+    return true;
+  } catch (e) { console.error("shotVerify", e.message); return false; } finally { await a.ctx.close(); }
 }
 // Dac ta 101 muc 14-15: doc cac phep THAM KHAO (advisory) va dong "Neo luc" tren trang xac minh. Mau lay tu class cua chip (token tailwind)
 // VA tu computed style, de khong phu thuoc ten class. Ky vong KHONG lay tu ma san pham: xanh = cung mau chip 'Dat' cua phep bat buoc.
@@ -60,6 +82,7 @@ async function advView(link) {
     await a.page.getByRole("button", { name: "Xác minh", exact: true }).click();
     await visible(a.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh được đầy đủ/ }), 70000);
     await sleep(500);
+    await openPassed(a.page); // 117: phep dat nam trong <details> "Xem N phep kiem dat"
     const r = await a.page.evaluate(() => {
       const lis = [...document.querySelectorAll("li")];
       const row = (re) => { const li = lis.find((x) => re.test(x.innerText) && x.querySelector("span.chip")); if (!li) return null; const chip = [...li.querySelectorAll("span.chip")].at(-1); return { text: li.innerText.replace(/\s+/g, " "), chip: chip.innerText.trim(), cls: chip.className, color: getComputedStyle(chip).color }; };
@@ -260,6 +283,45 @@ try {
     await makeLink(A.H, /Bằng cử nhân/, "D"); await makeLink(A.H, /Chứng chỉ ngắn hạn|An toàn thông tin/, "M"); await makeLink(A.H, /Bảng điểm/, "T");
     rec("S4.1", "H tao 3 lien ket chia se co han (D, M, T)", "3 lien ket KHAC NHAU dang /verify/<token>", JSON.stringify(Object.values(links).map((l) => l.replace(UI, "").slice(0, 30))), Object.keys(links).length === 3 && new Set(Object.values(links)).size === 3 && Object.values(links).every((l) => /\/verify\/./.test(l)));
   });
+  // 117: lien ket 2 van bang (D + M, cung don vi B) de do bo cuc the; D bi thu hoi o S6 nen luc do la ban "1/2 hop le".
+  async function makeLink2(a, titleRes, key) {
+    await spaGo(a.page, "/holder"); await sleep(1500);
+    await acceptPending(a.page, 20000);
+    for (const re of titleRes) await a.page.locator("article").filter({ hasText: re }).first().getByRole("checkbox").check();
+    const prev = Object.values(links).filter((x) => typeof x === "string" && x.includes("/verify/")).at(-1) ?? "";
+    await a.page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
+    const l = a.page.getByLabel("Liên kết chia sẻ");
+    await l.waitFor({ timeout: 20000 });
+    for (let i = 0; i < 40 && (await l.inputValue()) === prev; i++) await sleep(250);
+    links[key] = await l.inputValue();
+    for (const re of titleRes) await a.page.locator("article").filter({ hasText: re }).first().getByRole("checkbox").uncheck().catch(() => {});
+    return links[key];
+  }
+  await seg("S4-chia-se-2", async () => {
+    await makeLink2(A.H, [/Bằng cử nhân/, /Chứng chỉ ngắn hạn|An toàn thông tin/], "DM");
+    rec("S4.19", "117: H tao lien ket 2 van bang (bang cu nhan + chung chi ngan han)", "lien ket moi, khac D/M/T", links.DM?.replace(UI, "").slice(0, 30), !!links.DM && ![links.D, links.M, links.T].includes(links.DM) && /\/verify\/./.test(links.DM));
+  });
+  await seg("S4-the-van-bang-hop-le", async () => {
+    const v = await verifyLink(browser, links.DM); links.vDM = v;
+    const titles = v.cards.map((c) => c.title).join(" | ");
+    // Ky vong doc lap: 2 van bang chon (cu nhan + chung chi ngan han), ca hai hop le => tom tat "2/2", 2 the, moi the badge "Hop le".
+    rec("S4.20", "117 (b): lien ket 2 van bang deu hop le: 0 dong phep kiem HIEN ngoai details; 2 the badge 'Hop le'; tom tat '2/2 van bang hop le'",
+      "shownRows=0; the=2 badge 'Hợp lệ'; summary='2/2 văn bằng hợp lệ'; details>=1 (phep dat truy cap duoc)",
+      `shown=${JSON.stringify(v.shownRows)}; cards=${JSON.stringify(v.cards.map((c) => c.badge))}; summary="${v.summary}"; opened=${v.opened}; ${titles}`,
+      isThat(v) && v.shownRows.visible === 0 && v.cards.length === 2 && v.cards.every((c) => c.badge === "Hợp lệ") && v.summary === "2/2 văn bằng hợp lệ" && v.opened >= 1 && /Bằng cử nhân/.test(titles));
+    // (c) khoi Don vi cap: ca 2 van bang cung don vi B => moi phep gop 1 dong "(ap cho 2 van bang)"; 3 phep scope issuer.
+    const iss = v.sections["Đơn vị cấp"] ?? "";
+    const nApply = [...iss.matchAll(/áp cho (\d+) văn bằng/g)].map((m) => m[1]);
+    rec("S4.21", "117 (c): khoi 'Don vi cap' gop theo don vi: moi phep 1 dong '(ap cho 2 van bang)' (2 van bang cung don vi B), co ten don vi", "3 dong '(ap cho 2 van bang)'; ten B; 'ma UET-B'",
+      `ap=${JSON.stringify(nApply)}; tenB=${iss.includes(B_NAME)}`,
+      nApply.length === 3 && nApply.every((n) => n === "2") && iss.includes(B_NAME) && iss.includes(`mã ${B_CODE}`));
+    // (d) phep dat truy cap duoc khi mo details: khi dong khong co ten phep, khi mo co du; the van bang co "Xem N phep kiem dat".
+    const need = ["Gốc Merkle do đúng đơn vị cấp neo", "Chữ ký của người giữ văn bằng", "DID đơn vị cấp còn hoạt động"];
+    rec("S4.22", "117 (d): phep dat KHONG co trong trang khi details dong; mo details => truy cap duoc", "closedText khong chua ten phep dat; text (da mo) chua du; co 'Xem N phep kiem dat'",
+      `dong=${need.map((n) => v.closedText.includes(n)).join("/")}; mo=${need.map((n) => v.text.includes(n)).join("/")}; xem=${/Xem \d+ phép kiểm đạt/.test(v.closedText)}`,
+      need.every((n) => !v.closedText.includes(n)) && need.every((n) => v.text.includes(n)) && /Xem \d+ phép kiểm đạt/.test(v.closedText));
+    rec("S4.23", "117: anh toan trang trang xac minh (tat ca hop le)", "tao 117-all-valid.png", String(await shotVerify(links.DM, "117-all-valid.png")), fs.existsSync(path.join(SHOTS, "117-all-valid.png")));
+  });
   await seg("S4-xac-minh-an-danh", async () => {
     for (const k of ["D", "M", "T"]) {
       const v = await verifyLink(browser, links[k]); links["v" + k] = v;
@@ -294,7 +356,7 @@ try {
     // 116 (A1): ten don vi cap lay tu chung thu phe duyet (get_info -> /api/approvals/{cid}, doi chieu bam). Ky vong tinh tu
     // chuoi B_NAME/B_CODE da nhap o S0.2, khong lay tu san pham. Phep la THAM KHAO (advisory) nen chip 'Dat' xanh; trang hien ten + ma.
     const nameOk = r.name?.chip === "Đạt" && tone(r.name) === "xanh";
-    const shownName = r.body.includes(B_NAME) && r.body.includes(`mã ${B_CODE}`) && /đã đối chiếu chứng thư phê duyệt/.test(r.body);
+    const shownName = r.body.includes(B_NAME) && r.body.includes(`mã ${B_CODE}`) && /đã đối chiếu trên chuỗi/.test(r.body) && /Chứng thư phê duyệt khớp bản băm trên chuỗi/.test(r.body); // 117: chu thich the van bang doi thanh 'da doi chieu tren chuoi'; phep da mo trong details co dong chung thu phe duyet
     rec("S4.17", "116: trang xac minh lien ket (don vi B) hien ten + ma B da nhap khi phe duyet; phep 'Ten don vi cap da duoc phe duyet' Dat (xanh, tham khao)",
       "dong phep co chip 'Dat' xanh va '(tham khao)'; trang co ten B, 'ma UET-B', chu thich 'da doi chieu chung thu phe duyet'",
       `phep=${r.name ? `${r.name.chip}/${tone(r.name)} "${r.name.text.slice(0, 120)}"` : "(khong co dong)"}; hienTen=${shownName}`,
@@ -306,7 +368,7 @@ try {
       const sig = presenterRow(r.body, "Chữ ký và khoá"), act = presenterRow(r.body, "DID còn hoạt động");
       const labels = ["DID", "Khoá đã ký bản trình bày", "Thời điểm tạo bản trình bày"].every((l) => pt.includes(l));
       const didShown = pt.includes((ADDR.H ?? "").replace(/^0x0+/, "").slice(0, 8)) || pt.includes("did:vnu:");
-      const note = /Chữ ký chỉ chứng minh người tạo liên kết này giữ khoá của DID trên vào thời điểm tạo\./.test(pt) && /thử thách \(nonce\)/.test(pt);
+      const note = /Chữ ký chỉ cho biết người tạo liên kết giữ khoá; liên kết có thể đã được chuyển tiếp\./.test(pt); // 117: san pham rut gon chu thich (khong con doan nonce); ky vong doi theo ma da duyet
       rec("S4.18", "A2/116: link hop le co muc 'Nguoi xuat trinh': DID, khoa da ky, thoi diem tao, 'Chu ky va khoa' Dat, 'DID con hoat dong' Dat, chu thich nonce",
         "muc co du nhan; chu ky va khoa = Dat; DID con hoat dong = Dat; co cau chu thich + 'nonce'",
         `muc=${!!pt}; nhan=${labels}; didHienThi=${didShown}; chuKy=${sig}; didHoatDong=${act}; chuThich=${note}`,
@@ -386,6 +448,19 @@ try {
     const d = await verifyLink(browser, links.D); const t = await verifyLink(browser, links.T);
     rec("S6.2", "xac minh lai VC da THU HOI: khong 'that', nhom 'Hieu luc' = Khong dat", "verdict 'Khong xac minh duoc'; Hieu luc Khong dat", `${d.verdict} | ${gs(d)}`, !isThat(d) && d.groups["Hiệu lực văn bằng"] === "Không đạt");
     rec("S6.3", "xac minh lai VC dang TAM NGUNG: khong 'that', nhom 'Hieu luc' khong 'Dat'", "verdict != that; Hieu luc != Dat", `${t.verdict} | ${gs(t)}`, !isThat(t) && t.groups["Hiệu lực văn bằng"] !== "Đạt");
+    // 117 (a): lien ket 2 van bang, D da thu hoi, M con hop le => the D badge "Da bi thu hoi", the M "Hop le", tom tat "1/2 ... 1 da bi thu hoi".
+    {
+      const m = await verifyLink(browser, links.DM);
+      const byTitle = (re) => m.cards.find((c) => re.test(c.title));
+      const cd = byTitle(/Bằng cử nhân/), cm = byTitle(/Chứng chỉ|An toàn thông tin/);
+      rec("S6.2a", "117 (a): lien ket 2 van bang co 1 van bang da THU HOI: the cu nhan co badge 'Da bi thu hoi', the con lai 'Hop le', tom tat '1 da bi thu hoi'",
+        "summary='1/2 văn bằng hợp lệ · 1 đã bị thu hồi'; the cu nhan 'Đã bị thu hồi'; the chung chi 'Hợp lệ'; the thu hoi co ly do hien san",
+        `summary="${m.summary}"; cards=${JSON.stringify(m.cards)}; verdict=${m.verdict}; shown=${JSON.stringify(m.shownRows)}`,
+        !isThat(m) && m.summary === "1/2 văn bằng hợp lệ · 1 đã bị thu hồi" && cd?.badge === "Đã bị thu hồi" && cm?.badge === "Hợp lệ" && /1 đã bị thu hồi/.test(m.summary) && m.shownRows.visible >= 1);
+      rec("S6.2b", "117: lien ket 1 van bang da thu hoi: the badge 'Da bi thu hoi', tom tat '0/1 ... 1 da bi thu hoi'", "badge 'Đã bị thu hồi'; summary chua '1 đã bị thu hồi'", `summary="${d.summary}"; cards=${JSON.stringify(d.cards)}`,
+        d.cards.length === 1 && d.cards[0].badge === "Đã bị thu hồi" && /1 đã bị thu hồi/.test(d.summary));
+      rec("S6.2c", "117: anh toan trang trang xac minh (co thu hoi)", "tao 117-revoked.png", String(await shotVerify(links.DM, "117-revoked.png")), fs.existsSync(path.join(SHOTS, "117-revoked.png")));
+    }
     // H thay trang thai tren trang cua minh
     // F5: spaGo cung tuyen /holder khong dung lai trang (khong refetch) - nguoi dung that se tai lai trang.
     await A.H.page.reload(); await sleep(4000); const tx = await body(A.H.page);

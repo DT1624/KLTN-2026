@@ -6,7 +6,8 @@ import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
 import { openPresentation, parseShareInput } from "../lib/vcStore";
 import type { ShareBlob } from "../lib/vcCrypto";
-import { chainViews, verifyPayload, type CheckFact, type CheckGroup, type ClientReport, type SharePayload } from "../lib/verify";
+import { chainViews, verifyPayload, type CheckFact, type CheckGroup, type ClientCheck, type ClientReport, type SharePayload } from "../lib/verify";
+import { groupByScopeKey, mergeChecks, summarizeStates, type MergedCheck } from "../lib/verifyView";
 import { credentialTitle, statusBase } from "../lib/vcBuild";
 import { subjectName } from "../lib/vcDisplay";
 import CredentialFields from "../components/CredentialFields";
@@ -91,7 +92,7 @@ function UnverifiedContent({ vc }: { vc: Record<string, unknown> }) {
       {open && (
         <div className="mt-2 rounded-sheet border border-son p-3">
           <p className="mb-2 text-sm font-semibold text-son">
-            Chưa xác thực: nội dung này có thể đã bị sửa hoặc làm giả. Không dùng để kết luận.
+            Chưa xác thực: có thể đã bị sửa hoặc làm giả. Không dùng để kết luận.
           </p>
           <CredentialFields vc={vc} />
         </div>
@@ -110,11 +111,11 @@ function CredentialContent({ vc, authentic, validity }: {
   if (authentic !== true) {
     return (
       <div className="mt-3">
-        <p className="text-sm text-muted">
+        <Note>
           {authentic === null
-            ? "Chưa hiện nội dung: chưa kiểm xong đơn vị cấp với chuỗi. Thử xác minh lại sau."
-            : "Không hiện nội dung: văn bằng không qua phép kiểm toàn vẹn hoặc đơn vị cấp, nội dung không đáng tin."}
-        </p>
+            ? "Chưa hiện nội dung: chưa kiểm xong đơn vị cấp."
+            : "Không hiện nội dung: văn bằng không qua phép kiểm toàn vẹn hoặc đơn vị cấp."}
+        </Note>
         <UnverifiedContent vc={vc} />
       </div>
     );
@@ -124,14 +125,89 @@ function CredentialContent({ vc, authentic, validity }: {
       {validity !== true && (
         <p className="mb-2 text-sm text-son">
           {validity === null
-            ? "Nội dung đúng của đơn vị cấp, nhưng chưa kiểm được hiệu lực với chuỗi."
-            : "Nội dung đúng của đơn vị cấp, nhưng văn bằng không còn hiệu lực (xem nhóm “Hiệu lực văn bằng”)."}
+            ? "Nội dung đúng của đơn vị cấp; chưa kiểm được hiệu lực."
+            : "Nội dung đúng của đơn vị cấp; văn bằng không còn hiệu lực."}
         </p>
       )}
       <CredentialFields vc={vc} />
     </div>
   );
 }
+
+/** Chú thích / giải thích phụ: một kiểu thống nhất (nhỏ, nghiêng, mờ) để phân biệt với nội dung chính. Đổi kiểu ở đây là đủ. */
+function Note({ as: Tag = "p", className = "", children }: {
+  as?: "p" | "span"; className?: string; children: React.ReactNode;
+}) {
+  return <Tag className={`text-sm italic text-muted ${className}`}>{children}</Tag>;
+}
+
+/** Một dòng phép kiểm; dùng chung cho thẻ văn bằng, khối Đơn vị cấp, Lô đã neo và Người xuất trình. */
+function CheckRow({ c, client, appliesTo }: { c: ClientCheck; client: ClientReport; appliesTo?: string }) {
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-3 border-t border-rule first:border-t-0 items-center">
+      <div className="min-w-0">
+        <p className="font-semibold">
+          {c.name}
+          {c.advisory && <Note as="span" className="ml-2 font-normal">(tham khảo)</Note>}
+          {appliesTo && <Note as="span" className="ml-2 font-normal">({appliesTo})</Note>}
+        </p>
+        {c.name === "Gốc Merkle do đúng đơn vị cấp neo" && c.passed === true && c.vcId
+          && client.anchoredAtByVcId?.[c.vcId] !== undefined && client.vcTypeByVcId[c.vcId] !== undefined && (
+          <Note className="mt-0.5 break-words">
+            {`Neo lúc ${new Date(client.anchoredAtByVcId[c.vcId]! * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} ${new Date(client.anchoredAtByVcId[c.vcId]! * 1000).toLocaleDateString("vi-VN")}; khi đó đơn vị có quyền cấp loại ${VC_TYPES.find((t) => t.bit === client.vcTypeByVcId[c.vcId!])?.label ?? `#${client.vcTypeByVcId[c.vcId]}`} (chuỗi đã kiểm lúc neo)`}
+          </Note>
+        )}
+        {(c.passed !== true || c.advisory) && (
+          <Note className="mt-0.5 break-words">{c.detail}</Note>
+        )}
+        {c.advisory && c.passed === false && (
+          <Note>Không ảnh hưởng kết luận chính.</Note>
+        )}
+        {c.facts && c.facts.length > 0 && <CheckFacts facts={c.facts} />}
+      </div>
+      {c.passed === true ? <Badge tone="ok">Đạt</Badge>
+        : c.passed === null ? <Badge tone={c.advisory ? "muted" : "warn"}>Không kiểm được</Badge>
+          : <Badge tone={c.advisory ? "warn" : "bad"}>{c.advisory ? "Cần lưu ý" : "Không đạt"}</Badge>}
+    </li>
+  );
+}
+
+/**
+ * Danh sách phép kiểm đã gộp: phép chưa đạt (không đạt, không kiểm được) hiện sẵn; phép đạt thu gọn trong
+ * <details> để trang không dài ra theo số văn bằng. Chỉ dựng nội dung khi mở.
+ */
+function CheckList({ items, client, titleOf, showApplies = true }: {
+  items: MergedCheck[]; client: ClientReport; titleOf: (vcId: string) => string; showApplies?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const applies = (m: MergedCheck): string | undefined => {
+    if (!showApplies || m.vcIds.length === 0) return undefined;
+    return m.merged ? `áp cho ${m.vcIds.length} văn bằng` : titleOf(m.vcIds[0]!);
+  };
+  const row = (m: MergedCheck, i: number) => (
+    <CheckRow key={`${m.check.scopeKey ?? ""}-${m.check.name}-${m.vcIds[0] ?? ""}-${i}`} c={m.check} client={client} appliesTo={applies(m)} />
+  );
+  const bad = items.filter((m) => m.check.passed !== true);
+  const good = items.filter((m) => m.check.passed === true);
+  if (items.length === 0) return null;
+  return (
+    <div className="mt-3">
+      {bad.length > 0 && <ul className="rounded-sheet border border-rule overflow-hidden">{bad.map(row)}</ul>}
+      {good.length > 0 && (
+        <details className="mt-2" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+          <summary className="cursor-pointer text-sm text-muted select-none">{`Xem ${good.length} phép kiểm đạt`}</summary>
+          {open && <ul className="rounded-sheet border border-rule overflow-hidden mt-2">{good.map(row)}</ul>}
+        </details>
+      )}
+    </div>
+  );
+}
+
+const CARD_GROUPS: Array<{ id: CheckGroup; title: string }> = [
+  { id: "integrity", title: "Toàn vẹn" },
+  { id: "issuer", title: "Đơn vị cấp" },
+  { id: "validity", title: "Hiệu lực" },
+];
 
 const GROUPS: Array<{ id: CheckGroup; title: string }> = [
   { id: "issuer", title: "Đúng đơn vị cấp" },
@@ -158,6 +234,17 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
   const holderNames = [...new Set(vcs.flatMap((v, i) =>
     client?.authenticByVcId?.[vcIdAt(v, i)] === true ? [subjectName(v)].filter(Boolean) : []))];
 
+  const titleOf = (id: string, v?: unknown): string => {
+    const t = client?.vcTypeByVcId?.[id];
+    if (t === undefined) return "Văn bằng (chưa xác nhận loại trên chuỗi)";
+    const rec = v ?? vcs.find((x, i) => vcIdAt(x, i) === id);
+    return credentialTitle(isRecord(rec) ? rec : null, t);
+  };
+  // Thời điểm thu hồi (nếu phép kiểm đã ghi) để hiện cạnh lý do.
+  const revokedAt = (id: string): string | undefined =>
+    client?.checks.find((c) => c.vcId === id && c.facts?.some((f) => f.label === "Thời điểm thu hồi"))
+      ?.facts?.find((f) => f.label === "Thời điểm thu hồi")?.value;
+
   const content = vcs.length > 0 && (
     <Section title="Văn bằng trong bản trình bày">
       <ul className="border-t border-rule">
@@ -168,27 +255,53 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
           const issuer = typeof vc.issuer === "string" ? vc.issuer : "";
           const issuerName = issuer ? client?.issuerNameByAddress?.[issuerAddrOfDid(issuer)] : undefined;
           const from = typeof vc.validFrom === "string" ? Date.parse(vc.validFrom) : NaN;
+          const st = client?.statusByVcId?.[id];
           return (
-            <li key={`${id}-${i}`} className="flex items-start gap-4 border-b border-rule py-4 last:border-b-0">
+            <li key={`${id}-${i}`} className="flex flex-col sm:flex-row items-start gap-4 border-b border-rule py-4 last:border-b-0">
               <Rosette seed={id} size={56} />
-              <div className="min-w-0 flex-1">
-                <h3 className="text-base font-semibold">
-                  {client?.vcTypeByVcId?.[id] !== undefined
-                    ? credentialTitle(isRecord(v) ? v : null, client.vcTypeByVcId[id]!)
-                    : "Văn bằng (chưa xác nhận loại trên chuỗi)"}
-                </h3>
+              <div className="min-w-0 flex-1 w-full">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <h3 className="text-base font-semibold">{titleOf(id, v)}</h3>
+                  {st && <Badge tone={st.state === "valid" ? "ok" : st.state === "unknown" ? "muted" : "bad"}>{st.label}</Badge>}
+                </div>
                 {issuerName && (
                   <p className="mt-1 text-sm text-muted">
                     <span className="font-semibold text-ink">{issuerName.name}</span>
                     {issuerName.code ? ` · mã ${issuerName.code}` : ""}
-                    <span className="block text-sm text-muted">Tên đã đối chiếu chứng thư phê duyệt trên chuỗi</span>
+                    <Note as="span">{" · đã đối chiếu trên chuỗi"}</Note>
                   </p>
                 )}
                 {issuer && <p className="mt-1 text-sm text-muted">Cấp bởi <Mono value={issuer} /></p>}
                 {!Number.isNaN(from) && (
                   <p className="mt-1 text-sm text-muted">Có hiệu lực từ ngày {new Date(from).toLocaleDateString("vi-VN")}</p>
                 )}
+                {client && (
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                    {CARD_GROUPS.map((g) => {
+                      const core = client.checks.filter((c) => c.group === g.id && !c.advisory
+                        && (c.vcId === id || c.scope === "presentation"));
+                      const s = core.some((c) => c.passed === false) ? false : core.some((c) => c.passed === null) ? null : true;
+                      return (
+                        <span key={g.id} className="flex items-center gap-1.5 text-sm">
+                          {g.title}
+                          {s === true ? <Badge tone="ok">Đạt</Badge> : s === null ? <Badge tone="warn">Không kiểm được</Badge> : <Badge tone="bad">Không đạt</Badge>}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+                {st && st.state !== "valid" && (
+                  <p className="mt-2 text-sm text-son break-words">
+                    {st.reason}
+                    {revokedAt(id) && ` (thu hồi lúc ${new Date(revokedAt(id)!).toLocaleString("vi-VN")})`}
+                  </p>
+                )}
                 <CredentialContent vc={vc} authentic={client?.authenticByVcId?.[id]} validity={validityOf(id)} />
+                {client && (
+                  <CheckList client={client} titleOf={(x) => x} showApplies={false}
+                    items={client.checks.filter((c) => c.vcId === id && c.scope === "credential")
+                      .map((c) => ({ check: c, vcIds: [], merged: false }))} />
+                )}
               </div>
             </li>
           );
@@ -200,6 +313,53 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
           <Row label="Người trình bày"><Mono value={vp.holder} /></Row>
         </dl>
       )}
+    </Section>
+  );
+
+  // Phép dùng chung cho nhiều văn bằng (đơn vị cấp, lô) gộp thành một dòng "(áp cho N văn bằng)" thay vì lặp theo từng văn bằng.
+  const titleFor = (id: string) => titleOf(id);
+  const issuerBlocks = client ? groupByScopeKey(mergeChecks(client.checks, "issuer")) : [];
+  const issuerSection = client && issuerBlocks.length > 0 && (
+    <Section title="Đơn vị cấp">
+      <div className="space-y-5">
+        {issuerBlocks.map((b) => {
+          const nm = client.issuerNameByAddress?.[b.key];
+          return (
+            <div key={b.key}>
+              {nm && (
+                <p className="font-semibold">{nm.name}{nm.code ? ` · mã ${nm.code}` : ""}</p>
+              )}
+              {b.key && <p className="text-sm text-muted break-words"><Mono value={b.key} /></p>}
+              <CheckList items={b.items} client={client} titleOf={titleFor} />
+            </div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+
+  const batchBlocks = client ? groupByScopeKey(mergeChecks(client.checks, "batch")) : [];
+  const batchSection = client && batchBlocks.length > 0 && (
+    <Section title="Lô đã neo">
+      <div className="space-y-5">
+        {batchBlocks.map((b) => {
+          const root = b.key.split("|")[0] ?? "";
+          const ids = [...new Set(b.items.flatMap((m) => m.vcIds))];
+          const count = client.checks
+            .find((c) => c.scope === "batch" && c.scopeKey === b.key && c.name === "Gốc Merkle có trên chuỗi")
+            ?.facts?.find((f) => f.label === "Số văn bằng trong lô")?.value;
+          return (
+            <div key={b.key}>
+              <p className="text-sm text-muted break-words">Gốc Merkle <Mono value={root} /></p>
+              {count && <Note>{`${count} văn bằng trong lô`}</Note>}
+              {ids.length > 0 && (
+                <Note className="break-words">{`Trong bản trình bày: ${ids.map(titleFor).join("; ")}`}</Note>
+              )}
+              <CheckList items={b.items} client={client} titleOf={titleFor} />
+            </div>
+          );
+        })}
+      </div>
     </Section>
   );
 
@@ -222,21 +382,22 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
         {holderNames.length > 0 && (
           <Row label="Họ tên">
             {holderNames.join("; ")}
-            <span className="block text-sm text-muted">
+            <Note as="span" className="block">
               {holderNames.length > 1 ? "Các văn bằng ghi họ tên khác nhau, cần đối chiếu thêm." : "Theo văn bằng đã được đơn vị cấp ký."}
-            </span>
+            </Note>
           </Row>
         )}
         <Row label="Chữ ký và khoá">
-          {sigKeyState === true ? "Đạt" : sigKeyState === false ? "Không đạt" : "Chưa kiểm xong"}
+          {sigKeyState === true ? <Badge tone="ok">Đạt</Badge> : sigKeyState === false ? <Badge tone="bad">Không đạt</Badge> : <Badge tone="muted">Chưa kiểm xong</Badge>}
         </Row>
         <Row label="DID còn hoạt động">
-          {didActive === true ? "Đạt" : didActive === false ? "Không đạt" : "Không đọc được chuỗi"}
+          {didActive === true ? <Badge tone="ok">Đạt</Badge> : didActive === false ? <Badge tone="bad">Không đạt</Badge> : <Badge tone="muted">Không đọc được chuỗi</Badge>}
         </Row>
       </dl>
-      <p className="mt-4 text-sm text-muted">
-        Chữ ký chỉ chứng minh người tạo liên kết này giữ khoá của DID trên vào thời điểm tạo. Hệ thống chưa chống việc liên kết bị chuyển tiếp cho người khác hay bản trình bày bị dùng lại, vì bên xác minh chưa gửi thử thách (nonce) riêng. Muốn chắc người đang đứng trước mặt là chủ văn bằng, hãy yêu cầu họ tạo liên kết mới ngay lúc đó hoặc đối chiếu giấy tờ.
-      </p>
+      <Note className="mt-4">
+        Chữ ký chỉ cho biết người tạo liên kết giữ khoá; liên kết có thể đã được chuyển tiếp.
+      </Note>
+      {client && <CheckList items={mergeChecks(client.checks, "presentation")} client={client} titleOf={titleFor} />}
     </Section>
   );
 
@@ -254,6 +415,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
 
   const ok = client.overallValid;
   const failed = client.checks.find((c) => c.passed === false && !c.advisory);
+  const summary = summarizeStates(client.statusByVcId);
   return (
     <div className="space-y-6">
       <section className="sheet shadow-raised p-6 sm:p-8">
@@ -273,6 +435,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
               {ok === null && "Có phép kiểm chuỗi chưa trả lời; không được coi là đạt. Thử lại sau."}
               {ok === false && (failed ? `${failed.name}: ${failed.detail}` : "Có phép kiểm không đạt.")}
             </p>
+            {summary && <Note className="mt-1">{summary}</Note>}
           </div>
         </div>
 
@@ -288,35 +451,6 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
                   {gs === true ? <Badge tone="ok">Đạt</Badge>
                     : gs === null ? <Badge tone="warn">Không kiểm được</Badge> : <Badge tone="bad">Không đạt</Badge>}
                 </div>
-                <ul className="rounded-sheet border border-rule overflow-hidden mt-2">
-                  {items.map((c, i) => (
-                    <li key={`${c.name}-${c.vcId ?? ""}-${i}`}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-3 border-t border-rule first:border-t-0 items-center">
-                      <div className="min-w-0">
-                        <p className="font-semibold">
-                          {c.name}
-                          {c.advisory && <span className="ml-2 text-sm font-normal text-muted">(tham khảo)</span>}
-                        </p>
-                        {c.name === "Gốc Merkle do đúng đơn vị cấp neo" && c.passed === true && c.vcId
-                          && client.anchoredAtByVcId?.[c.vcId] !== undefined && client.vcTypeByVcId[c.vcId] !== undefined && (
-                          <p className="mt-0.5 text-sm text-muted break-words">
-                            {`Neo lúc ${new Date(client.anchoredAtByVcId[c.vcId]! * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} ${new Date(client.anchoredAtByVcId[c.vcId]! * 1000).toLocaleDateString("vi-VN")}; khi đó đơn vị có quyền cấp loại ${VC_TYPES.find((t) => t.bit === client.vcTypeByVcId[c.vcId!])?.label ?? `#${client.vcTypeByVcId[c.vcId]}`} (chuỗi đã kiểm lúc neo)`}
-                          </p>
-                        )}
-                        {(c.passed !== true || c.advisory) && (
-                          <p className="mt-0.5 text-sm text-muted break-words">{c.detail}</p>
-                        )}
-                        {c.advisory && c.passed === false && (
-                          <p className="text-sm text-muted">Không ảnh hưởng kết luận chính.</p>
-                        )}
-                        {c.facts && c.facts.length > 0 && <CheckFacts facts={c.facts} />}
-                      </div>
-                      {c.passed === true ? <Badge tone="ok">Đạt</Badge>
-                        : c.passed === null ? <Badge tone={c.advisory ? "muted" : "warn"}>Không kiểm được</Badge>
-                          : <Badge tone={c.advisory ? "warn" : "bad"}>{c.advisory ? "Cần lưu ý" : "Không đạt"}</Badge>}
-                    </li>
-                  ))}
-                </ul>
               </div>
             );
           })}
@@ -332,6 +466,8 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
         <Alert tone="warn" title="Báo cáo của máy chủ">{serverErr}</Alert>
       )}
       {content}
+      {issuerSection}
+      {batchSection}
       {presenter}
     </div>
   );

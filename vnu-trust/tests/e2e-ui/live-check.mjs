@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { findChrome } from "./lib.mjs";
+import { findChrome, openPassed } from "./lib.mjs";
 
 const UI = process.env.UI_LIVE ?? "https://vnu-trust.vercel.app";
 const API = process.env.API_LIVE ?? "https://vnu-trust-go.onrender.com/api";
@@ -172,13 +172,14 @@ try {
         const groups = await v.page.evaluate(() => Object.fromEntries([...document.querySelectorAll("h3")].filter((h) => /Đúng đơn vị cấp|Toàn vẹn dữ liệu|Hiệu lực văn bằng/.test(h.textContent)).map((h) => [h.textContent.trim(), h.parentElement.innerText.replace(h.textContent, "").trim()])));
         const allOk = Object.keys(groups).length === 3 && Object.values(groups).every((x) => x === "Đạt");
         row("2.verify", "xac minh: ba nhom xanh", /thật/.test(verdict) && allOk, t() - t0, `${verdict} ${JSON.stringify(groups)}`);
+        await openPassed(v.page); // 117: phep dat nam trong <details> "Xem N phep kiem dat"
         const vbody = await v.page.evaluate(() => document.body.innerText);
         row("2.idx", "co phep 'Chi so thuoc dung lo da neo' (nhom hieu luc) va dat; chuoi duoc hoi get_root_indices", /Chỉ số thuộc đúng lô đã neo/.test(vbody) && (chainViews.get_root_indices ?? 0) > 0, 0, `get_root_indices=${chainViews.get_root_indices ?? 0}`);
         row("2.views", "chuoi: goi get_status_list, KHONG goi get_status", (chainViews.get_status_list ?? 0) > 0 && !chainViews.get_status, 0, JSON.stringify(chainViews));
         {
           const d = await v.page.evaluate(() => {
             const txt = document.body.innerText;
-            const items = [...document.querySelectorAll("li")].filter((li) => li.querySelector("p.font-semibold"));
+            const items = [...document.querySelectorAll("li.grid")].filter((li) => li.querySelector("p.font-semibold"));
             const cls = (li) => [...li.querySelectorAll("span")].filter((x) => x.textContent.trim() === "Đạt").map((x) => x.className);
             const adv = items.find((li) => /\(tham khảo\)/.test(li.innerText) && /Đạt/.test(li.innerText));
             const req = items.find((li) => !/\(tham khảo\)/.test(li.innerText) && /Đạt/.test(li.innerText));

@@ -59,8 +59,8 @@ MUT = {
     # 101.9: dot bien cho yeu cau bo sung (phep tham khao, dong Neo luc, bao cao may chu). Ky vong do lay tu mau chip that o trinh duyet.
     # n1: phep tham khao DAT lai xam => S4.14b do (pha 2, khong co loc doan nen chay ca pha 2).
     "n1": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.14b",
-               old='{c.passed === true ? <Badge tone="ok">Đạt</Badge>\n                        : c.passed === null',
-               new='{c.passed === true ? <Badge tone={c.advisory ? "muted" : "ok"}>Đạt</Badge> /* MUTATION n1 */\n                        : c.passed === null',
+               old='      {c.passed === true ? <Badge tone="ok">Đạt</Badge>\n        : c.passed === null',
+               new='      {c.passed === true ? <Badge tone={c.advisory ? "muted" : "ok"}>Đạt</Badge> /* MUTATION n1 */\n        : c.passed === null',
                why="phep tham khao dat lai chip xam"),
     # n2: phep tham khao 'Khong kiem duoc' lai vang => S5.14 do.
     "n2": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S5\.14",
@@ -95,6 +95,17 @@ MUT = {
     "w2": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.18",
                old="  const presenter = client && (", new="  const presenter = false && client && ( // MUTATION w2: bo muc Nguoi xuat trinh",
                why="trang xac minh khong con muc 'Nguoi xuat trinh' (S4.18 do; S4.16, S5.1d cung do)"),
+    # 117 (trang xac minh theo the van bang; chuoi `old` theo ma moi: CheckRow/CheckList/ClientResult).
+    # x1: go gop (mergeChecks): phep don vi cap lap theo tung van bang, khong con "(ap cho N van bang)" => S4.21 do (lien ket 2 van bang cung don vi).
+    "x1": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.21",
+               old='client ? groupByScopeKey(mergeChecks(client.checks, "issuer")) : []',
+               new='client ? groupByScopeKey(client.checks.filter((c) => c.scope === "issuer").map((c) => ({ check: c, vcIds: c.vcId !== undefined ? [c.vcId] : [], merged: false }))) : [] /* MUTATION x1: khong gop, lap theo tung van bang */',
+               why="phep don vi cap lap theo tung van bang (khong gop 'ap cho N van bang')"),
+    # x2: go badge trang thai o the van bang => S4.20 (badge 'Hop le'), S6.2a/S6.2b (badge 'Da bi thu hoi') do.
+    "x2": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S(4\.20|6\.2a)",
+               old='{st && <Badge tone={st.state === "valid" ? "ok" : st.state === "unknown" ? "muted" : "bad"}>{st.label}</Badge>}',
+               new='{false && st && <Badge tone={st.state === "valid" ? "ok" : st.state === "unknown" ? "muted" : "bad"}>{st.label}</Badge>} {/* MUTATION x2: bo badge trang thai */}',
+               why="the van bang khong con badge trang thai"),
     "u3": dict(file=FE + "Holder.tsx", segs="P3", expect=r"HONG P3\.1",
                old="const t = setInterval(() => { if (!document.hidden) void sync(); }, SYNC_EVERY_MS);",
                new="const t = setInterval(() => { void sync(); }, SYNC_EVERY_MS); // MUTATION u3",

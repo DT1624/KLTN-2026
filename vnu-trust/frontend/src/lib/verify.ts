@@ -108,7 +108,19 @@ export interface ClientCheck {
   advisory?: boolean;
   vcId?: string;
   facts?: CheckFact[];
+  /**
+   * Phạm vi của phép kiểm, để giao diện gộp các phép lặp giữa nhiều văn bằng (cùng đơn vị, cùng lô).
+   * Mỗi văn bằng vẫn được phát đủ phép (vcId giữ nguyên) để authentic/kiểm thử cũ không đổi.
+   */
+  scope: CheckScope;
+  /** issuer: địa chỉ đơn vị chuẩn hoá; batch: `${gốc Merkle thường}|${địa chỉ đơn vị}`; còn lại không có. */
+  scopeKey?: string;
 }
+export type CheckScope = "presentation" | "issuer" | "batch" | "credential";
+export type VcState =
+  | "valid" | "tampered" | "unauthorized" | "unknown" | "wrong-holder"
+  | "revoked" | "suspended" | "expired" | "not-yet-valid" | "invalid";
+export interface VcStatus { state: VcState; label: string; reason: string }
 export interface ClientReport {
   overallValid: boolean | null;
   checks: ClientCheck[];
@@ -125,6 +137,43 @@ export interface ClientReport {
   authenticByVcId: Record<string, boolean | null>;
   /** Tên (và mã) đơn vị cấp theo địa chỉ chuẩn hoá; chỉ chứa đơn vị qua phép kiểm "Tên đơn vị cấp đã được phê duyệt". Chỉ để hiển thị. */
   issuerNameByAddress: Record<string, { name: string; code?: string }>;
+  /** Trạng thái tổng hợp của từng văn bằng (chỉ xét phép chính của văn bằng đó và của bản trình bày). Chỉ để hiển thị. */
+  statusByVcId: Record<string, VcStatus>;
+}
+
+/**
+ * Trạng thái một văn bằng từ phép chính của nó (`own`) và phép của cả bản trình bày (`vp`), theo thứ tự ưu tiên cố định:
+ * toàn vẹn sai > sai đơn vị > chưa kiểm được > sai người giữ > thu hồi > tạm ngưng > hết hạn > chưa hiệu lực > hiệu lực khác.
+ * Phép tham khảo (advisory) bị bỏ qua để không đổi kết luận.
+ */
+export function statusOf(own: ClientCheck[], vp: ClientCheck[]): VcStatus {
+  const all = [...own, ...vp].filter((c) => !c.advisory);
+  const ownC = own.filter((c) => !c.advisory);
+  const pick = (f: (c: ClientCheck) => boolean) => all.find(f);
+  const res = (state: VcState, label: string, c?: ClientCheck): VcStatus => ({ state, label, reason: c?.detail ?? "" });
+  const named = (n: string, p: boolean) => (c: ClientCheck) => c.name === n && c.passed === p;
+
+  let c = pick((x) => x.group === "integrity" && x.passed === false);
+  if (c) return res("tampered", "Bị sửa hoặc bằng chứng sai", c);
+  c = ownC.find((x) => x.group === "issuer" && x.passed === false);
+  if (c) return res("unauthorized", "Không do đơn vị có quyền cấp", c);
+  c = pick((x) => (x.group === "integrity" || x.group === "issuer") && x.passed === null);
+  if (c) return res("unknown", "Chưa kiểm được với chuỗi", c);
+  c = pick(named("Văn bằng cấp cho đúng người giữ", false));
+  if (c) return res("wrong-holder", "Không cấp cho người trình bày", c);
+  c = pick((x) => x.passed === false && (x.name === "Văn bằng chưa bị thu hồi" || x.name === "Gốc Merkle chưa bị thu hồi"));
+  if (c) return res("revoked", "Đã bị thu hồi", c);
+  c = pick(named("Văn bằng không bị tạm ngưng", false));
+  if (c) return res("suspended", "Đang bị tạm ngưng", c);
+  c = pick(named("Văn bằng chưa hết hạn", false));
+  if (c) return res("expired", "Đã hết hạn", c);
+  c = pick(named("Văn bằng đã có hiệu lực", false));
+  if (c) return res("not-yet-valid", "Chưa tới ngày hiệu lực", c);
+  c = pick((x) => x.group === "validity" && x.passed === false);
+  if (c) return res("invalid", "Không còn hiệu lực", c);
+  c = pick((x) => x.group === "validity" && x.passed === null);
+  if (c) return res("unknown", "Chưa kiểm được với chuỗi", c);
+  return res("valid", "Hợp lệ");
 }
 
 /** Gộp trạng thái các phép kiểm: có false ⇒ false; còn null ⇒ null; còn lại true. Danh sách rỗng ⇒ false. */
@@ -187,9 +236,15 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     name: string,
     passed: boolean | null,
     detail: string,
-    extra?: { advisory?: boolean; vcId?: string; facts?: CheckFact[] },
+    extra?: { advisory?: boolean; vcId?: string; facts?: CheckFact[]; scope?: CheckScope; scopeKey?: string },
   ) => {
-    checks.push({ group, name, passed, detail, ...(extra ?? {}) });
+    const { scope, scopeKey, ...rest } = extra ?? {};
+    // Mặc định: có vcId ⇒ credential, không ⇒ presentation; phép issuer/batch truyền tường minh.
+    checks.push({
+      group, name, passed, detail, ...rest,
+      scope: scope ?? (rest.vcId !== undefined ? "credential" : "presentation"),
+      ...(scopeKey !== undefined ? { scopeKey } : {}),
+    });
   };
   // Dữ kiện hiển thị: bỏ mục rỗng; giây Unix > 0 đổi sang ISO.
   const hex = (label: string, value: unknown): CheckFact[] =>
@@ -357,6 +412,9 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
 
     // issuer
     const issuerAddr = normAddr(e.issuerAddress);
+    // Phạm vi để giao diện gộp: theo đơn vị cấp, theo lô (gốc Merkle + đơn vị).
+    const exI = { ...ex, scope: "issuer" as const, scopeKey: issuerAddr };
+    const exB = { ...ex, scope: "batch" as const, scopeKey: `${String(e.merkleRoot).toLowerCase()}|${issuerAddr}` };
     const sigOk = (() => {
       try {
         return verifySignature(e.issuerPublicKeyHex, canonicalize(vc), e.proofValue);
@@ -388,21 +446,21 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     let anchoredByIssuer = false;
     if (root === null) {
       const d = "Không đọc được chuỗi để kiểm gốc Merkle.";
-      add("issuer", "Gốc Merkle có trên chuỗi", null, d, ex);
-      add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", null, d, ex);
+      add("issuer", "Gốc Merkle có trên chuỗi", null, d, exB);
+      add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", null, d, exB);
       add("issuer", "Loại văn bằng khớp loại đã neo", null, d, ex);
     } else if (!root.exists) {
-      add("issuer", "Gốc Merkle có trên chuỗi", false, "Gốc Merkle không có trên chuỗi: văn bằng chưa từng được neo.", ex);
-      add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", false, "Không kiểm được vì gốc Merkle không có trên chuỗi.", ex);
+      add("issuer", "Gốc Merkle có trên chuỗi", false, "Gốc Merkle không có trên chuỗi: văn bằng chưa từng được neo.", exB);
+      add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", false, "Không kiểm được vì gốc Merkle không có trên chuỗi.", exB);
       add("issuer", "Loại văn bằng khớp loại đã neo", false, "Không kiểm được vì gốc Merkle không có trên chuỗi.", ex);
     } else {
       add("issuer", "Gốc Merkle có trên chuỗi", true, "Gốc Merkle đã được neo trên chuỗi.",
-        { ...ex, facts: [...hex("Gốc Merkle", e.merkleRoot), ...(Number(root.count) > 0 ? txt("Số văn bằng trong lô", Number(root.count)) : [])] });
+        { ...exB, facts: [...hex("Gốc Merkle", e.merkleRoot), ...(Number(root.count) > 0 ? txt("Số văn bằng trong lô", Number(root.count)) : [])] });
       const who = normAddr(root.issuer) === issuerAddr;
       anchoredByIssuer = who;
       add("issuer", "Gốc Merkle do đúng đơn vị cấp neo", who,
         who ? "Người neo gốc trên chuỗi chính là đơn vị cấp ghi trong văn bằng." : "Gốc Merkle trên chuỗi do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.",
-        { ...ex, facts: [...hex("Người neo (theo chuỗi)", normAddr(root.issuer)), ...time("Thời điểm neo", root.anchoredAt)] });
+        { ...exB, facts: [...hex("Người neo (theo chuỗi)", normAddr(root.issuer)), ...time("Thời điểm neo", root.anchoredAt)] });
       const types = Array.isArray(vc.type) ? vc.type : [];
       vcTypeByVcId[vcId] = Number(root.vcType);
       if (typeof root.anchoredAt === "number" && root.anchoredAt > 0) anchoredAtByVcId[vcId] = root.anchoredAt;
@@ -423,16 +481,16 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
       const t = triState(await hasDid(issuerAddr), "DID đơn vị cấp đang hoạt động trên chuỗi.",
         "DID đơn vị cấp không còn hoạt động trên chuỗi; văn bằng đã neo trước đó vẫn có thể hợp lệ, cần cấp trên xem xét.",
         "Không đọc được chuỗi để kiểm DID đơn vị cấp.");
-      add("issuer", "DID đơn vị cấp còn hoạt động", t.passed, t.detail, { advisory: true, vcId });
+      add("issuer", "DID đơn vị cấp còn hoạt động", t.passed, t.detail, { advisory: true, ...exI });
       const a = triState(await isIssuer(issuerAddr), "Đơn vị cấp vẫn đang được cấp trên tin cậy.",
         "Đơn vị cấp đã bị tạm ngưng hoặc thu hồi quyền; văn bằng thật đã cấp trước đó vẫn có thể còn hiệu lực, cần cấp trên xem xét.",
         "Không đọc được chuỗi để kiểm quyền đơn vị cấp.");
-      add("issuer", "Đơn vị cấp còn được tin cậy", a.passed, a.detail, { advisory: true, vcId });
+      add("issuer", "Đơn vị cấp còn được tin cậy", a.passed, a.detail, { advisory: true, ...exI });
       // Tên đơn vị: chỉ hỏi get_info khi gốc do đúng địa chỉ này neo (địa chỉ chưa từng có vai trò thì view abort,
       // sẽ bị hiểu nhầm là chuỗi hỏng). Là phép tham khảo: tên do chứng thư phê duyệt khai, không quyết định tính hợp lệ.
       if (anchoredByIssuer && typeof views.getIssuerInfo === "function" && typeof views.getApprovalDoc === "function") {
         const n = await checkIssuerName(issuerAddr);
-        add("issuer", "Tên đơn vị cấp đã được phê duyệt", n.passed, n.detail, { advisory: true, vcId, facts: n.facts });
+        add("issuer", "Tên đơn vị cấp đã được phê duyệt", n.passed, n.detail, { advisory: true, ...exI, facts: n.facts });
       }
     } else {
       add("issuer", "DID đơn vị cấp còn hoạt động", false, "Không rút được địa chỉ đơn vị cấp.", ex);
@@ -440,11 +498,11 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
 
     // validity
     if (root === null) {
-      add("validity", "Gốc Merkle chưa bị thu hồi", null, "Không đọc được chuỗi để kiểm gốc Merkle.", ex);
+      add("validity", "Gốc Merkle chưa bị thu hồi", null, "Không đọc được chuỗi để kiểm gốc Merkle.", exB);
     } else {
       add("validity", "Gốc Merkle chưa bị thu hồi", root.exists ? !root.revoked : false,
         !root.exists ? "Gốc Merkle không có trên chuỗi." : root.revoked ? "Gốc Merkle đã bị thu hồi: cả lô văn bằng mất hiệu lực." : "Gốc Merkle chưa bị thu hồi.",
-        { ...ex, facts: root.exists && root.revoked ? time("Thời điểm thu hồi", root.revokedAt) : [] });
+        { ...exB, facts: root.exists && root.revoked ? time("Thời điểm thu hồi", root.revokedAt) : [] });
     }
 
     const sIdx = Number(e.statusIndex);
@@ -514,7 +572,13 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     const own = combine(core.filter((c) => c.vcId === id && (c.group === "integrity" || c.group === "issuer")));
     authenticByVcId[id] = vpIntegrity === false || own === false ? false : vpIntegrity === null || own === null ? null : true;
   }
-  return { overallValid, checks, vcTypeByVcId, anchoredAtByVcId, authenticByVcId, issuerNameByAddress };
+  // Trạng thái từng văn bằng: phép của chính nó + phép của cả bản trình bày (không vcId).
+  const vpCore = core.filter((c) => c.vcId === undefined);
+  const statusByVcId: Record<string, VcStatus> = {};
+  for (const id of new Set(core.filter((c) => c.vcId !== undefined).map((c) => c.vcId!))) {
+    statusByVcId[id] = statusOf(core.filter((c) => c.vcId === id), vpCore);
+  }
+  return { overallValid, checks, vcTypeByVcId, anchoredAtByVcId, authenticByVcId, issuerNameByAddress, statusByVcId };
 }
 
 const toU = (x: unknown): number => Number(x);
