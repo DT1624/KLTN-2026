@@ -1,6 +1,7 @@
 # Chỉ theo dõi hai thư mục chính
 /*
 !/.gitignore
+!/README.md
 !/KLTN_TranAnhDuong_22028334/
 !/vnu-trust/
 !/.github/

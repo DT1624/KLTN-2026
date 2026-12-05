@@ -1,67 +1,88 @@
 # VNU-Trust
 
-Hệ thống **danh tính tự chủ (SSI)** và **văn bằng khả kiểm** của ĐHQGHN theo chuẩn W3C DID / Verifiable
-Credentials, chạy trên Movement testnet. Sản phẩm của khoá luận tốt nghiệp.
+Hệ thống **định danh số và văn bằng số** cho sinh viên ĐHQGHN, theo chuẩn W3C DID và Verifiable Credentials, chạy trên
+blockchain Movement (testnet). Đây là sản phẩm của khoá luận tốt nghiệp (thư mục `../KLTN_TranAnhDuong_22028334/`).
+
+**Dùng thử:** <https://vnu-trust.vercel.app>
+
+## Hệ thống làm gì
+
+- **Trường** (đơn vị cấp) ký và cấp văn bằng số, nhiều văn bằng chỉ cần **một giao dịch** trên chuỗi.
+- **Sinh viên** nhận văn bằng về **ví của mình** trong trình duyệt, tự giữ, tự chia sẻ bằng liên kết hoặc mã QR có hạn.
+- **Nhà tuyển dụng** mở liên kết là **tự kiểm** được văn bằng thật hay giả, còn hiệu lực hay đã bị thu hồi — không cần tài
+  khoản, không phải tin máy chủ.
+
+Ba nguyên tắc: **chuỗi là nguồn sự thật** (máy chủ chỉ là chỉ mục); **không ai giữ khoá hộ** (ví tự ký, tự gửi giao dịch);
+**chuỗi và máy chủ không biết văn bằng nào của ai** (chuỗi chỉ giữ gốc Merkle của lô và dải bit trạng thái; nội dung mã hoá
+đầu cuối, chỉ người học và đơn vị cấp đọc được).
 
 ## Kiến trúc
 
-| Lớp | Thành phần | Giữ gì |
-|---|---|---|
-| Neo niềm tin (chuỗi) | `contracts-v2/`: `did_registry`, `authority`, `vc_anchor`, `status_list` | Định danh, thẩm quyền, **gốc Merkle của từng lô** văn bằng, **dải bit trạng thái** (kiểu W3C Bitstring Status List). Không có người nhận, nội dung hay băm từng văn bằng |
-| Dịch vụ | `backend-go/` (Go, :4001), Postgres | Chỉ mục, **hộp thư mù** (phong bì mã hoá theo thẻ, xoá sau khi nhận), kho chia sẻ có hạn, nhật ký chuỗi băm. Không giữ khoá, không đọc được nội dung, không biết người nhận |
-| Biên (trình duyệt) | `frontend/` React (:5173) | Ví phi lưu ký, **két văn bằng** mã hoá, tự ký giao dịch, **bộ xác minh** chạy ngay trên máy bên xác minh |
+```
+Trình duyệt (frontend/, React)          ví, két văn bằng, tự ký giao dịch, tự xác minh
+     │  REST                 │ gọi thẳng
+     ▼                       ▼
+Dịch vụ (backend-go/, Go) ──► Movement testnet (contracts-v2/, Move)
+     │                          did_registry · authority · vc_anchor · status_list
+     ▼
+Postgres (db/schema.sql)     chỉ mục, hộp thư mù, liên kết chia sẻ có hạn, nhật ký chuỗi băm
+```
 
+Vai trò: **quản trị gốc → quản trị viên → đơn vị cấp bằng (uỷ quyền tối đa hai cấp) → người học → bên xác minh**.
+
+## Chạy trên máy
+
+Cần: Docker, Node 22+, Go 1.25+, aptos CLI (để kiểm thử hợp đồng).
+
+```bash
+make install     # lần đầu: cài phụ thuộc
+make up          # Postgres + backend Go (:4001) + giao diện → http://localhost:5173
+make status      # xem đang chạy gì;  make down để tắt (giữ dữ liệu)
+make test        # toàn bộ kiểm thử trên CSDL và cổng riêng, tự dọn → dòng cuối "TẤT CẢ ĐẠT"
+make             # liệt kê mọi lệnh
+```
+
+Lần đầu: chép `backend-go/.env.example` → `backend-go/.env` (đặt `DB_PASSWORD`, `JWT_SECRET` ≥ 32 ký tự) và
+`frontend/.env.example` → `frontend/.env`.
+
+**Địa chỉ hợp đồng** có hai nơi, tách biệt: `chain.env` là gói **production**; `chain.local.env` (không commit) là gói riêng
+cho máy nhà, đẩy sang các `.env` bằng `make sync-env`. Mọi lệnh `make deploy-*` chỉ tác động gói local.
 
 ## Thư mục
 
-```
-contracts-v2/     hợp đồng Move (sources/, tests/)
-backend-go/       dịch vụ Go; *_test.go nằm cạnh mã
-frontend/         giao diện React
-  tests/          kiểm thư viện giao diện (ví, két, xác minh, Merkle, hộp thư…); fixtures/ dùng chung với Go
-  tools/          chain-probe, view-probe (chuỗi thật, chỉ mô phỏng), eval-client (đo)
-tests/            gói kiểm thử tích hợp (node_modules riêng)
-  api/            kiểm API trên backend Go; lib/ dùng chung
-  e2e-ui/         kiểm giao diện bằng trình duyệt thật (run.sh)
-  mutation/       đột biến: contracts, backend, frontend, ui
-  repo/           abi-check, deploy-check, manifest-check
-  tools/          eval-load-go.mjs (bộ tạo tải của eval/v2)
-scripts/          vận hành: dev, test, clean, deploy, simulate-upgrade, build-manifest, sync-*
-eval/             đo hiệu năng: v2/ (số đo khoá luận), live/ (hệ thống thật), results/ (kết quả)
-db/  deploy/  docs/
-```
+| Thư mục | Nội dung |
+|---|---|
+| `contracts-v2/` | Hợp đồng Move và test Move |
+| `backend-go/` | Dịch vụ Go (unit test `*_test.go` nằm cạnh mã) |
+| `frontend/` | Giao diện; `tests/` kiểm thư viện giao diện, `tools/` thăm dò chuỗi thật và đo |
+| `tests/` | Kiểm thử tích hợp: `api/` (API), `e2e-ui/` (trình duyệt thật), `mutation/` (đột biến), `repo/` (kiểm repo) |
+| `scripts/` | Vận hành: `dev.sh`, `test.sh`, `deploy.sh`, `clean.sh`, đồng bộ địa chỉ |
+| `eval/` | Đo hiệu năng cho khoá luận và kết quả đo trên hệ thống thật |
+| `db/`, `deploy/`, `docs/` | Lược đồ CSDL; triển khai Vercel + Render + Neon; tài liệu |
 
-## Luồng chính
+## Kiểm thử
 
-1. Mọi thực thể tạo ví trong trình duyệt và tự ký `register_did`.
-2. Gốc/quản trị viên phê duyệt đơn vị cấp (phạm vi bằng mặt nạ bit, thời hạn, uỷ quyền tối đa hai cấp).
-3. Đơn vị cấp ký các văn bằng, dựng cây Merkle, ký `anchor_batch` (1–256 văn bằng một giao dịch), gửi phong bì
-   mã hoá cho người học + chính mình vào hộp thư.
-4. Ví người học quét hộp thư không cần đăng nhập, nhận ra phong bì của mình, tự kiểm, cất vào két.
-5. Người học chia sẻ bản trình bày mã hoá, khoá nằm trong `#k=` của liên kết; bản mã bị xoá khi hết hạn.
-6. Bên xác minh mở liên kết: trình duyệt tự kiểm chữ ký, bằng chứng Merkle, gốc và bit trạng thái với nút đầy đủ.
+`./scripts/test.sh` chạy 6 bước, có thể chọn riêng: `./scripts/test.sh --only api,chain` (hoặc `make test-step S=…`).
 
-## Chạy
+| Bước | Kiểm gì |
+|---|---|
+| contract | Test Move; tên hàm hợp đồng khớp backend và giao diện |
+| service | gofmt, go vet, go test; cấu hình xấu bị từ chối |
+| frontend | Ví, mã hoá, Merkle, két, hộp thư, xác minh trong trình duyệt |
+| deploy | Kịch bản publish với CLI giả; bản build giao diện tái lập được |
+| api | API trên CSDL riêng: luồng nghiệp vụ, bảo mật, hộp thư, chia sẻ, hợp đồng API |
+| chain | Chế độ nghiêm ngặt với fullnode thật/giả, Pinata giả |
 
-```bash
-make install            # lần đầu
-make up                 # Postgres + hai backend + giao diện → http://localhost:5173
-make status | make down
-./scripts/test.sh       # toàn bộ kiểm thử, CSDL và cổng riêng, tự dọn → dòng cuối "TẤT CẢ ĐẠT"
-```
-
-Lần đầu cần `backend-go/.env` và `frontend/.env` (chép `.env.example`, `JWT_SECRET` ≥ 32 ký tự). Địa chỉ hợp đồng:
-production ở `chain.env` (`./scripts/sync-chain-env.sh` chỉ cập nhật các `.env.example` và kiểm `deploy/render.yaml`);
-local ở `chain.local.env` (không commit), đẩy sang hai tệp `.env` bằng `make sync-env`. `make` liệt kê mọi lệnh.
+CI (`.github/workflows/ci.yml`): push lên `main` → kiểm tĩnh + kiểm tích hợp; cả hai xanh mới tự deploy Render và Vercel.
 
 ## Tài liệu
 
 | Tệp | Nội dung |
 |---|---|
+| [docs/DEMO.md](docs/DEMO.md) | Kịch bản demo từng bước |
 | [docs/API.md](docs/API.md) | API của dịch vụ |
-| [docs/DESIGN_HOLDER_CUSTODY.md](docs/DESIGN_HOLDER_CUSTODY.md) | Thiết kế két, hộp thư mù, chia sẻ có hạn, xác minh trong trình duyệt |
-| [docs/DESIGN_ROLE_UNIFY.md](docs/DESIGN_ROLE_UNIFY.md) | Đặc tả một kiểu đăng ký, vai trò theo chuỗi |
-| [deploy/README.md](deploy/README.md) | Các tệp trong thư mục triển khai |
-| [contracts-v2/README.md](contracts-v2/README.md) | Hợp đồng v2: module, hàm, luồng gọi (sơ đồ ở `contracts-v2/docs/diagrams/`) |
-| [deploy/HUONG-DAN-TRIEN-KHAI-V2.md](deploy/HUONG-DAN-TRIEN-KHAI-V2.md) | Triển khai: GitHub, xuất bản hợp đồng, Neon, Render, Vercel |
+| [contracts-v2/README.md](contracts-v2/README.md) | Hợp đồng: module, hàm, luồng gọi, sơ đồ |
+| [deploy/README.md](deploy/README.md) | Triển khai Vercel + Render + Neon |
+| [docs/DESIGN_HOLDER_CUSTODY.md](docs/DESIGN_HOLDER_CUSTODY.md) | Thiết kế két, hộp thư mù, chia sẻ có hạn |
+| [docs/DESIGN_ROLE_UNIFY.md](docs/DESIGN_ROLE_UNIFY.md) | Một kiểu đăng ký, vai trò đọc từ chuỗi |
 | [frontend/DESIGN.md](frontend/DESIGN.md) | Nhận diện giao diện |
