@@ -6,7 +6,7 @@ mkdir -p "$RUN"
 export GOFLAGS=${GOFLAGS:--mod=mod}
 
 PG_CONTAINER=vnu_trust_postgres
-DB_USER=$(grep -E '^DB_USER=' "$ROOT/.env" 2>/dev/null | cut -d= -f2); DB_USER=${DB_USER:-vnu_trust}
+DB_USER=$(grep -sE '^DB_USER=' "$ROOT/.env" | cut -d= -f2 || true); DB_USER=${DB_USER:-vnu_trust}  # .env có thể vắng (CI): không để set -e của script gọi thoát
 
 ok()   { echo "  ✓ $*"; }
 info() { echo "  · $*"; }
