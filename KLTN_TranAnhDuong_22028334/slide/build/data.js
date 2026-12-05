@@ -10,7 +10,7 @@ const M = {};
 for (const f of ["generated/eval/numbers.tex", "tables/testnums.tex", "generated/live/numbers-live.tex"]) {
   for (const m of read(f).matchAll(/\\renewcommand\{\\([A-Za-z]+)\}\{(.*)\}\s*$/gm)) M[m[1]] = m[2].replace(/\{,\}/g, ",").replace(/\\,/g, " ");
 }
-// toạ độ \addplot ... coordinates {(x,y) -= (0,a) += (0,b) ...}
+// tọa độ \addplot ... coordinates {(x,y) -= (0,a) += (0,b) ...}
 function series(file, idx) {
   const plots = [...read(file).matchAll(/\\addplot\[[^\]]*\][^{]*coordinates \{([^}]*)\}/g)].map((m) => m[1]);
   const pts = [...plots[idx].matchAll(/\(([\d.]+),([\d.]+)\)(?:\s*-=\s*\(0,([\d.]+)\)\s*\+=\s*\(0,([\d.]+)\))?/g)];

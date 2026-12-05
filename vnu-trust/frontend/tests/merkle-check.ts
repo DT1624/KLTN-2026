@@ -148,6 +148,37 @@ check("giao diện tái tạo đúng vector đã lưu (root từng cỡ)",
   Object.entries(onDisk.trees as Record<string, { leaves: string[]; root: string }>)
     .every(([, t]) => fe.buildTree(t.leaves).root === t.root));
 
+// ---------- So la LE: vector sinh bang Python hashlib.sha3_256 (fixtures/gen-merkle-odd.py) ----------
+// Nguon ky vong DOC LAP: hashlib (khong phai @noble, khong phai Go, khong phai tham chieu TS o tren).
+// Quy tac: nut le cuoi tang duoc day len NGUYEN (khong nhan doi la cuoi).
+{
+  const odd = JSON.parse(readFileSync(new URL("./fixtures/merkle-odd-vectors.json", import.meta.url), "utf8")) as {
+    contentHashes: string[]; leaves: string[]; root3: string; root5: string; root3_with_last_duplicated: string;
+    proofLengths: Record<string, number[]>;
+  };
+  check("le: leafOf(contentHash) = la cua Python hashlib (5 la)", odd.contentHashes.every((c, i) => fe.leafOf(c) === odd.leaves[i]));
+  const t3 = fe.buildTree(odd.leaves.slice(0, 3));
+  const t5 = fe.buildTree(odd.leaves);
+  check("le: goc n=3 = n(n(l1,l2),l3) cua Python", t3.root === odd.root3, t3.root);
+  check("le: goc n=5 = n(n(n(l1,l2),n(l3,l4)),l5) cua Python", t5.root === odd.root5, t5.root);
+  const dup = fe.buildTree([...odd.leaves.slice(0, 3), odd.leaves[2]!]);
+  check("le: root([l1,l2,l3]) != root([l1,l2,l3,l3]) (khong nhan doi la cuoi)", t3.root !== dup.root);
+  check("le: root([l1,l2,l3,l3]) = vector Python (n=4 voi la lap)", dup.root === odd.root3_with_last_duplicated);
+  check("le: do dai bang chung n=3 = [2,2,1]", JSON.stringify(t3.proofs.map((p) => p.length)) === JSON.stringify(odd.proofLengths["3"]),
+    JSON.stringify(t3.proofs.map((p) => p.length)));
+  check("le: do dai bang chung n=5 = [3,3,3,3,1]", JSON.stringify(t5.proofs.map((p) => p.length)) === JSON.stringify(odd.proofLengths["5"]),
+    JSON.stringify(t5.proofs.map((p) => p.length)));
+  check("le: verifyProof dat voi moi la n=3", odd.leaves.slice(0, 3).every((l, i) => fe.verifyProof(l, t3.proofs[i]!, t3.root)));
+  check("le: verifyProof dat voi moi la n=5", odd.leaves.every((l, i) => fe.verifyProof(l, t5.proofs[i]!, t5.root)));
+  for (const [n, t] of [[3, t3], [5, t5]] as const) {
+    const last = odd.leaves[n - 1]!;
+    const pr = t.proofs[n - 1]!;
+    const bad = [...pr];
+    const b = hexToBytes(bad[0]!.slice(2)); b[0]! ^= 1; bad[0] = "0x" + bytesToHex(b);
+    check(`le: n=${n} sua 1 byte bang chung cua la cuoi => khong dat`, !fe.verifyProof(last, bad, t.root) && fe.verifyProof(last, pr, t.root));
+  }
+}
+
 const failed = rows.filter((r) => !r.ok);
 console.log(`\n${rows.length - failed.length}/${rows.length} PASS  — ${failed.length ? failed.length + " FAIL" : "Merkle giao diện = tham chiếu độc lập (Go đối chiếu cùng vector)"}`);
 process.exit(failed.length ? 1 : 0);

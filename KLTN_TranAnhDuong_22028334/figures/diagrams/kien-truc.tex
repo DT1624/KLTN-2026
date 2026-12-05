@@ -12,7 +12,7 @@
   % ------------------------------------------------ Lớp 1: chuỗi
   \node[tieude] (t1) at (0.2,1.55) {Lớp neo niềm tin: hợp đồng Move trên Movement (công khai, bất biến)};
   \node[mod] (did) at (2.0,0)  {\texttt{did\_registry}\\ định danh, băm\\ DID Document, trạng thái};
-  \node[mod] (au)  at (5.9,0)  {\texttt{authority}\\ gốc, quản trị viên,\\ đơn vị cấp: mặt nạ,\\ hạn, uỷ quyền};
+  \node[mod] (au)  at (5.9,0)  {\texttt{authority}\\ gốc, quản trị viên,\\ đơn vị cấp: mặt nạ,\\ hạn, ủy quyền};
   \node[mod] (st)  at (9.8,0)  {\texttt{status\_list}\\ mỗi đơn vị cấp\\ một dải 131.072 bit};
   \node[mod] (an)  at (13.7,0) {\texttt{vc\_anchor}\\ gốc Merkle theo lô:\\ đơn vị cấp, loại, số lượng};
   \draw[phu] (au) -- (did);
@@ -27,21 +27,21 @@
   % ------------------------------------------------ Lớp 2: dịch vụ
   \node[tieude] (t2) at (2.05,-2.55) {Lớp dịch vụ (Go, PostgreSQL): không nằm trên đường tin cậy};
   \node[svc] (ix)  at (3.4,-3.95)  {\textbf{Chỉ mục}\\ ghi sau khi\\ đối chiếu chuỗi};
-  \node[svc] (ib)  at (6.25,-3.95) {\textbf{Hộp thư mù}\\ phong bì theo thẻ,\\ hạn xoá khi nhận};
-  \node[svc] (sh)  at (9.1,-3.95)  {\textbf{Kho chia sẻ}\\ bản mã có hạn,\\ xoá khi hết hạn};
+  \node[svc] (ib)  at (6.25,-3.95) {\textbf{Hộp thư mù}\\ phong bì theo thẻ,\\ hạn xóa khi nhận};
+  \node[svc] (sh)  at (9.1,-3.95)  {\textbf{Kho chia sẻ}\\ bản mã có hạn,\\ xóa khi hết hạn};
   \node[svc] (lg)  at (11.95,-3.95) {\textbf{Nhật ký}\\ chuỗi băm,\\ đối soát với chuỗi};
   \node[khoi=white, text width=10.95cm, font=\footnotesize] (pg) at (7.675,-5.3)
-    {PostgreSQL: không có khoá riêng, bản rõ văn bằng hay cột người nhận};
+    {PostgreSQL: không có khóa riêng, bản rõ văn bằng hay cột người nhận};
   \begin{scope}[on background layer]
     \node[lop, fill=sdDV, fit=(t2)(ix)(lg)(pg)] (L2) {};
   \end{scope}
 
   % ------------------------------------------------ Lớp 3: trình duyệt
   \node[mod] (vf) at (2.0,-7.75)  {\textbf{Bộ xác minh}\\ chữ ký, Merkle,\\ trạng thái, thẩm quyền};
-  \node[mod] (wl) at (5.9,-7.75)  {\textbf{Ví không lưu ký}\\ khoá Ed25519,\\ mã hoá bằng mật khẩu};
-  \node[mod] (vt) at (9.8,-7.75)  {\textbf{Két văn bằng}\\ IndexedDB mã hoá,\\ tệp sao lưu};
+  \node[mod] (wl) at (5.9,-7.75)  {\textbf{Ví không lưu ký}\\ khóa Ed25519,\\ mã hóa bằng mật khẩu};
+  \node[mod] (vt) at (9.8,-7.75)  {\textbf{Két văn bằng}\\ IndexedDB mã hóa,\\ tệp sao lưu};
   \node[mod] (tx) at (13.7,-7.75) {\textbf{Tầng chuỗi}\\ dựng, ký, gửi giao dịch;\\ gọi view};
-  \node[tieude, anchor=south west] (t3) at (0.2,-9.25) {Lớp biên: trình duyệt của từng tác nhân, nơi duy nhất có khoá và bản rõ};
+  \node[tieude, anchor=south west] (t3) at (0.2,-9.25) {Lớp biên: trình duyệt của từng tác nhân, nơi duy nhất có khóa và bản rõ};
   \begin{scope}[on background layer]
     \node[lop, fill=sdNen, fit=(t3)(vf)(wl)(vt)(tx)] (L3) {};
   \end{scope}

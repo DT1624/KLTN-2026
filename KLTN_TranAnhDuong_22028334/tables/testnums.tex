@@ -1,15 +1,19 @@
-% Số liệu kiểm thử (nguồn: review/trang-thai-ma-0412.md mục 3; vnu-trust/.run/92-12/test-full.log, .run/96-5/test-full.log).
+% Số liệu kiểm thử, chỉ backend Go (backend TypeScript đã gỡ 05/12/2026). Nguồn: vnu-trust/.run/test-logs/2026-12-05/
+% (test-go.log: test.sh 42 bộ; e2e-ui.log: tests/e2e-ui/run.sh; mut-go.log: tests/mutation/backend.py 51/51).
 % Số ca Move và số ca expected_failure đếm trong vnu-trust/contracts-v2/tests (#[test] = 357, #[expected_failure] = 230).
-\providecommand{\GOTXB}{}\renewcommand{\GOTXB}{655/655}
-\providecommand{\MUTGO}{}\renewcommand{\MUTGO}{98/98}
+\providecommand{\GOTXB}{}\renewcommand{\GOTXB}{329/329}
+\providecommand{\MUTGO}{}\renewcommand{\MUTGO}{51/51}
 \providecommand{\MUTMOVE}{}\renewcommand{\MUTMOVE}{50/51}
 \providecommand{\MUTUI}{}\renewcommand{\MUTUI}{24/25}
-\providecommand{\ABICHECK}{}\renewcommand{\ABICHECK}{55/55}
+\providecommand{\ABICHECK}{}\renewcommand{\ABICHECK}{50/50}
 % Bộ kiểm Move của gói đang triển khai (cũng là gói được đo ở Chương 4): tổng số ca và số ca dựng hành vi vi phạm.
 \providecommand{\MOVEN}{}\renewcommand{\MOVEN}{357}
 \providecommand{\MOVEVIOL}{}\renewcommand{\MOVEVIOL}{230}
-% Tổng số phép kiểm theo lớp (cộng từ các bộ ở review/trang-thai-ma-0412.md mục 3):
-% Go = 44+19+17+96+48+87+31+42+655; giao diện = 55+57+62+61+22+17+60+46+118+19+104.
-\providecommand{\GOTOTAL}{}\renewcommand{\GOTOTAL}{1.039}
-\providecommand{\UITOTAL}{}\renewcommand{\UITOTAL}{621}
-\providecommand{\ABICHECKN}{}\renewcommand{\ABICHECKN}{55}
+% Tổng số phép kiểm theo lớp (cộng từ test-go.log và e2e-ui.log):
+% Go = luồng 44 + E2E 19 + sửa nội dung 17 + hộp thư 96 + chia sẻ 48 + phân trang 87 + kiểm toán 31 + bảo mật 42
+%      + hợp đồng API 42 + đối chiếu giao dịch 329;
+% giao diện = két 55 + xác minh 82 (05/12: +25 ca nội dung xác thực, dữ kiện từng phép) + Merkle 40 + dải bit 61 + chỉ số lô 22 + chuỗi bị chặn 17 + hộp thư 60 + QR 46
+%      + vm_status 118 + giới hạn thời gian 19 + trình duyệt thật 116 (35+54+24+3).
+\providecommand{\GOTOTAL}{}\renewcommand{\GOTOTAL}{755}
+\providecommand{\UITOTAL}{}\renewcommand{\UITOTAL}{636}
+\providecommand{\ABICHECKN}{}\renewcommand{\ABICHECKN}{50}

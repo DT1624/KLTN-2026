@@ -1,5 +1,5 @@
 % Hình 2.1 — Mô hình lan truyền niềm tin phân cấp.
-% Vẽ lại 05/12/2026: uỷ quyền vẽ theo một thanh ngang chung (không còn nhãn đè lên mũi tên),
+% Vẽ lại 05/12/2026: ủy quyền vẽ theo một thanh ngang chung (không còn nhãn đè lên mũi tên),
 % sổ thẩm quyền là một vùng nền riêng, bên xác minh và văn bằng nằm ngoài vùng đó.
 \begin{figure}[!htbp]
 \centering
@@ -17,12 +17,12 @@
   \node[dv] (k)  at (1.8,-2.75)  {\textbf{Khoa CNTT}\\ phạm vi hẹp hơn};
 
   \draw[ngoai] (nn) -- node[nhan, right=2pt, pos=0.3] {công nhận} (r);
-  % thanh uỷ quyền chung
+  % thanh ủy quyền chung
   \draw[line width=0.7pt, black!80] (r.south) -- (7.8,0.0);
   \draw[line width=0.7pt, black!80] (1.8,0.0) -- (13.8,0.0);
   \foreach \u in {u1,u2,u3,u4} \draw[goi] (\u.north |- 0,0) -- (\u.north);
-  \node[nhan, anchor=south west] at (2.0,0.08) {uỷ quyền có phạm vi và thời hạn};
-  \draw[goi] (u1) -- node[nhan, right=2pt] {uỷ quyền lại} (k);
+  \node[nhan, anchor=south west] at (2.0,0.08) {ủy quyền có phạm vi và thời hạn};
+  \draw[goi] (u1) -- node[nhan, right=2pt] {ủy quyền lại} (k);
 
   \begin{scope}[on background layer]
     \node[doanh, fill=sdChuoi!60, fit=(r)(u1)(u4)(k), inner sep=5pt] (so) {};
@@ -35,7 +35,7 @@
   \foreach \u in {k,u2,u3} \draw[goi, black!55] (\u.south) -- (vc.north);
   \node[nhan, text=black!75] at (4.55,-3.85) {ký và neo};
   \draw[tra] (bx) -- node[nhan, above=1pt] {kiểm nội dung} (vc);
-  \draw[tra] (bx.north) -- node[nhan, left=2pt, align=right] {tra từng cung:\\ đơn vị còn được\\ uỷ quyền?} (u4.south);
+  \draw[tra] (bx.north) -- node[nhan, left=2pt, align=right] {tra từng cung:\\ đơn vị còn được\\ ủy quyền?} (u4.south);
 \end{tikzpicture}
 \caption{Mô hình lan truyền niềm tin phân cấp}
 \label{fig:v2-trust-propagation}

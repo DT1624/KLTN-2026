@@ -6,7 +6,7 @@ Tài liệu này liệt kê phiên bản mã, môi trường, lệnh và dữ li
 
 | Mục | Giá trị |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `fd9bdef` (nhánh `main`) |
 | Kho | https://github.com/DT1624/KLTN-2026 (nhánh `main`) |
 
 ## 2. Mạng và gói hợp đồng
@@ -60,7 +60,7 @@ Các lệnh chạy tuần tự, không song song (cổng và CSDL cố định).
 | Chi phí phía chuỗi: độ trễ view, gas mô phỏng `anchor_batch` | `CONTRACT_ADDRESS=0x1fce… ISSUER=0x… ISSUER_PUB=0x… OUT_DIR=<thư mục> node eval/v2/chain-sim.mjs` | `chain-sim-r*.json`. Chỉ đọc và mô phỏng, không gửi giao dịch. Biến tuỳ chọn `N_VIEW` (30), `GAP_MS` (250). Chạy một phiên một lúc (nút công khai giới hạn tần suất) |
 | Chi phí máy khách: mật mã, Merkle, xác minh, ma trận giả mạo, máy xác nhận, dải bit | `cd frontend && OUT_DIR=<thư mục> ../tests/node_modules/.bin/tsx tools/eval-client.mts` | `client-r*.json`. Mỗi lần chạy là một lượt độc lập; `REPS` (30), `VIEW_MS` (250). Không cần dịch vụ |
 | Quét hộp thư mù phía ví | `cd frontend && OUT_DIR=<thư mục> ROUNDS=10 SIZES=1000,10000,100000 ../tests/node_modules/.bin/tsx tools/eval-inbox.mts` | `inbox-scan.json` (cần kiểm: tên tệp đầu ra; `data/eval-v2/inbox-scan.json` đã có) |
-| Số lời gọi chuỗi của bộ xác minh theo U×B | `cd frontend && ../tests/node_modules/.bin/tsx ../eval/v2/verify-calls.mts [--out <tệp>]` | kiểm `views = 1 + 2B + 6U`, `http = U`; mặc định ghi `$K/data/eval-v2/verify-calls.json`; exit 1 nếu có ô thường không đạt. Không cần mạng. Tệp này chưa có trong `data/eval-v2/` (cần kiểm) |
+| Số lời gọi chuỗi của bộ xác minh theo U×B | `cd frontend && ../tests/node_modules/.bin/tsx ../eval/v2/verify-calls.mts [--out <tệp>]` | kiểm `views = 1 + 2B + 6U`, `http = U`; mặc định ghi `$K/data/eval-v2/verify-calls.json`; exit 1 nếu có ô thường không đạt. Không cần mạng. |
 
 ### 4.3 Số đo hệ thống thật (production, có giao dịch thật)
 
@@ -78,7 +78,7 @@ Cần ví đo ở `$LIVE_HOME` (ngoài repo, quyền 700/600; khoá không đư�
 | 08 | `08-extra-tx.mjs` (`N=12`, `RUN`) | Có | Lặp `renew_issuer`, `reissue`, suspend/reinstate theo lô; ghi `extra/extra-tx-<RUN>.json` |
 | 09 | `node eval/live/09-txtable.mjs` (`EVAL_DATE`, `LIVE_HOME`, `CONTRACT_ADDRESS`, `SINCE`) | Không (chỉ GET fullnode) | Bảng giao dịch đầy đủ: `tx-table.json`, `tx-table.md`, `gas-total.json` |
 | 10 | `node eval/live/10-report.mjs` (`EVAL_DATE`) | Không, không mạng | Gộp số liệu chính: `SO-LIEU.md`, `so-lieu.json` |
-| 11 | `cd frontend && CONTRACT_ADDRESS=<…> ../tests/node_modules/.bin/tsx ../eval/live/11-verify-scale.mjs --go [--runs 9] [--combos 1x1,1x4,2x4,4x4,2x8]` | Không (chỉ view và GET). Không có `--go` thì chỉ in kế hoạch, chạy được bằng `node` | Thời gian xác minh trong trình duyệt theo (U đơn vị × B lô) trên dữ liệu đã neo thật; ghi `eval/results/2026-12-05-a3/raw/verify-scale.json`, không ghi đè nếu đã có. Thư mục này hiện chưa có (cần kiểm) |
+| 11 | `cd frontend && CONTRACT_ADDRESS=<…> ../tests/node_modules/.bin/tsx ../eval/live/11-verify-scale.mjs --go [--runs 9] [--combos 1x1,1x4,2x4,4x4,2x8]` | Không (chỉ view và GET). Không có `--go` thì chỉ in kế hoạch, chạy được bằng `node` | Thời gian xác minh trong trình duyệt theo (U đơn vị × B lô) trên dữ liệu đã neo thật; ghi `eval/results/2026-12-05-a3/raw/verify-scale.json`, không ghi đè nếu đã có; dùng `--out-dir` để ghi thư mục mới. Khi đo đặt `VIEW_GAP_MS=250` |
 | Phụ | `fee-breakdown.mjs`, `summarize.mjs`, `stats.mjs`, `selftest.mjs`, `demo-probe.mjs` | (cần kiểm: cách chạy và đầu vào) | `fee-breakdown.json`, `summary.json` của mỗi đợt; `selftest.mjs` là tự kiểm của bộ đo |
 | UI | xác minh qua giao diện công khai, 12 lượt | (cần kiểm: tệp sinh `ui/runs/run-*.json`) | `ui/runs/run-*.json` |
 
@@ -115,7 +115,7 @@ Tiêu chí: `build.sh` ra PDF; `generated/` chỉ sinh bằng công cụ, không
 | `inbox-scan.json`, `inbox-scan.log` | 1 + 1 | `frontend/tools/eval-inbox.mts` |
 | `live-v2.json` | 1 | giao dịch thật trên gói thử, làn Go (trích từ nhật ký; chỉ `plot_v3.py` đọc, bảng `tab-live` hiện không dùng) |
 | `mutation-move.log`, `mutation-go.log` | 1 + 1 | `tests/mutation/contracts.py`, `backend.py` |
-| `verify-calls.json` | chưa có | `eval/v2/verify-calls.mts` (cần kiểm) |
+| `verify-calls.json` | 1 | `eval/v2/verify-calls.mts` |
 
 ### 5.2 `vnu-trust/eval/results/` (hệ thống thật)
 
@@ -123,7 +123,7 @@ Tiêu chí: `build.sh` ra PDF; `generated/` chỉ sinh bằng công cụ, không
 |---|---|
 | `2026-12-04/` (đợt chính, `plot_live.py` đọc mặc định) | `raw/round-1..10.json`, `raw/api-1..10.json`, `raw/flows-A..D.json`, `raw/newapi.json`, `extra/anchor-small.json`, `extra/extra-tx-run1,2.json`, `ui/runs/run-1..12.json`, `fee-breakdown.json`, `gas-total.json`, `tx-table.{json,md}`, `summary.json`, `so-lieu.json`, `SO-LIEU.md`, `PROGRESS.md`, `root-plan.jsonl`, `root-result.json`. Có `extra/failed-*` (lượt 10 hỏng đã loại, `plot_live.py` đọc `raw/round-*.json`) |
 | `2026-12-01/` (đợt đối chiếu, gói trước) | `summary.json`, `fee-breakdown.json`, `fee-breakdown-all.json`, `live-v2-compatible.json`, `raw/round-7..11.json`, `extra/ui-runs/`, `extra/anchor-small*.json` |
-| `2026-12-05-a3/` | chưa có; `11-verify-scale.mjs --go` sẽ tạo `raw/verify-scale.json` (cần kiểm) |
+| `2026-12-05-a3-gap250/`, `2026-12-05-a3-gap250-b/` | `raw/verify-scale.json` của `11-verify-scale.mjs --go` (giãn 250 ms giữa các lời gọi view để tránh 429), gộp 18 lượt. Thư mục `2026-12-05-a3/` (không giãn, đa số mẫu 429) không dùng, không đưa vào repo |
 
 `eval/results/` là số đo thật, chỉ đọc; đợt đo mới ghi vào thư mục mới.
 

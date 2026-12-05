@@ -7,17 +7,17 @@
 \begin{tabular}{|p{2.21cm}|p{6.18cm}|p{6.29cm}|}
 \hline
 \textbf{Nhóm} & \textbf{Phép kiểm} & \textbf{Phát hiện được} \\ \hline
-\multirow{4}{2.0cm}{Toàn vẹn} & Chữ ký người học trên bản trình bày; khoá khớp DID & Bản trình bày bị sửa, hoặc do người không giữ khoá của người học dựng \\ \cline{2-3}
+\multirow{3}{2.0cm}{Toàn vẹn} & Chữ ký người học trên bản trình bày; khóa khớp DID & Bản trình bày bị sửa, hoặc do người không giữ khóa của người học dựng \\ \cline{2-3}
  & Đủ bằng chứng, bằng chứng đúng văn bằng & Ghép, bớt văn bằng hay bằng chứng \\ \cline{2-3}
- & Lá Merkle cùng bằng chứng dẫn tới gốc $R$ & Nội dung bị sửa sau khi cấp, kể cả khi người học ký lại \\ \cline{2-3}
- & Chữ ký đơn vị cấp trên văn bằng; khoá khớp địa chỉ & Văn bằng do người không giữ khoá đơn vị cấp dựng \\ \hline
-\multirow{3}{2.0cm}{Đơn vị cấp} & $R$ có trên chuỗi, do đúng đơn vị neo & Văn bằng chưa từng được neo, mạo danh đơn vị \\ \cline{2-3}
+ & Lá Merkle cùng bằng chứng dẫn tới gốc $R$ & Nội dung bị sửa sau khi cấp, kể cả khi người học ký lại \\ \hline
+\multirow{4}{2.0cm}{Đơn vị cấp} & Chữ ký đơn vị cấp trên văn bằng; khóa khớp địa chỉ & Văn bằng do người không giữ khóa đơn vị cấp dựng, hoặc nội dung bị sửa \\ \cline{2-3}
+ & $R$ có trên chuỗi, do đúng đơn vị neo & Văn bằng chưa từng được neo, mạo danh đơn vị \\ \cline{2-3}
  & Loại khai trong văn bằng khớp loại neo cùng $R$ trên chuỗi & Đổi loại (bảng điểm thành bằng tiến sĩ) \\ \cline{2-3}
- & Đơn vị còn được tin cậy; DID đơn vị còn hoạt động (\emph{chỉ tham khảo}) & Đơn vị bị tạm ngưng, thu hồi hoặc tự khoá định danh sau khi cấp \\ \hline
-\multirow{5}{2.0cm}{Hiệu lực} & $R$ chưa bị thu hồi cả lô & Lô bị thu hồi do lộ khoá \\ \cline{2-3}
+ & Đơn vị còn được tin cậy; DID đơn vị còn hoạt động (\emph{chỉ tham khảo}) & Đơn vị bị tạm ngưng, thu hồi hoặc tự khóa định danh sau khi cấp \\ \hline
+\multirow{5}{2.0cm}{Hiệu lực} & $R$ chưa bị thu hồi cả lô & Lô bị thu hồi do lộ khóa \\ \cline{2-3}
  & Chỉ số đã cấp; bit thu hồi, bit tạm ngưng bằng 0; chỉ số khớp \texttt{credentialStatus} & Văn bằng bị thu hồi, tạm ngưng; người học sửa chỉ số trong bằng chứng \\ \cline{2-3}
  & Chỉ số có trong danh sách chỉ số của $R$ trên chuỗi & Văn bằng do đơn vị ký với chỉ số của một lô khác \\ \cline{2-3}
  & \texttt{validFrom} $\le$ hiện tại $<$ \texttt{validUntil} & Văn bằng chưa có hiệu lực, đã hết hạn \\ \cline{2-3}
- & Người nhận trùng người trình bày; DID người học còn hoạt động & Văn bằng của người khác, định danh đã bị khoá \\ \hline
+ & Người nhận trùng người trình bày; DID người học còn hoạt động & Văn bằng của người khác, định danh đã bị khóa \\ \hline
 \end{tabular}
 \end{table}

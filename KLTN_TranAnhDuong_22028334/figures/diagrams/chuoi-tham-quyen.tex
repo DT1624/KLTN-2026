@@ -19,7 +19,7 @@
 
   \draw[goi] (r) -- node[nhan, right=2pt] {\texttt{grant\_admin}} (a);
   \draw[goi] (a) -- node[nhan, right=2pt] {\texttt{approve\_issuer}} (i);
-  \draw[goi] (i) -- node[nhan, right=2pt, align=left] {phê duyệt qua\\ uỷ quyền} (s);
+  \draw[goi] (i) -- node[nhan, right=2pt, align=left] {phê duyệt qua\\ ủy quyền} (s);
   \draw[goi] (r.west) to[out=200, in=160] node[nhan, left=1pt, align=right] {gốc cũng\\ phê duyệt\\ được} (i.west);
 
   \node[vd] (vr) at (3.95,0)    {ĐHQGHN};
@@ -30,8 +30,8 @@
 
   \node[rb] at (6.0,0)    {Duy nhất, xác lập khi khởi tạo hợp đồng. Chuyển quyền hai bước: gốc đề cử, người được đề cử tự ký nhận.};
   \node[rb] at (6.0,-1.95) {Chỉ gốc cấp và thu hồi. Bị thu hồi thì được cấp lại với số phiên bản tăng; bản ghi cũ giữ nguyên.};
-  \node[rb] at (6.0,-3.9) {Mặt nạ phạm vi $M$, thời hạn $E$. Bit uỷ quyền lại (bit 5, giá trị 32) chỉ gốc cấp được.};
-  \node[rb] at (6.0,-5.85) {$M' \wedge \neg M = 0$; $E' \le E$, và $E' \neq 0$ khi $E \neq 0$; $M'$ không chứa bit uỷ quyền lại. Cấp trên mất hiệu lực thì cấp dưới mất quyền cấp phát mới.};
+  \node[rb] at (6.0,-3.9) {Mặt nạ phạm vi $M$, thời hạn $E$. Bit ủy quyền lại (bit 5, giá trị 32) chỉ gốc cấp được.};
+  \node[rb] at (6.0,-5.85) {$M' \wedge \neg M = 0$; $E' \le E$, và $E' \neq 0$ khi $E \neq 0$; $M'$ không chứa bit ủy quyền lại. Cấp trên mất hiệu lực thì cấp dưới mất quyền cấp phát mới.};
 \end{tikzpicture}
 \caption{Chuỗi thẩm quyền bốn vai trò và ràng buộc ở từng vai trò}
 \label{fig:v2-authority}

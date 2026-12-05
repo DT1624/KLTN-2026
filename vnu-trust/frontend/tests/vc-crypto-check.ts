@@ -9,7 +9,7 @@ import { ed25519, x25519, edwardsToMontgomeryPriv, edwardsToMontgomeryPub } from
 import { sha3_256 } from "@noble/hashes/sha3";
 import {
   encryptCredential, decryptCredential, checkCredential, encryptShare, decryptShare, envelopeAad, inboxTagOf,
-  type VcEnvelope,
+  x25519PubFromEd25519, type VcEnvelope,
 } from "../src/lib/vcCrypto";
 import { sha3_256Hex, canonicalize } from "../src/lib/wallet";
 
@@ -60,6 +60,30 @@ for (let i = 0; i < 5; i++) {
 }
 check("Khoá công khai X25519 dẫn từ khoá riêng = dẫn từ khoá công khai (5 ví ngẫu nhiên)", same);
 
+// Vector DOC LAP: RFC 8032 muc 7.1 TEST 1. Ky vong tinh bang node:crypto (khong dung @noble):
+//   khoa rieng X25519 = sha512(seed)[0:32] ke (b[0]&=248; b[31]&=127; b[31]|=64) (RFC 7748 muc 5 / RFC 8032 muc 5.1.5)
+//   khoa cong khai X25519 = node:crypto createPublicKey tu PKCS8 (tien to 302e020100300506032b656e04220420 + 32 byte).
+{
+  const { createHash, createPrivateKey, createPublicKey } = await import("node:crypto");
+  const seedHex = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+  const edPubHex = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+  const seed = Buffer.from(seedHex, "hex");
+  check("RFC 8032 TEST 1: khoa cong khai Ed25519 tu seed = d75a9801...", Buffer.from(ed25519.getPublicKey(seed)).toString("hex") === edPubHex);
+  const clamped = Buffer.from(createHash("sha512").update(seed).digest().subarray(0, 32));
+  clamped[0] &= 248; clamped[31] &= 127; clamped[31] |= 64;
+  const der = Buffer.concat([Buffer.from("302e020100300506032b656e04220420", "hex"), clamped]);
+  const nodePub = Buffer.from(createPublicKey(createPrivateKey({ key: der, format: "der", type: "pkcs8" }))
+    .export({ format: "jwk" }).x as string, "base64url");
+  check("edwardsToMontgomeryPriv(seed) = sha512(seed)[0:32] da ke (node:crypto)",
+    Buffer.from(edwardsToMontgomeryPriv(seed)).toString("hex") === clamped.toString("hex"));
+  check("edwardsToMontgomeryPub(pub) = khoa cong khai X25519 cua node:crypto",
+    Buffer.from(edwardsToMontgomeryPub(edPubHex)).toString("hex") === nodePub.toString("hex"), nodePub.toString("hex"));
+  check("x25519PubFromEd25519 (ham giao dien) = khoa cong khai node:crypto",
+    Buffer.from(x25519PubFromEd25519(edPubHex)).toString("hex") === nodePub.toString("hex"));
+  check("x25519.getPublicKey(khoa rieng da dan) = khoa cong khai node:crypto",
+    Buffer.from(x25519.getPublicKey(edwardsToMontgomeryPriv(seed))).toString("hex") === nodePub.toString("hex"));
+}
+
 console.log("\n=== Phong bì văn bằng ===");
 const issuer = wallet(), holder = wallet(), stranger = wallet();
 const vcId = `urn:uuid:${crypto.randomUUID()}`;
@@ -102,6 +126,20 @@ check("Sửa 1 bit bản mã → GCM phát hiện", await throws(() => decryptCr
 check("Sửa khoá bọc của holder → phát hiện", await throws(() => decryptCredential(
   { ...env, recipients: env.recipients.map((r) => (r.role === "holder" ? { ...r, wk: flip(r.wk) } : r)) }, holder)));
 check("Đổi aad (ghép phong bì sang văn bằng khác) → phát hiện", await throws(() => decryptCredential({ ...env, aad: envelopeAad(vcIdHashOf("urn:uuid:khac")) }, holder)));
+
+{
+  // Niem phong hai lan cung van bang, cung nguoi nhan: iv noi dung, epk va iv boc khoa PHAI khac (khong tai dung nonce).
+  const rcp = [
+    { address: holder.address, role: "holder" as const, ed25519PubHex: holder.publicKeyHex },
+    { address: issuer.address, role: "issuer" as const, ed25519PubHex: issuer.publicKeyHex },
+  ];
+  const e2 = await encryptCredential(vc, vcIdHash, rcp);
+  check("Niem phong lai cung van bang: iv noi dung khac nhau", e2.iv !== env.iv);
+  check("Niem phong lai: epk cua tung nguoi nhan khac nhau", env.recipients.every((r, i) => r.epk !== e2.recipients[i]!.epk));
+  check("Niem phong lai: iv boc khoa (wiv) cua tung nguoi nhan khac nhau", env.recipients.every((r, i) => r.iv !== e2.recipients[i]!.iv));
+  check("Niem phong lai: ban ma khac nhau", e2.ct !== env.ct);
+  check("Niem phong lai: ban moi van giai ma dung", sha3_256Hex(await decryptCredential(e2, holder)) === contentHash);
+}
 
 console.log("\n=== Ví holder tự kiểm sau khi giải mã (thay phép kiểm hash máy chủ không còn làm được) ===");
 const exp = { vcId, contentHash, holderDid: `did:vnu:${holder.address}`, vcIdHash };

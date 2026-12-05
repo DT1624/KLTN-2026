@@ -10,15 +10,15 @@
 \endhead
 M1 & Kiến trúc trọn vòng đời, dữ liệu tối thiểu: chạy từ đăng ký tới thu hồi trên chuỗi thật; chuỗi không chứa người nhận hay băm từng văn bằng & Vòng đời trên chuỗi thật (Mục~\ref{sec:tn-chain}); thí nghiệm C & Đạt ở tầng chuỗi; ngoại lệ ở Mục~\ref{sec:kl-han-che} \\ \hline
 M2 & Khung quản trị: quy tắc viết thành mã, mỗi quy tắc có phép kiểm chặn vi phạm & Bộ kiểm hợp đồng, kiểm thử đột biến (Bảng~\ref{tab:v3-tests}) & Đạt \\ \hline
-M3 & Hiện thực và đánh giá: chạy đầu cuối; gian lận bị phát hiện đúng nguyên nhân; phép đo lặp lại được & Kiểm thử đầu cuối, ma trận giả mạo, thí nghiệm A--G & Đạt ở mức kiểm chứng khái niệm \\ \hline
+M3 & Hiện thực và đánh giá: chạy đầu cuối; gian lận bị phát hiện đúng nguyên nhân (các lớp trong ma trận; D17, D18, D21, D22 chưa có biện pháp chặn); phép đo lặp lại được & Kiểm thử đầu cuối, ma trận giả mạo, thí nghiệm A--G & Đạt ở mức kiểm chứng khái niệm \\ \hline
 N1 & Quy tắc thi hành ở nơi không bỏ qua được: gọi thẳng hợp đồng vẫn bị chặn & Phép kiểm vi phạm của hợp đồng; ca từ chối trên chuỗi thật & Đạt \\ \hline
 N2 & Chuỗi không biết ai nhận gì: không trường nào của đường cấp chứa người nhận, nội dung hay băm từng văn bằng & Liệt kê dữ liệu trên chuỗi (Hình~\ref{fig:v3-neo-lo}); thí nghiệm C & Đạt, trừ lô một văn bằng; tập ẩn danh là lô \\ \hline
 N3 & Dịch vụ ngoài đường tin cậy: bị chiếm vẫn không làm bên xác minh chấp nhận văn bằng giả, không đọc được nội dung & Ma trận giả mạo; bộ kiểm hộp thư mù & Đạt về tính đúng; riêng tư còn giới hạn (D11) \\ \hline
-N4 & Khoá riêng và bản rõ không rời thiết bị & Thiết kế ví, két, phong bì; bộ xác minh mặc định không gửi bản trình bày & Định tính; chưa đo lưu lượng mạng \\ \hline
+N4 & Khóa riêng và bản rõ không rời thiết bị & Thiết kế ví, két, phong bì; bộ xác minh mặc định không gửi bản trình bày & Định tính; chưa đo lưu lượng mạng \\ \hline
 N5 & Phát hiện đúng loại gian lận, nhóm phép hỏng khớp nguyên nhân & Ma trận giả mạo (Bảng~\ref{tab:v3-tamper}) & Đạt \\ \hline
 N6 & Xác minh không cần nơi cấp & Bộ xác minh chạy chỉ với bản giả của chuỗi & Đạt ở mức kiểm thử \\ \hline
-N7 & Ví: mở ví dưới 1\,s; ký, niêm phong dưới 10\,ms (trung vị) & Thí nghiệm A & Đạt theo trung vị \\ \hline
-N8 & Dịch vụ: p95 dưới 500\,ms, không yêu cầu nào lỗi & Thí nghiệm F, G & Đạt \\ \hline
+N7 & Ví: mở ví dưới 1\,s; ký, niêm phong dưới 10\,ms (trung vị) & Thí nghiệm A & Đạt theo trung vị, trên máy tính \\ \hline
+N8 & Dịch vụ: p95 dưới 500\,ms, không yêu cầu nào lỗi & Thí nghiệm F, G & Đạt ở phép đo cục bộ; dịch vụ thật có một tuyến vượt ngưỡng p95 \\ \hline
 N9 & Gas mỗi văn bằng giảm theo kích thước lô; mọi giao dịch dưới trần gas & Thí nghiệm E & Đạt \\ \hline
-N10 & Tuân thủ W3C; điểm lệch được liệt kê & Đối chiếu VCDM 2.0, Bitstring Status List, DID Core & Định tính; điểm lệch ở Mục~\ref{sec:bieu-dien-vc}, \ref{sec:dinh-danh} \\ \hline
+N10 & Tương thích với đặc tả W3C ở mức mô hình dữ liệu; mọi điểm lệch được liệt kê & Đối chiếu VCDM 2.0, Bitstring Status List, DID Core & Định tính; điểm lệch ở Mục~\ref{sec:bieu-dien-vc}, \ref{sec:dinh-danh} \\ \hline
 \end{longtable}

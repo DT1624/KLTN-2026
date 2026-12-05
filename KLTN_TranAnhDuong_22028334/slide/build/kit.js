@@ -42,11 +42,11 @@ function makePres() {
   pres.theme = { headFontFace: THEME.headFontFace, bodyFontFace: THEME.bodyFontFace };
   pres.author = "Trần Ánh Dương";
   pres.company = "Trường Đại học Công nghệ, ĐHQGHN";
-  pres.title = "Bảo vệ khoá luận: khung quản trị niềm tin và kiến trúc định danh số cho văn bằng số";
-  pres.subject = "Khoá luận tốt nghiệp 2026";
+  pres.title = "Bảo vệ khóa luận: khung quản trị niềm tin và kiến trúc định danh số cho văn bằng số";
+  pres.subject = "Khóa luận tốt nghiệp 2026";
 
   const footRule = { line: { x: MX, y: 7.0, w: W - 2 * MX, h: 0, line: { color: HEX.rule, width: 0.75 } } };
-  const footer = { text: { text: "Trần Ánh Dương · Khoá luận tốt nghiệp ngành Khoa học máy tính · Trường Đại học Công nghệ, ĐHQGHN",
+  const footer = { text: { text: "Trần Ánh Dương · Khóa luận tốt nghiệp ngành Khoa học máy tính · Trường Đại học Công nghệ, ĐHQGHN",
     options: { x: MX, y: 7.06, w: 10, h: 0.28, fontSize: 10, color: HEX.muted, fontFace: FONT, margin: 0 } } };
   // đường kẻ xanh dưới tiêu đề, đoạn đầu là vạch vàng ngắn (nhận diện UET)
   const headRule = [

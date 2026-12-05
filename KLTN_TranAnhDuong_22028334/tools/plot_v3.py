@@ -63,12 +63,12 @@ if C:
         ("pbkdf2_600k", "Mở ví: PBKDF2-SHA256, 600.000 vòng (WebCrypto)", 2),
         ("ed25519_sign", "Ký Ed25519 một văn bằng", 3),
         ("ed25519_verify", "Kiểm chữ ký Ed25519", 3),
-        ("sha3_canonical", "Tuần tự hoá tất định + SHA3-256 một văn bằng", 3),
+        ("sha3_canonical", "Tuần tự hóa tất định + SHA3-256 một văn bằng", 3),
         ("envelope_seal", "Niêm phong phong bì (2 người nhận, thẻ hộp thư)", 2),
         ("envelope_open", "Mở phong bì phía người học", 2),
-        ("vault_put", "Cất vào két (giải mã, tự kiểm, mã hoá lại)", 2),
+        ("vault_put", "Cất vào két (giải mã, tự kiểm, mã hóa lại)", 2),
         ("vault_get", "Đọc một bản ghi két", 3),
-        ("share_encrypt", "Mã hoá gói chia sẻ (1 văn bằng)", 3),
+        ("share_encrypt", "Mã hóa gói chia sẻ (1 văn bằng)", 3),
         ("share_decrypt", "Giải mã gói chia sẻ", 3),
     ]
     lines = []
@@ -79,7 +79,7 @@ if C:
     n_each = C[0]["A"]["ed25519_sign"]["n"]
     write("tab-crypto.tex", f"client-r*.json ({R} lượt)", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Chi phí các thao tác mật mã phía máy khách]{{Chi phí các thao tác mật mã phía máy khách (ms), chạy chính mã của giao diện trên Node.js {C[0]['node']}; trung vị của {R} lượt độc lập, mỗi lượt 10--300 mẫu tuỳ thao tác; CV là hệ số biến thiên của p50 giữa các lượt}}
+\\caption[Chi phí các thao tác mật mã phía máy khách]{{Chi phí các thao tác mật mã phía máy khách (ms), chạy chính mã của giao diện trên Node.js {C[0]['node']}; trung vị của {R} lượt độc lập, mỗi lượt 10--300 mẫu tùy thao tác; CV là hệ số biến thiên của p50 giữa các lượt}}
 \\label{{tab:v3-crypto}}
 \\renewcommand{{\\arraystretch}}{{1.15}}
 \\small
@@ -148,7 +148,7 @@ if C:
 
     # ---- H: ma trận giả mạo
     Hs = C[0]["H"]; gname = {"integrity": "T", "issuer": "Đ", "validity": "H"}; hl = []
-    # Lớp giả mạo ↔ hành vi đe doạ ở Bảng tab:v3-threat (Phụ lục B); "--" = lớp đối chứng hoặc trạng thái hợp lệ hoá.
+    # Lớp giả mạo ↔ hành vi đe dọa ở Bảng tab:v3-threat (Phụ lục B); "--" = lớp đối chứng hoặc trạng thái hợp lệ hóa.
     DMAP = {"T1": "D7", "T2": "D7", "T3": "D8", "T4": "D8", "T5": "D9", "T6": "D7", "T7": "D9", "T10": "D20", "T13": "D20", "T14": "D19"}
     totv = 0; totc = 0
     for i, h in enumerate(Hs):
@@ -162,18 +162,18 @@ if C:
             n = g.get(k, 0)
             return "--" if n == 0 else ("\\checkmark" if n == reps else f"{n}")
         exp = "hợp lệ" if h["expect"] == "valid" else "từ chối"
-        hl.append(f"{h['id']} & {DMAP.get(h['id'], '--')} & {h['label'].replace('Người giữ', 'Người học').replace('người giữ', 'người học')} & {exp} & {corr}/{reps} & {cell('integrity')} & {cell('issuer')} & {cell('validity')} & {'\\checkmark' if adv == reps else ('--' if adv == 0 else adv)} \\\\ \\hline")
+        hl.append(f"{h['id']} & {DMAP.get(h['id'], '--')} & {h['label'].replace('Người giữ', 'Người học').replace('người giữ', 'người học').replace('khoá', 'khóa')} & {exp} & {corr}/{reps} & {cell('integrity')} & {cell('issuer')} & {cell('validity')} & {'\\checkmark' if adv == reps else ('--' if adv == 0 else adv)} \\\\ \\hline")
     summary["H"] = (totc, totv, len(Hs))
     write("tab-tamper.tex", f"client-r*.json ({R} lượt)", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Ma trận giả mạo trên bộ xác minh trong trình duyệt]{{Ma trận giả mạo trên bộ xác minh trong trình duyệt: {len(Hs)} lớp, mỗi lớp {Hs[0]['reps']*R} biến thể ngẫu nhiên ({R} lượt); dấu \\checkmark{{}} nghĩa là nhóm đó có phép không đạt ở mọi biến thể; cột ``Đe doạ'' trỏ tới hành vi tương ứng ở Bảng~\\ref{{tab:v3-threat}}; cột cuối là phép cảnh báo}}
+\\caption[Ma trận giả mạo trên bộ xác minh trong trình duyệt]{{Ma trận giả mạo trên bộ xác minh trong trình duyệt: {len(Hs)} lớp, mỗi lớp {Hs[0]['reps']*R} biến thể ngẫu nhiên ({R} lượt); dấu \\checkmark{{}} nghĩa là nhóm đó có phép không đạt ở mọi biến thể; cột ``Đe dọa'' trỏ tới hành vi tương ứng ở Bảng~\\ref{{tab:v3-threat}}; cột cuối là phép cảnh báo}}
 \\label{{tab:v3-tamper}}
 \\renewcommand{{\\arraystretch}}{{1.12}}
 \\footnotesize
 \\setlength{{\\tabcolsep}}{{4pt}}
 \\begin{{tabular}}{{|c|c|p{{3.48cm}}|c|c|c|c|c|c|}}
 \\hline
-\\textbf{{Lớp}} & \\textbf{{Đe doạ}} & \\textbf{{Biến đổi}} & \\textbf{{Mong đợi}} & \\textbf{{Đúng}} & \\textbf{{Toàn vẹn}} & \\textbf{{Đơn vị}} & \\textbf{{Hiệu lực}} & \\textbf{{Cảnh báo}} \\\\ \\hline
+\\textbf{{Lớp}} & \\textbf{{Đe dọa}} & \\textbf{{Biến đổi}} & \\textbf{{Mong đợi}} & \\textbf{{Đúng}} & \\textbf{{Toàn vẹn}} & \\textbf{{Đơn vị}} & \\textbf{{Hiệu lực}} & \\textbf{{Cảnh báo}} \\\\ \\hline
 {chr(10).join(hl)}
 \\end{{tabular}}
 \\end{{table}}
@@ -303,7 +303,7 @@ if os.path.exists(L):
     summary["live"] = summ; summary["live_runs"] = len(live["runs"])
     write("tab-live.tex", "live-v2.json (giao dịch thật, làn Go, " + str(len(live["runs"])) + " lượt chạy 25/11/2026)", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Gas và thời gian xác nhận của giao dịch thật trên Movement testnet]{{Gas và thời gian của toàn bộ đường ghi phía ví (lấy số thứ tự, nhờ nút đầy đủ tuần tự hoá, ký, gửi, thăm dò mỗi 600\\,ms tới khi được xác nhận) cho các giao dịch thật trên gói thử, qua {len(live['runs'])} lượt chạy trọn vòng đời; cột ``mMOVE'' là phí ở giá gas 100 octa (1 MOVE $= 10^8$ octa)}}
+\\caption[Gas và thời gian xác nhận của giao dịch thật trên Movement testnet]{{Gas và thời gian của toàn bộ đường ghi phía ví (lấy số thứ tự, nhờ nút đầy đủ tuần tự hóa, ký, gửi, thăm dò mỗi 600\\,ms tới khi được xác nhận) cho các giao dịch thật trên gói thử, qua {len(live['runs'])} lượt chạy trọn vòng đời; cột ``mMOVE'' là phí ở giá gas 100 octa (1 MOVE $= 10^8$ octa)}}
 \\label{{tab:v3-live}}
 \\renewcommand{{\\arraystretch}}{{1.15}}
 \\small
@@ -421,6 +421,31 @@ if g3:
 \\end{{figure}}
 """)
 
+# ============================================================== quét hộp thư mù (eval-inbox.mts)
+INB = None
+_ip = os.path.join(DATA, "inbox-scan.json")
+if os.path.exists(_ip):
+    INB = json.load(open(_ip, encoding="utf8"))
+    rows = []
+    for r in INB["results"]:
+        rows.append(f"{vn(r['n'], 0)} & {vn(r['p50'] / 1000, 2)} & {vn(r['q1'] / 1000, 2)}--{vn(r['q3'] / 1000, 2)} & "
+                    f"{vn(r['min'] / 1000, 2)}--{vn(r['max'] / 1000, 2)} & {vn(r['perItemUs'] / 1000, 2)} & {vn(r['scanCalls'], 0)} & {vn(r['scanBytes'] / 1e6, 1)} \\\\ \\hline")
+    R_ = INB["results"][0]["rounds"]
+    write("tab-inbox.tex", f"inbox-scan.json ({R_} lượt mỗi mức)", f"""\\begin{{table}}[!htbp]
+\\centering
+\\caption[Chi phí quét hộp thư mù phía ví]{{Chi phí quét hộp thư mù phía ví khi khôi phục trên thiết bị mới: ví quét toàn bộ $N$ phong bì của hệ thống, không phong bì nào thuộc ví ({R_} lượt mỗi mức; thời gian tính toán, chưa gồm mạng)}}
+\\label{{tab:v3-inbox}}
+\\renewcommand{{\\arraystretch}}{{1.15}}
+\\small
+\\setlength{{\\tabcolsep}}{{4pt}}
+\\begin{{tabular}}{{|r|r|r|r|r|r|r|}}
+\\hline
+\\textbf{{$N$}} & \\textbf{{Trung vị (s)}} & \\textbf{{Q1--Q3 (s)}} & \\textbf{{min--max (s)}} & \\textbf{{ms/phong bì}} & \\textbf{{Lời gọi}} & \\textbf{{Tải về (MB)}} \\\\ \\hline
+""" + "\n".join(rows) + """
+\\end{tabular}
+\\end{table}
+""")
+
 # ============================================================== macro số liệu cho văn bản
 M = {}
 def put(k, v): M[k] = v
@@ -463,6 +488,11 @@ if "sweep" in summary:
     sw = summary["sweep"]; put("SWR", str(sw["rounds"])); put("SWN", vn(sw["n"], 0)); put("SWTOTAL", vn(sw["total"], 0))
     put("SWOVER", str(sw["over500"])); put("SWPOINTS", vn(len(sw["rows"]) * sw["rounds"], 0))
     mx = sw["max_p95"]; put("SWMAX", vn(mx[0], 1)); put("SWMAXceil", str(int(math.ceil(mx[0] / 10.0) * 10))); put("SWMAXR", "\\texttt{" + mx[1].replace("_", "\\_") + "}")
+if INB:
+    big = INB["results"][-1]; small_ = INB["results"][0]
+    put("IBROUNDS", str(big["rounds"])); put("IBNMAX", vn(big["n"], 0)); put("IBTMAX", vn(big["p50"] / 1000, 0))
+    put("IBPER", vn(big["perItemUs"] / 1000, 2)); put("IBCALLS", vn(big["scanCalls"], 0)); put("IBMB", vn(big["scanBytes"] / 1e6, 1))
+    put("IBNMIN", vn(small_["n"], 0)); put("IBTMIN", vn(small_["p50"] / 1000, 1))
 with open(os.path.join(OUT, "numbers.tex"), "w", encoding="utf8") as f:
     f.write("% SINH TỰ ĐỘNG bởi tools/plot_v3.py — số liệu dùng trong văn bản Chương 4, lấy thẳng từ data/eval-v2.\n")
     for k, v in M.items():

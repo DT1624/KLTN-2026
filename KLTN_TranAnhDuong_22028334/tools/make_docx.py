@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Chuyển khoá luận bản v3 sang Word (.docx) bằng pandoc, giữ đánh số giống bản PDF.
+"""Chuyển khóa luận bản v3 sang Word (.docx) bằng pandoc, giữ đánh số giống bản PDF.
 
     PYTHONPATH=<thư mục có pymupdf, python-docx> python3 tools/make_docx.py
 
@@ -227,10 +227,12 @@ for it in items:
     key = km.group(2); txt = it[km.end():]
     txt = txt.replace(r'\end{thebibliography}', '').replace(r'\newblock', ' ')
     txt = re.sub(r'\\url\{([^}]*)\}', r'\\url{\1}', txt)
+    txt = re.sub(r'\\BIBentry(ALT|STD)interwordspacing\b', '', txt)  # macro của IEEEtran
+    txt = re.sub(r'\\hskip[^\\]*\\relax', ' ', txt)
     refs.append((int(cites.get(key, 0)), re.sub(r'\s+', ' ', txt).strip()))
 refs.sort()
 bib = '\n\\chapter*{TÀI LIỆU THAM KHẢO}\n' + '\n\n'.join(f'[{n}] {t}' for n, t in refs) + '\n'
-body = re.sub(r'\\bibliographystyle\{[^}]*\}\s*\\bibliography\{[^}]*\}', lambda m: bib, body)
+body = re.sub(r'\\bibliographystyle\{[^}]*\}.*?\\bibliography\{[^}]*\}', lambda m: bib, body, flags=re.S)
 
 # bìa, trang phụ: giữ phần chữ, bỏ khung TikZ (đã không còn figure); bỏ tikzpicture còn sót ở bìa
 body = re.sub(r'\\begin\{tikzpicture\}.*?\\end\{tikzpicture\}', '', body, flags=re.S)
@@ -275,6 +277,12 @@ style('Caption', 12, italic=False, align=WD_ALIGN_PARAGRAPH.CENTER, before=3, af
 style('Image Caption', 12, italic=False, align=WD_ALIGN_PARAGRAPH.CENTER, before=3, after=6, spacing=1.15)
 style('Table Caption', 12, italic=False, align=WD_ALIGN_PARAGRAPH.CENTER, before=3, after=3, spacing=1.15)
 style('Bibliography', 13)
+# liên kết: giữ bấm được nhưng chữ đen, không gạch chân (như hidelinks ở PDF)
+try:
+    hl = d.styles['Hyperlink'].font
+    hl.color.rgb = docx.shared.RGBColor(0, 0, 0); hl.underline = False
+except KeyError:
+    pass
 for sec in d.sections:
     sec.page_width, sec.page_height = Cm(21), Cm(29.7)
     sec.top_margin, sec.bottom_margin, sec.left_margin, sec.right_margin = Cm(2.5), Cm(3), Cm(3), Cm(2)

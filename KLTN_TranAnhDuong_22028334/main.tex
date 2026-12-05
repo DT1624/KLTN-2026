@@ -1,4 +1,4 @@
-% Khoá luận (khoảng 70-75 trang nội dung). Bản v1/v2 cũ đã gỡ 05/12/2026 (lưu ~/kltn-ban-cu-v1-v2-2026-12-05.tar.gz).
+% Khóa luận (khoảng 70-75 trang nội dung). Bản v1/v2 cũ đã gỡ 05/12/2026 (lưu ~/kltn-ban-cu-v1-v2-2026-12-05.tar.gz).
 \PassOptionsToPackage{table}{xcolor}    % \rowcolor cho dòng tiêu đề bảng
 \documentclass[a4paper]{extreport}      % có chapter
 % \usepackage{extsizes}                   % hỗ trợ font size mở rộng
@@ -45,11 +45,11 @@
 % trang sau và để trống phần cuối trang trước. Nay dùng [!htbp] để TeX được đặt
 % hình ở đầu trang kế tiếp trong khi văn bản tiếp tục lấp chỗ trống; placeins
 % giữ mỗi hình trong đúng mục của nó.
-\usepackage[section]{placeins}
+\usepackage[section,above,below]{placeins} % above,below: hình được chung trang với đầu mục kế tiếp, tránh cắt trang
 \renewcommand{\topfraction}{0.9}
 \renewcommand{\bottomfraction}{0.7}
 \renewcommand{\textfraction}{0.1}
-\renewcommand{\floatpagefraction}{0.6}
+\renewcommand{\floatpagefraction}{0.75}
 \setcounter{topnumber}{3}
 \setcounter{bottomnumber}{2}
 \setcounter{totalnumber}{4}
@@ -182,11 +182,15 @@
 % ===== Link =====
 \usepackage{url}
 \usepackage[hidelinks]{hyperref}
+% Không để dòng đầu/cuối của đoạn đứng lẻ ở đầu hoặc cuối trang (dòng mồ côi).
+\widowpenalty=10000
+\clubpenalty=10000
+\displaywidowpenalty=10000
 
 % ----- Tương thích nhiều phiên bản TeX Live -----------------------------------
 % hyperref phải chuyển tiêu đề thành chuỗi thuần để dựng bookmark PDF. Trong
 % ngữ cảnh đó \MakeUppercase không dùng được: TeX Live mới báo lỗi dừng biên
-% dịch, bản cũ chỉ bỏ qua. Vô hiệu hoá nó RIÊNG ở đây, nội dung in ra không đổi.
+% dịch, bản cũ chỉ bỏ qua. Vô hiệu hóa nó RIÊNG ở đây, nội dung in ra không đổi.
 \pdfstringdefDisableCommands{%
   \def\MakeUppercase#1{#1}%
   \def\fsize#1{}%
@@ -286,7 +290,7 @@
 \renewcommand\footnotesize{\@setfontsize\footnotesize{10.5}{10.5}}
 \renewcommand\scriptsize{\@setfontsize\scriptsize{9.5}{9.5}}
 \renewcommand\tiny{\@setfontsize\tiny{8}{8}}
-% Sơ đồ TikZ được dàn theo toạ độ cố định cho chữ nhỏ; giữ cỡ chữ riêng trong tikzpicture để không chồng chữ.
+% Sơ đồ TikZ được dàn theo tọa độ cố định cho chữ nhỏ; giữ cỡ chữ riêng trong tikzpicture để không chồng chữ.
 \newcommand{\cochusodo}{%
   \renewcommand\small{\@setfontsize\small{\cosodoS}{\cosodoS}}%
   \renewcommand\footnotesize{\@setfontsize\footnotesize{\cosodoF}{\cosodoF}}%
@@ -378,8 +382,10 @@
 \include{chapters/ket_luan}
 
 % ================= BACK =================
-\bibliographystyle{plainnat}
+\bibliographystyle{IEEEtranN}
+\begingroup\raggedright % IEEE; căn trái để URL dài không làm giãn chữ
 \bibliography{references}
+\endgroup
 
 % ================= PHỤ LỤC =================
 \appendix

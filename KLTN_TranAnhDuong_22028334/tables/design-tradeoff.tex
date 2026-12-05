@@ -7,13 +7,14 @@
 \begin{tabular}{|p{3.06cm}|p{3.59cm}|p{3.69cm}|p{3.90cm}|}
 \hline
 \textbf{Quyết định} & \textbf{Thu được} & \textbf{Phải trả} & \textbf{Phương án bị loại và lý do} \\ \hline
-Sổ thẩm quyền trên chuỗi công khai & Ai cũng đọc được, lịch sử không sửa được, quy tắc không bỏ qua được & Phí giao dịch; trạng thái quản trị công khai & Cơ sở dữ liệu của một tổ chức: chỉ di chuyển sự phụ thuộc \\ \hline
-Neo theo lô Merkle & Chuỗi không biết người nhận, không để lộ nội dung; một giao dịch cho tới 256 văn bằng & Người học phải giữ bằng chứng; lô là ``tất cả hoặc không'' & Neo từng văn bằng: lộ người nhận, lộ băm, chi phí tuyến tính \\ \hline
+Sổ thẩm quyền trên chuỗi công khai & Ai cũng đọc được, lịch sử không sửa được, quy tắc không bỏ qua được trong phạm vi gói hợp đồng hiện hành & Phí giao dịch; trạng thái quản trị công khai & Cơ sở dữ liệu của một tổ chức: chỉ di chuyển sự phụ thuộc \\ \hline
+Neo theo lô Merkle & Chuỗi không biết người nhận, không trực tiếp để lộ nội dung (lô một văn bằng là ngoại lệ); một giao dịch cho tới 256 văn bằng & Người học phải giữ bằng chứng; lô là ``tất cả hoặc không'' & Neo từng văn bằng: lộ người nhận, lộ băm, chi phí tuyến tính \\ \hline
 Dải bit, chỉ số ngẫu nhiên & Không lộ thứ tự cấp; quyền riêng tư theo đám đông ở mức lô & Phí tạo khối cao hơn ở những lô đầu của đơn vị; dải bit nén kém hơn & Chỉ số tăng dần: rẻ nhưng lộ thứ tự và đợt cấp \\ \hline
-Xác minh trong trình duyệt & Dịch vụ bị chiếm không làm giả được kết luận; nút đầy đủ chỉ biết lô đang được kiểm & Thời gian do lời gọi tới nút đầy đủ quyết định; tải khoảng 96\,KiB mỗi đơn vị cấp & Xác minh ở máy chủ: bên xác minh phải tin máy chủ \\ \hline
-Hộp thư mù, xoá sau khi nhận & Dịch vụ không biết người nhận, không giữ bản sao lâu dài & Người học tự giữ két và tệp sao lưu & Lưu phong bì vĩnh viễn hoặc ghim IPFS: không xoá được \\ \hline
-Ví không lưu ký, không khoá lưu giữ & Chữ ký người học có giá trị thật; không ai đọc được mọi văn bằng & Mất cả khoá và sao lưu thì phải cấp lại & Khoá lưu giữ của trường: một điểm đọc được toàn bộ \\ \hline
-Uỷ quyền tối đa hai cấp & Trách nhiệm luôn truy được & Không biểu diễn tổ chức sâu hơn & Uỷ quyền tuỳ ý: chuỗi sâu khó truy trách nhiệm \\ \hline
+Xác minh trong trình duyệt & Dịch vụ bị chiếm không làm giả được kết luận; nút đầy đủ chỉ biết lô đang được kiểm & Thời gian do lời gọi tới nút đầy đủ quyết định; tải ba dải mỗi đơn vị cấp: 3 $\times$ 16\,KiB = 48\,KiB dữ liệu thô; hàm đọc trả chuỗi thập lục phân nên phản hồi khoảng 96\,KiB (chưa kể phần bao JSON) & Xác minh ở máy chủ: bên xác minh phải tin máy chủ \\ \hline
+Hộp thư mù, xóa sau khi nhận & Dịch vụ không lưu định danh người nhận trong mục người nhận, không giữ bản sao lâu dài & Người học tự giữ két và tệp sao lưu (tùy chọn giữ hộ, mặc định tắt); dịch vụ vẫn thấy siêu dữ liệu truy cập & Lưu phong bì vĩnh viễn hoặc ghim IPFS: không xóa được \\ \hline
+Ví không lưu ký, không khóa lưu giữ & Chữ ký người học có giá trị thật; không có khóa đơn lẻ nào đọc được mọi văn bằng & Mất cả khóa và sao lưu thì phải cấp lại & Khóa lưu giữ của trường: một điểm đọc được toàn bộ \\ \hline
+Tiết lộ chọn lọc ở mức chọn văn bằng & Cấu trúc ký đơn giản; lá Merkle tính trên cả văn bằng, kiểm được bằng véc-tơ độc lập & Bên xác minh thấy toàn bộ nội dung văn bằng được trình bày & SD-JWT, BBS, chứng minh không tiết lộ: phải quyết định từ lúc ký, không áp cho văn bằng đã cấp; để hướng phát triển \\ \hline
+Ủy quyền tối đa hai cấp & Trách nhiệm truy được qua chuỗi ủy quyền ghi trên chuỗi & Không biểu diễn tổ chức sâu hơn & Ủy quyền tùy ý: chuỗi sâu khó truy trách nhiệm \\ \hline
 Mạng thử nghiệm công khai & Kiểm chứng được ``xác minh không cần xin phép'' & Không phải môi trường vận hành thật & Chuỗi liên minh: phù hợp triển khai thật, nhưng bên ngoài không đọc trực tiếp \\ \hline
 \end{tabular}
 \end{table}

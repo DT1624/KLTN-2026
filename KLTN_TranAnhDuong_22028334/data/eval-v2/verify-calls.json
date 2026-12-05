@@ -1,0 +1,530 @@
+{
+  "formula": "views = 1 + 2B + 6U; http = U",
+  "note": "đếm bằng ChainViews giả, đệm theo gốc/địa chỉ/CID trong một lượt",
+  "cells": [
+    {
+      "U": 1,
+      "B": 1,
+      "k": 1,
+      "vcs": 1,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 1,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 1
+      },
+      "views": 9,
+      "http": 1,
+      "overallValid": true,
+      "nameChecksPassed": 1,
+      "predicted": 9,
+      "ok": true
+    },
+    {
+      "U": 1,
+      "B": 1,
+      "k": 16,
+      "vcs": 16,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 1,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 1
+      },
+      "views": 9,
+      "http": 1,
+      "overallValid": true,
+      "nameChecksPassed": 16,
+      "predicted": 9,
+      "ok": true
+    },
+    {
+      "U": 1,
+      "B": 2,
+      "k": 1,
+      "vcs": 2,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 2,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 2
+      },
+      "views": 11,
+      "http": 1,
+      "overallValid": true,
+      "nameChecksPassed": 2,
+      "predicted": 11,
+      "ok": true
+    },
+    {
+      "U": 1,
+      "B": 2,
+      "k": 16,
+      "vcs": 32,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 2,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 2
+      },
+      "views": 11,
+      "http": 1,
+      "overallValid": true,
+      "nameChecksPassed": 32,
+      "predicted": 11,
+      "ok": true
+    },
+    {
+      "U": 1,
+      "B": 4,
+      "k": 1,
+      "vcs": 4,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 4,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 4
+      },
+      "views": 15,
+      "http": 1,
+      "overallValid": true,
+      "nameChecksPassed": 4,
+      "predicted": 15,
+      "ok": true
+    },
+    {
+      "U": 1,
+      "B": 4,
+      "k": 16,
+      "vcs": 64,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 4,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 4
+      },
+      "views": 15,
+      "http": 1,
+      "overallValid": true,
+      "nameChecksPassed": 64,
+      "predicted": 15,
+      "ok": true
+    },
+    {
+      "U": 1,
+      "B": 8,
+      "k": 1,
+      "vcs": 8,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 8,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 8
+      },
+      "views": 23,
+      "http": 1,
+      "overallValid": true,
+      "nameChecksPassed": 8,
+      "predicted": 23,
+      "ok": true
+    },
+    {
+      "U": 1,
+      "B": 8,
+      "k": 16,
+      "vcs": 128,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 8,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 8
+      },
+      "views": 23,
+      "http": 1,
+      "overallValid": true,
+      "nameChecksPassed": 128,
+      "predicted": 23,
+      "ok": true
+    },
+    {
+      "U": 1,
+      "B": 16,
+      "k": 1,
+      "vcs": 16,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 16,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 16
+      },
+      "views": 39,
+      "http": 1,
+      "overallValid": true,
+      "nameChecksPassed": 16,
+      "predicted": 39,
+      "ok": true
+    },
+    {
+      "U": 1,
+      "B": 16,
+      "k": 16,
+      "vcs": 256,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 16,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 16
+      },
+      "views": 39,
+      "http": 1,
+      "overallValid": true,
+      "nameChecksPassed": 256,
+      "predicted": 39,
+      "ok": true
+    },
+    {
+      "U": 2,
+      "B": 2,
+      "k": 1,
+      "vcs": 2,
+      "viewsByName": {
+        "hasActiveDid": 3,
+        "getRoot": 2,
+        "isActiveIssuer": 2,
+        "getIssuerInfo": 2,
+        "getStatusList": 6,
+        "getRootIndices": 2
+      },
+      "views": 17,
+      "http": 2,
+      "overallValid": true,
+      "nameChecksPassed": 2,
+      "predicted": 17,
+      "ok": true
+    },
+    {
+      "U": 2,
+      "B": 2,
+      "k": 16,
+      "vcs": 32,
+      "viewsByName": {
+        "hasActiveDid": 3,
+        "getRoot": 2,
+        "isActiveIssuer": 2,
+        "getIssuerInfo": 2,
+        "getStatusList": 6,
+        "getRootIndices": 2
+      },
+      "views": 17,
+      "http": 2,
+      "overallValid": true,
+      "nameChecksPassed": 32,
+      "predicted": 17,
+      "ok": true
+    },
+    {
+      "U": 2,
+      "B": 4,
+      "k": 1,
+      "vcs": 4,
+      "viewsByName": {
+        "hasActiveDid": 3,
+        "getRoot": 4,
+        "isActiveIssuer": 2,
+        "getIssuerInfo": 2,
+        "getStatusList": 6,
+        "getRootIndices": 4
+      },
+      "views": 21,
+      "http": 2,
+      "overallValid": true,
+      "nameChecksPassed": 4,
+      "predicted": 21,
+      "ok": true
+    },
+    {
+      "U": 2,
+      "B": 4,
+      "k": 16,
+      "vcs": 64,
+      "viewsByName": {
+        "hasActiveDid": 3,
+        "getRoot": 4,
+        "isActiveIssuer": 2,
+        "getIssuerInfo": 2,
+        "getStatusList": 6,
+        "getRootIndices": 4
+      },
+      "views": 21,
+      "http": 2,
+      "overallValid": true,
+      "nameChecksPassed": 64,
+      "predicted": 21,
+      "ok": true
+    },
+    {
+      "U": 2,
+      "B": 8,
+      "k": 1,
+      "vcs": 8,
+      "viewsByName": {
+        "hasActiveDid": 3,
+        "getRoot": 8,
+        "isActiveIssuer": 2,
+        "getIssuerInfo": 2,
+        "getStatusList": 6,
+        "getRootIndices": 8
+      },
+      "views": 29,
+      "http": 2,
+      "overallValid": true,
+      "nameChecksPassed": 8,
+      "predicted": 29,
+      "ok": true
+    },
+    {
+      "U": 2,
+      "B": 8,
+      "k": 16,
+      "vcs": 128,
+      "viewsByName": {
+        "hasActiveDid": 3,
+        "getRoot": 8,
+        "isActiveIssuer": 2,
+        "getIssuerInfo": 2,
+        "getStatusList": 6,
+        "getRootIndices": 8
+      },
+      "views": 29,
+      "http": 2,
+      "overallValid": true,
+      "nameChecksPassed": 128,
+      "predicted": 29,
+      "ok": true
+    },
+    {
+      "U": 2,
+      "B": 16,
+      "k": 1,
+      "vcs": 16,
+      "viewsByName": {
+        "hasActiveDid": 3,
+        "getRoot": 16,
+        "isActiveIssuer": 2,
+        "getIssuerInfo": 2,
+        "getStatusList": 6,
+        "getRootIndices": 16
+      },
+      "views": 45,
+      "http": 2,
+      "overallValid": true,
+      "nameChecksPassed": 16,
+      "predicted": 45,
+      "ok": true
+    },
+    {
+      "U": 2,
+      "B": 16,
+      "k": 16,
+      "vcs": 256,
+      "viewsByName": {
+        "hasActiveDid": 3,
+        "getRoot": 16,
+        "isActiveIssuer": 2,
+        "getIssuerInfo": 2,
+        "getStatusList": 6,
+        "getRootIndices": 16
+      },
+      "views": 45,
+      "http": 2,
+      "overallValid": true,
+      "nameChecksPassed": 256,
+      "predicted": 45,
+      "ok": true
+    },
+    {
+      "U": 4,
+      "B": 4,
+      "k": 1,
+      "vcs": 4,
+      "viewsByName": {
+        "hasActiveDid": 5,
+        "getRoot": 4,
+        "isActiveIssuer": 4,
+        "getIssuerInfo": 4,
+        "getStatusList": 12,
+        "getRootIndices": 4
+      },
+      "views": 33,
+      "http": 4,
+      "overallValid": true,
+      "nameChecksPassed": 4,
+      "predicted": 33,
+      "ok": true
+    },
+    {
+      "U": 4,
+      "B": 4,
+      "k": 16,
+      "vcs": 64,
+      "viewsByName": {
+        "hasActiveDid": 5,
+        "getRoot": 4,
+        "isActiveIssuer": 4,
+        "getIssuerInfo": 4,
+        "getStatusList": 12,
+        "getRootIndices": 4
+      },
+      "views": 33,
+      "http": 4,
+      "overallValid": true,
+      "nameChecksPassed": 64,
+      "predicted": 33,
+      "ok": true
+    },
+    {
+      "U": 4,
+      "B": 8,
+      "k": 1,
+      "vcs": 8,
+      "viewsByName": {
+        "hasActiveDid": 5,
+        "getRoot": 8,
+        "isActiveIssuer": 4,
+        "getIssuerInfo": 4,
+        "getStatusList": 12,
+        "getRootIndices": 8
+      },
+      "views": 41,
+      "http": 4,
+      "overallValid": true,
+      "nameChecksPassed": 8,
+      "predicted": 41,
+      "ok": true
+    },
+    {
+      "U": 4,
+      "B": 8,
+      "k": 16,
+      "vcs": 128,
+      "viewsByName": {
+        "hasActiveDid": 5,
+        "getRoot": 8,
+        "isActiveIssuer": 4,
+        "getIssuerInfo": 4,
+        "getStatusList": 12,
+        "getRootIndices": 8
+      },
+      "views": 41,
+      "http": 4,
+      "overallValid": true,
+      "nameChecksPassed": 128,
+      "predicted": 41,
+      "ok": true
+    },
+    {
+      "U": 4,
+      "B": 16,
+      "k": 1,
+      "vcs": 16,
+      "viewsByName": {
+        "hasActiveDid": 5,
+        "getRoot": 16,
+        "isActiveIssuer": 4,
+        "getIssuerInfo": 4,
+        "getStatusList": 12,
+        "getRootIndices": 16
+      },
+      "views": 57,
+      "http": 4,
+      "overallValid": true,
+      "nameChecksPassed": 16,
+      "predicted": 57,
+      "ok": true
+    },
+    {
+      "U": 4,
+      "B": 16,
+      "k": 16,
+      "vcs": 256,
+      "viewsByName": {
+        "hasActiveDid": 5,
+        "getRoot": 16,
+        "isActiveIssuer": 4,
+        "getIssuerInfo": 4,
+        "getStatusList": 12,
+        "getRootIndices": 16
+      },
+      "views": 57,
+      "http": 4,
+      "overallValid": true,
+      "nameChecksPassed": 256,
+      "predicted": 57,
+      "ok": true
+    }
+  ],
+  "controls": [
+    {
+      "name": "mot lo do dia chi khac neo",
+      "U": 1,
+      "B": 2,
+      "k": 1,
+      "vcs": 2,
+      "viewsByName": {
+        "hasActiveDid": 2,
+        "getRoot": 2,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 2
+      },
+      "views": 11,
+      "http": 1,
+      "overallValid": false,
+      "nameChecksPassed": 1,
+      "predicted": 11,
+      "note": "getIssuerInfo/getApprovalDoc chi hoi khi goc do dung don vi cap neo; don vi nay da duoc hoi qua lo con lai nen dem khong doi"
+    },
+    {
+      "name": "nguoi giu trung dia chi don vi cap",
+      "U": 1,
+      "B": 1,
+      "k": 1,
+      "vcs": 1,
+      "viewsByName": {
+        "hasActiveDid": 1,
+        "getRoot": 1,
+        "isActiveIssuer": 1,
+        "getIssuerInfo": 1,
+        "getStatusList": 3,
+        "getRootIndices": 1
+      },
+      "views": 8,
+      "http": 1,
+      "overallValid": false,
+      "nameChecksPassed": 1,
+      "predicted": 9,
+      "note": "chi ghi nhan so loi goi; ket luan co the la loi chu the"
+    }
+  ]
+}

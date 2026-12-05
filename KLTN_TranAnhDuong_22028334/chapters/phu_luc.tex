@@ -9,7 +9,7 @@ Phụ lục này trình bày các màn hình chính của VNU-Trust theo từng 
 
 \section{Trang công khai và ví}
 
-Trang chủ (Hình~\ref{fig:v2-ui-home}) và trang xác minh dùng được không cần ví. Ví được tạo, mở hoặc khôi phục ngay trong trình duyệt (Hình~\ref{fig:pl-ui-wallet}); khoá riêng được mã hoá trên thiết bị và không rời khỏi máy.
+Trang chủ (Hình~\ref{fig:v2-ui-home}) và trang xác minh dùng được không cần ví. Ví được tạo, mở hoặc khôi phục ngay trong trình duyệt (Hình~\ref{fig:pl-ui-wallet}); khóa riêng được mã hóa trên thiết bị và không rời khỏi máy.
 
 \begin{figure}[!htbp]
 \centering
@@ -52,7 +52,7 @@ Người học chọn văn bằng trong két để tạo liên kết chia sẻ c
 
 \section{Đơn vị cấp và quản trị viên}
 
-Biểu mẫu cấp lô (Hình~\ref{fig:v3-ui-issuer}) dùng một loại văn bằng cho cả lô, mỗi người nhận một khối thông tin, tối đa 256 người nhận, và một lần ký cho cả lô. Bảng đơn vị cấp của quản trị viên (Hình~\ref{fig:v3-ui-admin}) có cột ``Trên chuỗi'' đọc trực tiếp từ hợp đồng chứ không từ vai trò ghi trong ứng dụng. Tab ``Nhật ký và truy vết'' (Hình~\ref{fig:pl-ui-audit}) liệt kê các thao tác làm thay đổi trạng thái tin cậy, lọc theo nhóm thao tác, kèm thao tác kiểm tính liền mạch của chuỗi băm nhật ký và đối soát với chuỗi.
+Biểu mẫu cấp lô (Hình~\ref{fig:v3-ui-issuer}) dùng một loại văn bằng cho cả lô, mỗi người nhận một khối thông tin, tối đa 256 người nhận, và một lần ký cho cả lô. Khi cấp lô, các dòng người nhận lỗi được đánh dấu từng dòng; đơn vị cấp bỏ các dòng lỗi ra rồi ký cấp lại cho những dòng hợp lệ còn lại. Bảng đơn vị cấp của quản trị viên (Hình~\ref{fig:v3-ui-admin}) có cột ``Trên chuỗi'' đọc trực tiếp từ hợp đồng chứ không từ vai trò ghi trong ứng dụng. Tab ``Nhật ký và truy vết'' (Hình~\ref{fig:pl-ui-audit}) liệt kê các thao tác làm thay đổi trạng thái tin cậy, lọc theo nhóm thao tác, kèm thao tác kiểm tính liền mạch của chuỗi băm nhật ký và đối soát với chuỗi.
 
 \begin{figure}[!htbp]
 \centering
@@ -85,15 +85,27 @@ Biểu mẫu cấp lô (Hình~\ref{fig:v3-ui-issuer}) dùng một loại văn b�
 \label{fig:v3-ui-verify}
 \end{figure}
 
-Với văn bằng đã bị thu hồi, kết luận nêu đúng phép hỏng (``Văn bằng chưa bị thu hồi'') và nhóm hiệu lực không đạt. Trong lượt chụp, đơn vị cấp của văn bằng này cũng đã bị tạm ngưng, nên phép tham khảo ``Đơn vị cấp còn được tin cậy'' mang nhãn ``Cần lưu ý'' và giao diện ghi rõ phép đó không ảnh hưởng kết luận chính. Khi nút đầy đủ không trả lời, các phép cần chuỗi mang nhãn ``Không kiểm được'' trong khi các phép chữ ký cục bộ vẫn đạt, và kết luận là chưa xác minh được, không phải hợp lệ (Hình~\ref{fig:v3-ui-verify-bad}).
+Mỗi phép kiểm có mục ``Chi tiết'' thu gọn, mở ra thì hiện các dữ kiện mà phép đó dựa vào; bên dưới các nhóm, phần ``Văn bằng trong bản trình bày'' hiện nội dung văn bằng khi nhóm toàn vẹn và nhóm đơn vị cấp đều đạt, cùng họ tên người trình bày lấy từ văn bằng đã được đơn vị cấp ký (Hình~\ref{fig:v3-ui-verify-detail}).
 
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-06-verify-revoked}{width=0.80\textwidth, trim=50 1940 454 723, clip}\\[-1pt]
-\uishot{ui-06-verify-revoked}{width=0.80\textwidth, trim=50 897 454 1766, clip}\\[-1pt]
-\uishot{ui-06-verify-revoked}{width=0.80\textwidth, trim=50 0 454 2752, clip}\\[2pt]
-{\small (a) Văn bằng đã bị thu hồi: kết luận, phép tham khảo ``Cần lưu ý'' và nhóm hiệu lực}\\[8pt]
-\uishot{ui-07-verify-chain-down}{width=0.80\textwidth, trim=50 900 454 723, clip}\\[2pt]
+\uishot{ui-05b-verify-detail}{width=0.80\textwidth}\\[2pt]
+{\small (a) Chi tiết của phép ``Văn bằng nằm trong gốc Merkle'': giá trị băm nội dung, gốc Merkle, số tầng bằng chứng}\\[8pt]
+\uishot{ui-05c-verify-content}{width=0.80\textwidth}\\[2pt]
+{\small (b) Nội dung văn bằng đã xác thực và họ tên người trình bày}
+\caption{Chi tiết phép kiểm và nội dung văn bằng trên trang xác minh}
+\label{fig:v3-ui-verify-detail}
+\end{figure}
+
+Với văn bằng đã bị thu hồi, kết luận nêu đúng phép hỏng (``Văn bằng chưa bị thu hồi''): trong nhóm hiệu lực chỉ phép đó không đạt, các phép khác vẫn đạt. Khi nút đầy đủ không trả lời, các phép cần chuỗi mang nhãn ``Không kiểm được'' trong khi các phép chữ ký cục bộ vẫn đạt, và kết luận là chưa xác minh được, không phải hợp lệ (Hình~\ref{fig:v3-ui-verify-bad}).
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-06v-verify-revoked-verdict}{width=0.80\textwidth}\\[1pt]
+\uishot{ui-06g-verify-revoked-validity}{width=0.80\textwidth}\\[2pt]
+{\small (a) Văn bằng đã bị thu hồi: kết luận và nhóm hiệu lực}\\[8pt]
+\uishot{ui-07v-verify-down-verdict}{width=0.80\textwidth}\\[1pt]
+\uishot{ui-07g-verify-down-issuer}{width=0.80\textwidth}\\[2pt]
 {\small (b) Nút đầy đủ không trả lời: phần kết luận và nhóm đơn vị cấp}
 \caption{Hai kết luận không đạt của bộ xác minh}
 \label{fig:v3-ui-verify-bad}
@@ -108,11 +120,11 @@ Bên xác minh đã đăng nhập xem lại các lần mình đã xác minh (Hì
 \label{fig:pl-ui-verifier-history}
 \end{figure}
 
-% Phụ lục B: mô hình đe doạ đầy đủ và các rào chắn kèm phép kiểm.
-\chapter{MÔ HÌNH ĐE DOẠ VÀ RÀO CHẮN}
+% Phụ lục B: mô hình đe dọa đầy đủ và các rào chắn kèm phép kiểm.
+\chapter{MÔ HÌNH ĐE DỌA VÀ RÀO CHẮN}
 \label{chap:phu-luc-tk}
 
-Phụ lục này gom hai bảng chi tiết được dẫn từ Chương~\ref{chap:giai-phap} và Chương~\ref{chap:danh-gia}: hai mươi hai hành vi của mô hình đe doạ cùng rào chắn tương ứng, và các rào chắn chính cùng phép kiểm được viết để làm từng rào chắn thất bại.
+Phụ lục này gom hai bảng chi tiết được dẫn từ Chương~\ref{chap:giai-phap} và Chương~\ref{chap:danh-gia}: hai mươi hai hành vi của mô hình đe dọa cùng rào chắn tương ứng, và các rào chắn chính cùng phép kiểm được viết để làm từng rào chắn thất bại.
 
 \input{tables/threat-model}
 
@@ -131,3 +143,56 @@ Phụ lục này giữ các số đo chi tiết mà Chương~\ref{chap:danh-gia}
 \input{generated/eval/fig-sweep}
 
 \input{generated/eval/fig-scale}
+
+% Phụ lục D: tái lập kết quả (nguồn: vnu-trust/docs/TAI-LAP.md).
+\chapter{TÁI LẬP KẾT QUẢ}
+\label{chap:phu-luc-tai-lap}
+
+Phụ lục này nêu phiên bản mã, mạng và gói hợp đồng dùng cho số đo, cùng các lệnh sinh số liệu và nơi đặt dữ liệu thô. Các lệnh chạy từ thư mục \texttt{vnu-trust/}; số đo hệ thống thật cần ví có gas riêng và quyền quản trị trên chuỗi nên không dựng lại được nếu thiếu hai thứ đó.
+
+\begin{table}[!htbp]
+\centering
+\caption{Phiên bản mã, mạng và gói hợp đồng dùng cho số đo}
+\label{tab:tai-lap-moi-truong}
+\footnotesize
+\begin{tabular}{|p{0.27\textwidth}|p{0.66\textwidth}|}
+\hline
+\textbf{Mục} & \textbf{Giá trị} \\ \hline
+Phiên bản mã (commit) & \texttt{fd9bdef} % CHỜ: cập nhật commit sau vòng 117; CHỜ: đo lại trên bản mã cuối
+\\ \hline
+Phiên bản mã của số đo hệ thống thật & \texttt{a84795a} (cây làm việc có thay đổi chưa commit) \\ \hline
+Mạng & Movement testnet, chain id 250 \\ \hline
+Gói production (số đo hệ thống thật) & \texttt{0x9ef94ab376feef23\allowbreak 3ee9cec61cfe2edb\allowbreak f6d338e0f7459021\allowbreak e45d5f57a93bb630} \\ \hline
+Gói thử (số đo Chương~\ref{chap:danh-gia} ở \texttt{data/eval-v2}) & \texttt{0x1fce8a069d49911a\allowbreak 3421d882eff46da7\allowbreak 4be5c83d08072dc1\allowbreak 4b96b61cddd4779c} \\ \hline
+Môi trường chạy & Go 1.25, Node 22 trở lên, Postgres 16, Docker; máy ảo bốn luồng, khoảng 3,8\,GB bộ nhớ; dịch vụ và CSDL ghim lõi 0,1, bộ sinh tải lõi 2,3 \\ \hline
+\end{tabular}
+\end{table}
+
+Các lệnh sinh số liệu, chạy tuần tự, mỗi lúc một phiên đo vì nút công khai giới hạn tần suất:
+\begin{itemize}
+    \item \texttt{./scripts/test.sh}: toàn bộ kiểm thử; dòng cuối phải là \texttt{TẤT CẢ ĐẠT}. Đột biến chạy bằng \texttt{python3 tests/mutation/contracts.py} và \texttt{backend.py}.
+    \item \texttt{./eval/v2/run-go.sh} với biến \texttt{OUT\_DIR}, \texttt{ROUNDS=10}, \texttt{N=1000}: tải và quy mô dữ liệu của dịch vụ Go (thí nghiệm F, G); script gọi \texttt{tests/\allowbreak tools/\allowbreak eval-load-go.mjs}.
+    \item \texttt{node eval/v2/chain-sim.mjs} với biến \texttt{CONTRACT\_ADDRESS} (địa chỉ gói), \texttt{ISSUER} (địa chỉ đơn vị cấp), \texttt{ISSUER\_PUB} (khóa công khai): độ trễ view và gas mô phỏng, chỉ đọc và mô phỏng, không gửi giao dịch.
+    \item \texttt{tools/eval-client.mts} (biến \texttt{OUT\_DIR}, \texttt{ROUND}) và \texttt{tools/eval-inbox.mts} (biến \texttt{OUT\_DIR}, \texttt{ROUNDS=10}, \texttt{SIZES=1000,10000,100000}), chạy bằng \texttt{../tests/\allowbreak node\_modules/\allowbreak .bin/tsx} từ \texttt{frontend/}: chi phí mật mã, Merkle, giả mạo, máy xác nhận, dải bit và quét hộp thư; \texttt{eval-client.mts} chạy lặp với 20 lượt, mỗi lượt một giá trị \texttt{ROUND}.
+    \item \texttt{../tests/node\_modules/.bin/tsx ../eval/v2/verify-calls.mts} (từ \texttt{frontend/}): đếm lời gọi chuỗi của bộ xác minh theo $U \times B$, kiểm công thức $1 + 2B + 6U$.
+    \item \texttt{eval/live/01-round.mjs} và các bước kế tiếp trong \texttt{eval/live/}: số đo hệ thống thật trên gói production; mỗi giao dịch thật là công khai và không lùi được.
+\end{itemize}
+
+Từ thư mục khóa luận, \texttt{python3 tools/plot\_v3.py} đọc \texttt{data/eval-v2/} và \texttt{python3 tools/plot\_live.py} đọc \texttt{vnu-trust/eval/results/}, cùng ghi bảng, hình và macro vào \texttt{generated/}; \texttt{./build.sh} dựng \texttt{main.tex} thành PDF. Thư mục \texttt{generated/} chỉ sinh bằng công cụ, không sửa tay. Chi tiết đầy đủ nằm trong \texttt{docs/TAI-LAP.md} của mã nguồn.
+
+\begin{table}[!htbp]
+\centering
+\caption{Vị trí dữ liệu thô và công cụ sinh}
+\label{tab:tai-lap-du-lieu}
+\footnotesize
+\begin{tabular}{|p{0.40\textwidth}|p{0.53\textwidth}|}
+\hline
+\textbf{Dữ liệu} & \textbf{Nguồn sinh} \\ \hline
+\texttt{data/eval-v2/client-r*.json} & \texttt{frontend/tools/eval-client.mts} \\ \hline
+\texttt{data/eval-v2/chain-sim-r*.json} & \texttt{eval/v2/chain-sim.mjs} \\ \hline
+\texttt{data/eval-v2/sweep-go.json}, \texttt{scale-go.json} & \texttt{eval/v2/run-go.sh} (gọi \texttt{tests/tools/eval-load-go.mjs}) \\ \hline
+\texttt{data/eval-v2/inbox-scan.json} & \texttt{frontend/tools/eval-inbox.mts} \\ \hline
+\texttt{data/eval-v2/verify-calls.json} & \texttt{eval/v2/verify-calls.mts} \\ \hline
+\texttt{vnu-trust/\allowbreak eval/\allowbreak results/\allowbreak <đợt>/raw/}, \texttt{extra/}, \texttt{ui/runs/} & \texttt{eval/live/} (hệ thống thật) \\ \hline
+\end{tabular}
+\end{table}
