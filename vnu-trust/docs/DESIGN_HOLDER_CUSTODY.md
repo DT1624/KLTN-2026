@@ -1,5 +1,8 @@
 # Thiết kế: holder tự giữ văn bằng (mô hình "hộp thư")
 
+> **Ghi chú 05/12/2026:** backend TypeScript và `scripts/parity.mjs` nhắc trong tài liệu này đã gỡ; hệ thống chỉ còn backend Go
+> (`backend-go/`), các bộ kiểm ở `tests/api/`. Phần thân giữ nguyên làm đặc tả gốc.
+
 > **Trạng thái (26/11/2026):** **ĐÃ TRIỂN KHAI** GĐ1–GĐ5 (phụ lục B–E), trừ tiết lộ chọn lọc (A5). Bằng chứng: `./scripts/test.sh` TẤT CẢ
 > ĐẠT (parity 266/266, tx-binding 495/495), đột biến frontend + backend đều bị bắt. Nhật ký chi tiết: `DECISION_LOG.md` vòng 58–59.
 > **Chưa áp lược đồ mới lên CSDL dev/Neon** (DROP cột `holder_*` làm mất liên kết dữ liệu cũ — chờ người dùng quyết). Không đổi hợp đồng.
@@ -217,7 +220,7 @@ GĐ 1 và 4 độc lập với máy chủ, nên làm trước được và lợi
 
 ## 10. Kiểm thử và tiêu chí xong
 
-- **Két** (`frontend/scripts/vault-check.ts`, mới): cất rồi đọc khớp; sai AAD hoặc sai địa chỉ thì không
+- **Két** (`frontend/tests/vault-check.ts`, mới): cất rồi đọc khớp; sai AAD hoặc sai địa chỉ thì không
   mở được; sao lưu rồi khôi phục trên "máy mới" (IndexedDB giả) bằng 12 từ khớp từng văn bằng; tệp bị sửa
   1 byte thì bị từ chối; phong bì có Merkle sai thì không cất, không ack.
 - **Hộp thư:** ack sai chữ ký → 401/400 (cùng mã ở hai backend); ack đúng → `delivered_at` đặt; dọn chỉ xoá
@@ -410,11 +413,11 @@ Các phép kiểm, theo nhóm (`passed: null` khi chuỗi không trả lời, **
 
 ### C5. Kiểm thử
 
-- `frontend/scripts/verify-check.ts` (mới, `ChainViews` giả có trạng thái): bộ ca hợp lệ ⇒ `overallValid=true`. Mỗi ca hỏng làm đúng nhóm/phép
+- `frontend/tests/verify-check.ts` (mới, `ChainViews` giả có trạng thái): bộ ca hợp lệ ⇒ `overallValid=true`. Mỗi ca hỏng làm đúng nhóm/phép
   đỏ: sửa 1 trường VC; sửa `merkleProof`; chữ ký issuer giả; khoá issuer của địa chỉ khác; gốc không tồn tại; gốc của issuer khác; gốc bị thu hồi;
   bit revoked; bit suspended; `validUntil` đã qua; VC của người khác trong VP; chữ ký holder sai; issuer hết quyền ⇒ chỉ cảnh báo; chuỗi
   trả `null` ⇒ `overallValid=null`.
-- Backend (`backend/scripts/share-ttl.mjs` mới, chạy trên cả hai backend): tạo chia sẻ ⇒ blob có trong `share_blobs`; thu hồi ⇒ hàng **không còn**
+- Backend (`tests/api/share-ttl.mjs` mới, chạy trên cả hai backend): tạo chia sẻ ⇒ blob có trong `share_blobs`; thu hồi ⇒ hàng **không còn**
   (truy vấn CSDL) + 410; hết hạn (ttl nhỏ hoặc sửa `expires_at` trong CSDL test) ⇒ GET trả 410 và hàng bị xoá; `GET /ipfs/<cid>` không trả blob
   chia sẻ. `parity.mjs` thêm các phép tương ứng; sửa `full-flow`, `tamper-check`, `security-regression`, `tx-binding` theo thân mới.
 
@@ -495,9 +498,9 @@ xác minh không đăng nhập.
 
 ### D6. Kiểm thử
 
-- `frontend/scripts/inbox-check.ts`: tag/ackSecret khớp giữa issuer và holder; ví khác không khớp tag; decrypt theo tag; phong bì không lộ địa chỉ
+- `frontend/tests/inbox-check.ts`: tag/ackSecret khớp giữa issuer và holder; ví khác không khớp tag; decrypt theo tag; phong bì không lộ địa chỉ
   holder (không chứa chuỗi địa chỉ ở bất kỳ trường nào).
-- `backend/scripts/inbox.mjs` (cả hai backend): cấp ⇒ quét thấy `epk`; tải theo tag; ack sai bí mật 403; ack đúng ⇒ `delivered_at`/`purge_after`
+- `tests/api/inbox.mjs` (cả hai backend): cấp ⇒ quét thấy `epk`; tải theo tag; ack sai bí mật 403; ack đúng ⇒ `delivered_at`/`purge_after`
   đúng; `keep=true` ⇒ `purge_after` NULL; dọn xoá đúng hàng quá hạn (sửa `purge_after` bằng SQL rồi gọi hàm dọn hoặc chờ ticker có cấu hình ngắn);
   `credentials` không còn cột holder (`information_schema`); không tuyến nào trả `holder_did`/`holder_address`.
 - Sửa `full-flow`, `e2e`, `tamper-check`, `security-regression` (B8-T3 thay bằng "thẻ sai ⇒ 404"), `tx-binding` (14 phép M-1 chuyển sang kiểm
@@ -549,4 +552,4 @@ phạm vi. Thay vào đó:
 ### E5. A4: tài liệu
 
 Thêm mục "Đánh đổi kích thước lô" (gas đo được, tất-cả-hoặc-không khi cấp, bỏ qua mục hỏng khi thu hồi, phạm vi `admin_revoke_root`, quyền riêng
-tư của `count`/chỉ số) vào `docs/CONTRACT_FLOWS.md` hoặc `contracts-v2/README.md`.
+tư của `count`/chỉ số) vào `contracts-v2/README.md`.

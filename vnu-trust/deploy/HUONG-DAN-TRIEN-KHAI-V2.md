@@ -182,7 +182,7 @@ curl -s "$F/accounts/$OBJ_ADDR/modules" | grep -o '"name":"[a-z_]*"' | sort -u
 curl -s -X POST "$F/view" -H 'content-type: application/json' \
   -d "{\"function\":\"$OBJ_ADDR::authority::get_root_admin\",\"type_arguments\":[],\"arguments\":[]}"
 #   phải trả về ROOT_ADDR (root_admin truyền vào lúc publish), KHÔNG phải OBJ_ADDR
-cd ~/KLTN/vnu-trust && CONTRACT_ADDRESS=$OBJ_ADDR node frontend/scripts/chain-probe.mjs   # phải 22/22 PASS (chỉ mô phỏng)
+cd ~/KLTN/vnu-trust && CONTRACT_ADDRESS=$OBJ_ADDR node frontend/tools/chain-probe.mjs   # phải 22/22 PASS (chỉ mô phỏng)
 ```
 
 Trên trình xem chuỗi: <https://explorer.movementnetwork.xyz> → chọn mạng **Testnet** → dán mã giao dịch hoặc `OBJ_ADDR`.
@@ -207,8 +207,8 @@ Ví gốc cần mở được trên giao diện web để cấp quyền quản t
 cd ~/KLTN/vnu-trust
 cp chain.env chain.env.bak-v1                                   # giữ lại địa chỉ cũ
 sed -i -E "s|^CONTRACT_ADDRESS=.*$|CONTRACT_ADDRESS=$OBJ_ADDR|" chain.env
-./scripts/sync-chain-env.sh                                     # đẩy sang backend/.env, backend-go/.env, frontend/.env
-grep -h CONTRACT_ADDRESS backend-go/.env frontend/.env          # cả hai phải là OBJ_ADDR
+./scripts/sync-chain-env.sh                                     # đẩy sang các .env.example, kiểm deploy/render.yaml (không ghi .env local)
+grep -h CONTRACT_ADDRESS backend-go/.env.example frontend/.env.example   # cả hai phải là OBJ_ADDR
 grep VERIFY_ONCHAIN backend-go/.env                             # phải là true
 ```
 

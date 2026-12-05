@@ -1,29 +1,70 @@
 #!/usr/bin/env bash
-# Chạy toàn bộ bộ kiểm thử trong môi trường CÁCH LY rồi dọn sạch.
+# Chạy toàn bộ bộ kiểm thử trong môi trường CÁCH LY rồi dọn sạch. Sáu bước, chạy theo thứ tự:
 #
-#   ./scripts/test.sh            tất cả
-#   ./scripts/test.sh --quick    chỉ phần tĩnh (Move, ABI, typecheck, go test) — không cần CSDL
-#   ./scripts/test.sh --integration   bỏ phần tĩnh, chỉ chạy phần cần CSDL + dịch vụ (CI chạy phần tĩnh ở job riêng)
+#   [1] contract    Hợp đồng Move; tên hàm hợp đồng khớp với mã dịch vụ và giao diện
+#   [2] service     Dịch vụ, kiểm tĩnh: Go (gofmt, vet, go test), rào cấu hình và rào kịch bản kiểm thử
+#   [3] frontend    Thư viện giao diện: ví, mật mã và Merkle, xác minh trong trình duyệt, két / hộp thư / QR, gọi fullnode
+#   [4] deploy      Triển khai: deploy.sh với CLI giả; manifest băm bản build giao diện (cần build, bỏ qua ở --quick)
+#   [5] api         API tích hợp trên CSDL riêng (backend Go): luồng, bảo mật, hộp thư, chia sẻ, phân trang, hợp đồng API
+#   [6] chain       Chế độ nghiêm ngặt: fullnode thật (SKIP_LIVE_CHAIN=1 để bỏ), fullnode giả đối chiếu giao dịch, Pinata giả
 #
-#   SKIP_LIVE_CHAIN=1  bỏ "Chế độ nghiêm ngặt" (bộ DUY NHẤT gọi fullnode testnet thật; CI dùng khi push/PR
+#   ./scripts/test.sh                      cả sáu bước
+#   ./scripts/test.sh --quick              phần tĩnh: bước 1–3 và deploy.sh của bước 4 (không cần CSDL, không build)
+#   ./scripts/test.sh --integration        phần cần CSDL + dịch vụ: manifest của bước 4, bước 5, 6 (CI chạy phần tĩnh ở job riêng)
+#   ./scripts/test.sh --only api,chain     chỉ các bước nêu tên (tên hoặc số: --only 5,6)
+#
+#   SKIP_LIVE_CHAIN=1  bỏ "Chế độ nghiêm ngặt — fullnode thật" (bộ DUY NHẤT gọi fullnode testnet thật; CI dùng khi push/PR
 #                      để tránh đỏ ngẫu nhiên vì hạn mức tần suất). Mọi bộ khác dùng fullnode giả hoặc offline.
 #
-# Cách ly: CSDL riêng `vnu_trust_test` (tạo mới mỗi lượt, xoá khi xong) và cổng
-# riêng 4010/4011 (nghiêm ngặt: 4097/4098; nghiêm ngặt với fullnode giả: 4095/4096 + 4099). Bản dev đang chạy và dữ liệu dev không
-# bị đụng tới; Postgres chỉ bị tắt lại nếu trước đó nó chưa chạy.
+# Cách ly: CSDL riêng `vnu_trust_test` (tạo mới mỗi lượt, xoá khi xong) và cổng riêng của backend Go:
+# 4011 (nghiêm ngặt: 4098; nghiêm ngặt với fullnode giả: 4096 + 4099; Pinata giả: 4013 + 4192).
+# Mã kiểm thử tích hợp ở tests/ (gói riêng, có node_modules), bài kiểm thư viện giao diện ở frontend/tests/.
+# Bản dev đang chạy và dữ liệu dev không bị đụng tới; Postgres chỉ bị tắt lại nếu trước đó nó chưa chạy.
+#
+# Kết thúc bằng bảng tổng kết (bước, bộ, kết quả, số ca, thời gian); dòng cuối là "TẤT CẢ ĐẠT" hoặc "THẤT BẠI: …".
+# Tên bộ mô tả chức năng; mã đợt sửa (GĐ, P, S, vòng) chỉ ghi trong chú thích.
 . "$(dirname "$0")/lib.sh"
 
 TEST_DB=vnu_trust_test
-TS=http://localhost:4010/api
 GO=http://localhost:4011/api
 fail=0
-LOGDIR="$ROOT/.run/test-logs"; mkdir -p "$LOGDIR"; rm -f "$LOGDIR"/*.log
-# Hiển thị: in đầy đủ ra màn hình như cũ (lệnh đã tự `tail`), nhưng GHI log đầy đủ của từng bộ vào $LOGDIR và, khi bộ đỏ,
-# in thêm các dòng FAIL/LỆCH. Cách chạy, pipefail và mã thoát không đổi. $FULL (.full) là toàn bộ output trước `tail` của bộ.
-run() { local name=$1; shift; echo; echo "── $name"; local lf="$LOGDIR/$(echo "$name" | tr -c 'A-Za-z0-9\n' '_').log" rc; export FULL="$LOGDIR/$(basename "$lf" .log).full"; : > "$FULL"
-  bash -o pipefail -c "$*" 2>&1 | tee "$lf"; rc=${PIPESTATUS[0]}
-  [ $rc = 0 ] || { fail=1; FAILED+=("$name"); echo "  [đỏ: log $lf; các dòng FAIL:]"; grep -a -E "FAIL|LỆCH" "$FULL" "$lf" | head -20; }; }
+LOGDIR="$ROOT/.run/test-logs"; mkdir -p "$LOGDIR"; rm -f "$LOGDIR"/*.log "$LOGDIR"/*.full
+STEP_NAMES=(_ contract service frontend deploy api chain)
+STEP_TITLES=(_ "Hợp đồng" "Dịch vụ (kiểm tĩnh)" "Thư viện giao diện" "Triển khai" "API tích hợp (CSDL riêng, backend Go)" "Chế độ nghiêm ngặt (fullnode thật/giả, Pinata giả)")
+CUR_STEP=0
+ROWS=()    # bước|bộ|kết quả|số ca|giây
 FAILED=()
+
+step() { CUR_STEP=$1; echo; echo "════ [$1/6] ${STEP_TITLES[$1]}"; }
+
+# Số ca của một bộ, lấy từ log: "a/b" đầu tiên ở dòng cuối có số; Move: "passed: N"; go test: số gói "ok".
+count_of() {
+  local lf=$1 full=$2 c
+  c=$(grep -aoE '[0-9]+/[0-9]+' "$lf" | tail -1)
+  [ -n "$c" ] || { c=$(cat "$full" "$lf" 2>/dev/null | grep -aoE 'passed: [0-9]+' | tail -1 | grep -oE '[0-9]+$'); [ -n "$c" ] && c="$c ca"; }
+  [ -n "$c" ] || { c=$(grep -acE '^ok\s' "$lf"); [ "$c" != 0 ] && c="$c gói" || c="—"; }
+  echo "$c"
+}
+
+# Hiển thị: in ra màn hình phần cuối mà lệnh tự `tail`, GHI log đầy đủ của từng bộ vào $LOGDIR và, khi bộ đỏ,
+# in thêm các dòng FAIL/LỆCH. $FULL (.full) là toàn bộ output trước `tail` của bộ.
+run() { local name=$1; shift; echo; echo "── $name"; local lf="$LOGDIR/$(echo "$name" | tr -c 'A-Za-z0-9\n' '_').log" rc t0; export FULL="$LOGDIR/$(basename "$lf" .log).full"; : > "$FULL"
+  t0=$(date +%s)
+  bash -o pipefail -c "$*" 2>&1 | tee "$lf"; rc=${PIPESTATUS[0]}
+  ROWS+=("$CUR_STEP|$name|$([ $rc = 0 ] && echo ĐẠT || echo ĐỎ)|$(count_of "$lf" "$FULL")|$(( $(date +%s) - t0 ))")
+  [ $rc = 0 ] || { fail=1; FAILED+=("$name"); echo "  [đỏ: log $lf; các dòng FAIL:]"; grep -a -E "FAIL|LỆCH" "$FULL" "$lf" | head -20; }; }
+# Bộ không chạy được vì dịch vụ không lên: ghi đỏ vào bảng.
+not_up() { fail=1; FAILED+=("$1"); ROWS+=("$CUR_STEP|$1|ĐỎ (dịch vụ không lên)|—|0"); }
+
+# pad <chuỗi> <độ rộng>: căn theo SỐ KÝ TỰ (printf %-Ns của bash đếm byte, lệch với chữ có dấu); dài quá thì cắt, thêm "…".
+pad() { local s=$1 w=$2; [ ${#s} -gt $w ] && s="${s:0:$((w-1))}…"; printf '%s%*s' "$s" $((w - ${#s})) ''; }
+summary() {
+  echo; echo "════ Tổng kết"
+  echo "  $(pad Bước 5) $(pad Bộ 64) $(pad KQ 5) $(pad 'Số ca' 10) Giây"
+  local r s n k c t
+  for r in "${ROWS[@]}"; do IFS='|' read -r s n k c t <<<"$r"; echo "  $(pad "$s" 5) $(pad "$n" 64) $(pad "$k" 5) $(pad "$c" 10) $t"; done
+  echo "  log từng bộ: $LOGDIR"
+}
 
 # Độ phủ tích hợp backend Go (tuỳ chọn): GO_COVER=1 ./scripts/test.sh. Mặc định TẮT, hành vi không đổi.
 # Bản Go chạy trong các bộ tích hợp được build với -cover (GOFLAGS trong run.sh), ghi dữ liệu vào $COVDIR/int khi nhận SIGTERM
@@ -35,132 +76,181 @@ if [ "${GO_COVER:-0}" = 1 ]; then
   GO_COVER_TEST="-count=1 -cover -covermode=atomic -coverpkg=./... ./... -args -test.gocoverdir=$COVDIR/unit"
 else GO_COVER_TEST="./..."; fi
 
-static_checks() {
-  # Gói v2 (contracts-v2/) là hợp đồng hệ thống dùng; archive/contracts-v1/ là gói v1 đã publish, giữ làm tham chiếu.
-  run "Hợp đồng Move (v2)"      "cd '$ROOT/contracts-v2' && aptos move test --skip-fetch-latest-git-deps 2>&1 | tee \$FULL | tail -3"
-  run "Tên hàm contract ↔ code" "cd '$ROOT' && node scripts/abi-check.mjs | tee \$FULL | tail -2"
-  run "Go: gofmt + vet + test"  "cd '$ROOT/backend-go' && test -z \"\$(gofmt -l .)\" && go vet ./... && go test $GO_COVER_TEST 2>&1 | grep -v 'no test files'"
-  run "TS: typecheck"           "cd '$ROOT/backend' && npx tsc --noEmit"
-  run "Frontend: typecheck"     "cd '$ROOT/frontend' && npx tsc --noEmit"
-  run "Ví: bảng kiểu BCS ↔ Move" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/bcs-check.ts | tee \$FULL | tail -1"
-  run "Ví: khôi phục từ cụm từ"  "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/wallet-restore.ts | tee \$FULL | tail -1"
-  run "Ví: một kiểu đăng ký (DESIGN_ROLE_UNIFY)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/wallet-unify-check.ts | tee \$FULL | tail -1"
-  run "Rào an toàn kịch bản kiểm thử (không dev, không biến trống)" "cd '$ROOT/backend' && node scripts/guard-check.mjs | tee \$FULL | tail -1"
-  run "Cấu hình xấu: hai backend từ chối khởi động (NODE_ENV/VERIFY_ONCHAIN)" "cd '$ROOT/backend' && node scripts/config-guard.mjs | tee \$FULL | tail -1"
-  run "Merkle: frontend ↔ backend" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/merkle-check.ts | tee \$FULL | tail -1"
-  run "Mã hoá văn bằng (P3)"     "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/vc-crypto-check.ts | tee \$FULL | tail -1"
-  run "Nhắc sao lưu (P4.3)"      "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/backup-check.ts | tee \$FULL | tail -1"
-  run "Frontend: hoa văn đối chiếu" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/rosette-check.ts | tee \$FULL | tail -1"
-  run "Frontend: phiên ví qua tải lại" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/session-check.ts | tee \$FULL | tail -1"
-  run "Frontend: chỉ số trạng thái chờ ghi" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/pending-check.ts | tee \$FULL | tail -1"
-  run "Frontend: két văn bằng (GĐ1)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/vault-check.ts | tee \$FULL | tail -1"
-  run "Frontend: xác minh trong trình duyệt (GĐ2)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-check.ts | tee \$FULL | tail -1"
-  run "Frontend: xác minh đọc cả dải bit (không lộ chỉ số)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-bitstring-check.ts | tee \$FULL | tail -1"
-  run "Frontend: chỉ số thuộc đúng lô đã neo (get_root_indices, 92 F3)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-batch-index-check.ts | tee \$FULL | tail -1"
-  run "Frontend: dịch vm_status (readableVmStatus)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/vmstatus-check.ts | tee \$FULL | tail -1"
-  run "Frontend: giới hạn thời gian fullnode (chain.ts)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/chain-timeout-check.ts | tee \$FULL | tail -1"
-  run "Frontend: đợt kiểm 85 (loại VC neo, DID đơn vị cấp advisory, 429 fullnode)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-audit85-check.ts | tee \$FULL | tail -1"
-  run "Frontend: chuỗi bị chặn thì xác minh vẫn nhanh (96.2)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/verify-chaindown-check.ts | tee \$FULL | tail -1"
-  run "Frontend: QR chia sẻ quét lại đúng liên kết (99)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/qr-share-check.ts | tee \$FULL | tail -1"
-  run "Frontend: hộp thư mù (GĐ4)" "cd '$ROOT/frontend' && ../backend/node_modules/.bin/tsx scripts/inbox-check.ts | tee \$FULL | tail -1"
-  # CLI giả + fullnode giả (cổng 4191); không giao dịch thật, không faucet, không sửa chain.env thật.
-  # KHÔNG đặt TMPDIR trong repo (như .run): deploy.sh từ chối KEY_DIR nằm trong repo git (deploy.sh:116), 20 ca sẽ đỏ vì lý do đó.
-  run "Triển khai: deploy.sh/simulate-upgrade (CLI giả)" "DC_PORT=4191 '$ROOT/scripts/deploy-check.sh' | tee \$FULL | tail -2"
+TSX="../tests/node_modules/.bin/tsx"   # chạy các bài kiểm .ts của giao diện (cwd = frontend/)
+
+# ───────────────────────── [1] Hợp đồng ─────────────────────────
+step_contract() {
+  step 1
+  run "Hợp đồng Move: aptos move test (contracts-v2)" "cd '$ROOT/contracts-v2' && aptos move test --skip-fetch-latest-git-deps 2>&1 | tee \$FULL | tail -3"
+  run "Tên hàm hợp đồng khớp mã backend Go và giao diện" "cd '$ROOT' && node tests/repo/abi-check.mjs | tee \$FULL | tail -2"
 }
 
+# ───────────────────────── [2] Dịch vụ (kiểm tĩnh) ─────────────────────────
+step_service() {
+  step 2
+  run "Go: gofmt + go vet + go test" "cd '$ROOT/backend-go' && test -z \"\$(gofmt -l .)\" && go vet ./... && go test $GO_COVER_TEST 2>&1 | grep -v 'no test files'"
+  run "Cấu hình xấu: backend từ chối khởi động (NODE_ENV, VERIFY_ONCHAIN)" "cd '$ROOT/tests' && node api/config-guard.mjs | tee \$FULL | tail -1"
+  run "Rào kịch bản kiểm thử: không chạy vào dev, không biến trống" "cd '$ROOT/tests' && node api/guard-check.mjs | tee \$FULL | tail -1"
+}
+
+# ───────────────────────── [3] Thư viện giao diện ─────────────────────────
+step_frontend() {
+  step 3
+  run "Giao diện: typecheck" "cd '$ROOT/frontend' && npx tsc --noEmit"
+  # Ví
+  run "Ví: bảng kiểu BCS khớp tham số hàm Move"       "cd '$ROOT/frontend' && $TSX tests/bcs-check.ts | tee \$FULL | tail -1"
+  run "Ví: khôi phục từ cụm từ khôi phục"              "cd '$ROOT/frontend' && $TSX tests/wallet-restore.ts | tee \$FULL | tail -1"
+  run "Ví: một kiểu đăng ký, vai trò đọc từ chuỗi"     "cd '$ROOT/frontend' && $TSX tests/wallet-unify-check.ts | tee \$FULL | tail -1"   # DESIGN_ROLE_UNIFY
+  run "Ví: giữ phiên qua tải lại trang"                "cd '$ROOT/frontend' && $TSX tests/session-check.ts | tee \$FULL | tail -1"
+  run "Ví: nhắc sao lưu"                               "cd '$ROOT/frontend' && $TSX tests/backup-check.ts | tee \$FULL | tail -1"          # P4.3
+  # Mật mã và Merkle
+  run "Merkle: giao diện khớp cài đặt tham chiếu và vector chung với Go" "cd '$ROOT/frontend' && $TSX tests/merkle-check.ts | tee \$FULL | tail -1"
+  run "Mã hoá văn bằng (phong bì, bọc khoá)"           "cd '$ROOT/frontend' && $TSX tests/vc-crypto-check.ts | tee \$FULL | tail -1"     # P3
+  run "Hoa văn đối chiếu (rosette)"                    "cd '$ROOT/frontend' && $TSX tests/rosette-check.ts | tee \$FULL | tail -1"
+  # Xác minh trong trình duyệt
+  run "Xác minh: ba nhóm toàn vẹn, đơn vị cấp, hiệu lực"     "cd '$ROOT/frontend' && $TSX tests/verify-check.ts | tee \$FULL | tail -1"                 # GĐ2
+  run "Xác minh: đọc cả dải bit, không lộ chỉ số"            "cd '$ROOT/frontend' && $TSX tests/verify-bitstring-check.ts | tee \$FULL | tail -1"
+  run "Xác minh: chỉ số thuộc đúng lô đã neo (get_root_indices)" "cd '$ROOT/frontend' && $TSX tests/verify-batch-index-check.ts | tee \$FULL | tail -1"  # 92 F3
+  run "Xác minh: loại văn bằng neo, DID đơn vị cấp chỉ cảnh báo, fullnode 429" "cd '$ROOT/frontend' && $TSX tests/verify-audit85-check.ts | tee \$FULL | tail -1"  # đợt kiểm 85
+  run "Xác minh: chuỗi bị chặn thì vẫn kết luận nhanh"       "cd '$ROOT/frontend' && $TSX tests/verify-chaindown-check.ts | tee \$FULL | tail -1"       # 96.2
+  # Két, hộp thư, chia sẻ
+  run "Két văn bằng"                                   "cd '$ROOT/frontend' && $TSX tests/vault-check.ts | tee \$FULL | tail -1"       # GĐ1
+  run "Hộp thư mù: quét, mở, xác nhận"                 "cd '$ROOT/frontend' && $TSX tests/inbox-check.ts | tee \$FULL | tail -1"       # GĐ4
+  run "QR chia sẻ quét lại đúng liên kết"              "cd '$ROOT/frontend' && $TSX tests/qr-share-check.ts | tee \$FULL | tail -1"    # vòng 99
+  # Gọi fullnode
+  run "Fullnode: giới hạn thời gian mỗi lần gọi"       "cd '$ROOT/frontend' && $TSX tests/chain-timeout-check.ts | tee \$FULL | tail -1"
+  run "Fullnode: dịch vm_status thành câu đọc được"    "cd '$ROOT/frontend' && $TSX tests/vmstatus-check.ts | tee \$FULL | tail -1"
+  run "Giao dịch chờ ghi: chỉ số trạng thái tạm"       "cd '$ROOT/frontend' && $TSX tests/pending-check.ts | tee \$FULL | tail -1"
+}
+
+# ───────────────────────── [4] Triển khai ─────────────────────────
+step_deploy_static() {
+  step 4
+  # CLI giả + fullnode giả (cổng 4191); không giao dịch thật, không faucet, không sửa chain.env thật.
+  # KHÔNG đặt TMPDIR trong repo (như .run): deploy.sh từ chối KEY_DIR nằm trong repo git (deploy.sh:116), 20 ca sẽ đỏ vì lý do đó.
+  run "deploy.sh và simulate-upgrade với CLI giả" "DC_PORT=4191 '$ROOT/tests/repo/deploy-check.sh' | tee \$FULL | tail -2"
+}
+step_deploy_build() {
+  [ "$CUR_STEP" = 4 ] || step 4
+  # GĐ5 E4: manifest băm của bản build giao diện. Build 2 lần (~1 phút, ~1 GB RAM mỗi lần): chạy TRƯỚC khi bật dịch vụ nào.
+  run "Manifest băm bản build giao diện (build hai lần, so khớp)" "'$ROOT/tests/repo/manifest-check.sh' | tee \$FULL | tail -2"
+}
+
+# ───────────────────────── Môi trường tích hợp (cho bước 5, 6) ─────────────────────────
 cleanup() {
-  for s in t-ts t-go t-ts-strict t-go-strict t-ts-mock t-go-mock t-ts-pin t-go-pin; do stop_svc "$s" 2>/dev/null; done
+  for s in t-go t-go-strict t-go-mock t-go-pin; do stop_svc "$s" 2>/dev/null; done
   if docker exec "$PG_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1; then
     psql_c -d postgres -c "DROP DATABASE IF EXISTS $TEST_DB WITH (FORCE)" >/dev/null 2>&1 && ok "đã xoá CSDL $TEST_DB"
     [ "${DB_WAS_UP:-1}" = 0 ] && (cd "$ROOT" && docker compose stop >/dev/null 2>&1) && ok "đã tắt lại Postgres"
   fi
   rm -f "$RUN"/t-*.log "$ROOT"/frontend/.tmp-*.mjs
 }
+setup_db() {
+  echo; echo "── Dựng môi trường kiểm thử cách ly"
+  docker exec "$PG_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1 && DB_WAS_UP=1 || DB_WAS_UP=0
+  trap cleanup EXIT
+  start_db || exit 1
+  psql_c -d postgres -c "DROP DATABASE IF EXISTS $TEST_DB WITH (FORCE)" -c "CREATE DATABASE $TEST_DB" >/dev/null || exit 1
+  psql_c -d "$TEST_DB" <"$ROOT/db/schema.sql" >/dev/null || exit 1
+  ok "CSDL $TEST_DB đã nạp lược đồ"
+  # Hạn mức nâng cao: không bộ nào khẳng định hành vi 429, để mặc định thì dính 429 ngẫu nhiên.
+  # JWT_SECRET dùng chung cho mọi dịch vụ kiểm thử: không phụ thuộc .env của máy chạy. Biến môi trường thắng .env.
+  TEST_JWT=$(openssl rand -hex 48)
+  # Địa chỉ hợp đồng: luôn lấy từ chain.env (gói production), KHÔNG từ backend-go/.env, vì từ 05/12/2026 các .env là của
+  # môi trường local (gói riêng, chain.local.env). Bộ đối chiếu giao dịch (tx-binding.mjs) dựng fullnode giả theo
+  # chain.env; dịch vụ đọc địa chỉ khác thì mọi giao dịch giả bị từ chối "gọi hàm 0x…, cần 0x…".
+  TEST_CONTRACT=$(grep -E '^CONTRACT_ADDRESS=' "$ROOT/chain.env" | cut -d= -f2)
+  [ -n "$TEST_CONTRACT" ] || { err "chain.env thiếu CONTRACT_ADDRESS"; exit 1; }
+  export DB_NAME=$TEST_DB
+}
 
-MODE=${1:-}
-case "$MODE" in ""|--quick|--integration) ;; *) err "đối số lạ: $MODE (dùng --quick hoặc --integration)"; exit 2;; esac
-[ "$MODE" = "--integration" ] || static_checks
-if [ "$MODE" = "--quick" ]; then
-  echo; [ $fail = 0 ] && echo "TẤT CẢ ĐẠT" || echo "THẤT BẠI: ${FAILED[*]}"; exit $fail
+# ───────────────────────── [5] API tích hợp ─────────────────────────
+step_api() {
+  step 5
+  # Truy vấn đường offline (v2) tra theo (issuer_address, status_index) và merkle_root: thiếu chỉ mục thì quét toàn bảng credentials.
+  run "Lược đồ: truy vấn trạng thái dùng đúng chỉ mục" ". '$ROOT/scripts/lib.sh' && { chk() { echo \"SET enable_seqscan = off; EXPLAIN SELECT status FROM credentials WHERE \$2;\" | psql_c -d '$TEST_DB' -At | grep -q \"\$1\" || { echo \"thiếu chỉ mục \$1 cho: \$2\"; exit 1; }; }; chk uq_vc_issuer_status_index \"issuer_address = '0x1' AND status_index = 1\"; chk uq_vc_issuer_status_index \"issuer_address = '0x1' AND status_index = ANY('{1,2}'::int[])\"; chk idx_vc_merkle_root \"merkle_root = '0x1'\"; echo 'chỉ mục uq_vc_issuer_status_index + idx_vc_merkle_root được dùng (3/3)'; }"
+
+  local ENV="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 VERIFY_ONCHAIN=false LOG_LEVEL=warn"
+  start_svc t-go "$ROOT/backend-go" env "${GOCOV[@]}" $ENV PORT=4011 ./run.sh
+  wait_up "$GO/health" "backend Go (:4011)" 120 || exit 1
+
+  local T="cd '$ROOT/tests' && API_BASE=$GO node api"
+  run "Luồng nghiệp vụ đầu-cuối"                       "$T/full-flow.mjs | tee \$FULL | tail -2"
+  run "E2E: đăng nhập, DID, cấp, chia sẻ"              "$T/e2e.mjs | tee \$FULL | tail -2"
+  run "Phát hiện sửa nội dung văn bằng"                "$T/tamper-check.mjs | tee \$FULL | tail -2"
+  run "Chia sẻ có hạn"                                 "$T/share-ttl.mjs | tee \$FULL | tail -2"
+  run "Hộp thư mù"                                     "$T/inbox.mjs | tee \$FULL | tail -2"          # GĐ4
+  run "Phân trang"                                     "$T/pagination.mjs | tee \$FULL | tail -2"     # S2
+  run "Kiểm khô lô cấp + chuỗi băm nhật ký kiểm toán"  "$T/gd5.mjs | tee \$FULL | tail -2"            # GĐ5
+  run "Hồi quy bảo mật"                                "$T/security-regression.mjs | tee \$FULL | tail -2"
+  run "Hợp đồng API: mã trạng thái và thông điệp"      "$T/contract.mjs | tee \$FULL | tail -2"       # thay parity.mjs (05/12/2026)
+  run "Ví trong trình duyệt: tạo, đăng nhập, ký"       "cd '$ROOT/frontend' && API_BASE=$GO node tests/wallet-e2e.mjs | tee \$FULL | tail -2"
+  run "Đăng nhập trên máy khác"                        "cd '$ROOT/frontend' && API_BASE=$GO node tests/cross-device.mjs | tee \$FULL | tail -2"
+}
+
+# ───────────────────────── [6] Chế độ nghiêm ngặt ─────────────────────────
+step_chain() {
+  step 6
+  local side
+  # Chế độ nghiêm ngặt cần fullnode thật (mạng) để hỏi quyền trên chuỗi.
+  if [ "${SKIP_LIVE_CHAIN:-0}" = 1 ]; then
+    echo; echo "── Chế độ nghiêm ngặt — fullnode thật: BỎ QUA vì SKIP_LIVE_CHAIN=1"
+  else
+    local STRICT="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB VERIFY_ONCHAIN=true LOG_LEVEL=warn"
+    start_svc t-go-strict "$ROOT/backend-go" env "${GOCOV[@]}" $STRICT PORT=4098 ./run.sh
+    if wait_up "http://localhost:4098/health" "Go nghiêm ngặt (:4098)" 120; then
+      run "Chế độ nghiêm ngặt — fullnode thật" "cd '$ROOT/tests' && API_BASE=http://localhost:4098/api node api/strict-mode.mjs | tee \$FULL | tail -2"
+    else not_up "Chế độ nghiêm ngặt — fullnode thật"; fi
+  fi
+
+  # Xác minh giao dịch ở chế độ nghiêm ngặt, với fullnode GIẢ (tx-binding.mjs tự bật
+  # ở :4099): chứng minh backend đối chiếu đủ tham số mà không phải ghi gì lên chuỗi.
+  local MOCK="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB VERIFY_ONCHAIN=true CHAIN_FULLNODE=http://localhost:4099/v1 LOG_LEVEL=warn RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000"
+  start_svc t-go-mock "$ROOT/backend-go" env "${GOCOV[@]}" $MOCK PORT=4096 ./run.sh
+  if wait_up "http://localhost:4096/health" "Go nghiêm ngặt-giả (:4096)" 120; then
+    run "Fullnode giả: đối chiếu giao dịch đủ tham số" "cd '$ROOT/tests' && GO_BASE=http://localhost:4096/api node api/tx-binding.mjs | tee \$FULL | tail -2"
+  else not_up "Fullnode giả: đối chiếu giao dịch đủ tham số"; fi
+
+  # S5 (DESIGN_ROLE_UNIFY): IPFS_PROVIDER=pinata với Pinata + gateway GIẢ (pinata-check.mjs tự bật máy chủ giả ở :4192, không gọi Pinata thật).
+  local PIN="IPFS_PROVIDER=pinata PINATA_JWT=fake-jwt-test PINATA_API_URL=http://127.0.0.1:4192 IPFS_GATEWAY=http://127.0.0.1:4192/ipfs"
+  local PINENV="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 VERIFY_ONCHAIN=false LOG_LEVEL=warn $PIN"
+  start_svc t-go-pin "$ROOT/backend-go" env "${GOCOV[@]}" $PINENV PORT=4013 ./run.sh
+  if wait_up "http://localhost:4013/api/health" "Go pinata-giả (:4013)" 120; then
+    run "Lưu tài liệu DID qua Pinata giả" "cd '$ROOT/tests' && DB_NAME=$TEST_DB PINATA_PORT=4192 API_BASE=http://localhost:4013/api node api/pinata-check.mjs | tee \$FULL | tail -2"
+  else not_up "Lưu tài liệu DID qua Pinata giả"; fi
+}
+
+# ───────────────────────── Chọn bước ─────────────────────────
+declare -A WANT=()
+case "${1:-}" in
+  "")            for i in 1 2 3 4 5 6; do WANT[$i]=1; done; BUILD=1 ;;
+  --quick)       for i in 1 2 3 4; do WANT[$i]=1; done; BUILD=0 ;;
+  --integration) WANT[4]=1; WANT[5]=1; WANT[6]=1; BUILD=1; NO_DEPLOY_STATIC=1 ;;
+  --only)
+    [ -n "${2:-}" ] || { err "--only cần danh sách bước, vd: --only api,chain hoặc --only 5,6"; exit 2; }
+    BUILD=1
+    for x in ${2//,/ }; do
+      hit=0; for i in 1 2 3 4 5 6; do [ "$x" = "$i" ] || [ "$x" = "${STEP_NAMES[$i]}" ] && { WANT[$i]=1; hit=1; }; done
+      [ $hit = 1 ] || { err "bước lạ: $x (dùng: ${STEP_NAMES[*]:1} hoặc 1–6)"; exit 2; }
+    done ;;
+  *) err "đối số lạ: $1 (dùng --quick, --integration hoặc --only <bước,...>)"; exit 2 ;;
+esac
+
+[ -n "${WANT[1]:-}" ] && step_contract
+[ -n "${WANT[2]:-}" ] && step_service
+[ -n "${WANT[3]:-}" ] && step_frontend
+if [ -n "${WANT[4]:-}" ]; then
+  [ -n "${NO_DEPLOY_STATIC:-}" ] || step_deploy_static
+  [ "$BUILD" = 1 ] && step_deploy_build
+fi
+if [ -n "${WANT[5]:-}" ] || [ -n "${WANT[6]:-}" ]; then
+  setup_db
+  [ -n "${WANT[5]:-}" ] && step_api
+  [ -n "${WANT[6]:-}" ] && step_chain
+  echo; echo "── Dọn dẹp"
+  cleanup; trap - EXIT
 fi
 
-# GĐ5 E4: manifest băm của bản build giao diện. Build 2 lần (~1 phút, ~1 GB RAM mỗi lần): chạy TRƯỚC khi bật dịch vụ nào.
-run "GĐ5: manifest bản build giao diện" "'$ROOT/scripts/manifest-check.sh' | tee \$FULL | tail -2"
-
-echo; echo "── Dựng môi trường kiểm thử cách ly"
-docker exec "$PG_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1 && DB_WAS_UP=1 || DB_WAS_UP=0
-trap cleanup EXIT
-start_db || exit 1
-psql_c -d postgres -c "DROP DATABASE IF EXISTS $TEST_DB WITH (FORCE)" -c "CREATE DATABASE $TEST_DB" >/dev/null || exit 1
-psql_c -d "$TEST_DB" <"$ROOT/db/schema.sql" >/dev/null || exit 1
-ok "CSDL $TEST_DB đã nạp lược đồ"
-# Truy vấn đường offline (v2) tra theo (issuer_address, status_index) và merkle_root: thiếu chỉ mục thì quét toàn bảng credentials.
-run "Lược đồ: chỉ mục v2" ". '$ROOT/scripts/lib.sh' && { chk() { echo \"SET enable_seqscan = off; EXPLAIN SELECT status FROM credentials WHERE \$2;\" | psql_c -d '$TEST_DB' -At | grep -q \"\$1\" || { echo \"thiếu chỉ mục \$1 cho: \$2\"; exit 1; }; }; chk uq_vc_issuer_status_index \"issuer_address = '0x1' AND status_index = 1\"; chk uq_vc_issuer_status_index \"issuer_address = '0x1' AND status_index = ANY('{1,2}'::int[])\"; chk idx_vc_merkle_root \"merkle_root = '0x1'\"; echo 'chỉ mục uq_vc_issuer_status_index + idx_vc_merkle_root được dùng (3/3)'; }"
-
-# Hạn mức nâng cao: không bộ nào khẳng định hành vi 429, để mặc định thì dính 429 ngẫu nhiên.
-# JWT_SECRET dùng chung cho mọi dịch vụ kiểm thử: không phụ thuộc .env của máy chạy (CI sinh .env
-# TS và Go với secret ngẫu nhiên KHÁC nhau => token chéo 401 => parity.mjs LỆCH). Biến môi trường thắng .env.
-TEST_JWT=$(openssl rand -hex 48)
-ENV="JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 VERIFY_ONCHAIN=false LOG_LEVEL=warn"
-start_svc t-ts "$ROOT/backend" env $ENV PORT=4010 npx tsx src/server.ts
-start_svc t-go "$ROOT/backend-go" env "${GOCOV[@]}" $ENV PORT=4011 ./run.sh
-wait_up "$TS/health" "backend TS (:4010)" || exit 1
-wait_up "$GO/health" "backend Go (:4011)" 120 || exit 1
-
-export DB_NAME=$TEST_DB
-for side in "TS $TS" "Go $GO"; do
-  set -- $side
-  run "Luồng nghiệp vụ — $1"      "cd '$ROOT/backend' && API_BASE=$2 node scripts/full-flow.mjs | tee \$FULL | tail -2"
-  run "E2E — $1"                  "cd '$ROOT/backend' && API_BASE=$2 node scripts/e2e.mjs | tee \$FULL | tail -2"
-  run "Phát hiện sửa nội dung — $1" "cd '$ROOT/backend' && API_BASE=$2 node scripts/tamper-check.mjs | tee \$FULL | tail -2"
-  run "Chia sẻ có hạn — $1" "cd '$ROOT/backend' && API_BASE=$2 node scripts/share-ttl.mjs | tee \$FULL | tail -2"
-  run "Hộp thư mù (GĐ4) — $1" "cd '$ROOT/backend' && API_BASE=$2 node scripts/inbox.mjs | tee \$FULL | tail -2"
-  run "Phân trang (S2) — $1" "cd '$ROOT/backend' && API_BASE=$2 node scripts/pagination.mjs | tee \$FULL | tail -2"
-  run "GĐ5: kiểm khô gom lỗi + chuỗi băm audit — $1" "cd '$ROOT/backend' && API_BASE=$2 node scripts/gd5.mjs | tee \$FULL | tail -2"
-  run "Hồi quy bảo mật — $1"     "cd '$ROOT/backend' && API_BASE=$2 node scripts/security-regression.mjs | tee \$FULL | tail -2"
-done
-run "Ví trong trình duyệt"  "cd '$ROOT/frontend' && API_BASE=$TS node scripts/wallet-e2e.mjs | tee \$FULL | tail -2"
-run "Đăng nhập máy khác"    "cd '$ROOT/frontend' && API_BASE=$TS node scripts/cross-device.mjs | tee \$FULL | tail -2"
-run "Đối chiếu hai backend" ". '$ROOT/scripts/lib.sh' && TS_BASE=$TS GO_BASE=$GO node_noble '$ROOT/scripts/parity.mjs' | tee \$FULL | tail -2"
-
-# Chế độ nghiêm ngặt cần fullnode thật (mạng) để hỏi quyền trên chuỗi.
-if [ "${SKIP_LIVE_CHAIN:-0}" = 1 ]; then
-  echo; echo "── Chế độ nghiêm ngặt (fullnode thật): BỎ QUA vì SKIP_LIVE_CHAIN=1"
-else
-STRICT="JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB VERIFY_ONCHAIN=true LOG_LEVEL=warn"
-start_svc t-ts-strict "$ROOT/backend" env $STRICT PORT=4097 npx tsx src/server.ts
-start_svc t-go-strict "$ROOT/backend-go" env "${GOCOV[@]}" $STRICT PORT=4098 ./run.sh
-for side in "TS 4097 60" "Go 4098 120"; do
-  set -- $side
-  if wait_up "http://localhost:$2/health" "$1 nghiêm ngặt (:$2)" "$3"; then
-    run "Chế độ nghiêm ngặt — $1" "cd '$ROOT/backend' && API_BASE=http://localhost:$2/api node scripts/strict-mode.mjs | tee \$FULL | tail -2"
-  else fail=1; FAILED+=("Chế độ nghiêm ngặt — $1"); fi
-done
-fi
-
-# Xác minh giao dịch ở chế độ nghiêm ngặt, với fullnode GIẢ (tx-binding.mjs tự bật
-# ở :4099): chứng minh backend đối chiếu đủ tham số mà không phải ghi gì lên chuỗi.
-MOCK="JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB VERIFY_ONCHAIN=true CHAIN_FULLNODE=http://localhost:4099/v1 LOG_LEVEL=warn RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000"
-start_svc t-ts-mock "$ROOT/backend" env $MOCK PORT=4095 npx tsx src/server.ts
-start_svc t-go-mock "$ROOT/backend-go" env "${GOCOV[@]}" $MOCK PORT=4096 ./run.sh
-if wait_up "http://localhost:4095/health" "TS nghiêm ngặt-giả (:4095)" 60 && wait_up "http://localhost:4096/health" "Go nghiêm ngặt-giả (:4096)" 120; then
-  run "Xác minh giao dịch đủ tham số" "cd '$ROOT/backend' && TS_BASE=http://localhost:4095/api GO_BASE=http://localhost:4096/api node scripts/tx-binding.mjs | tee \$FULL | tail -2"
-else fail=1; FAILED+=("Xác minh giao dịch đủ tham số"); fi
-
-# S5 (DESIGN_ROLE_UNIFY): IPFS_PROVIDER=pinata với Pinata + gateway GIẢ (pinata-check.mjs tự bật máy chủ giả ở :4192, không gọi Pinata thật).
-PIN="IPFS_PROVIDER=pinata PINATA_JWT=fake-jwt-test PINATA_API_URL=http://127.0.0.1:4192 IPFS_GATEWAY=http://127.0.0.1:4192/ipfs"
-PINENV="JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 VERIFY_ONCHAIN=false LOG_LEVEL=warn $PIN"
-start_svc t-ts-pin "$ROOT/backend" env $PINENV PORT=4012 npx tsx src/server.ts
-start_svc t-go-pin "$ROOT/backend-go" env "${GOCOV[@]}" $PINENV PORT=4013 ./run.sh
-for side in "TS 4012 60" "Go 4013 120"; do
-  set -- $side
-  if wait_up "http://localhost:$2/api/health" "$1 pinata-giả (:$2)" "$3"; then
-    run "Pinata giả (S5) — $1" "cd '$ROOT/backend' && DB_NAME=$TEST_DB PINATA_PORT=4192 API_BASE=http://localhost:$2/api node scripts/pinata-check.mjs | tee \$FULL | tail -2"
-  else fail=1; FAILED+=("Pinata giả (S5) — $1"); fi
-done
-
-echo; echo "── Dọn dẹp"
-cleanup; trap - EXIT
 if [ "${GO_COVER:-0}" = 1 ]; then
   echo; echo "── Độ phủ Go (chỉ in, không ảnh hưởng kết quả)"
   rm -f "$ROOT/backend-go/bin/server"   # bản -cover: để dev.sh/run.sh build lại bản thường
@@ -173,5 +263,6 @@ if [ "${GO_COVER:-0}" = 1 ]; then
         echo "[40 hàm phủ thấp nhất (>0 câu lệnh) trong handlers/services/chain]"
         grep -E '/(handlers|services|chain)/' "$COVDIR/func.txt" | sort -t$'\t' -k3 -n -k3 | awk '{p=$NF; sub("%","",p); print p+0, $0}' | sort -n | head -40 | cut -d' ' -f2-)
 fi
+summary
 echo; [ $fail = 0 ] && echo "TẤT CẢ ĐẠT" || echo "THẤT BẠI: ${FAILED[*]}"
 exit $fail

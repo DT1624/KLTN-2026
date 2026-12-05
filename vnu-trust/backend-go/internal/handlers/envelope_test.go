@@ -2,14 +2,16 @@ package handlers
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
 
 // ---- 6. assertEnvelope (envelope.go:29-191) ----
-// Hình dạng phong bì hợp lệ theo backend/scripts/lib-envelope.mjs sealInbox (iv 12 byte, ct 96,
+// Hình dạng phong bì hợp lệ theo tests/lib/envelope.mjs sealInbox (iv 12 byte, ct 96,
 // holder{kid=inboxTag, epk 32, iv 12, wk 48}, issuer{kid=địa chỉ, ...}); thông điệp lỗi đối chiếu
-// với backend/src/services/envelope.service.ts (bản TypeScript độc lập).
+// với tệp mẫu do giao diện dựng (frontend/tests/fixtures/envelope-sample.json, xem TestAssertEnvelope_FrontendFixture).
 
 const envTag = "0x" + "ab12ab12ab12ab12ab12ab12ab12ab12"
 
@@ -229,5 +231,38 @@ func TestIsPublicPinned(t *testing.T) {
 	}
 	if isPublicPinned("chuoi") || isPublicPinned(nil) {
 		t.Error("khong phai object")
+	}
+}
+
+// Phong bì do CHÍNH giao diện dựng (frontend/src/lib/vcCrypto.ts, ghi bởi
+// `tsx tests/vc-crypto-check.ts --write-fixtures`): backend phải chấp nhận, và vẫn từ chối khi aad
+// không khớp văn bằng hoặc có trường lạ cạnh bản mã. vc-crypto-check.ts kiểm phong bì giao diện dựng lúc
+// chạy có cùng hình dạng với tệp này.
+func TestAssertEnvelope_FrontendFixture(t *testing.T) {
+	raw, err := os.ReadFile("../../../frontend/tests/fixtures/envelope-sample.json")
+	if err != nil {
+		t.Fatalf("doc tep mau: %v", err)
+	}
+	var fx struct {
+		VcIdHash string         `json:"vcIdHash"`
+		Issuer   string         `json:"issuer"`
+		InboxTag string         `json:"inboxTag"`
+		Envelope map[string]any `json:"envelope"`
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatalf("tep mau hong: %v", err)
+	}
+	if err := assertEnvelope(fx.Envelope, fx.VcIdHash, fx.Issuer, fx.InboxTag); err != nil {
+		t.Fatalf("phong bi do giao dien dung bi tu choi: %v", err)
+	}
+	if err := assertEnvelope(fx.Envelope, "0x"+strings.Repeat("00", 32), fx.Issuer, fx.InboxTag); err == nil || !strings.Contains(err.Error(), "aad") {
+		t.Fatalf("aad lech van bang phai bi tu choi vi aad, nhan: %v", err)
+	}
+	extra := map[string]any{"plain": "22028334"}
+	for k, v := range fx.Envelope {
+		extra[k] = v
+	}
+	if err := assertEnvelope(extra, fx.VcIdHash, fx.Issuer, fx.InboxTag); err == nil || !strings.Contains(err.Error(), "chỉ được có các trường") {
+		t.Fatalf("truong la canh ban ma phai bi tu choi, nhan: %v", err)
 	}
 }

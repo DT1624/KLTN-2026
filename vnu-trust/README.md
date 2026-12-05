@@ -8,11 +8,28 @@ Credentials, chạy trên Movement testnet. Sản phẩm của khoá luận tố
 | Lớp | Thành phần | Giữ gì |
 |---|---|---|
 | Neo niềm tin (chuỗi) | `contracts-v2/`: `did_registry`, `authority`, `vc_anchor`, `status_list` | Định danh, thẩm quyền, **gốc Merkle của từng lô** văn bằng, **dải bit trạng thái** (kiểu W3C Bitstring Status List). Không có người nhận, nội dung hay băm từng văn bằng |
-| Dịch vụ | `backend-go/` (chính, :4001), `backend/` TypeScript (:4000), Postgres | Chỉ mục, **hộp thư mù** (phong bì mã hoá theo thẻ, xoá sau khi nhận), kho chia sẻ có hạn, nhật ký chuỗi băm. Không giữ khoá, không đọc được nội dung, không biết người nhận |
+| Dịch vụ | `backend-go/` (Go, :4001), Postgres | Chỉ mục, **hộp thư mù** (phong bì mã hoá theo thẻ, xoá sau khi nhận), kho chia sẻ có hạn, nhật ký chuỗi băm. Không giữ khoá, không đọc được nội dung, không biết người nhận |
 | Biên (trình duyệt) | `frontend/` React (:5173) | Ví phi lưu ký, **két văn bằng** mã hoá, tự ký giao dịch, **bộ xác minh** chạy ngay trên máy bên xác minh |
 
-Hai backend cài đặt cùng một API trên cùng lược đồ `db/schema.sql`; khoá luận và bản triển khai dùng bản Go.
-`archive/contracts-v1/` là gói v1 cũ (mỗi văn bằng một bản ghi), chỉ giữ để tham chiếu; gói đang dùng là `contracts-v2/`.
+
+## Thư mục
+
+```
+contracts-v2/     hợp đồng Move (sources/, tests/)
+backend-go/       dịch vụ Go; *_test.go nằm cạnh mã
+frontend/         giao diện React
+  tests/          kiểm thư viện giao diện (ví, két, xác minh, Merkle, hộp thư…); fixtures/ dùng chung với Go
+  tools/          chain-probe, view-probe (chuỗi thật, chỉ mô phỏng), eval-client (đo)
+tests/            gói kiểm thử tích hợp (node_modules riêng)
+  api/            kiểm API trên backend Go; lib/ dùng chung
+  e2e-ui/         kiểm giao diện bằng trình duyệt thật (run.sh)
+  mutation/       đột biến: contracts, backend, frontend, ui
+  repo/           abi-check, deploy-check, manifest-check
+  tools/          eval-load-go.mjs (bộ tạo tải của eval/v2)
+scripts/          vận hành: dev, test, clean, deploy, simulate-upgrade, build-manifest, sync-*
+eval/             đo hiệu năng: v2/ (số đo khoá luận), live/ (hệ thống thật), results/ (kết quả)
+db/  deploy/  docs/
+```
 
 ## Luồng chính
 
@@ -33,16 +50,18 @@ make status | make down
 ./scripts/test.sh       # toàn bộ kiểm thử, CSDL và cổng riêng, tự dọn → dòng cuối "TẤT CẢ ĐẠT"
 ```
 
-Lần đầu cần `backend-go/.env` (chép `.env.example`, `JWT_SECRET` ≥ 32 ký tự). Địa chỉ hợp đồng chỉ sửa ở
-`chain.env` rồi chạy `./scripts/sync-chain-env.sh`.
+Lần đầu cần `backend-go/.env` và `frontend/.env` (chép `.env.example`, `JWT_SECRET` ≥ 32 ký tự). Địa chỉ hợp đồng:
+production ở `chain.env` (`./scripts/sync-chain-env.sh` chỉ cập nhật các `.env.example` và kiểm `deploy/render.yaml`);
+local ở `chain.local.env` (không commit), đẩy sang hai tệp `.env` bằng `make sync-env`. `make` liệt kê mọi lệnh.
 
 ## Tài liệu
 
 | Tệp | Nội dung |
 |---|---|
-| [contracts-v2/README.md](contracts-v2/README.md) | Hợp đồng v2: bất biến, mã lỗi, kiểm thử |
 | [docs/API.md](docs/API.md) | API của dịch vụ |
 | [docs/DESIGN_HOLDER_CUSTODY.md](docs/DESIGN_HOLDER_CUSTODY.md) | Thiết kế két, hộp thư mù, chia sẻ có hạn, xác minh trong trình duyệt |
-| [docs/CONTRACT_FLOWS.md](docs/CONTRACT_FLOWS.md) | Các luồng gọi hợp đồng |
+| [docs/DESIGN_ROLE_UNIFY.md](docs/DESIGN_ROLE_UNIFY.md) | Đặc tả một kiểu đăng ký, vai trò theo chuỗi |
+| [deploy/README.md](deploy/README.md) | Các tệp trong thư mục triển khai |
+| [contracts-v2/README.md](contracts-v2/README.md) | Hợp đồng v2: module, hàm, luồng gọi (sơ đồ ở `contracts-v2/docs/diagrams/`) |
 | [deploy/HUONG-DAN-TRIEN-KHAI-V2.md](deploy/HUONG-DAN-TRIEN-KHAI-V2.md) | Triển khai: GitHub, xuất bản hợp đồng, Neon, Render, Vercel |
 | [frontend/DESIGN.md](frontend/DESIGN.md) | Nhận diện giao diện |

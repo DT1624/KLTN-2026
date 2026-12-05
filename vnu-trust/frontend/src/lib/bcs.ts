@@ -17,7 +17,7 @@ export type MoveParam = "address" | "u64" | "bytes" | "u64s";
 
 /**
  * Kiểu tham số (bỏ signer) của mọi hàm entry mà giao diện gọi, theo mã Move.
- * `frontend/scripts/bcs-check.ts` đối chiếu bảng này với contracts-v2/sources.
+ * `frontend/tests/bcs-check.ts` đối chiếu bảng này với contracts-v2/sources.
  */
 export const ENTRY_PARAMS: Record<string, MoveParam[]> = {
   "did_registry::register_did": ["bytes", "bytes", "bytes"],

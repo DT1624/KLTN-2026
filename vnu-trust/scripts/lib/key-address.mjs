@@ -4,15 +4,15 @@
 //   node scripts/lib/key-address.mjs < tệp-khoá
 //
 // @noble/curves và @noble/hashes lấy từ frontend/node_modules (có sẵn), không có thì
-// backend/node_modules. Nạp bằng createRequire (cả hai gói đều có bản CJS ở 1.x).
+// tests/node_modules. Nạp bằng createRequire (cả hai gói đều có bản CJS ở 1.x).
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const base = ["frontend", "backend"].map((d) => join(repo, d)).find((d) => existsSync(join(d, "node_modules", "@noble", "curves")));
-if (!base) { console.error("Không thấy @noble/curves trong frontend/ hay backend/ (chạy npm install)."); process.exit(2); }
+const base = ["frontend", "tests"].map((d) => join(repo, d)).find((d) => existsSync(join(d, "node_modules", "@noble", "curves")));
+if (!base) { console.error("Không thấy @noble/curves trong frontend/ hay tests/ (chạy npm install)."); process.exit(2); }
 const req = createRequire(join(base, "package.json"));
 const { ed25519 } = req("@noble/curves/ed25519");
 const { sha3_256 } = req("@noble/hashes/sha3");

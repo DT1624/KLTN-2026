@@ -120,7 +120,7 @@ Chuỗi DID: `did:vnu:` + phần giữa tuỳ ý + địa chỉ chủ (`0x` + 64
 ## Kiểm thử
 
 303 phép kiểm (197 phép dựng hành vi vi phạm), đạt với cả hai trình biên dịch. Kiểm thử đột biến (chạy **tuần tự**,
-máy 3 GB RAM): `python3 scripts/mutation.py` — 42/42 bị bắt (28/11/2026).
+máy 3 GB RAM): `python3 ../tests/mutation/contracts.py` — 42/42 bị bắt (28/11/2026).
 
 ```bash
 aptos move test --skip-fetch-latest-git-deps      # aptos 7.x
@@ -135,10 +135,10 @@ lỗi chỉ lộ ra ở `movement`. Viết chú thích tiếng Việt **không d
 grep -rnP '[^\x00-\x7F]' sources tests || echo "ASCII sạch"
 ```
 
-Kiểm tên hàm giữa hợp đồng, hai backend và giao diện:
+Kiểm tên hàm giữa hợp đồng, backend Go và giao diện:
 
 ```bash
-node ../scripts/abi-check.mjs
+node ../tests/repo/abi-check.mjs
 ```
 
 ## Xuất bản
@@ -184,7 +184,7 @@ cd ~/KLTN/vnu-trust
 ## Gas
 
 Số đo giao dịch thật trên gói hiện dùng `0x162ce175…4541e`, p50 của 6 lượt độc lập (24 mẫu với `register_did`),
-đo ngày 30/11/2026. Nguồn: `../eval-live/2026-11-30/summary.json` (`tx.<hàm>.gas.p50`). Giá gas 100 octa
+đo ngày 30/11/2026. Nguồn: `../eval/results/2026-11-30/summary.json` (`tx.<hàm>.gas.p50`). Giá gas 100 octa
 (tiền phí = gas × 100 octa).
 
 | Hàm | Gas p50 |
@@ -244,8 +244,7 @@ Danh sách đầy đủ ở `sources/utils/errors.move`.
 
 ## Tài liệu liên quan
 
-- `../docs/CONTRACT_FLOWS.md`: các luồng gọi hợp đồng.
-- `../docs/CONTRACT_REVIEW.md`: rà soát hợp đồng.
+- `docs/diagrams/`: sơ đồ module và luồng gọi của gói v2.
 - `../docs/DESIGN_HOLDER_CUSTODY.md`: phần ngoài chuỗi (két, hộp thư mù, xác minh trong trình duyệt).
 
 ⚠️ Không commit `.aptos/` hay `.movement/`: chứa khoá riêng, và khoá của địa chỉ xuất bản là khoá gốc.

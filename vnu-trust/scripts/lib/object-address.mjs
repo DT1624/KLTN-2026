@@ -13,15 +13,15 @@
 //   bcs vector<u8> = ULEB128(độ dài) || bytes ; bcs u64 = 8 byte little-endian.
 // CHƯA đối chiếu với chuỗi thật: chỉ dùng làm dự phòng, và luôn phải verify trên chuỗi trước khi tin.
 //
-// @noble/hashes lấy từ frontend/node_modules, không có thì backend/node_modules (như key-address.mjs).
+// @noble/hashes lấy từ frontend/node_modules, không có thì tests/node_modules (như key-address.mjs).
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const base = ["frontend", "backend"].map((d) => join(repo, d)).find((d) => existsSync(join(d, "node_modules", "@noble", "hashes")));
-if (!base) { console.error("Không thấy @noble/hashes trong frontend/ hay backend/ (chạy npm install)."); process.exit(2); }
+const base = ["frontend", "tests"].map((d) => join(repo, d)).find((d) => existsSync(join(d, "node_modules", "@noble", "hashes")));
+if (!base) { console.error("Không thấy @noble/hashes trong frontend/ hay tests/ (chạy npm install)."); process.exit(2); }
 const req = createRequire(join(base, "package.json"));
 const { sha3_256 } = req("@noble/hashes/sha3");
 

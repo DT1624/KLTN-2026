@@ -1,0 +1,8 @@
+== fake
+HTTP/2 404 
+cache-control: no-store
+== real
+HTTP/2 200 
+cache-control: no-store
+== health
+HTTP/2 200 

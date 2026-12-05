@@ -1,5 +1,8 @@
 # Đặc tả: một kiểu đăng ký, vai trò theo chuỗi, DID không tiền tố vai trò
 
+> **Ghi chú 05/12/2026:** phần "Go + TS" nay chỉ còn Go (backend TS đã gỡ); các luật S1–S3 được kiểm giá trị tuyệt đối ở
+> `tests/api/contract.mjs`.
+
 > **ĐÃ TRIỂN KHAI 30/11/2026.** Ghi chú: khoá riêng nhập vào được lưu dạng `0x` + 64 hex (định dạng keystore sẵn có),
 > sau khi chuẩn hoá từ `0x`+64 hex, 64 hex hoặc tiền tố `ed25519-priv-`.
 

@@ -58,7 +58,7 @@ func TestVerifySignatureRejectsMalformed(t *testing.T) {
 }
 
 // Giá trị kỳ vọng lấy từ chính địa chỉ deployer trên chuỗi: khoá công khai
-// trong frontend/scripts/chain-probe.mjs dẫn xuất ra đúng địa chỉ này
+// trong frontend/tools/chain-probe.mjs dẫn xuất ra đúng địa chỉ này
 // (phép "Dẫn xuất địa chỉ từ khoá công khai đúng như ví làm").
 func TestDeriveAddressMatchesChain(t *testing.T) {
 	if got := DeriveAddress(probePublicKey); got != probeAddress {

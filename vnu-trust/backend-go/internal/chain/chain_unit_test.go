@@ -1,7 +1,7 @@
 package chain
 
 // Unit test cho client.go (argMatches, VerifyTransactionArgs, rpc retry, helper).
-// Mau phan hoi fullnode lay tu backend/scripts/tx-binding.mjs (ham tx(), dong ~176-185):
+// Mau phan hoi fullnode lay tu tests/api/tx-binding.mjs (ham tx(), dong ~176-185):
 // sender dang rut gon, u64 la chuoi thap phan, vector<u8> la chuoi hex, vector<u64> la
 // mang chuoi, payload.function dang "<dia chi rut gon>::module::ham".
 

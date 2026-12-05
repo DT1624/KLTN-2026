@@ -194,7 +194,7 @@ do_check() {
     die "Có ký tự ngoài ASCII trong mã Move (Movement CLI sẽ từ chối)."
   fi
   echo "  ASCII      : sạch"
-  node "$REPO/scripts/abi-check.mjs" || die "abi-check không khớp."
+  node "$REPO/tests/repo/abi-check.mjs" || die "abi-check không khớp."
   echo "  check      : đạt"
 }
 
@@ -466,8 +466,8 @@ case "$CMD_NAME" in
 
 XONG. Bước tiếp theo:
   1. Khởi động lại backend:  ./scripts/dev.sh down && ./scripts/dev.sh up all
-  2. CONTRACT_ADDRESS=$OBJ node frontend/scripts/chain-probe.mjs
-  3. CONTRACT_ADDRESS=$OBJ node frontend/scripts/view-probe.mjs   (nếu có)
+  2. CONTRACT_ADDRESS=$OBJ node frontend/tools/chain-probe.mjs
+  3. CONTRACT_ADDRESS=$OBJ node frontend/tools/view-probe.mjs   (nếu có)
   4. Mở ví của root_admin ($ROOT_ADMIN) trên giao diện để cấp quản trị viên.
   Gói cũ 0x1fce... bỏ. Quyền nâng cấp thuộc $SENDER (chủ object).
 EOF

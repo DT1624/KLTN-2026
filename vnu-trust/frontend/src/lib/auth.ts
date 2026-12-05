@@ -6,8 +6,8 @@ import { signMessage, type UnlockedWallet } from "./wallet";
  * Không có mật khẩu nào rời khỏi trình duyệt; chỉ chữ ký được gửi đi.
  */
 /**
- * Chuỗi được ký khi đăng nhập — phải khớp từng ký tự với challengeMessage() ở
- * backend TypeScript và ChallengeMessage() ở backend Go (bất biến #5).
+ * Chuỗi được ký khi đăng nhập — phải khớp từng ký tự với ChallengeMessage() ở
+ * backend Go (bất biến #5).
  */
 export function challengeMessage(address: string, nonce: string): string {
   return ["VNU-Trust xac thuc dang nhap", `dia chi: ${address}`, `nonce: ${nonce}`].join("\n");

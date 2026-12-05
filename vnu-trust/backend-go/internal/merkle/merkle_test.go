@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Vector tham chieu sinh boi cai dat doc lap trong frontend/scripts/merkle-check.ts
+// Vector tham chieu sinh boi cai dat doc lap trong frontend/tests/merkle-check.ts
 // (sha3_256 truc tiep). Test nay KHONG tu tinh gia tri ky vong: chi doc file vector.
 type vectors struct {
 	Leaf struct {
@@ -33,7 +33,7 @@ type vectors struct {
 
 func load(t *testing.T) vectors {
 	t.Helper()
-	raw, err := os.ReadFile("../../../frontend/scripts/fixtures/merkle-vectors.json")
+	raw, err := os.ReadFile("../../../frontend/tests/fixtures/merkle-vectors.json")
 	if err != nil {
 		t.Fatal(err)
 	}

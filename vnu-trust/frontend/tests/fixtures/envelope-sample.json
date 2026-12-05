@@ -1,0 +1,29 @@
+{
+  "vcId": "urn:uuid:4594e4b8-1cca-4618-b2a6-0f77a23130e4",
+  "vcIdHash": "0xc5769361995cba58f90e82afdc2ac8c6aa12c833b3d101094877d3adc1085b70",
+  "issuer": "0x656525a5cdae85da98c41b0b47792a95c64791e939c59b4e4af718288912393a",
+  "inboxTag": "0xd67ac368f6a7e529699506c98d45a3f2",
+  "envelope": {
+    "v": 1,
+    "alg": "A256GCM",
+    "aad": "vnu-vc:0xc5769361995cba58f90e82afdc2ac8c6aa12c833b3d101094877d3adc1085b70",
+    "iv": "i7FQDfzuP0zYwcVz",
+    "ct": "dm4d2DXw/Y0Cf++XEpGnoX3si32PGu9SGzBGg40312fO8DMO4qi3F1UgeGz0nm0Y3NcaMcORwbIvqDbT7zd2MMOP09Dv57soYNmbud4auN549RQN5gXnEX6y09kACT+0eXrdcwQghGMK3epKZe8eiiJuutM1HgyBCJweKWYxxrAYwc0hRhDVyC7FjysDY71YqVV+IjqWuRr0rru3dM9dQodnwWki1ryLKAngamOrACFjdwRf4yzwyAA+r/VSQ0StQ1JuwHws5P9ahIeS27TaFTDXWah3TDTl6Ksw+Mr5lqbVxWaePdEuxQ6P/ESeZhS3dzIhQN96qH3NEl22dkTelAOhoG4pnnXQ6ynpNZt3g63xywe5dorAnS+eQ8XIJWlqpc2oH3Njrm/GYlqnqr2UjzFvDlSQgfboZrr/O9kcnOfcRBChAAXeEVGpDue2xrpqNid/KHqEb8P97wMhDRAUunIj1kzTe1aPilWJfFVUpigoq9UtMdj5fhrfZXyfQIysEOg/lthI9GCeMChheBg5R0LL0cLVYN98ppAKQ2G2yWWvkMkDsOeaaqzVko802t4UFonzxRemA5gLq9VPxYVd/MUHV+Lp8rqRP1Rj8+EtGuYS7hN8S+ZrOgF5ykrkcbWlf0m2y8P2CBMz0nvnYUdzI//4LadquTNsVYIEHC8LaBoLU4kSTWfkMeEB5BDVm1Hvd8miTcNr5lL71nwhKNPpTVilnqRU4SitErjK88RwZqo+efZRyQj8QXDCxdI2fVDDGTPo3BwfXCmHSizMJXPzPU79GymgTxqFW0m/m69v3tTtoB9qiDETAZ3PhYeULFXpWjR0rB6ZtLbzB98BGT50N9JJ2BKUoUbKabVicksZQi1PoA0/wEu6xey4iPIDTra6BTwbl3xjcgQGkaJOkJ9u0ldw+eln3wrd38MZu1YZE55HglW9DU9JUjaB/FEQmBfR4aTrIKLWH/oT1MnwV0aNJ4Qy2l6nbKBSTRDDHv2sf5nCGxxbuWHtVY3LvB4kE6TxJwfzAT0a3Yg3uwOZWG+HDUWK5u6JtCS8n4btLsODSFXo98Lb9NBmnW7Exv8wiMDHCfQboqlE77RVvXqKgINpcAA3yJjhRsXbtUHXIM2h5KVRq0RE9z/3L1kNL89mItJlpSh2MZL7YHyZQOUmDg4pzuTpRGWnp0Ax9zbX3J36kWrOfBKC7OHNRdLbDRWZMac7izdOdaCwYdmhptXxsA3jOJv6jxJ7z1nLz44ejsQ1leITzhEzjQvlyq7xKcKiMajXdGwzURR/0W1U9xn9F1WSUR5UHNrwNyknCtpNI7LNjd6pBJT4bueSex7SWfWF0NDR5aH59grIRNkCiKbB+/y/8S+0iA+E3+Snkv9s61W4BO5vmlm8uZe+P/rbqpD9laAfKnvnegvTaWwp/IXlnyDXcDHuT8wv4ubhj2XAcFfu+UNiUqoA3NWcg53sdLunYqMtWQ6Zm0/XRTpM7zQ8kaXqo825JcfTYg8mJL24GMORU9MSbx+UAn2dVp8/FxhTzdcXpg5uzbRNK3yeVRqTPjgOULwtk8Y40chGnST41XpqoPmeMwZM5A3QmD4sSUJRk8cA4Tm0CxPNvvk2LGQ=",
+    "recipients": [
+      {
+        "kid": "0xd67ac368f6a7e529699506c98d45a3f2",
+        "role": "holder",
+        "epk": "8OEJ16697bCvpSkqbekoBDvEm6EggjWmfrfAkZFi9nE=",
+        "iv": "OegTlaNT9HL6/VNV",
+        "wk": "oGPFDAMBw/AUx0tkFDm8Nl6rPoVw5N/fodE7ifxtCjjiTh9BV9Nm5Ml0mUUNKChF"
+      },
+      {
+        "kid": "0x656525a5cdae85da98c41b0b47792a95c64791e939c59b4e4af718288912393a",
+        "role": "issuer",
+        "epk": "6l96xilcDYoipCwwXcfpBFO+Asv3jf1rkAFmD7jYDE8=",
+        "iv": "U+ypJCTdLszor/jZ",
+        "wk": "fkMLzfIl+Vp3EfrVaO5fOoww3gX9IwTIluasKJdKlCER1fPJu3HotSHIu2kVzRTj"
+      }
+    ]
+  }
+}

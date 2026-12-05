@@ -3,7 +3,7 @@ import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 
 /**
  * Cây Merkle của một lô văn bằng (gói v2, vc_anchor) và thứ tự bit của danh sách
- * trạng thái. PHẢI giống hệt `backend/src/utils/merkle.ts` và backend Go:
+ * trạng thái. PHẢI giống hệt backend Go (`backend-go/internal/merkle`):
  *
  *   lá   = SHA3-256(0x00 || contentHash)           contentHash: 32 byte
  *   nút  = SHA3-256(0x01 || min(a,b) || max(a,b))  so sánh theo byte; cặp được sắp

@@ -3,7 +3,7 @@
 #
 #   static       Move (aptos CLI), ABI, Go (gofmt/vet/test + govulncheck), typecheck, các bộ kiểm frontend,
 #                deploy-check (CLI giả) — `test.sh --quick`, không cần CSDL.
-#   integration  Postgres (docker compose) + hai backend thật — `test.sh --integration`.
+#   integration  Postgres (docker compose) + backend Go thật — `test.sh --integration`.
 #                Push/PR: bỏ bộ "Chế độ nghiêm ngặt" (gọi fullnode testnet thật, dễ dính hạn mức).
 #                Lịch hằng tuần / chạy tay: chạy đủ, kể cả chuỗi thật.
 #   deploy       Mọi push lên main / chạy tay, chỉ khi hai job trên XANH: gọi RENDER_DEPLOY_HOOK (đúng commit)
@@ -62,7 +62,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: |
-            vnu-trust/backend/package-lock.json
+            vnu-trust/tests/package-lock.json
             vnu-trust/frontend/package-lock.json
 
       # Thư viện Move (framework Movement, ~550 MB) tải về ~/.move ở lần đầu.
@@ -83,10 +83,10 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/aptos" --version
 
-      - name: Cài gói npm (backend + frontend)
+      - name: Cài gói npm (frontend + gói kiểm thử tests/)
         run: |
           set -euo pipefail
-          (cd backend && npm ci --no-audit --no-fund)
+          (cd tests && npm ci --no-audit --no-fund)
           (cd frontend && npm ci --no-audit --no-fund)
 
       # Movement CLI từ chối ký tự ngoài ASCII kể cả trong chú thích (aptos 7.x thì nhận) — bài học 19.
@@ -105,7 +105,6 @@ jobs:
           bad=0
           check() { [ "$2" = "$want" ] || { echo "::error file=vnu-trust/$1::CONTRACT_ADDRESS=$2, chain.env=$want"; bad=1; }; }
           check deploy/render.yaml "$(grep -A1 'key: CONTRACT_ADDRESS' deploy/render.yaml | grep -oE '0x[0-9a-f]{64}')"
-          check backend/.env.example    "$(grep -E '^CONTRACT_ADDRESS=' backend/.env.example | cut -d= -f2)"
           check backend-go/.env.example "$(grep -E '^CONTRACT_ADDRESS=' backend-go/.env.example | cut -d= -f2)"
           check frontend/.env.example   "$(grep -E '^VITE_CONTRACT_ADDRESS=' frontend/.env.example | cut -d= -f2)"
           [ $bad = 0 ] && echo "khớp: $want"
@@ -145,7 +144,7 @@ jobs:
           retention-days: 7
 
   integration:
-    name: Tích hợp (Postgres + hai backend)
+    name: Tích hợp (Postgres + backend Go)
     needs: static
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -165,13 +164,13 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: |
-            vnu-trust/backend/package-lock.json
+            vnu-trust/tests/package-lock.json
             vnu-trust/frontend/package-lock.json
 
-      - name: Cài gói npm (backend + frontend)
+      - name: Cài gói npm (frontend + gói kiểm thử tests/)
         run: |
           set -euo pipefail
-          (cd backend && npm ci --no-audit --no-fund)
+          (cd tests && npm ci --no-audit --no-fund)
           (cd frontend && npm ci --no-audit --no-fund)
 
       # .env chỉ sống trong runner: mật khẩu CSDL = mặc định của docker-compose.yml (không có vnu-trust/.env),
@@ -179,10 +178,8 @@ jobs:
       - name: Tạo .env cho môi trường kiểm thử
         run: |
           set -euo pipefail
-          for d in backend backend-go; do
-            cp "$d/.env.example" "$d/.env"
-            sed -i -E "s|^DB_PASSWORD=.*|DB_PASSWORD=vnu_trust|; s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" "$d/.env"
-          done
+          cp backend-go/.env.example backend-go/.env
+          sed -i -E "s|^DB_PASSWORD=.*|DB_PASSWORD=vnu_trust|; s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" backend-go/.env
           cp frontend/.env.example frontend/.env
           ./scripts/sync-chain-env.sh
 

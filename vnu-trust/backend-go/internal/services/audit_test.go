@@ -11,7 +11,7 @@ import (
 // ---- 9. auditRowHash (audit.go:92-107) ----
 // Vector tính ĐỘC LẬP bằng backend TypeScript: sha3_256Hex({prev, actor, action, target, detail, at})
 // của backend/src/services/ipfs.service.ts (canonicalize khoá sắp xếp + SHA3-256), gọi qua
-//   backend/node_modules/.bin/tsx (import { sha3_256Hex } từ src/services/ipfs.service) ngày 30/11/2026.
+//   tests/node_modules/.bin/tsx (import { sha3_256Hex } từ src/services/ipfs.service) ngày 30/11/2026.
 // Không tính lại bằng Go: giá trị nhúng bên dưới là output của Node.
 
 func TestAuditRowHashVectors(t *testing.T) {

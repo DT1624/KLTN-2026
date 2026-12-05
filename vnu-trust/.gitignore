@@ -1,29 +1,24 @@
 node_modules/
 dist/
-.next/
+bin/
 .env
 *.log
-.DS_Store
-archive/contracts-v1/build/
-.dev-logs/
-.run/
-bin/
 *.tsbuildinfo
-frontend/.tmp-*.mjs
-
-# Dữ liệu đo hiệu năng — sinh lại được bằng scripts/bench-*.mjs.
-# Bản dùng cho báo cáo đã được copy vào KLTN_.../source/chart/ nên không cần commit ở đây.
-.bench/
-
-# Cấu hình CLI chứa khoá riêng — không bao giờ commit.
-.aptos/
-.movement/
-
-# Sinh ra khi chạy công cụ kiểm thử (đo độ phủ Move, đột biến bằng Python)
-.coverage_map.mvcov
+.DS_Store
 __pycache__/
 
-# Token hosting và bản build v2 (30/11/2026)
-*hosting.env
-contracts-v2/build/
+# Tệp chạy và tệp tạm do script sinh ra
+.run/
+.dev-logs/
+frontend/.tmp-*.mjs
 .deploy-check-keydir/
+.coverage_map.mvcov
+contracts-v2/build/
+
+# Cấu hình CLI chứa khoá riêng, token host — không bao giờ commit
+.aptos/
+.movement/
+*hosting.env
+
+# Cấu hình chuỗi riêng cho môi trường local (gói publish riêng, không phải production)
+chain.local.env

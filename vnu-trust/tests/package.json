@@ -1,0 +1,14 @@
+{
+  "name": "vnu-trust-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "VNU-Trust — kiểm thử tích hợp (API backend Go, giao diện thật, đột biến, kiểm repo) và tsx cho các bài kiểm .ts của giao diện",
+  "devDependencies": {
+    "@aptos-labs/ts-sdk": "^1.39.0",
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.8.0",
+    "pg": "^8.13.1",
+    "tsx": "^4.19.2"
+  }
+}

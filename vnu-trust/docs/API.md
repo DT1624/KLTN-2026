@@ -1,14 +1,9 @@
 # Hợp đồng API — VNU-Trust
 
-Hai backend cài đặt **cùng một hợp đồng** trên **cùng lược đồ CSDL** (`db/schema.sql`):
-
-| | TypeScript | Go |
-|---|---|---|
-| Thư mục | `backend/` | `backend-go/` |
-| Cổng mặc định | 4000 | 4001 |
-| Nền tảng | Express + `pg` | `net/http` + `pgx` |
-
-Hai backend cùng một API (đối chiếu bằng `scripts/parity.mjs`). Giao diện chỉ dùng backend Go, đặt bằng `VITE_API_GO_URL` (vd `https://<dịch-vụ>.onrender.com/api`).
+Backend Go (`backend-go/`, `net/http` + `pgx`, cổng mặc định 4001) trên lược đồ `db/schema.sql`. Giao diện gọi
+backend qua `VITE_API_GO_URL` (vd `https://<dịch-vụ>.onrender.com/api`; máy nhà: proxy `/api-go` của Vite).
+Mã trạng thái và thông điệp của các luật chính được kiểm giá trị tuyệt đối ở `tests/api/contract.mjs`.
+(Bản TypeScript cùng API đã gỡ ngày 05/12/2026.)
 
 ## Định dạng phản hồi
 
@@ -135,8 +130,7 @@ nguyên — `accept_root` chỉ thành công trên chuỗi nếu người ký đ
 
 ### Nâng cấp hợp đồng 13/11/2026 — xem xét theo lô, cấp lại, chuyển ví, tự khoá DID
 
-Cả hai backend, cùng thứ tự kiểm (rẻ trước, đắt sau), cùng mã lỗi — đối chiếu ở
-`scripts/parity.mjs` mục L và `backend/scripts/tx-binding.mjs` (chế độ nghiêm ngặt).
+Thứ tự kiểm rẻ trước, đắt sau; kiểm ở `tests/api/tx-binding.mjs` (chế độ nghiêm ngặt, fullnode giả).
 
 | Phương thức | Đường dẫn | Vai trò | Hàm entry được xác minh | Ghi chú |
 |---|---|---|---|---|
@@ -222,7 +216,7 @@ lý do nối vào `detail` dạng ` — không đạt: <vcId>: <lý do>; …`): 
 (nếu có) = `proof_value` đã ghi, và chữ ký Ed25519 `proof_value` hợp lệ trên `canonicalize(VC bỏ proof)` với
 `entities.public_key_hex` của issuer; hạn: `expires_at` null ⇔ VC không có khoá `validUntil`, có thì cùng thời điểm.
 
-**Merkle** (`backend/src/utils/merkle.ts`, hai backend và giao diện phải giống hệt): lá =
+**Merkle** (`backend-go/internal/merkle`, phải giống hệt giao diện `frontend/src/lib/merkle.ts`): lá =
 `SHA3-256(0x00 ‖ contentHash 32 byte)`; nút = `SHA3-256(0x01 ‖ min(a,b) ‖ max(a,b))` (so byte); nút
 lẻ đẩy lên nguyên; một lá thì gốc = lá. Thứ tự bit danh sách trạng thái: chỉ số `i` ở byte `i/8`,
 mặt nạ `0x80 >> (i%8)`.
@@ -274,12 +268,11 @@ giải mã bằng khoá trong fragment, gửi `{ vp }` lên `POST /verify/share/
 văn bằng **trong** `vp` = bản neo) và chỉ lưu báo cáo. Bản rõ có mặt trong RAM máy chủ đúng
 lúc xác minh — giới hạn đã chấp nhận.
 
-## Ba bất biến phải giữ giữa các cài đặt
+## Ba bất biến phải giữ giữa backend và giao diện
 
 Đây là những chỗ mà chỉ cần một bên lệch là cả hệ thống hỏng, nên đều có test riêng.
 
-**1. Chuỗi được ký khi đăng nhập** — phải giống nhau từng ký tự ở cả ba nơi
-(backend TS, backend Go, frontend):
+**1. Chuỗi được ký khi đăng nhập** — phải giống nhau từng ký tự ở backend Go và giao diện:
 
 ```
 VNU-Trust xac thuc dang nhap
@@ -293,9 +286,9 @@ Kiểm bằng `backend-go/internal/auth/canonical_test.go` (7 trường hợp, c
 Việt và cấu trúc lồng sâu).
 
 **3. Hàm băm** — SHA3-256 trên bản tuần tự hoá tất định, trả về `0x` + 64 hex.
-Ba cài đặt đã được đối chiếu cho cùng kết quả:
-`node:crypto` (TS) ≡ `@noble/hashes` (frontend) ≡ `golang.org/x/crypto/sha3` (Go).
-`vcIdHash` = SHA3-256 trên **byte UTF-8 thô** của chuỗi `vcId` (không qua tuần tự hoá tất định), `0x` + 64 hex — giống TS `vc.service.ts`, Go `auth.SHA3256String`, và giao diện `src/lib/vcid.ts`.
+Các cài đặt đã được đối chiếu cho cùng kết quả:
+`node:crypto` (bài kiểm) ≡ `@noble/hashes` (giao diện) ≡ `golang.org/x/crypto/sha3` (Go).
+`vcIdHash` = SHA3-256 trên **byte UTF-8 thô** của chuỗi `vcId` (không qua tuần tự hoá tất định), `0x` + 64 hex — giống Go `auth.SHA3256String` và giao diện `src/lib/vcid.ts`.
 
 ## Xác minh giao dịch on-chain
 
@@ -320,7 +313,7 @@ CID lẫn hash tài liệu. Đăng ký thực thể bắt buộc `address = SHA3
 khai ‖ 0x00)`, và mọi địa chỉ được chuẩn hoá về `0x` + 64 hex chữ thường.
 
 Đặt `VERIFY_ONCHAIN=false` sẽ bỏ qua bước này — **chỉ dùng cho test tự động**,
-cả hai backend đều ghi cảnh báo mức WARN khi cờ này tắt.
+backend ghi cảnh báo mức WARN khi cờ này tắt (production thì từ chối khởi động).
 
 ### `txHash` đến từ đâu
 
@@ -340,37 +333,31 @@ diện hiển thị rõ đây là *tham chiếu cục bộ*, không phải mã g
 ## Thông số chuỗi dùng chung
 
 `CONTRACT_ADDRESS` và các thông số chuỗi khác có **một nguồn duy nhất**:
-`chain.env` ở gốc dự án. `./scripts/sync-chain-env.sh` đẩy chúng sang
-`backend/.env`, `backend-go/.env` và `frontend/.env` (dưới tiền tố `VITE_`).
-`./scripts/deploy.sh` publish gói Move rồi tự cập nhật `chain.env` và gọi script
-đồng bộ. Sửa địa chỉ ở ba tệp `.env` bằng tay là cách chắc chắn nhất để hai
-backend nói chuyện với hai gói khác nhau mà không ai báo lỗi.
+`chain.env` ở gốc dự án cho production (`./scripts/sync-chain-env.sh` đẩy sang các
+`.env.example` và kiểm `deploy/render.yaml`), `chain.local.env` cho môi trường local
+(`make sync-env` đẩy sang `backend-go/.env`, `frontend/.env`, frontend dưới
+tiền tố `VITE_`). `./scripts/deploy.sh` publish gói Move rồi tự cập nhật `chain.env` và gọi
+script đồng bộ; `make deploy-contract` làm điều tương tự cho gói local. Đừng sửa địa chỉ trong các `.env` bằng tay:
+backend và giao diện trỏ hai gói khác nhau thì mọi giao dịch bị từ chối mà không báo rõ lý do.
 
 ## Chạy kiểm thử
 
 ```bash
-cd backend    && node scripts/e2e.mjs                            # 19 phép kiểm
-cd backend    && API_BASE=http://localhost:4001/api node scripts/e2e.mjs   # cùng bộ, chạy lên Go
+./scripts/test.sh                                   # toàn bộ, CSDL + cổng riêng, tự dọn
+./scripts/test.sh --only api                        # chỉ API tích hợp (bước 5)
+cd tests && API_BASE=http://localhost:4011/api node api/contract.mjs   # một bộ, lên backend kiểm thử đang chạy
 cd backend-go && go test ./...
-cd frontend   && node scripts/wallet-e2e.mjs                     # 17 phép kiểm
-node scripts/abi-check.mjs                                       # tên hàm contract ↔ hai backend
+node tests/repo/abi-check.mjs                       # tên hàm contract ↔ backend Go ↔ giao diện
 ```
 
-Bộ E2E ở `backend/scripts/e2e.mjs` nhận biến `API_BASE`, nên dùng **chính nó** để
-kiểm cả hai backend — đây là cách bảo đảm hai bên thực sự tương đương.
+## Đổi API mà không phá hợp đồng
 
-## Sửa một backend mà không làm lệch backend kia
+| Sửa gì | Ở đâu | Bài kiểm bắt lỗi |
+|---|---|---|
+| Thêm/đổi tuyến, mã lỗi, thông điệp | `internal/handlers/*.go` + `router.go` | `tests/api/contract.mjs` + bộ chuyên đề (`full-flow`, `inbox`, `share-ttl`…) |
+| Tên hàm on-chain | `internal/chain/registry.go` | `tests/repo/abi-check.mjs` |
+| Tên hành động kiểm toán | `internal/services/audit.go` | `full-flow.mjs` mục 8 |
 
-Ba thứ phải sửa **cùng lúc** ở cả hai bên, và mỗi thứ đều có bài kiểm thử bắt lỗi:
-
-| Sửa gì | Bên TypeScript | Bên Go | Bài kiểm bắt lỗi |
-|---|---|---|---|
-| Thêm/đổi tuyến | `src/routes/*.ts` + `src/app.ts` | `internal/handlers/*.go` + `router.go` | `scripts/parity.mjs` |
-| Tên hàm on-chain | `src/chain/abi.ts` | `internal/chain/registry.go` | `scripts/abi-check.mjs` |
-| Tên hành động kiểm toán | `src/services/audit.service.ts` | `internal/services/audit.go` | `full-flow.mjs` mục 8 |
-
-Thứ tự kiểm tra đầu vào cũng là một phần của hợp đồng: cùng một yêu cầu sai phải
-cho **cùng một mã lỗi** ở hai bên. Nguyên tắc đã chốt là **rẻ trước, đắt sau** —
-kiểm định dạng và dữ liệu trong bộ nhớ trước, truy vấn CSDL sau, gọi fullnode
-sau cùng. `parity.mjs` đối chiếu đúng điều này bằng cách gửi dữ liệu sai vào cả
-hai rồi so mã trạng thái.
+Thứ tự kiểm tra đầu vào cũng là một phần của hợp đồng. Nguyên tắc đã chốt là **rẻ trước, đắt sau** —
+kiểm định dạng và dữ liệu trong bộ nhớ trước, truy vấn CSDL sau, gọi fullnode sau cùng. Mỗi luật mới cần
+một đột biến trong `tests/mutation/backend.py` làm bộ kiểm tương ứng đỏ.

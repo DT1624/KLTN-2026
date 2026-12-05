@@ -52,9 +52,8 @@ const MODULE = {
 } as const;
 
 /**
- * Tên hàm entry. Phải khớp tuyệt đối với `backend/src/chain/abi.ts`,
- * `backend-go/internal/chain/abi.go` và mã Move — `scripts/abi-check.mjs`
- * đối chiếu cả ba nơi này với chính nguồn Move.
+ * Tên hàm entry. Phải khớp tuyệt đối với `backend-go/internal/chain/abi.go`
+ * và mã Move — `tests/repo/abi-check.mjs` đối chiếu cả hai nơi này với chính nguồn Move.
  */
 export const ENTRY = {
   registerDid: `${MODULE.didRegistry}::register_did`,
