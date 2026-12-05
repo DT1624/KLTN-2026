@@ -1,0 +1,38 @@
+% Hình 3.4 — Chuỗi thẩm quyền bốn vai trò, ví dụ và ràng buộc ở từng vai trò.
+% Vẽ lại 05/12/2026: ba cột có tiêu đề, hàng cách đều, nhãn hàm nằm bên trái mũi tên, không đè chữ.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm,
+    muc/.style={ben, text width=3.0cm, minimum height=9mm},
+    vd/.style={khoi=white, text width=3.5cm, font=\footnotesize, minimum height=9mm},
+    rb/.style={font=\footnotesize, align=left, anchor=west, text width=5.6cm},
+    cot/.style={font=\footnotesize\bfseries, text=sdVien}]
+  \node[cot] at (0,0.95)   {Vai trò};
+  \node[cot] at (3.95,0.95) {Ví dụ};
+  \node[cot, anchor=west] at (6.0,0.95) {Ràng buộc do hợp đồng thi hành};
+  \draw[black!25] (-3.05,0.6) -- (11.8,0.6);
+
+  \node[muc] (r) at (0,0)    {Thực thể gốc};
+  \node[muc] (a) at (0,-1.95) {Quản trị viên};
+  \node[muc] (i) at (0,-3.9) {Đơn vị cấp};
+  \node[muc] (s) at (0,-5.85) {Đơn vị cấp dưới};
+
+  \draw[goi] (r) -- node[nhan, right=2pt] {\texttt{grant\_admin}} (a);
+  \draw[goi] (a) -- node[nhan, right=2pt] {\texttt{approve\_issuer}} (i);
+  \draw[goi] (i) -- node[nhan, right=2pt, align=left] {phê duyệt qua\\ uỷ quyền} (s);
+  \draw[goi] (r.west) to[out=200, in=160] node[nhan, left=1pt, align=right] {gốc cũng\\ phê duyệt\\ được} (i.west);
+
+  \node[vd] (vr) at (3.95,0)    {ĐHQGHN};
+  \node[vd] (va) at (3.95,-1.95) {Ban Đảm bảo chất lượng};
+  \node[vd] (vi) at (3.95,-3.9) {Trường ĐH Công nghệ\\ $M=43$, hạn 2028};
+  \node[vd] (vs) at (3.95,-5.85) {Khoa CNTT\\ $M'=9$, hạn 2027};
+  \foreach \u/\v in {r/vr, a/va, i/vi, s/vs} \draw[black!30, densely dotted] (\u) -- (\v);
+
+  \node[rb] at (6.0,0)    {Duy nhất, xác lập khi khởi tạo hợp đồng. Chuyển quyền hai bước: gốc đề cử, người được đề cử tự ký nhận.};
+  \node[rb] at (6.0,-1.95) {Chỉ gốc cấp và thu hồi. Bị thu hồi thì được cấp lại với số phiên bản tăng; bản ghi cũ giữ nguyên.};
+  \node[rb] at (6.0,-3.9) {Mặt nạ phạm vi $M$, thời hạn $E$. Bit uỷ quyền lại (bit 5, giá trị 32) chỉ gốc cấp được.};
+  \node[rb] at (6.0,-5.85) {$M' \wedge \neg M = 0$; $E' \le E$, và $E' \neq 0$ khi $E \neq 0$; $M'$ không chứa bit uỷ quyền lại. Cấp trên mất hiệu lực thì cấp dưới mất quyền cấp phát mới.};
+\end{tikzpicture}
+\caption{Chuỗi thẩm quyền bốn vai trò và ràng buộc ở từng vai trò}
+\label{fig:v2-authority}
+\end{figure}

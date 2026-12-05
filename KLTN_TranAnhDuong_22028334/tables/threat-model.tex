@@ -1,0 +1,32 @@
+\begin{longtable}{|c|p{4.97cm}|p{6.56cm}|p{1.91cm}|}
+\caption{Mô hình đe doạ và rào chắn tương ứng}
+\label{tab:v3-threat} \\
+\hline
+\textbf{Mã} & \textbf{Hành vi} & \textbf{Rào chắn} & \textbf{Vị trí} \\ \hline
+\endfirsthead
+\hline
+\textbf{Mã} & \textbf{Hành vi} & \textbf{Rào chắn} & \textbf{Vị trí} \\ \hline
+\endhead
+D1 & Tự khai là đơn vị cấp rồi neo lô & Kiểm thẩm quyền trước khi ghi & Hợp đồng \\* \hline
+D2 & Neo loại ngoài phạm vi, hoặc nhiều loại một lô & Loại phải là đúng một bit và thuộc mặt nạ & Hợp đồng \\* \hline
+D3 & Neo sau khi hết hạn uỷ quyền, cha mất hiệu lực & Đối chiếu hạn với dấu thời gian chuỗi; kiểm bản ghi cha & Hợp đồng \\ \hline
+D4 & Dùng lại một chỉ số trạng thái & Dải bit ``đã dùng''; chỉ số trong lô được sắp tăng ngặt & Hợp đồng \\ \hline
+D5 & Khai giao dịch bịa, khác hàm, của người khác, khác tham số & Đọc giao dịch: tồn tại, thành công, đúng hàm, người gửi, tham số & Dịch vụ \\ \hline
+D6 & Phát lại giao dịch cũ đổi trạng thái & Hỏi lại trạng thái hiện tại trên chuỗi trước khi ghi & Dịch vụ \\ \hline
+D7 & Người học sửa nội dung rồi ký lại & Lá Merkle không dẫn tới $R$; chữ ký đơn vị cấp sai & Xác minh \\ \hline
+D8 & Người không giữ khoá dựng bản trình bày chứa văn bằng của người khác & Chữ ký người trình bày; người nhận trùng người trình bày & Xác minh \\ \hline
+D9 & Mạo danh đơn vị cấp bằng khoá tự sinh & Gốc phải do đúng địa chỉ đơn vị neo & Xác minh \\ \hline
+D10 & Dịch vụ bị chiếm trả kết luận ``hợp lệ'' & Trình duyệt tự kiểm với nút đầy đủ & Xác minh \\ \hline
+D11 & Dịch vụ suy ra ai nhận văn bằng nào; người thu thẻ đọc phong bì & Mục người nhận mù theo thẻ; không có cột người nhận; mở phong bì phải kèm bí mật nhận. Chưa chặn: dịch vụ thấy nhịp truy vấn, IP và các thẻ mở cùng một yêu cầu; chỉ mục của dịch vụ giữ băm từng văn bằng, nên ai chiếm được cơ sở dữ liệu vẫn dò được; chỉ số trạng thái do dịch vụ chọn, trình duyệt không kiểm tính ngẫu nhiên; khi bên xác minh bật báo cáo máy chủ và đã đăng nhập, lịch sử xác minh lưu ai đã kiểm văn bằng nào & Dịch vụ, ví \\ \hline
+D12 & Đọc lại bản trình bày đã hết hạn & Xoá bản mã khi hết hạn hoặc bị thu hồi & Dịch vụ \\ \hline
+D13 & Sửa, xoá bản ghi nhật ký kiểm toán & Chuỗi băm, khoá tư vấn khi ghi đồng thời & Dịch vụ \\ \hline
+D14 & Chuyển quyền gốc tới địa chỉ không ai giữ & Chuyển hai bước & Hợp đồng \\ \hline
+D15 & Tự ngưng rồi tự bật văn bằng & Kích hoạt lại chỉ thuộc quản trị viên & Hợp đồng \\ \hline
+D16 & Người có khoá bị lộ thu hồi hàng loạt văn bằng thật & Vai trò bị tạm ngưng thì không đổi trạng thái được & Hợp đồng \\ \hline
+D17 & Nút đầy đủ trả lời sai (gốc, bit, vai trò) & Chưa có; giảm nhẹ: hỏi từ hai nút trở lên, so phiên bản sổ cái & Xác minh \\ \hline
+D18 & Lộ khoá gốc (kiêm quyền nâng cấp gói, thu hồi vĩnh viễn DID và cả lô) hoặc khoá quản trị viên (thu hồi vĩnh viễn từng chỉ số, đơn vị cấp) & Chưa có trên chuỗi; thu hồi DID và cả lô chỉ thuộc gốc; giảm nhẹ: đa chữ ký, khoá cứng gói, tách quyền vận hành & Vận hành \\ \hline
+D19 & Người có khoá đơn vị bị lộ tự khoá DID của đơn vị để vô hiệu mọi văn bằng & DID đơn vị cấp chỉ là phép cảnh báo; văn bằng vẫn hợp lệ, kèm lưu ý & Xác minh \\ \hline
+D20 & Đơn vị ký văn bằng với chỉ số của lô khác, hoặc neo lại lá của lô đã thu hồi & Chỉ số phải thuộc danh sách của $R$; thu hồi lô lật bit mọi chỉ số, chỉ số đã dùng không cấp lại & Hợp đồng, xác minh \\ \hline
+D21 & Chiếm nơi phục vụ mã giao diện, thay ví hoặc bộ xác minh (luôn báo hợp lệ, đọc trộm cụm từ khôi phục) & Chưa có; giảm nhẹ: dựng gói tất định và công bố giá trị băm, chính sách bảo mật nội dung, kiểm toàn vẹn tài nguyên, phát hành ví và bộ xác minh thành ứng dụng cài đặt & Vận hành, giao diện \\ \hline
+D22 & Chuyển tiếp liên kết chia sẻ hoặc phát lại bản trình bày cho bên xác minh khác & Chưa chặn; giảm nhẹ bằng thời hạn và thu hồi liên kết; hướng chặn: thách thức dùng một lần gắn với bên xác minh & Chia sẻ, xác minh \\ \hline
+\end{longtable}

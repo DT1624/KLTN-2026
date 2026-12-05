@@ -1,8 +1,8 @@
 """Liệt kê tràn lề / cảnh báo trong log kèm tệp nguồn đang mở (theo ngăn xếp tệp của TeX) và trang."""
 import re,sys
-log=open(sys.argv[1] if len(sys.argv)>1 else 'out_v3/main_v3.log',encoding='utf-8',errors='ignore').read()
+log=open(sys.argv[1] if len(sys.argv)>1 else 'build/main.log',encoding='utf-8',errors='ignore').read()
 stack=[];page=0
-tok=re.compile(r'\((\.?/?(?:source|chapters_v3|front_v3|front)/[\w./-]+)|\)|\[(\d+)|(Overfull \\hbox[^\n]*|LaTeX Warning:[^\n]*|Underfull \\vbox[^\n]*)')
+tok=re.compile(r'\((\.?/?(?:chapters|frontmatter|figures|tables|listings|generated)/[\w./-]+)|\)|\[(\d+)|(Overfull \\hbox[^\n]*|LaTeX Warning:[^\n]*|Underfull \\vbox[^\n]*)')
 for m in tok.finditer(log):
     if m.group(1): stack.append(m.group(1))
     elif m.group(0)==')':

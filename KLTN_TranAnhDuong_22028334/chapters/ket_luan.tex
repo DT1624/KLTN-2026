@@ -1,0 +1,88 @@
+% Chương 5: Kết luận và hướng phát triển (viết lại 04/12: kết quả diễn đạt bằng lời, số chủ chốt chỉ ở
+% Chương 4 và Bảng req-evidence; Mục 5.2 giữ đủ mọi hạn chế nhưng viết thành văn xuôi). Bản trước: review/backup-0412-truoc-viet-lai/.
+\chapter{KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN}
+\label{chap:ket-luan}
+
+Chương này đối chiếu kết quả với ba mục tiêu ở Mục~\ref{sec:cau-hoi}, nêu các hạn chế theo mức ảnh hưởng tới luận điểm chính, và đề xuất hướng phát triển gắn với hạ tầng văn bằng số của Việt Nam. Kết luận chung là bên xác minh tự kiểm được nội dung, thẩm quyền và hiệu lực của văn bằng mà không phải hỏi nhà trường, với điều kiện ba điểm còn phải tin nêu ở Mục~\ref{sec:kl-han-che} không bị chiếm.
+
+\section{Kết quả đạt được}
+\label{sec:kl-ket-qua}
+
+\subsection{Đối chiếu với mục tiêu nghiên cứu}
+
+Mục~\ref{sec:boi-canh} nêu ba giới hạn của mô hình tra cứu tập trung: bên xác minh phải tin nơi vận hành, nơi vận hành thấy ai kiểm ai, và cơ sở dữ liệu không biểu diễn được thẩm quyền. Đối chiếu dưới đây cho thấy giới hạn thứ nhất và thứ ba được khắc phục ở tầng chuỗi, còn giới hạn thứ hai mới được khắc phục một phần, vì siêu dữ liệu vẫn lộ ở tầng dịch vụ. Tiêu chí, bằng chứng và kết quả của từng mục tiêu nằm ở Bảng~\ref{tab:v3-req-evidence}.
+
+\textbf{Mục tiêu thứ nhất}, kiến trúc trọn vòng đời với dữ liệu tối thiểu, đạt trọn ở tầng chuỗi: vòng đời từ đăng ký định danh tới thu hồi đơn vị cấp đã chạy trên mạng thử nghiệm, chuỗi không chứa người nhận hay giá trị băm của từng văn bằng, và mọi lớp trong ma trận giả mạo bị từ chối đúng nhóm nguyên nhân. Vì sổ định danh nằm cùng miền với sổ thẩm quyền, một lần đọc chuỗi trả lời được cả ``khoá này của ai'' lẫn ``đơn vị này có quyền gì''. Ở tầng dịch vụ, mục tiêu đạt về nội dung và người nhận nhưng chưa trọn về siêu dữ liệu.
+
+\textbf{Mục tiêu thứ hai}, khung quản trị viết thành mã, đạt: mỗi quy tắc về phạm vi, thời hạn, uỷ quyền và thu hồi có phép kiểm dựng hành vi vi phạm, và gỡ bất kỳ rào chắn nào cũng làm bộ kiểm chuyển sang thất bại. Đây là loại truy vấn về uỷ quyền mà giao thức truy vấn sổ đăng ký tin cậy của Trust over IP còn hoãn \cite{ToIP_TRQP2026}. Hai nguyên tắc rút ra có giá trị độc lập với hệ thống: thu hồi phải dễ hơn cấp nhưng không dễ tới mức người đang giữ một khoá bị lộ dùng được nó, và một thao tác không hoàn tác được phải do chính bên bị ảnh hưởng chứng minh điều kiện bằng hành động của mình.
+
+\textbf{Mục tiêu thứ ba}, tính khả thi, đạt ở mức kiểm chứng khái niệm: neo theo lô vừa kín hơn vừa rẻ hơn neo từng văn bằng, xác minh không chậm đi khi bản trình bày có thêm văn bằng, và mỗi thao tác ghi của ví hoàn tất trong một tới hai giây. Tính khả dụng với người dùng thật chưa được đánh giá.
+
+\subsection{Điểm mới so với các giải pháp hiện có}
+
+Điểm khác biệt của khoá luận không nằm ở một nguyên thuỷ mật mã mới mà ở cách ghép chúng. Các hệ thống ở Bảng~\ref{tab:v3-related} mỗi hệ thống giải quyết một phần: kiểm nội dung mà không chứng nhận thẩm quyền, trả lời từ một cơ sở dữ liệu mà bên xác minh phải tin, hoặc đủ ba tầng niềm tin nhưng gắn với hạ tầng của châu Âu. Đóng góp của khoá luận là đặt bốn mảnh vào cùng một thiết kế: khung quản trị thi hành ngay lúc neo; định danh số cùng miền với sổ thẩm quyền, với dịch vụ trung gian nằm ngoài đường tin cậy; cách neo theo lô gắn với trạng thái và thẩm quyền trên chuỗi; và một hệ thống chạy được cùng bộ đánh giá lặp lại được. Theo phân loại ở Bảng~\ref{tab:v3-gap}, các khoảng trống G2--G4 được xử lý trực tiếp, G5 được xử lý ở tầng chuỗi, G1 và G7 được xử lý một phần, còn G6, nghiên cứu với người dùng, vẫn để ngỏ.
+
+\section{Hạn chế}
+\label{sec:kl-han-che}
+
+Các hạn chế dưới đây được sắp theo mức ảnh hưởng tới luận điểm chính.
+
+\textbf{Ba điểm còn phải tin.} Khung quản trị chỉ chuyển niềm tin lên một tầng: gắn một định danh với một tổ chức có thật cuối cùng vẫn cần một cơ quan có thẩm quyền xác nhận \cite[Mục 4.1]{Ambati2026}. Ở mức kỹ thuật, niềm tin còn lại tập trung ở ba điểm, và các kết luận về tính đúng của xác minh chỉ đứng vững khi cả ba không bị chiếm. Khoá gốc vừa là gốc của sổ thẩm quyền vừa giữ quyền nâng cấp gói hợp đồng, nên ai chiếm được nó có thể thay chính các quy tắc; chuyển quyền gốc hai bước không lấy đi quyền nâng cấp, và quản trị viên vẫn thu hồi vĩnh viễn được từng chỉ số và cả đơn vị cấp. Nút đầy đủ được bộ xác minh tin như nó trả lời, không kèm bằng chứng trạng thái. Nơi phục vụ mã giao diện, nếu bị chiếm, có thể thay ví hay bộ xác minh.
+
+\textbf{Tên đơn vị cấp chưa được xác nhận trên chuỗi.} Nhà tuyển dụng kiểm được văn bằng do một đơn vị đang được ĐHQGHN uỷ quyền ký, nhưng chưa kiểm được đó là đơn vị nào, vì tên hiển thị là nhãn do chủ ví tự khai và chứng thư phê duyệt chưa chứa tên hay mã đơn vị.
+
+\textbf{Mỗi đơn vị cấp ký bằng một khoá duy nhất.} Khoá bị lộ cho phép cấp văn bằng hợp lệ trong toàn bộ phạm vi của đơn vị cho tới khi bị phát hiện. Thu hồi cả lô giới hạn thiệt hại sau khi phát hiện nhưng không ngăn được những gì đã cấp trước đó, và vì chuỗi chỉ cho biết trạng thái hiện tại của đơn vị, việc phân biệt lô neo trước và sau thời điểm lộ khoá còn phải dựa vào quyết định của con người.
+
+\textbf{Lô một văn bằng vẫn là máy xác nhận nội dung.} Với lô một phần tử, gồm mọi lần cấp lại, gốc chính là lá, nên ai biết định danh văn bằng và đoán được phần còn lại của nội dung thì đối chiếu được phỏng đoán với gốc đã neo, như thí nghiệm C đã đo. Bảo vệ lúc đó chỉ còn dựa vào việc định danh ngẫu nhiên không bị lộ. Khi đó trên chuỗi lại xuất hiện đúng loại giá trị băm không muối, không khoá mà hướng dẫn của EDPB cho là nhìn chung không đủ để bảo vệ dữ liệu cá nhân \cite[đoạn 52]{EDPB2025}.
+
+\textbf{Siêu dữ liệu còn lộ ở tầng dịch vụ và tầng chuỗi.} Mở phong bì phải kèm bí mật nhận, nên người chỉ biết thẻ không lấy được gì qua giao diện công khai. Nhưng chỉ mục của dịch vụ vẫn lưu định danh và giá trị băm của từng văn bằng, nên ai chiếm được cơ sở dữ liệu có sẵn đúng điều kiện của tấn công dò mà cấu trúc lô trên chuỗi không che được; phong bì đã nhận còn trong cơ sở dữ liệu tới 30 ngày, còn phong bì chưa được nhận hiện chưa có hạn xoá; dịch vụ thấy nhịp truy vấn, địa chỉ IP và những thẻ được mở cùng lúc; và chỉ số ``ngẫu nhiên'' do dịch vụ chọn mà trình duyệt không kiểm. Khi bên xác minh bật báo cáo phía máy chủ, dịch vụ nhận bản trình bày dạng rõ, và nếu bên xác minh đã đăng nhập, lịch sử xác minh cho dịch vụ biết ai đã kiểm văn bằng của ai. Trên chuỗi, danh sách chỉ số của lô công khai, nên tập ẩn danh của một văn bằng là lô của nó chứ không phải cả dải bit, và sổ định danh công khai địa chỉ của mọi thực thể đã đăng ký. Tuyên bố ``dịch vụ không biết gì'' vì vậy đúng với nội dung văn bằng và với người nhận ở mức dữ liệu lưu trữ, nhưng chưa đúng với siêu dữ liệu.
+
+\textbf{Định danh và bản trình bày còn đơn giản.} Khoá gắn cứng với định danh, nên mất hay lộ khoá phải chuyển sang định danh mới. Người học dùng một định danh cho mọi văn bằng, nên các bên xác minh có thể đối chiếu với nhau. Bản trình bày không gắn với bên xác minh hay một thách thức dùng một lần, nên liên kết bị chuyển tiếp vẫn cho kết luận hợp lệ; chữ ký của người học chứng minh người học đã cho phép bản trình bày, không chứng minh người đang trình bày là người học.
+
+\textbf{Mức tuân thủ chuẩn mới ở mô hình dữ liệu.} Chữ ký văn bằng lưu tách rời chứ không theo cơ chế bảo vệ chuẩn; \texttt{credentialStatus} trỏ tới tài liệu dải bit không ký mà bộ xác minh không đọc; bản trình bày còn mang ngữ cảnh 1.1; DID Document còn hai thuộc tính lệch sổ đăng ký; \texttt{did:vnu} chưa đăng ký với W3C; và gói hợp đồng được xuất bản không kèm mã nguồn. Vì vậy công cụ chuẩn của bên thứ ba chưa tự kiểm được văn bằng nếu không có bộ xác minh của hệ thống.
+
+\textbf{Gánh nặng giữ khoá đặt lên người học.} Mất cả cụm từ khôi phục lẫn tệp sao lưu thì người học mất khả năng tự đọc văn bằng; lối thoát là đơn vị cấp phát hành lại văn bằng cho định danh mới, và nếu chính đơn vị cấp cũng không còn bản rõ thì nội dung không khôi phục được. Đó là cái giá có chủ đích của việc không có khoá lưu giữ, nhưng tác động của nó lên người dùng thật, nhất là người không quen quản lý khoá, chưa được đo.
+
+\textbf{Phụ thuộc hạ tầng công khai và chưa tích hợp với hạ tầng quốc gia.} Hệ thống mới chạy trên mạng thử nghiệm Movement với gói hợp đồng do khoá luận tự vận hành. Nút công khai giới hạn tần suất, nên khi nút quá tải, bên xác minh nhận ``chưa xác minh được'' thay vì một kết luận. Khoá luận cũng chưa tìm được giao diện lập trình công khai nào của cơ sở dữ liệu văn bằng quốc gia, HEMIS hay VNeID dành cho bên thứ ba, nên vai trò ``lớp xác minh bổ trợ'' mới được chứng minh ở mức kiến trúc, với dữ liệu tổng hợp.
+
+\textbf{Quy mô hộp thư và độ mịn của phạm vi.} Chi phí quét hộp thư của mỗi ví tăng theo tổng số phong bì của hệ thống chứ không theo số văn bằng của người học, nặng nhất với ví khôi phục trên thiết bị mới, và chưa được đo ở quy mô lớn; việc phong bì chưa nhận không có hạn xoá làm tập phải quét lớn dần. Phạm vi thẩm quyền dừng ở loại văn bằng, nên hợp đồng không chặn một trường cấp bằng của ngành mà trường không được mở.
+
+\textbf{Phạm vi của đánh giá.} Mô hình gas lệch tới vài trăm gas ở lô nhỏ, và cận trên ở lô 256 là ngoại suy; mô hình đe doạ và ma trận giả mạo do chính nghiên cứu định nghĩa nên không thay được kiểm thử xâm nhập độc lập; báo cáo phía máy chủ còn một dòng diễn giải chưa xét thời hạn hiệu lực. Tiết lộ chọn lọc ở mức thuộc tính chưa được triển khai, và chưa có nghiên cứu nào với người dùng thật, một khoảng trống chung của lĩnh vực: trong 47 công trình được Ambati và cộng sự phân loại, chỉ 2 công trình có đánh giá với người dùng \cite[Mục 5]{Ambati2026}.
+
+\section{Hướng phát triển}
+\label{sec:kl-huong}
+
+Các hướng dưới đây đi từ gần tới xa: những thay đổi đã được thiết kế cho hợp đồng, những việc khắc phục hạn chế nằm trong tầm tay của hệ thống, và những hướng nghiên cứu gắn với hạ tầng văn bằng số của Việt Nam, vốn phụ thuộc điều kiện nằm ngoài khoá luận.
+
+\subsection{Các thay đổi hợp đồng đã thiết kế}
+
+Bốn thay đổi đã được thiết kế nhưng chưa hiện thực. Mỗi đơn vị có thể mang một cửa sổ bất tín nhiệm cùng một hàm đọc cho biết đơn vị có hợp lệ tại một thời điểm hay không; khi đó phép ``DID đơn vị cấp còn hoạt động'' trở thành phép lõi mà không làm trượt văn bằng cấp trước thời điểm bất tín nhiệm. Một gốc Merkle có thể được tạm ngưng rồi mở lại, để xử lý nghi vấn mà không phải thu hồi vĩnh viễn cả lô, và quản trị viên khi đó không còn cần quyền thu hồi vĩnh viễn. Giấu chỉ số của lô đòi đổi cơ chế neo, chẳng hạn cam kết chỉ số bên trong lá, nhưng mâu thuẫn với phép kiểm tính duy nhất của chỉ số mà hợp đồng hiện thi hành, nên cần chọn một trong hai. Cuối cùng, chuyển quyền nâng cấp khỏi khoá gốc không làm được trong Move thuần nên phải là một quy trình vận hành, nêu ở hướng thứ ba dưới đây.
+
+\subsection{Ngắn hạn: khắc phục hạn chế đã biết}
+
+\begin{enumerate}[leftmargin=1cm, itemsep=3pt]
+    \item \textbf{Bỏ máy xác nhận ở lô một văn bằng.} Đệm lô bằng một lá ngẫu nhiên để lô nào cũng có ít nhất hai lá, hoặc thêm một trường muối ngẫu nhiên vào nội dung văn bằng. Việc này chỉ đổi phía đơn vị cấp và bộ xác minh, không đổi hợp đồng, nhưng chỉ có tác dụng với văn bằng cấp mới.
+    \item \textbf{Giảm phí tạo khối.} Chọn ngẫu nhiên một khối rồi chọn ngẫu nhiên chỉ số trong khối, để mỗi lô tạo tối đa một khối mới; theo mô hình, chi phí lô 256 khi đó về gần cận dưới khoảng \LvBcPere{} gas mỗi văn bằng, đổi lại thứ tự cấp lộ ở mức ``cùng khối''.
+    \item \textbf{Phân tán quyền gốc và quyền ký.} Chuyển quyền gốc và quyền nâng cấp sang ví đa chữ ký rồi khoá bất biến gói khi hợp đồng ổn định, cho mỗi đơn vị cấp ký theo ngưỡng nhiều khoá, và cho người học sao lưu cụm từ khôi phục bằng khoá truy cập FIDO. Thao tác quản trị sẽ chậm hơn, và sửa lỗi hợp đồng khi đó phải qua một gói mới.
+    \item \textbf{Bớt phụ thuộc vào một nút đầy đủ.} Bộ xác minh đối chiếu câu trả lời của nhiều nút, hoặc đơn vị vận hành tự chạy nút riêng, vẫn giữ nguyên tắc chưa có trả lời thì không tính là đạt.
+    \item \textbf{Giảm niềm tin vào nơi phục vụ mã giao diện.} Dựng gói giao diện tất định và công bố giá trị băm của từng phiên bản, áp chính sách bảo mật nội dung và kiểm toàn vẹn tài nguyên, phát hành bộ xác minh thành ứng dụng cài đặt, và xuất bản hợp đồng kèm mã nguồn để ai cũng đối chiếu được bytecode.
+    \item \textbf{Thu hẹp dữ liệu ở tầng dịch vụ.} Không giữ giá trị băm trong chỉ mục sau khi người học đã nhận, mở phong bì kèm cả mục giả để dịch vụ không biết thẻ nào thuộc cùng một người, và để trình duyệt của đơn vị cấp tự chọn chỉ số còn dịch vụ chỉ giữ chỗ. Các thay đổi này không đụng tới hợp đồng.
+    \item \textbf{Gắn địa chỉ đơn vị cấp với tên đã được xác nhận.} Đưa tên và mã cơ sở đào tạo vào chứng thư phê duyệt mà hợp đồng đã lưu giá trị băm, để bộ xác minh đối chiếu rồi hiển thị tên đơn vị kèm một phép kiểm riêng. Khi đó nhà tuyển dụng thấy văn bằng do chính Trường Đại học Công nghệ cấp, chứ không chỉ do ``một đơn vị được ĐHQGHN uỷ quyền''.
+    \item \textbf{Hoàn thiện lớp định danh và bám chuẩn.} Hỗ trợ xoay khoá bằng cơ chế đổi khoá xác thực của tài khoản Movement; công bố khoá mã hoá trong \texttt{keyAgreement}, ghi khoá bằng \texttt{publicKeyMultibase}; siết hợp đồng về đúng cú pháp \texttt{did:vnu:<địa chỉ>}; cho người học dùng định danh riêng theo từng mối quan hệ; thêm luồng thách thức--đáp ứng cho bản trình bày; chuyển chữ ký văn bằng sang Data Integrity; và đăng ký phương thức với W3C.
+    \item \textbf{Tiết lộ chọn lọc và đánh giá với người dùng.} Bổ sung tiết lộ ở mức thuộc tính qua SD-JWT \cite{RFC9901} hoặc chữ ký BBS, vốn không bị máy xác nhận vô hiệu hoá vì neo theo lô không công bố giá trị băm của từng văn bằng. Song song, đánh giá quy trình tạo ví, sao lưu, nhận và chia sẻ văn bằng với người học và nhà tuyển dụng thật.
+\end{enumerate}
+
+\subsection{Dài hạn: gắn với hạ tầng văn bằng số của Việt Nam}
+
+Khung pháp lý và dữ liệu đã có: thông tin văn bằng trích xuất từ cơ sở dữ liệu quốc gia đã có giá trị pháp lý, và hơn một nửa văn bằng đại học, thạc sĩ, tiến sĩ đã được số hoá. Câu hỏi còn lại không phải là có nên số hoá văn bằng hay không, mà là bên xác minh có tự kiểm được kết quả mà không phải tin hoàn toàn vào một hệ thống trả lời hay không. Sáu hướng sau đặt VNU-Trust vào khoảng trống đó.
+
+\begin{enumerate}[leftmargin=1cm, itemsep=3pt]
+    \item \textbf{Lớp xác minh mật mã bổ trợ cơ sở dữ liệu văn bằng quốc gia.} Cơ sở dữ liệu quốc gia giữ vai trò nguồn thẩm quyền, còn mỗi văn bằng số đi kèm một bằng chứng mà bên xác minh tự kiểm được, đúng vị trí ``lớp hỗ trợ xác minh'' mà đề án DNC-Chain của Đà Nẵng xác định \cite{DNCChain2026}. Hướng này cần cơ quan quản lý công bố định danh của các đơn vị cấp theo một quy trình được công nhận, cần gắn khoá ký của đơn vị cấp với chứng thư chữ ký số của đơn vị để bằng chứng kỹ thuật và giá trị pháp lý đi cùng một văn bằng, và cần quy tắc rõ khi hai nguồn trả lời lệch nhau.
+    \item \textbf{Bộ chuyển đổi từ HEMIS sang VC 2.0 kèm neo lô.} Mỗi đợt công nhận tốt nghiệp được xuất thành một lô văn bằng và neo bằng một gốc Merkle, khớp tự nhiên với nhịp cấp theo đợt. Người học được định danh bằng mã hồ sơ học tập suốt đời theo Nghị định 88/2026/NĐ-CP \cite{ND88_2026}, nhưng mã này chỉ nằm trong nội dung đã mã hoá. Điều kiện còn thiếu là giao diện xuất dữ liệu của HEMIS cho một bộ chuyển đổi do trường vận hành \cite{HEMIS_DDK2026}; và dữ liệu nguồn sai thì bằng chứng mật mã chỉ chứng minh dữ liệu sai đó chưa bị sửa.
+    \item \textbf{Gắn định danh với VNeID và NDADID.} Văn bằng số mang số hiệu văn bằng trong cơ sở dữ liệu của Bộ để đối chiếu được với văn bằng hiển thị trên VNeID \cite{VNeID_LSVN2026}, còn định danh của đơn vị cấp có thể ánh xạ sang NDADID. Đây là đánh đổi trực tiếp giữa quyền riêng tư và khả năng đối chiếu: số hiệu càng dễ tra trên kênh quốc gia thì việc trình văn bằng càng dễ để lại dấu vết ở đó, nên số hiệu chỉ nên được tiết lộ khi người học chủ động chọn.
+    \item \textbf{Lớp neo cắm được.} Trên chuỗi chỉ có gốc Merkle, dải bit trạng thái và sổ thẩm quyền, phù hợp với nguyên tắc chỉ lưu giá trị băm của NDAChain \cite{NDAChain2025}; chuyển sang một hạ tầng trong nước là viết lại bốn mô-đun neo, giữ nguyên ví, dịch vụ và bộ xác minh. Điều kiện là hạ tầng đích cho bên xác minh bên ngoài đọc trạng thái mà không cần xin phép; chuỗi cấp phép dễ được công nhận về pháp lý hơn, nhưng niềm tin vào lớp neo khi đó quay về các bên vận hành nút.
+    \item \textbf{Giữ VC 2.0 và Bitstring Status List làm hợp đồng dữ liệu giữa các lớp} \cite{W3C_VCDM2025, W3C_BitstringStatusList2025}, để đổi chuỗi chỉ đổi lớp neo và văn bằng đã cấp vẫn đọc được bằng công cụ chuẩn. Dải bit trên chuỗi cho trạng thái tức thời nhưng mỗi lần đổi tốn một giao dịch, còn danh sách công bố theo chu kỳ rẻ hơn nhưng kém tươi hơn, nên cần chọn theo mức rủi ro của từng loại văn bằng.
+    \item \textbf{Ánh xạ sang European Learning Model và EDC} \cite{EDC_ELM}, để văn bằng Việt Nam được bên xác minh ở nước ngoài tự kiểm theo cùng mô hình mà EBSI dùng cho văn bằng xuyên biên giới. Phần kỹ thuật chủ yếu là ánh xạ lược đồ dữ liệu; phần khó hơn là một thoả thuận công nhận lẫn nhau giữa các cơ quan kiểm định.
+\end{enumerate}
+
+Các hướng dài hạn chung một nguyên tắc: hạ tầng nhà nước giữ thẩm quyền và quyết định ai được cấp, còn lớp mật mã bảo đảm rằng quyết định đó kiểm chứng được mà không phải hỏi lại nơi ra quyết định; mọi định danh cá nhân như mã hồ sơ học tập hay số định danh cá nhân phải nằm ngoài chuỗi \cite{LuatBVDLCN2025, EDPB2025}. Khi khung pháp lý cho văn bằng số đã có và hạ tầng dữ liệu giáo dục quốc gia đang hình thành, mô hình mà khoá luận đề xuất có thể góp phần làm cho việc xác minh văn bằng ở Việt Nam vừa nhanh, vừa không đòi bên xác minh phải tin vào nơi cấp hay một cơ sở dữ liệu trung tâm.

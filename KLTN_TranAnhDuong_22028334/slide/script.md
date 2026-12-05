@@ -1,6 +1,6 @@
 # Kịch bản trình bày bảo vệ khoá luận
 
-Sinh tự động từ `build/deck.js` (ghi chú người nói trong từng slide). 20 slide chính, dự kiến khoảng 18 phút; 4 slide dự phòng chỉ mở khi được hỏi.
+Sinh tự động từ `build/deck.js` (ghi chú người nói trong từng slide). 22 slide chính, dự kiến khoảng 20 phút; 4 slide dự phòng chỉ mở khi được hỏi.
 
 Nguyên tắc: mỗi slide một thông điệp (chính là tiêu đề). Nếu bị giới hạn thời gian, đi theo dòng "Nếu thiếu thời gian".
 
@@ -10,153 +10,167 @@ Nguyên tắc: mỗi slide một thông điệp (chính là tiêu đề). Nếu 
 - **Nhấn vào:** Hai chữ 'thẩm quyền' và 'không lộ người nhận' là hai điểm khác biệt sẽ quay lại suốt bài.
 - **Nếu còn thời gian:** Nói thêm hệ thống tên là VNU-Trust, đã chạy trên mạng thử nghiệm Movement với dịch vụ và giao diện công khai.
 - **Nếu thiếu thời gian:** Chỉ chào và đọc tên đề tài.
-- **Chuyển sang slide sau:** Bắt đầu từ việc xác minh văn bằng hiện nay diễn ra thế nào.
+- **Chuyển sang slide sau:** Trình tự bài trình bày.
 
-## Slide 2. Xác minh văn bằng hôm nay vẫn là một thủ tục hành chính (khoảng 0,75 phút)
+## Slide 2. Nội dung trình bày (khoảng 0,25 phút)
 
-- **Ý chính:** Mỗi lần kiểm một văn bằng là một lần hỏi lại nơi cấp hoặc một hệ thống trung tâm, tốn thời gian và tiền, nên văn bằng giả vẫn có thị trường. Hạ tầng quốc gia đang số hoá rất nhanh, nhưng về bản chất vẫn là tra cứu.
-- **Nhấn vào:** Câu cuối khung phải: tra cứu thì bên xác minh phải tin hệ thống trả lời.
+- **Ý chính:** Bài gồm bốn phần, theo đúng cấu trúc khoá luận.
+- **Nhấn vào:** Phần giải pháp và phần đánh giá là trọng tâm.
+- **Chuyển sang slide sau:** Bắt đầu từ việc xác minh văn bằng hiện nay.
+
+## Slide 3. Xác minh văn bằng hôm nay vẫn là một thủ tục tra cứu (khoảng 0,75 phút)
+
+- **Ý chính:** Mỗi lần kiểm một văn bằng là một lần hỏi lại nơi cấp hoặc một hệ thống trung tâm, tốn thời gian, nên văn bằng giả vẫn có thị trường. Hạ tầng quốc gia đang số hoá rất nhanh, nhưng về bản chất vẫn là tra cứu.
+- **Nhấn vào:** Câu cuối bên phải: tra cứu thì bên xác minh phải tin hệ thống trả lời.
 - **Nếu còn thời gian:** Nêu ví dụ Đà Nẵng (DNC-Chain) cũng xác định blockchain là 'lớp hỗ trợ xác minh', đúng vị trí của khoá luận.
 - **Nếu thiếu thời gian:** Chỉ đọc ba gạch đầu dòng bên trái và câu kết luận bên phải.
 - **Chuyển sang slide sau:** Vậy mô hình tra cứu còn thiếu những gì?
 
-## Slide 3. Chữ ký số trả lời “có bị sửa không”, chưa trả lời “ai có quyền cấp” (khoảng 1 phút)
+## Slide 4. Chữ ký số trả lời “có bị sửa không”, chưa trả lời “ai có quyền cấp” (khoảng 1 phút)
 
 - **Ý chính:** Ba giới hạn của mô hình tra cứu. Mật mã giải quyết hai giới hạn đầu: bên xác minh tự kiểm, không qua trung tâm. Giới hạn thứ ba là thẩm quyền: một chữ ký hợp lệ chỉ chứng minh người giữ khoá đã ký, không chứng minh người đó có quyền cấp.
-- **Nhấn vào:** Ví dụ Blockcerts: mọi thứ mật mã đều đúng mà vẫn bị mạo danh. Đó là khoảng trống khoá luận nhắm vào.
+- **Nhấn vào:** Ví dụ Blockcerts: mọi thứ mật mã đều đúng mà vẫn bị mạo danh.
 - **Nếu còn thời gian:** Kể ngắn cách tấn công Baldi: bên xác minh đối chiếu danh tính với một hồ sơ do chính bên phát hành tự công bố.
-- **Nếu thiếu thời gian:** Bỏ khung dưới, chỉ nói ba ô và câu màu xanh.
+- **Nếu thiếu thời gian:** Chỉ nói ba cột và dòng khoảng trống.
 - **Chuyển sang slide sau:** Từ đó, khoá luận đặt ra ba mục tiêu.
 
-## Slide 4. Ba mục tiêu, mỗi mục tiêu có tiêu chí kiểm được đặt trước khi thiết kế (khoảng 0,75 phút)
+## Slide 5. Ba mục tiêu, mỗi mục tiêu có tiêu chí kiểm được đặt trước khi thiết kế (khoảng 0,75 phút)
 
 - **Ý chính:** Ba mục tiêu tương ứng ba câu hỏi: kiến trúc có trọn vòng đời mà tối thiểu dữ liệu không; thẩm quyền có viết thành mã được không; và có khả thi về chi phí, hiệu năng không.
-- **Nhấn vào:** Tiêu chí được đặt trước khi thiết kế, đúng yêu cầu của khoa học thiết kế, để cuối bài đối chiếu lại.
+- **Nhấn vào:** Tiêu chí được đặt trước khi thiết kế, để cuối bài đối chiếu lại.
 - **Nếu còn thời gian:** Giải thích vì sao chọn ĐHQGHN: cấu trúc một gốc nhiều đơn vị cấp giống hệ thống giáo dục cấp quốc gia.
 - **Nếu thiếu thời gian:** Chỉ đọc cột mục tiêu.
 - **Chuyển sang slide sau:** Sang giải pháp, bắt đầu từ kiến trúc tổng thể.
 
-## Slide 5. Kiến trúc ba lớp: dịch vụ trung gian không nằm trên đường tin cậy (khoảng 1,25 phút)
+## Slide 6. Kiến trúc ba lớp: dịch vụ trung gian không nằm trên đường tin cậy (khoảng 1,25 phút)
 
-- **Ý chính:** Ba lớp được tách theo câu hỏi: nếu bị chiếm thì mất gì. Chuỗi giữ quy tắc; dịch vụ chỉ là chỉ mục và hộp thư; trình duyệt giữ khoá và bản rõ. Đường xanh: trình duyệt nói chuyện thẳng với chuỗi, nên dịch vụ thay thế được.
+- **Ý chính:** Ba lớp được tách theo câu hỏi: nếu bị chiếm thì mất gì. Chuỗi giữ quy tắc; dịch vụ chỉ là chỉ mục và hộp thư; trình duyệt giữ khoá và bản rõ. Hai mũi tên xanh bên phải: trình duyệt nói chuyện thẳng với chuỗi, không qua dịch vụ, nên dịch vụ thay thế được.
 - **Nhấn vào:** Dịch vụ bị chiếm cũng không biến được văn bằng giả thành hợp lệ.
-- **Nếu còn thời gian:** Nhắc nguyên tắc 'chuỗi là nguồn sự thật, CSDL chỉ là chỉ mục': mọi ghi phải kèm mã giao dịch, dịch vụ kiểm giao dịch đúng hàm, đúng người gửi, đúng tham số rồi hỏi lại trạng thái hiện tại để chống phát lại. Các danh sách đều phân trang (giao diện 12 mục mỗi trang).
-- **Nếu thiếu thời gian:** Chỉ chỉ vào ba lớp và đường xanh.
-- **Chuyển sang slide sau:** Lớp chuỗi giữ thứ quan trọng nhất: sổ thẩm quyền.
+- **Nếu còn thời gian:** Nhắc nguyên tắc 'chuỗi là nguồn sự thật, CSDL chỉ là chỉ mục': mọi ghi phải kèm mã giao dịch, dịch vụ kiểm giao dịch đúng hàm, đúng người gửi, đúng tham số rồi hỏi lại trạng thái hiện tại để chống phát lại.
+- **Nếu thiếu thời gian:** Chỉ chỉ vào ba lớp và hai mũi tên xanh.
+- **Chuyển sang slide sau:** Mỗi thực thể trong hệ thống bắt đầu bằng một định danh số.
 
-## Slide 6. Thẩm quyền được viết thành quy tắc mà hợp đồng thi hành (khoảng 1 phút)
+## Slide 7. Định danh số did:vnu: sổ định danh nằm cùng chỗ với sổ thẩm quyền (khoảng 1 phút)
 
-- **Ý chính:** Chuỗi thẩm quyền bốn mức. Phạm vi là mặt nạ bit theo loại văn bằng; kiểm tập con chỉ là một phép AND. Bảng bên phải là ví dụ thật của hợp đồng: dòng cuối là trường hợp biên dễ bỏ sót vì 0 nghĩa là vô hạn.
+- **Ý chính:** Phương thức did:vnu được đặc tả theo DID Core với đủ bốn thao tác. Định danh gắn với địa chỉ ví, nên hợp đồng tự kiểm được người đăng ký là chủ địa chỉ. Tài liệu DID nằm ngoài chuỗi, chuỗi chỉ giữ băm; bên tra cứu không phải tin kho tài liệu.
+- **Nhấn vào:** Sổ định danh và sổ thẩm quyền ở cùng một hợp đồng: không cần dịch vụ trung gian để nối 'khoá' với 'quyền'.
+- **Nếu còn thời gian:** Thừa nhận: tên đơn vị cấp hiện là nhãn tự khai, chưa được xác nhận trên chuỗi; DID chưa đăng ký với W3C; khoá gắn cứng với định danh nên lộ khoá phải chuyển sang định danh mới.
+- **Nếu thiếu thời gian:** Chỉ đọc cú pháp và câu cuối.
+- **Chuyển sang slide sau:** Định danh cho biết khoá của ai; khung quản trị cho biết người đó được làm gì.
+
+## Slide 8. Thẩm quyền được viết thành quy tắc mà hợp đồng thi hành (khoảng 1 phút)
+
+- **Ý chính:** Chuỗi thẩm quyền bốn vai trò. Phạm vi là mặt nạ bit theo loại văn bằng; kiểm tập con chỉ là một phép AND. Bảng là ví dụ thật của hợp đồng: dòng cuối là trường hợp biên dễ bỏ sót vì 0 nghĩa là vô hạn.
 - **Nhấn vào:** Câu 'đơn vị này có đang được uỷ quyền cấp loại văn bằng này không' trở thành câu hỏi bên xác minh tự tra được.
-- **Nếu còn thời gian:** Nói về bất đối xứng: thu hồi dễ hơn cấp, nhưng vai trò đang bị tạm ngưng thì không tự thu hồi được, để kẻ giữ khoá lộ không thu hồi hàng loạt văn bằng thật. Thao tác không lùi được (thu hồi cả lô, thu hồi DID) chỉ thực thể gốc làm; quản trị viên chỉ tạm ngưng. Quản trị viên gia hạn đơn vị cấp, đơn vị cha gia hạn cấp dưới trong hạn của mình.
-- **Nếu thiếu thời gian:** Bỏ bảng, chỉ nói chuỗi bốn mức và ba ràng buộc.
+- **Nếu còn thời gian:** Nói về bất đối xứng: thu hồi dễ hơn cấp, nhưng vai trò đang bị tạm ngưng thì không tự thu hồi được, để kẻ giữ khoá lộ không thu hồi hàng loạt văn bằng thật. Phạm vi chia theo loại văn bằng, chưa theo ngành; đơn vị sâu hơn khoa được quản trị viên phê duyệt trực tiếp.
+- **Nếu thiếu thời gian:** Bỏ bảng, chỉ nói chuỗi bốn vai trò và ba ràng buộc.
 - **Chuyển sang slide sau:** Còn văn bằng thì được ghi lên chuỗi thế nào mà không lộ người nhận?
 
-## Slide 7. Neo theo lô: chuỗi chỉ thấy một gốc Merkle cho cả đợt cấp (khoảng 1,25 phút)
+## Slide 9. Neo theo lô: chuỗi chỉ thấy một gốc Merkle cho cả đợt cấp (khoảng 1,25 phút)
 
 - **Ý chính:** Đơn vị cấp gom tối đa 256 văn bằng cùng loại thành một cây Merkle và chỉ ghi gốc lên chuỗi, cùng danh sách chỉ số trạng thái của lô. Trạng thái dùng dải bit theo chuẩn W3C. Người học giữ bằng chứng; bên xác minh cần cả văn bằng lẫn bằng chứng mới kiểm được.
 - **Nhấn vào:** Đảo ngược so với neo từng văn bằng: chuỗi không còn là 'máy xác nhận' nội dung. Thí nghiệm C sẽ đo điều này.
-- **Nếu còn thời gian:** Giải thích hai byte tiền tố tách miền lá và nút trong (như Certificate Transparency), vì sao chỉ số chọn ngẫu nhiên (không lộ thứ tự cấp), và cái giá: danh sách chỉ số công khai nên tập ẩn danh của một văn bằng là lô, không phải cả dải. Thực thể gốc thu hồi cả lô bằng một giao dịch, xoá luôn bit tạm ngưng.
+- **Nếu còn thời gian:** Giải thích hai byte tiền tố tách miền lá và nút trong, vì sao chỉ số chọn ngẫu nhiên (không lộ thứ tự cấp), và cái giá: danh sách chỉ số công khai nên tập ẩn danh của một văn bằng là lô. Thực thể gốc thu hồi cả lô bằng một giao dịch, lật bit mọi chỉ số nên lá cũ không neo lại được.
 - **Nếu thiếu thời gian:** Chỉ nói cây và hai khối 'có / không có'.
 - **Chuyển sang slide sau:** Văn bằng được giao tới người học qua đâu?
 
-## Slide 8. Hộp thư mù: dịch vụ giữ phong bì mà không biết ai là người nhận (khoảng 0,75 phút)
+## Slide 10. Hộp thư mù: dịch vụ giữ phong bì mà không biết ai là người nhận (khoảng 0,75 phút)
 
-- **Ý chính:** Văn bằng được mã hoá đầu cuối cho người học và đơn vị cấp. Thay vì ghi địa chỉ người học, phong bì mang một thẻ chỉ hai bên tính được. Ví tự dò hộp thư, rồi mở các phong bì của mình theo lô, mỗi mục kèm bí mật nhận mà dịch vụ chỉ giữ giá trị băm.
-- **Nhấn vào:** Thiết kế 'mù' phải mù cả ở đường truy vấn, không chỉ ở dữ liệu lưu; và ai thu được thẻ cũng không đọc được phong bì.
-- **Nếu còn thời gian:** Nói về két văn bằng: IndexedDB mã hoá cả siêu dữ liệu, xuất được tệp sao lưu; khôi phục bằng 12 từ và tệp đó. Giới hạn còn lại: chỉ mục của dịch vụ vẫn lưu băm từng văn bằng (slide hạn chế).
-- **Nếu thiếu thời gian:** Chỉ nói bước 2 và bước 4.
+- **Ý chính:** Văn bằng được mã hoá đầu cuối cho người học và đơn vị cấp. Thay vì ghi địa chỉ người học, phong bì mang một thẻ chỉ hai bên tính được. Ví tự dò hộp thư, rồi mở các phong bì của mình kèm bí mật nhận mà dịch vụ chỉ giữ giá trị băm.
+- **Nhấn vào:** Thiết kế 'mù' phải mù cả ở đường truy vấn, không chỉ ở dữ liệu lưu.
+- **Nếu còn thời gian:** Cái giá: mỗi ví phải tính một phép X25519 cho mọi phong bì của toàn hệ thống từ con trỏ lần trước, chưa đo ở quy mô lớn; phong bì chưa nhận hiện chưa có hạn xoá. Không có khoá lưu giữ của trường: mất khoá thì đơn vị cấp cấp lại.
+- **Nếu thiếu thời gian:** Chỉ nói sơ đồ trên và cột giữa.
 - **Chuyển sang slide sau:** Cuối vòng đời là xác minh.
 
-## Slide 9. Bên xác minh tự kết luận trong trình duyệt, theo ba nhóm phép kiểm (khoảng 1 phút)
+## Slide 11. Bên xác minh tự kết luận trong trình duyệt, theo ba nhóm phép kiểm (khoảng 1 phút)
 
-- **Ý chính:** Bộ xác minh chạy trên máy bên xác minh, chỉ cần nút đầy đủ của chuỗi. Ba nhóm phép kiểm cho biết văn bằng hỏng vì sao: sửa nội dung, mạo danh, hay đã bị thu hồi. Phép 'chỉ số thuộc đúng lô' chặn việc gắn văn bằng với một chỉ số trạng thái của lô khác.
-- **Nhấn vào:** Không trả lời thì không đạt; đọc cả dải bit và chỉ gửi gốc nên nút không biết văn bằng nào đang được kiểm; máy chủ chỉ tham khảo.
-- **Nếu còn thời gian:** Chi tiết chịu lỗi: thử lại tối đa 3 lần sau 300, 700, 1.500 ms; phải thử lại cả lỗi mạng vì phản hồi 429 của nút công khai thiếu tiêu đề CORS. Phép 'đơn vị còn được tin cậy' chỉ để tham khảo (giao diện ghi nhãn '(tham khảo)'): thu hồi một đơn vị không làm mất hiệu lực văn bằng thật đã cấp.
-- **Nếu thiếu thời gian:** Chỉ nói ba ô và nguyên tắc đầu tiên.
+- **Ý chính:** Bộ xác minh chạy trên máy bên xác minh, chỉ cần nút đầy đủ của chuỗi. Ba nhóm phép kiểm cho biết văn bằng hỏng vì sao: sửa nội dung, mạo danh, hay đã bị thu hồi.
+- **Nhấn vào:** Không trả lời thì không đạt; đọc cả dải bit nên không lộ văn bằng đang kiểm; máy chủ chỉ tham khảo.
+- **Nếu còn thời gian:** Phép 'đơn vị còn được tin cậy' chỉ để tham khảo: thu hồi một đơn vị không làm mất hiệu lực văn bằng thật đã cấp đúng thẩm quyền. Bản trình bày chưa gắn với bên xác minh nên liên kết bị chuyển tiếp vẫn cho kết luận hợp lệ (nêu ở hạn chế).
+- **Nếu thiếu thời gian:** Chỉ nói ba nhóm và câu in đậm.
 - **Chuyển sang slide sau:** Hệ thống chạy thật trông như thế nào.
 
-## Slide 10. Mỗi vai trò chỉ thấy thao tác mình được phép, và tự ký trên chuỗi (khoảng 1 phút)
+## Slide 12. Mỗi vai trò chỉ thấy thao tác mình được phép, và tự ký trên chuỗi (khoảng 1 phút)
 
-- **Ý chính:** Ảnh chụp trên hệ thống đang chạy, nối Movement testnet. Bên trái: đơn vị cấp lập một lô; bên phải: quản trị viên xem đơn vị cấp, trạng thái đọc thẳng từ hợp đồng.
-- **Nhấn vào:** Người thực hiện thao tác là người ký; dịch vụ không giữ khoá nào. Giao diện chỉ hiện thao tác vai trò đó được phép.
-- **Nếu còn thời gian:** Nếu có máy, mở trang công khai để chạy luồng thật (cần mạng; nút đầy đủ công khai có giới hạn tần suất, trang quản trị có thể báo lỗi tạm thời).
+- **Ý chính:** Ảnh chụp trên hệ thống đang chạy, nối mạng thử nghiệm Movement. Bên trái: đơn vị cấp lập một lô; bên phải: quản trị viên xem đơn vị cấp, trạng thái đọc thẳng từ hợp đồng.
+- **Nhấn vào:** Người thực hiện thao tác là người ký; dịch vụ không giữ khoá nào.
+- **Nếu còn thời gian:** Nếu có máy, mở trang công khai để chạy luồng thật (cần mạng; nút đầy đủ công khai có giới hạn tần suất).
 - **Nếu thiếu thời gian:** Chỉ chỉ vào ảnh bên trái.
 - **Chuyển sang slide sau:** Ở đầu bên kia, người học và nhà tuyển dụng thấy gì.
 
-## Slide 11. Người học giữ văn bằng trong két; nhà tuyển dụng thấy kết luận và lý do (khoảng 1 phút)
+## Slide 13. Người học giữ văn bằng trong két; nhà tuyển dụng thấy kết luận và lý do (khoảng 1 phút)
 
 - **Ý chính:** Người học mở két, chọn văn bằng, tạo liên kết hoặc mã QR. Nhà tuyển dụng mở liên kết hay quét mã, không cần tài khoản; trình duyệt tự xác minh và hiện kết luận cùng nhóm phép kiểm.
 - **Nhấn vào:** Với văn bằng bị thu hồi, chữ ký vẫn hợp lệ về toán học; chỉ trạng thái trên chuỗi khác. Đây là lý do cần cả ba nhóm.
-- **Nếu còn thời gian:** QR không đổi gì trên chuỗi; mỗi lần chia sẻ sinh khoá mới. Kể tình huống nút đầy đủ không trả lời: các phép cần chuỗi hiện 'không kiểm được', kết luận là chưa xác minh được (ảnh ở phụ lục báo cáo).
+- **Nếu còn thời gian:** Kể tình huống nút đầy đủ không trả lời: các phép cần chuỗi hiện 'không kiểm được', kết luận là chưa xác minh được (ảnh ở phụ lục báo cáo).
 - **Nếu thiếu thời gian:** Chỉ chỉ hai ảnh và đọc chú thích.
 - **Chuyển sang slide sau:** Hệ thống chạy được; câu hỏi tiếp theo là nó có đúng và có đắt không.
 
-## Slide 12. Mọi lớp giả mạo bị từ chối đúng nguyên nhân, kể cả trên hệ thống thật (khoảng 1,25 phút)
+## Slide 14. 13 lớp giả mạo bị từ chối đúng nhóm; mỗi rào chắn có phép kiểm riêng (khoảng 1,25 phút)
 
-- **Ý chính:** Tính đúng đắn kiểm theo hai tầng. Trong môi trường cách ly: ma trận giả mạo trên bộ xác minh, kiểm thử hợp đồng, và kiểm thử đột biến ở cả ba lớp để chứng minh mỗi phép kiểm thật sự chặn được gì. Trên hệ thống thật: luồng nghiệp vụ bằng giao dịch thật, các chức năng quản trị theo lô, và giao diện công khai.
-- **Nhấn vào:** Một phép kiểm luôn xanh không cho biết gì; đột biến trả lời câu hỏi đó. Mọi ca âm trên chuỗi thật ra đúng mã abort hoặc mã HTTP.
-- **Nếu còn thời gian:** Giải thích 9.000 biến thể là phủ các lớp tấn công đã định nghĩa, không phải mẫu thống kê về tỉ lệ phát hiện. Mẫu đột biến hợp đồng sống sót tương đương vì trạng thái 'vừa tạm ngưng vừa thu hồi' không thể xảy ra. Ngoài ra có 9 hành vi chỉ ghi nhận, chưa quy thành tiêu chí.
+- **Ý chính:** Tính đúng kiểm theo hai tầng. Trong môi trường cách ly: ma trận giả mạo trên bộ xác minh với một bản giả của chuỗi, kiểm thử hợp đồng, và kiểm thử đột biến ở cả ba lớp. Trên mạng thử nghiệm: luồng nghiệp vụ bằng giao dịch thật, chức năng quản trị theo lô, và giao diện công khai.
+- **Nhấn vào:** Một phép kiểm luôn xanh không cho biết gì; đột biến trả lời câu hỏi đó.
+- **Nếu còn thời gian:** 9.000 biến thể là phủ các lớp tấn công đã định nghĩa, không phải mẫu thống kê về tỉ lệ phát hiện; mô hình đe doạ do chính nghiên cứu định nghĩa, chưa kiểm thử xâm nhập độc lập. Ngoài ra có 9 hành vi chỉ ghi nhận.
 - **Nếu thiếu thời gian:** Chỉ đọc dòng đầu, dòng đột biến và dòng luồng nghiệp vụ.
 - **Chuyển sang slide sau:** Chuyển sang câu hỏi quyền riêng tư: chuỗi có lộ gì không.
 
-## Slide 13. Băm từng văn bằng trên chuỗi để lộ nội dung; gốc của lô thì không (khoảng 1 phút)
+## Slide 15. Định danh và băm từng văn bằng trên chuỗi lộ nội dung; gốc lô thì không (khoảng 1 phút)
 
-- **Ý chính:** Thí nghiệm C dựng một tấn công dò thật. Với băm công khai của từng văn bằng, kẻ biết mẫu khôi phục đúng cả ba thuộc tính dưới một giây. Với gốc của lô từ hai văn bằng trở lên, thử hết không gian vẫn thất bại, vì thiếu các nút anh em.
-- **Nhấn vào:** Khác biệt là định tính, không phải mức độ. Hướng dẫn EDPB 02/2025 cũng coi băm không muối của dữ liệu cá nhân là không đủ.
-- **Nếu còn thời gian:** Nói thẳng phạm vi: kết luận đúng ở tầng chuỗi; hạn chế lô một phần tử và cách sửa không cần đổi hợp đồng. Ở tầng dịch vụ, mở phong bì phải kèm bí mật nhận nên thẻ không dẫn tới băm qua giao diện công khai.
+- **Ý chính:** Thí nghiệm C dựng một tấn công dò thật. Với cách neo từng văn bằng, bản ghi trên chuỗi có sẵn định danh cạnh giá trị băm, nên kẻ biết mẫu khôi phục đúng cả ba thuộc tính dưới một giây. Với gốc của lô từ hai văn bằng trở lên, thử hết không gian vẫn thất bại, vì thiếu các nút anh em.
+- **Nhấn vào:** Khác biệt là định tính, không phải mức độ. Định danh UUID ngẫu nhiên đóng vai trò muối khi còn kín, nhưng cấu trúc lô bảo vệ mà không phụ thuộc vào điều đó.
+- **Nếu còn thời gian:** Hướng dẫn EDPB 02/2025 coi băm không muối của dữ liệu cá nhân là nhìn chung không đủ. Ở tầng dịch vụ, chỉ mục còn lưu băm từng văn bằng, nên ai chiếm CSDL không cần dò.
 - **Nếu thiếu thời gian:** Chỉ so dòng đầu và dòng N=2.
 - **Chuyển sang slide sau:** Quyền riêng tư phía đọc có làm chậm xác minh không?
 
-## Slide 14. Xác minh giữ kín văn bằng đang kiểm và không chậm đi khi số văn bằng tăng (khoảng 1 phút)
+## Slide 16. Xác minh giữ kín văn bằng đang kiểm và không chậm đi khi số văn bằng tăng (khoảng 1 phút)
 
-- **Ý chính:** Thí nghiệm B đo trên hợp đồng đang chạy. Bộ xác minh tải cả ba dải bit một lần và hỏi gốc cùng danh sách chỉ số của lô, nên luôn là 8 lời gọi; đường gần như phẳng theo k. Qua giao diện công khai thật, lần đầu 3,75 giây; khi chặn nút đầy đủ, sau 3,35 giây giao diện báo chưa xác minh được.
-- **Nhấn vào:** Tính chất riêng tư không phải trả bằng thời gian: thời gian không tăng theo số văn bằng, kể cả bản trình bày 86 văn bằng.
-- **Nếu còn thời gian:** Con số đã trừ khoảng nghỉ (1,14–2,34 s) là cận dưới. Điểm k = 1 chậm nhất có thể do khởi động lạnh kết nối, chưa kiểm. Bản trình bày 22 và 86 văn bằng do bộ đo dựng để thử quy mô, vượt giới hạn 20 văn bằng của giao diện. Đọc từng chỉ số sẽ cần thêm một lời gọi mỗi văn bằng và lộ chỉ số đang kiểm.
+- **Ý chính:** Thí nghiệm B đo trên hợp đồng đang chạy. Bộ xác minh tải cả ba dải bit một lần và hỏi gốc cùng danh sách chỉ số của lô, nên luôn là 8 lời gọi; đường gần như phẳng theo k.
+- **Nhấn vào:** Tính chất riêng tư không phải trả bằng thời gian: thời gian không tăng theo số văn bằng.
+- **Nếu còn thời gian:** Con số đã trừ khoảng nghỉ (1,14–2,34 s) là cận dưới; bộ đo chèn khoảng nghỉ để không chạm hạn mức của nút công khai. Điểm k = 1 chậm nhất có thể do khởi động lạnh kết nối, chưa kiểm.
 - **Nếu thiếu thời gian:** Chỉ đọc con số bên phải và dòng chặn nút đầy đủ.
 - **Chuyển sang slide sau:** Còn chi phí ghi lên chuỗi thì sao?
 
-## Slide 15. Neo theo lô rẻ hơn neo từng văn bằng khoảng 11,5 lần (khoảng 1 phút)
+## Slide 17. Neo theo lô rẻ hơn neo từng văn bằng khoảng 11,5 lần (khoảng 1 phút)
 
-- **Ý chính:** Thí nghiệm E dùng 180 giao dịch thật của 10 lượt chạy trọn vòng đời. Gas mỗi văn bằng giảm mạnh khi lô lớn: neo lẻ trên đơn vị đã có dải bit 485 gas, lô 256 chỉ 42 gas, rẻ hơn khoảng 11,5 lần.
+- **Ý chính:** Thí nghiệm E dùng 180 giao dịch thật của 10 lượt chạy trọn vòng đời. Gas mỗi văn bằng giảm mạnh khi lô lớn: neo lẻ 485 gas, lô 256 chỉ 42 gas, rẻ hơn khoảng 11,5 lần.
 - **Nhấn vào:** Phần đắt là phí lưu trữ khi tạo khối dải bit mới, do chỉ số chọn ngẫu nhiên; đó là cái giá đo được của việc không lộ thứ tự cấp.
-- **Nếu còn thời gian:** Mô hình là một hồi quy trên 71 giao dịch neo; khớp tốt lô lớn, lệch tới vài trăm gas ở lô nhỏ nên chi phí lô nhỏ luôn lấy từ số đo. Lô 256 trường hợp xấu nhất khoảng 27.284 gas, khoảng 14 % hạn mức 200.000 gas của ví. Phương án trung gian: chọn ngẫu nhiên một khối rồi ngẫu nhiên trong khối, mỗi lô tạo tối đa một khối mới.
+- **Nếu còn thời gian:** Theo mô hình, lô 256 không quá khoảng 107 gas mỗi văn bằng ngay cả khi dải bit còn trống (ngoại suy). MOVE là đồng tiền gốc của mạng; trên mạng thử nghiệm không có giá, nên khoá luận không quy ra tiền.
 - **Nếu thiếu thời gian:** Chỉ đọc cột lô 256 và câu một đợt 5.000 người.
 - **Chuyển sang slide sau:** Từ góc người dùng: phát hành và các thao tác ghi mất bao lâu.
 
-## Slide 16. Phát hành một lô 256 văn bằng mất 7,52 s, từ dựng lô tới ghi xong chỉ mục (khoảng 0,75 phút)
+## Slide 18. Phát hành một lô 256 văn bằng mất 7,52 s, từ dựng lô tới ghi xong chỉ mục (khoảng 0,75 phút)
 
-- **Ý chính:** Phát hành một văn bằng mất 1,54 giây, một lô 256 văn bằng 7,52 giây. Lô nhỏ thì giao dịch neo chiếm phần lớn; lô 256 thì phần lớn là bước dịch vụ kiểm và ghi chỉ mục, giao dịch neo vẫn khoảng một rưỡi giây.
-- **Nhấn vào:** Người dùng chờ khoảng một tới hai giây cho mọi thao tác ghi; mọi thao tác trên một văn bằng hay một đơn vị cấp dưới 600 gas.
-- **Nếu còn thời gian:** Ví thấy phong bì sau khoảng 80 ms với lô tới 16 văn bằng; với lô 64 và 256 trung vị tăng lên 454 và 620 ms, phân tán lớn giữa các người học, chưa tách được nguyên nhân. 3 giao dịch thất bại của cả đợt đều có chủ đích hoặc đã giải thích.
+- **Ý chính:** Phát hành một văn bằng mất 1,54 giây, một lô 256 văn bằng 7,52 giây. Lô nhỏ thì giao dịch neo chiếm phần lớn; lô 256 thì phần lớn là bước dịch vụ kiểm và ghi chỉ mục.
+- **Nhấn vào:** Người dùng chờ khoảng một tới hai giây cho mọi thao tác ghi.
+- **Nếu còn thời gian:** Với lô 64 và 256, thời gian tới khi ví thấy phong bì phân tán lớn giữa các người học (trung vị 454 và 620 ms), chưa tách được nguyên nhân; ghi nhận như yếu tố chưa kiểm soát.
 - **Nếu thiếu thời gian:** Chỉ đọc cột Tổng và dòng 'mọi thao tác ghi'.
 - **Chuyển sang slide sau:** Tổng hợp lại so với mục tiêu ban đầu.
 
-## Slide 17. Ba mục tiêu đạt ở mức kiểm chứng khái niệm (khoảng 1 phút)
+## Slide 19. Ba mục tiêu đạt ở mức kiểm chứng khái niệm (khoảng 1 phút)
 
-- **Ý chính:** Đối chiếu với tiêu chí đặt từ đầu: mục tiêu một đạt ở tầng chuỗi trừ lô một phần tử, với tập ẩn danh là lô; ở tầng dịch vụ chỉ mục còn lưu băm từng văn bằng. Mục tiêu hai đạt. Mục tiêu ba đạt ở mức kiểm chứng khái niệm.
+- **Ý chính:** Đối chiếu với tiêu chí đặt từ đầu. Mục tiêu một đạt ở tầng chuỗi; ở tầng dịch vụ còn lộ siêu dữ liệu. Mục tiêu hai đạt. Mục tiêu ba đạt ở mức kiểm chứng khái niệm.
 - **Nhấn vào:** Đóng góp nằm ở cách ghép: thẩm quyền kiểm chứng được cộng với lớp neo không biết người nhận.
-- **Nếu còn thời gian:** Liên hệ khoảng trống G2–G5 đã nêu ở chương 2; G6 (nghiên cứu với người dùng) còn để ngỏ.
+- **Nếu còn thời gian:** Truy vấn uỷ quyền là phần mà giao thức sổ đăng ký tin cậy của Trust over IP (TRQP 2.0) còn để cho phiên bản sau. Khoảng trống G2–G5 xử lý; G6 (nghiên cứu với người dùng) còn để ngỏ.
 - **Nếu thiếu thời gian:** Chỉ đọc cột mức độ.
 - **Chuyển sang slide sau:** Những gì chưa làm được.
 
-## Slide 18. Hạn chế được nêu kèm hệ quả, và đều có hướng khắc phục (khoảng 1 phút)
+## Slide 20. Hạn chế, sắp theo mức ảnh hưởng tới luận điểm chính (khoảng 1 phút)
 
-- **Ý chính:** Các hạn chế sắp theo mức ảnh hưởng tới luận điểm. Lớn nhất là thẩm quyền tập trung: khoá gốc cũng là khoá nâng cấp, và quản trị viên vẫn thu hồi vĩnh viễn được từng chỉ số và đơn vị cấp, dù thu hồi cả lô và DID chỉ thuộc gốc.
-- **Nhấn vào:** Không hạn chế nào làm một văn bằng không hợp lệ được chấp nhận; chúng ảnh hưởng tới quyền riêng tư ở tầng dịch vụ, tính sẵn sàng, hoặc phạm vi chứng minh.
-- **Nếu còn thời gian:** Mỗi đơn vị cấp ký bằng một khoá: lộ khoá thì cấp được văn bằng hợp lệ tới khi bị phát hiện; thu hồi cả lô chỉ giới hạn thiệt hại sau đó, hướng xử lý là ký ngưỡng. Phong bì còn trong CSDL tới 30 ngày sau khi nhận.
+- **Ý chính:** Các hạn chế sắp theo mức ảnh hưởng tới luận điểm. Lớn nhất là ba điểm còn phải tin: kết luận của bên xác minh chỉ đứng vững khi nút đầy đủ, khoá gốc và nơi phục vụ mã giao diện không bị chiếm.
+- **Nhấn vào:** Các hạn chế ảnh hưởng tới quyền riêng tư ở tầng dịch vụ, tính sẵn sàng hoặc phạm vi chứng minh; chúng được nêu thẳng, không ẩn đi.
+- **Nếu còn thời gian:** Thêm: mỗi đơn vị cấp ký bằng một khoá; DID chưa xoay khoá được; mức tuân thủ chuẩn mới ở mô hình dữ liệu; chi phí quét hộp thư tăng theo tổng số phong bì; phạm vi thẩm quyền theo loại văn bằng, chưa theo ngành.
 - **Nếu thiếu thời gian:** Đọc ba dòng đầu.
 - **Chuyển sang slide sau:** Hướng phát triển gắn với hạ tầng Việt Nam.
 
-## Slide 19. Hướng phát triển: bổ trợ, không thay thế, hạ tầng văn bằng quốc gia (khoảng 0,75 phút)
+## Slide 21. Hướng phát triển: bổ trợ, không thay thế, hạ tầng văn bằng quốc gia (khoảng 0,75 phút)
 
-- **Ý chính:** Ba nhóm hướng: các thay đổi hợp đồng đã thiết kế nhưng chưa hiện thực; các sửa đổi ngắn hạn trong tầm tay hệ thống; và dài hạn là đặt VNU-Trust thành lớp xác minh bổ trợ cho CSDL văn bằng quốc gia.
-- **Nhấn vào:** Hướng dài hạn là hướng nghiên cứu, mỗi hướng phụ thuộc một điều kiện ngoài khoá luận (chưa có API công khai được xác minh).
-- **Nếu còn thời gian:** Giấu chỉ số của lô mâu thuẫn với phép kiểm tính duy nhất của chỉ số trên chuỗi, nên phải chọn một trong hai. Nói về đánh đổi khi chuyển sang chuỗi cấp phép như NDAChain: dễ được công nhận pháp lý, nhưng niềm tin vào lớp neo quay về các bên vận hành nút.
+- **Ý chính:** Ba nhóm hướng: các sửa đổi ngắn hạn trong tầm tay hệ thống; các thay đổi hợp đồng đã thiết kế nhưng chưa hiện thực; và dài hạn là đặt VNU-Trust thành lớp xác minh bổ trợ cho CSDL văn bằng quốc gia.
+- **Nhấn vào:** Hướng dài hạn phụ thuộc điều kiện ngoài khoá luận (chưa có API công khai được xác minh).
+- **Nếu còn thời gian:** Văn bằng trong ví là bằng chứng kỹ thuật, không thay bản gốc hay thông tin trích xuất từ CSDL quốc gia (TT 10/2026). Chuyển sang chuỗi cấp phép như NDAChain dễ được công nhận pháp lý, nhưng niềm tin vào lớp neo quay về các bên vận hành nút.
 - **Nếu thiếu thời gian:** Chỉ đọc câu nguyên tắc cuối.
 - **Chuyển sang slide sau:** Kết thúc và cảm ơn.
 
-## Slide 20. Em xin cảm ơn hội đồng và thầy hướng dẫn (khoảng 0,25 phút)
+## Slide 22. Em xin cảm ơn hội đồng và thầy hướng dẫn (khoảng 0,25 phút)
 
 - **Ý chính:** Nhắc lại câu tóm tắt và cảm ơn. Sẵn sàng nhận câu hỏi.
 - **Nhấn vào:** Câu tóm tắt.
@@ -164,25 +178,25 @@ Nguyên tắc: mỗi slide một thông điệp (chính là tiêu đề). Nếu 
 - **Nếu thiếu thời gian:** Chỉ cảm ơn.
 - **Chuyển sang slide sau:** Các slide dự phòng chỉ mở khi được hỏi.
 
-## Slide 21. Dự phòng: vì sao cần blockchain, và vì sao chuỗi công khai (dự phòng)
+## Slide 23. Dự phòng: vì sao cần blockchain, và vì sao chuỗi công khai (dự phòng)
 
 - **Ý chính:** Dùng khi hội đồng hỏi 'có cần blockchain không'.
 - **Nhấn vào:** Câu cuối: không khuyến nghị mạng công khai cho vận hành thật.
 - **Chuyển sang slide sau:** Quay lại slide đang thảo luận.
 
-## Slide 22. Dự phòng: chi phí mật mã phía người dùng nhỏ hơn ngưỡng đặt ra (dự phòng)
+## Slide 24. Dự phòng: chi phí mật mã phía người dùng nhỏ hơn ngưỡng đặt ra (dự phòng)
 
 - **Ý chính:** Dùng khi hỏi về hiệu năng phía trình duyệt hoặc vì sao 600.000 vòng.
 - **Nhấn vào:** Khuyến nghị OWASP; đánh đổi có chủ đích.
 - **Chuyển sang slide sau:** Quay lại.
 
-## Slide 23. Dự phòng: mất khoá, lộ khoá được xử lý ra sao (dự phòng)
+## Slide 25. Dự phòng: mất khoá, lộ khoá được xử lý ra sao (dự phòng)
 
 - **Ý chính:** Dùng khi hỏi về gánh nặng giữ khoá của người học hoặc lộ khoá đơn vị cấp.
 - **Nhấn vào:** Không có khoá lưu giữ là lựa chọn có chủ đích; thao tác không lùi được chỉ thực thể gốc làm.
 - **Chuyển sang slide sau:** Quay lại.
 
-## Slide 24. Dự phòng: kết quả đo cho phép và không cho phép kết luận gì (dự phòng)
+## Slide 26. Dự phòng: kết quả đo cho phép và không cho phép kết luận gì (dự phòng)
 
 - **Ý chính:** Dùng khi hỏi về độ tin cậy của đánh giá.
 - **Nhấn vào:** Kiểm thử là bằng chứng có phạm vi hữu hạn, không phải chứng minh hình thức.

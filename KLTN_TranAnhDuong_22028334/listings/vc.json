@@ -1,0 +1,32 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    { "vnu": "https://vnu.edu.vn/credentials/v2#" }
+  ],
+  "id": "urn:uuid:3f1c8a5e-2b7d-4e0a-9c61-5d2f8b9e7a10",
+  "type": ["VerifiableCredential", "VNUDegreeCredential"],
+  "issuer": "did:vnu:0xa0d7...74e7",
+  "validFrom": "2026-06-30T08:15:42.317Z",
+  "credentialSubject": {
+    "id": "did:vnu:0x8f3a...4b5c",
+    "vnu:fullName": "Nguyen Van A",
+    "vnu:dateOfBirth": "2004-01-01",
+    "vnu:studentId": "21020001",
+    "vnu:major": "Cong nghe thong tin",
+    "vnu:faculty": "Truong Dai hoc Cong nghe",
+    "vnu:graduationYear": "2026",
+    "vnu:classification": "Gioi"
+  },
+  "credentialStatus": [
+    { "id": ".../status/0xa0d7...74e7/revocation#40213",
+      "type": "BitstringStatusListEntry",
+      "statusPurpose": "revocation",
+      "statusListIndex": "40213",
+      "statusListCredential": ".../status/0xa0d7...74e7/revocation" },
+    { "id": ".../status/0xa0d7...74e7/suspension#40213",
+      "type": "BitstringStatusListEntry",
+      "statusPurpose": "suspension",
+      "statusListIndex": "40213",
+      "statusListCredential": ".../status/0xa0d7...74e7/suspension" }
+  ]
+}

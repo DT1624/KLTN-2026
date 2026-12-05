@@ -1,0 +1,59 @@
+% Mô hình dữ liệu trên chuỗi: gốc Merkle theo lô và dải bit trạng thái theo đơn vị cấp.
+% Vẽ lại 05/12/2026: cây ở trái, bản ghi gốc và công thức ở phải, dải bit tách riêng phía dưới;
+% chỉ số s_i cách nhau để nhãn không dính; một màu nhấn duy nhất cho bằng chứng và bit thu hồi.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm,
+    la/.style={khoi=white, font=\footnotesize, minimum width=1.6cm, minimum height=6.5mm, inner sep=2pt},
+    vc/.style={khoi=sdNen, font=\footnotesize, text width=1.45cm, minimum height=10mm, inner sep=2pt},
+    bit/.style={draw=black!45, minimum width=3.6mm, minimum height=4.6mm, inner sep=0pt},
+    nhanbit/.style={font=\footnotesize, anchor=east}]
+  % ---------------- cây Merkle của lô
+  \foreach \i/\x in {1/0, 2/1.95, 3/3.9, 4/5.85} {
+    \node[vc] (v\i) at (\x,0) {VC$_{\i}$\\ chỉ số $s_{\i}$};
+    \node[la] (l\i) at (\x,1.35) {$\ell_{\i}$};
+    \draw[goi] (v\i) -- (l\i);
+  }
+  \node[la] (n12) at (0.975,2.65) {$n_{12}$};
+  \node[la] (n34) at (4.875,2.65) {$n_{34}$};
+  \node[khoi=sdChuoi, font=\footnotesize\bfseries, minimum width=2.2cm, minimum height=7mm] (r) at (2.925,3.95) {gốc $R$};
+  \draw[goi] (l1) -- (n12); \draw[goi] (l2) -- (n12);
+  \draw[goi] (l3) -- (n34); \draw[goi] (l4) -- (n34);
+  \draw[goi] (n12) -- (r); \draw[goi] (n34) -- (r);
+  % bằng chứng của VC2
+  \foreach \n in {l1,n34}
+    \draw[sdNhan, line width=1.1pt, rounded corners=2pt] ($(\n.south west)+(-0.07,-0.07)$) rectangle ($(\n.north east)+(0.07,0.07)$);
+
+  % ---------------- cột phải: bản ghi gốc, bằng chứng, công thức
+  \node[khoi=sdChuoi, text width=6.6cm, font=\footnotesize, align=left, anchor=north west] (rr) at (7.6,4.45)
+    {\textbf{Bản ghi gốc trên chuỗi} \texttt{RootRecord}, khoá $R$:\\ đơn vị cấp, \textbf{một} bit loại văn bằng, số lượng $N$,\\ thời điểm neo, cờ thu hồi cả lô kèm lý do};
+  \draw[goi] (r) -- (r -| rr.west);
+  \node[font=\footnotesize, align=left, anchor=north west, text=sdNhan] (pf) at (7.6,2.95)
+    {Bằng chứng của VC$_2$: $[\ell_1, n_{34}]$ (viền đậm),\\ dài $\lceil\log_2 N\rceil$ nút, đi theo văn bằng tới ví};
+  \node[font=\footnotesize, align=left, anchor=north west] at (7.6,1.85)
+    {Lá: $\ell_i = H(\texttt{0x00} \Vert H(\mathrm{JCS}(\mathrm{VC}_i)))$\\[2pt]
+     Nút: $n = H(\texttt{0x01} \Vert \min(a,b) \Vert \max(a,b))$\\[2pt]
+     Giao dịch: \texttt{anchor\_batch}$(R, \text{loại}, [s_1..s_N])$};
+
+  % ---------------- dải bit trạng thái
+  \node[font=\footnotesize\bfseries, anchor=west] at (-0.8,-1.25) {Dải bit của đơn vị cấp};
+  \node[font=\footnotesize, anchor=west, text=black!70] at (2.75,-1.25) {(thứ tự W3C: chỉ số 0 là bit trái nhất của byte 0)};
+  \foreach \row/\lab/\y in {0/đã dùng/-1.9, 1/thu hồi/-2.5, 2/tạm ngưng/-3.1} {
+    \node[nhanbit] at (0.75,\y) {\lab};
+    \foreach \k in {0,...,21} {
+      \def\c{white}
+      \ifnum\row=0 \ifnum\k=2 \def\c{sdVien}\fi \ifnum\k=7 \def\c{sdVien}\fi \ifnum\k=12 \def\c{sdVien}\fi \ifnum\k=18 \def\c{sdVien}\fi \fi
+      \ifnum\row=1 \ifnum\k=12 \def\c{sdNhan}\fi \fi
+      \ifnum\row=2 \ifnum\k=18 \def\c{sdNhan!45}\fi \fi
+      \node[bit, fill=\c] at (0.95+\k*0.36,\y) {};
+    }
+    \node[font=\footnotesize] at (0.95+22.4*0.36,\y) {$\cdots$};
+  }
+  \foreach \i/\k in {1/2, 2/7, 3/12, 4/18}
+    \node[font=\footnotesize, anchor=north] at (0.95+\k*0.36,-3.4) {$s_{\i}$};
+  \node[khoi=white, text width=4.1cm, font=\footnotesize, align=left, anchor=west] at (10.1,-2.5)
+    {131.072 vị trí $=$ 64 khối $\times$ 256 byte; khối chưa ghi được coi là toàn 0};
+\end{tikzpicture}
+\caption{Dữ liệu một lô bốn văn bằng để lại trên chuỗi}
+\label{fig:v3-neo-lo}
+\end{figure}

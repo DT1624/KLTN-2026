@@ -3,7 +3,7 @@
 
     python3 tools/plot_live.py
 
-Đầu vào (chỉ đọc, không sửa): ../vnu-trust/eval-live/<EVAL>/ (một đợt đo trên gói đang triển khai)
+Đầu vào (chỉ đọc, không sửa): ../vnu-trust/eval/results/<EVAL>/ (một đợt đo trên gói đang triển khai)
     fee-breakdown.json            FeeStatement của 230 giao dịch thật của 10 lượt vòng đời,
                                   mỗi giao dịch có exec/io/storage_octas, số khối dải bit mới (chunksNew), tạo IssuerList
     summary.json                  10 lượt: xác minh trong trình duyệt theo k (đọc cả dải bit), hộp thư, tuyến đọc công khai
@@ -13,7 +13,7 @@
     extra/extra-tx-run*.json      gia hạn đơn vị cấp, cấp lại, tạm ngưng/kích hoạt lại theo lô (2 lần x 12)
     ui/runs/run-*.json            xác minh qua giao diện công khai thật (12 lượt)
     gas-total.json                tổng số giao dịch và phí của cả đợt
-Đầu ra: source/v3/live/*.tex (mỗi tệp ghi nguồn ở dòng đầu) và source/v3/live/numbers-live.tex (macro số liệu).
+Đầu ra: generated/live/*.tex (mỗi tệp ghi nguồn ở dòng đầu) và generated/live/numbers-live.tex (macro số liệu).
 Mọi số trong văn bản lấy từ macro; không gõ tay.
 
 Giá gas: gas_unit_price = 100 octa (đọc từ từng giao dịch); 1 MOVE = 1e8 octa.
@@ -26,10 +26,10 @@ import glob, json, os, statistics as st
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-LIVE = os.path.normpath(os.path.join(ROOT, "..", "vnu-trust", "eval-live"))
+LIVE = os.path.normpath(os.path.join(ROOT, "..", "vnu-trust", "eval", "results"))
 EVAL = os.environ.get("EVAL_LIVE", "2026-12-04")
 EV = os.path.join(LIVE, EVAL)
-OUT = os.path.join(ROOT, "source", "v3", "live")
+OUT = os.path.join(ROOT, "generated", "live")
 os.makedirs(OUT, exist_ok=True)
 
 KS = [1, 4, 16, 64, 256]
@@ -287,7 +287,10 @@ assert exp_chunks(COHORT) > 63.99
 cohort_batch = lambda b: sum(b[0] + b[1] * kk for kk in lots) + b[2] * CHUNKS + b[3]
 put("LvCohort", vn(COHORT, 0)); put("LvCohortBatches", str(len(lots)))
 derive("LvCohortBatchGas", cohort_batch, 0)
-derive("LvCohortBatchMove", lambda b: cohort_batch(b) * PRICE / OCTA_PER_MOVE, 2)
+_cbm = derive("LvCohortBatchMove", lambda b: cohort_batch(b) * PRICE / OCTA_PER_MOVE, 2)
+# Văn bản viết "không quá khoảng ... MOVE" (cận trên) nên làm tròn LÊN, không làm tròn gần nhất.
+import math
+put("LvCohortBatchMove", vn(math.ceil(_cbm * 100 - 1e-9) / 100, 2))
 # Neo lẻ: số đo trung vị f = 0, c = 0 nhân số văn bằng (chưa kể phí tạo khối và khởi tạo) — là số đo, không qua mô hình
 put("LvCohortSingleMove", vn(COHORT * single["p50"] * PRICE / OCTA_PER_MOVE, 2))
 put("LvCohortRatio", vn(COHORT * single["p50"] / cohort_batch(cm), 0))
@@ -318,9 +321,10 @@ write("tab-anchor-fit.tex", f"fee-breakdown.json ({len(A)} giao dịch) + extra/
 \\label{{tab:live-anchor-fit}}
 \\renewcommand{{\\arraystretch}}{{1.12}}
 \\small
+\\setlength{{\\tabcolsep}}{{6.95pt}}
 \\begin{{tabular}}{{|c|c|c|l|c|r|r|r|r|}}
 \\hline
-\\rowcolor{{dauBang}}\\textbf{{$k$}} & \\textbf{{$c$}} & \\textbf{{$f$}} & \\textbf{{Nguồn}} & \\textbf{{$n$}} & \\textbf{{Đo (trung vị)}} & \\textbf{{Min--max}} & \\textbf{{Mô hình}} & \\textbf{{Phần dư}} \\\\ \\hline
+\\textbf{{$k$}} & \\textbf{{$c$}} & \\textbf{{$f$}} & \\textbf{{Nguồn}} & \\textbf{{$n$}} & \\textbf{{Đo (trung vị)}} & \\textbf{{Min--max}} & \\textbf{{Mô hình}} & \\textbf{{Phần dư}} \\\\ \\hline
 {chr(10).join(frow)}
 \\end{{tabular}}
 \\end{{table}}
@@ -351,7 +355,7 @@ write("fig-anchor-gas.tex", f"fee-breakdown.json ({len(A)} giao dịch anchor_ba
   \\addlegendentry{{ước lượng khi dải bit còn trống}}
 \\end{{axis}}
 \\end{{tikzpicture}}
-\\caption[Gas của giao dịch neo lô theo kích thước lô, tách theo thành phần phí]{{Gas của giao dịch neo lô theo kích thước lô, tách theo thành phần phí (cột: trung vị từng thành phần; thanh: min--max của tổng; mỗi điểm {AG[256]['n']} lượt). Cột $k=1$ gồm cả phí khởi tạo dải trạng thái của đơn vị cấp, chỉ phát sinh một lần. Hình thoi là ước lượng của mô hình ở Mục \\ref{{sec:tn-chain}} cho trường hợp mọi khối của dải bit còn trống}}
+\\caption{{Gas của giao dịch neo lô theo kích thước lô, tách theo thành phần phí}}
 \\label{{fig:live-anchor-gas}}
 \\end{{figure}}
 """)
@@ -376,7 +380,7 @@ write("fig-pervc.tex", "fee-breakdown.json + extra/anchor-small.json; đường 
   \\node[font=\\scriptsize, anchor=west, text=black!75] at (axis cs:1.15,{AG[1]['tot']['p50']:.0f}) {{gồm khởi tạo dải trạng thái}};
 \\end{{loglogaxis}}
 \\end{{tikzpicture}}
-\\caption[Gas cho mỗi văn bằng theo kích thước lô]{{Gas cho mỗi văn bằng theo kích thước lô, hai trục logarit. Chấm tròn là số đo của các lượt vòng đời, trong đó lô $k=1$ là lô đầu tiên của đơn vị; tam giác là số đo bù trên một đơn vị đã có dải bit, mọi chỉ số rơi vào khối đã có. Hai đường là cận trên và cận dưới tính từ mô hình, tuỳ dải bit còn trống hay đã có sẵn mọi khối mà lô chạm tới; ở lô nhỏ, số đo lệch cận dưới từ {sgn(min(fs_))} tới {sgn(max(fs_))} gas mỗi giao dịch (Bảng \\ref{{tab:live-anchor-fit}}). Giá gas {PRICE} octa: {vn(1000)} gas $= 0{{,}}001$ MOVE}}
+\\caption{{Gas cho mỗi văn bằng theo kích thước lô: số đo và hai cận của mô hình}}
 \\label{{fig:live-pervc}}
 \\end{{figure}}
 """)
@@ -402,7 +406,7 @@ write("fig-storage.tex", f"fee-breakdown.json ({len(A)} anchor_batch, {len(R)} r
   \\node[font=\\scriptsize, anchor=north west, text=black!80, align=left] at (rel axis cs:0.42,0.34) {{neo: $\\approx {vn(c_st[1] / PRICE, 0)}$ cho mỗi khối mới, $R^2 = {vn(r2_st, 3)}$\\\\thu hồi: $\\approx {vn(c_rst[1] / PRICE, 0)}$ cho mỗi khối mới, $R^2 = {vn(r2_rst, 3)}$}};
 \\end{{axis}}
 \\end{{tikzpicture}}
-\\caption[Phí lưu trữ theo số khối dải bit được tạo mới]{{Phí lưu trữ của từng giao dịch theo số khối dải bit được tạo mới ({len(P)} giao dịch neo, gồm {len(S)} giao dịch bù trên một đơn vị; {len(R)} giao dịch thu hồi của {len(rounds_all)} lượt). Các điểm neo ở $c = 0$ nằm cao bất thường là các lần phí lưu trữ tăng đột biến. Đường liền và đường đứt là hồi quy tuyến tính; mô hình của giao dịch neo có thêm một biến cho lần khởi tạo dải trạng thái của đơn vị (tam giác)}}
+\\caption{{Phí lưu trữ của từng giao dịch theo số khối dải bit được tạo mới}}
 \\label{{fig:live-storage}}
 \\end{{figure}}
 """)
@@ -431,7 +435,7 @@ write("fig-verify.tex", f"summary.json ({V1[1]['n']} lượt, đọc cả dải 
   \\addplot[color=lvexec, dashed, mark=o, mark size=1.8pt] coordinates {{{mm(V1, 'netMs', k1, 'p50')}}}; \\addlegendentry{{đã trừ khoảng nghỉ (cận dưới)}}
 \\end{{semilogxaxis}}
 \\end{{tikzpicture}}
-\\caption[Thời gian xác minh trong trình duyệt theo kích thước lô, trên chuỗi thật]{{Thời gian xác minh ba nhóm theo kích thước lô, chạy chính mã xác minh của giao diện với nút đầy đủ công khai của Movement testnet. Bản trình bày gồm các văn bằng của lô mà một người học giữ (số trong ngoặc khi khác $k$). Điểm là trung vị, thanh là khoảng tứ phân vị, gạch ngang là giá trị lớn nhất. Đường liền gồm cả khoảng nghỉ tối thiểu 250\\,ms mà bộ đo chèn giữa hai lời gọi liên tiếp để không chạm hạn mức của nút công khai; đường đứt đã trừ khoảng nghỉ}}
+\\caption{{Thời gian xác minh ba nhóm theo kích thước lô trên Movement testnet}}
 \\label{{fig:live-verify}}
 \\end{{figure}}
 """)
@@ -502,16 +506,17 @@ for k, nm in zip(KS, "abcde"):
     tot = [x[3] for x in e]
     put(f"LvIss{nm}", vn(q(tot, .5) / 1000, 2))
     put(f"LvInb{nm}", vn(IB[k]["firstSeenMs"]["p50"], 0))
-    erow.append(f"{k} & {len(e)} & {vn(q([x[0] for x in e], .5))} & {vn(q([x[1] for x in e], .5))} & {vn(q([x[2] for x in e], .5))} & {vn(q(tot, .5))} & {vn(q(tot, .75) - q(tot, .25))} & {IB[k]['firstSeenMs']['n']} & {vn(IB[k]['firstSeenMs']['p50'])} & {vn(IB[k]['firstSeenMs']['p25'])}--{vn(IB[k]['firstSeenMs']['p75'])} \\\\ \\hline")
+    erow.append(f"{k} & {vn(q([x[0] for x in e], .5))} & {vn(q([x[1] for x in e], .5))} & {vn(q([x[2] for x in e], .5))} & {vn(q(tot, .5))} & {vn(IB[k]['firstSeenMs']['p50'])} & {vn(IB[k]['firstSeenMs']['p25'])}--{vn(IB[k]['firstSeenMs']['p75'])} \\\\ \\hline")
 write("tab-e2e.tex", "raw/round-*.json (bước T5 và giao dịch anchor_batch) + summary.json (inbox)", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Phát hành đầu-cuối và nhận qua hộp thư mù trên hệ thống thật]{{Phát hành đầu-cuối và nhận qua hộp thư mù trên hệ thống thật, theo kích thước lô (ms, trung vị). Phát hành gồm dựng lô trong trình duyệt (ký từng văn bằng, dựng cây Merkle, niêm phong phong bì), giao dịch neo từ lúc ký tới khi xác nhận, và ghi chỉ mục ở dịch vụ. Cột hộp thư là thời gian từ lúc phát hành xong tới khi ví của người học thấy phong bì đầu tiên; với $k \\ge 64$, mỗi lượt đo ba người học}}
+\\caption[Phát hành đầu-cuối và nhận qua hộp thư mù trên hệ thống thật]{{Phát hành đầu-cuối và nhận qua hộp thư mù trên hệ thống thật theo kích thước lô (ms, trung vị; cột cuối là khoảng tứ phân vị của thời gian nhận)}}
 \\label{{tab:live-e2e}}
 \\renewcommand{{\\arraystretch}}{{1.12}}
 \\small
-\\begin{{tabular}}{{|c|c|r|r|r|r|r|c|r|r|}}
+\\setlength{{\\tabcolsep}}{{12pt}}
+\\begin{{tabular}}{{|c|r|r|r|r|r|r|}}
 \\hline
-\\rowcolor{{dauBang}}\\textbf{{$k$}} & \\textbf{{$n$}} & \\textbf{{Dựng lô}} & \\textbf{{Neo}} & \\textbf{{Chỉ mục}} & \\textbf{{Tổng}} & \\textbf{{IQR}} & \\textbf{{$n$}} & \\textbf{{Hộp thư}} & \\textbf{{IQR hộp thư}} \\\\ \\hline
+\\textbf{{$k$}} & \\textbf{{Dựng lô}} & \\textbf{{Neo}} & \\textbf{{Chỉ mục}} & \\textbf{{Tổng}} & \\textbf{{Hộp thư}} & \\textbf{{Khoảng tứ phân vị}} \\\\ \\hline
 {chr(10).join(erow)}
 \\end{{tabular}}
 \\end{{table}}
@@ -565,7 +570,7 @@ write("fig-txlat.tex", f"raw/round-*.json ({nrounds} lượt)", f"""{COLDEF}
   \\addplot[color=lvst, only marks, mark=o, mark size=2.2pt] coordinates {{{ptp}}}; \\addlegendentry{{chỉ từ lúc gửi tới khi xác nhận}}
 \\end{{axis}}
 \\end{{tikzpicture}}
-\\caption[Thời gian xác nhận các giao dịch trên Movement testnet]{{Thời gian xác nhận từng loại giao dịch trên Movement testnet, gộp {nrounds} lượt chạy trọn vòng đời (điểm là trung vị, thanh là khoảng tứ phân vị). Đường đầy đủ gồm lấy số thứ tự tài khoản, nhờ nút đầy đủ tuần tự hoá, ký trong ví và chờ xác nhận}}
+\\caption{{Thời gian xác nhận từng loại giao dịch trên Movement testnet}}
 \\label{{fig:live-txlat}}
 \\end{{figure}}
 """)
@@ -585,7 +590,7 @@ trs = []
 for fn, k, lbl in FN:
     xs = [r for r in rows if r["fn"] == fn and (k is None or r["k"] == k)]
     g = five([r["total"] for r in xs]); sh = q([r["stg"] / r["total"] for r in xs], .5)
-    trs.append(f"{lbl} & {len(xs)} & {vn(g['p50'])} & {vn(g['min'])}--{vn(g['max'])} & {vn(100 * sh)}\\,\\% & {vn(g['p50'] * PRICE / OCTA_PER_MOVE, 6)} \\\\ \\hline")
+    trs.append(f"{lbl} & {len(xs)} & {vn(g['p50'])} & {vn(g['min'])}--{vn(g['max'])} & {vn(100 * sh)}\\,\\% \\\\ \\hline")
     if fn == "vc_anchor::admin_revoke_root":
         put("LvRootRev", vn(g["p50"], 0)); put("LvRootRevN", str(len(xs)))
 XT = []
@@ -596,25 +601,25 @@ for nm_, lbl, mac in (("authority::renew_issuer", "Gia hạn đơn vị cấp", 
     xs = [r["gas"] for r in XT if r["name"] == nm_]
     g = five(xs)
     put(f"Lv{mac}", vn(g["p50"], 0)); put(f"Lv{mac}N", str(len(xs)))
-    trs.append(f"{lbl} & {len(xs)} & {vn(g['p50'])} & {vn(g['min'])}--{vn(g['max'])} & -- & {vn(g['p50'] * PRICE / OCTA_PER_MOVE, 6)} \\\\ \\hline")
+    trs.append(f"{lbl} & {len(xs)} & {vn(g['p50'])} & {vn(g['min'])}--{vn(g['max'])} & -- \\\\ \\hline")
 for kk in (1, 4, 16, 64):
     put("LvSus" + "abcd"[[1, 4, 16, 64].index(kk)], vn(st.median([r["gas"] for r in XT if r["name"] == f"status_list::suspend({kk})"]), 0))
 write("tab-tx-gas.tex", "fee-breakdown.json", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Gas của các giao dịch quản trị và trạng thái trên chuỗi thật]{{Gas của các giao dịch quản trị và trạng thái, đo trên chuỗi thật ({len(rounds_all)} lượt vòng đời; ba dòng cuối từ hai lần chạy lặp riêng, mỗi lần 12 giao dịch mỗi loại, không có bảng kê phí lưu trữ). Phí quy ra MOVE theo giá gas {PRICE} octa}}
+\\caption[Gas của các giao dịch quản trị và trạng thái trên chuỗi thật]{{Gas của các giao dịch quản trị và trạng thái, đo trên chuỗi thật ({len(rounds_all)} lượt vòng đời; ba dòng cuối từ hai lần chạy lặp riêng, mỗi lần 12 giao dịch mỗi loại, không có bảng kê phí lưu trữ). Ở giá gas {PRICE} octa, 1.000 gas tương ứng 0,001 MOVE}}
 \\label{{tab:live-tx-gas}}
 \\renewcommand{{\\arraystretch}}{{1.15}}
 \\small
-\\begin{{tabular}}{{|p{{4.3cm}}|c|r|c|r|r|}}
+\\begin{{tabular}}{{|p{{7.14cm}}|c|r|c|r|}}
 \\hline
-\\rowcolor{{dauBang}}\\textbf{{Giao dịch}} & \\textbf{{$n$}} & \\textbf{{Gas (trung vị)}} & \\textbf{{Min--max}} & \\textbf{{Lưu trữ}} & \\textbf{{MOVE}} \\\\ \\hline
+\\textbf{{Giao dịch}} & \\textbf{{$n$}} & \\textbf{{Gas (trung vị)}} & \\textbf{{Min--max}} & \\textbf{{Lưu trữ}} \\\\ \\hline
 {chr(10).join(trs)}
 \\end{{tabular}}
 \\end{{table}}
 """)
 
 # ---------------------------------------------------------------- bảng so sánh chi phí mỗi văn bằng
-def mv(g): return vn(g * PRICE / OCTA_PER_MOVE, 6)
+def mv(g): return vn(g * 1000 * PRICE / OCTA_PER_MOVE, 3)  # MOVE cho 1.000 văn bằng
 crow = []
 crow.append(f"Neo từng văn bằng ($k=1$), lô đầu tiên của đơn vị & đo (trung vị, {AG[1]['n']} lượt) & {vn(AG[1]['tot']['p50'])} & {mv(AG[1]['tot']['p50'])} & Gồm phí khởi tạo dải trạng thái; lộ giá trị băm của văn bằng \\\\ \\hline")
 crow.append(f"Neo từng văn bằng ($k=1$), đơn vị đã có dải bit & đo (trung vị {single['n']} giao dịch, 1 lượt) & {vn(single['p50'])} & {mv(single['p50'])} & Chỉ số rơi vào khối đã có; mỗi văn bằng một giao dịch; lộ giá trị băm \\\\ \\hline")
@@ -628,9 +633,9 @@ write("tab-cost.tex", "fee-breakdown.json + extra/anchor-small.json; ước lư�
 \\label{{tab:live-cost}}
 \\renewcommand{{\\arraystretch}}{{1.15}}
 \\small
-\\begin{{tabular}}{{|>{{\\raggedright\\arraybackslash}}p{{3.5cm}}|>{{\\raggedright\\arraybackslash}}p{{2.0cm}}|>{{\\raggedleft\\arraybackslash}}p{{1.6cm}}|>{{\\raggedleft\\arraybackslash}}p{{2.9cm}}|>{{\\raggedright\\arraybackslash}}p{{3.5cm}}|}}
+\\begin{{tabular}}{{|>{{\\raggedright\\arraybackslash}}p{{3.58cm}}|>{{\\raggedright\\arraybackslash}}p{{2.05cm}}|>{{\\raggedleft\\arraybackslash}}p{{1.64cm}}|>{{\\raggedleft\\arraybackslash}}p{{2.97cm}}|>{{\\raggedright\\arraybackslash}}p{{3.58cm}}|}}
 \\hline
-\\rowcolor{{dauBang}}\\textbf{{Cách neo}} & \\textbf{{Nguồn số}} & \\textbf{{Phí chuỗi/ văn bằng (gas)}} & \\textbf{{MOVE/ văn bằng}} & \\textbf{{Ghi chú}} \\\\ \\hline
+\\textbf{{Cách neo}} & \\textbf{{Nguồn số}} & \\textbf{{Gas mỗi văn bằng}} & \\textbf{{MOVE cho 1.000 văn bằng}} & \\textbf{{Ghi chú}} \\\\ \\hline
 {chr(10).join(crow)}
 \\end{{tabular}}
 \\end{{table}}
@@ -655,7 +660,7 @@ assert M["LvNewPass"] == M["LvNewN"] and M["LvFlowFail"] == "0"
 
 # ---------------------------------------------------------------- macro
 with open(os.path.join(OUT, "numbers-live.tex"), "w", encoding="utf8") as f:
-    f.write("% SINH TỰ ĐỘNG bởi tools/plot_live.py — số liệu đo trên hệ thống thật (vnu-trust/eval-live), dùng trong văn bản.\n")
+    f.write("% SINH TỰ ĐỘNG bởi tools/plot_live.py — số liệu đo trên hệ thống thật (vnu-trust/eval/results), dùng trong văn bản.\n")
     for k, v in M.items():
         f.write(f"\\providecommand{{\\{k}}}{{}}\\renewcommand{{\\{k}}}{{{v}}}\n")
 print("  -> numbers-live.tex (", len(M), "macro )")

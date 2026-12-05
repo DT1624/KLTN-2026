@@ -1,0 +1,133 @@
+% Phụ lục A: Giao diện hệ thống. Ảnh chụp bằng Playwright trên hệ thống thật (bản giao diện phân trang 12 mục)
+% (giao diện công khai nối Movement testnet), lưu ở figures/screenshots/. Chỉ cắt khung, không chỉnh nội dung.
+\chapter{GIAO DIỆN HỆ THỐNG}
+\label{chap:phu-luc-gd}
+
+\providecommand{\uishot}[2]{\IfFileExists{figures/screenshots/#1.png}{\includegraphics[#2]{figures/screenshots/#1.png}}{\fbox{\parbox[c][4cm][c]{0.8\textwidth}{\centering\small Ảnh giao diện \texttt{#1} chưa có}}}}
+
+Phụ lục này trình bày các màn hình chính của VNU-Trust theo từng vai trò; Mục~\ref{sec:hien-thuc} dẫn tới két của người học (Hình~\ref{fig:v3-ui-holder}) và báo cáo xác minh (Hình~\ref{fig:v3-ui-verify}) như hai đầu của đường đi văn bằng. Mọi ảnh được chụp tự động bằng Playwright trên hệ thống đang vận hành (giao diện công khai, dịch vụ Go trên máy chủ đám mây, hợp đồng trên Movement testnet); ảnh chỉ được cắt khung, nội dung giữ nguyên. Tên đơn vị cấp và văn bằng trong ảnh là dữ liệu của các lượt kiểm thử luồng nghiệp vụ ở Mục~\ref{sec:dg-luong-that}.
+
+\section{Trang công khai và ví}
+
+Trang chủ (Hình~\ref{fig:v2-ui-home}) và trang xác minh dùng được không cần ví. Ví được tạo, mở hoặc khôi phục ngay trong trình duyệt (Hình~\ref{fig:pl-ui-wallet}); khoá riêng được mã hoá trên thiết bị và không rời khỏi máy.
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-01-home}{width=0.86\textwidth, trim=40 796 40 70, clip}
+\caption{Trang chủ công khai của hệ thống, nối với Movement testnet}
+\label{fig:v2-ui-home}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-02-wallet}{width=0.80\textwidth, trim=30 628 704 60, clip}
+\caption{Màn hình tạo, mở và khôi phục ví trong trình duyệt}
+\label{fig:pl-ui-wallet}
+\end{figure}
+
+\section{Người học}
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-03-vault}{width=0.80\textwidth, trim=50 1400 54 40, clip}
+\caption{Két văn bằng của người học}
+\label{fig:v3-ui-holder}
+\end{figure}
+
+Người học chọn văn bằng trong két để tạo liên kết chia sẻ có hạn, sao chép liên kết hoặc tải mã QR (Hình~\ref{fig:pl-ui-present}); văn bằng đã bị thu hồi, tạm ngưng hoặc hết hạn không chọn được. Khi đơn vị cấp thu hồi một văn bằng, nhãn trạng thái trong két đổi theo chuỗi mà không cần dịch vụ thông báo (Hình~\ref{fig:pl-ui-vault-revoked}).
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-04-present}{width=0.80\textwidth, trim=45 880 50 40, clip}
+\caption{Tạo liên kết chia sẻ có hạn (liên kết và mã QR đã được che)}
+\label{fig:pl-ui-present}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-06a-vault-revoked}{width=0.80\textwidth, trim=50 1400 54 40, clip}
+\caption{Két văn bằng sau khi đơn vị cấp thu hồi các văn bằng trên chuỗi}
+\label{fig:pl-ui-vault-revoked}
+\end{figure}
+
+\section{Đơn vị cấp và quản trị viên}
+
+Biểu mẫu cấp lô (Hình~\ref{fig:v3-ui-issuer}) dùng một loại văn bằng cho cả lô, mỗi người nhận một khối thông tin, tối đa 256 người nhận, và một lần ký cho cả lô. Bảng đơn vị cấp của quản trị viên (Hình~\ref{fig:v3-ui-admin}) có cột ``Trên chuỗi'' đọc trực tiếp từ hợp đồng chứ không từ vai trò ghi trong ứng dụng. Tab ``Nhật ký và truy vết'' (Hình~\ref{fig:pl-ui-audit}) liệt kê các thao tác làm thay đổi trạng thái tin cậy, lọc theo nhóm thao tác, kèm thao tác kiểm tính liền mạch của chuỗi băm nhật ký và đối soát với chuỗi.
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-08-issuer-batch}{width=0.86\textwidth, trim=55 0 54 1600, clip}
+\caption{Biểu mẫu cấp lô của đơn vị cấp}
+\label{fig:v3-ui-issuer}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-09-admin-issuers}{width=0.86\textwidth, trim=50 2524 54 140, clip}\\[-1pt]
+\uishot{ui-09-admin-issuers}{width=0.86\textwidth, trim=50 0 54 2312, clip}
+\caption{Trang quản trị và bảng đơn vị cấp}
+\label{fig:v3-ui-admin}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-10-history}{width=0.80\textwidth, trim=50 50 50 240, clip}
+\caption{Nhật ký kiểm toán dạng chuỗi băm của quản trị viên}
+\label{fig:pl-ui-audit}
+\end{figure}
+
+\section{Bên xác minh}
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-05-verify-ok}{height=0.66\textheight, keepaspectratio, trim=50 0 454 723, clip}
+\caption{Báo cáo xác minh trong trình duyệt của bên xác minh}
+\label{fig:v3-ui-verify}
+\end{figure}
+
+Với văn bằng đã bị thu hồi, kết luận nêu đúng phép hỏng (``Văn bằng chưa bị thu hồi'') và nhóm hiệu lực không đạt. Trong lượt chụp, đơn vị cấp của văn bằng này cũng đã bị tạm ngưng, nên phép tham khảo ``Đơn vị cấp còn được tin cậy'' mang nhãn ``Cần lưu ý'' và giao diện ghi rõ phép đó không ảnh hưởng kết luận chính. Khi nút đầy đủ không trả lời, các phép cần chuỗi mang nhãn ``Không kiểm được'' trong khi các phép chữ ký cục bộ vẫn đạt, và kết luận là chưa xác minh được, không phải hợp lệ (Hình~\ref{fig:v3-ui-verify-bad}).
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-06-verify-revoked}{width=0.80\textwidth, trim=50 1940 454 723, clip}\\[-1pt]
+\uishot{ui-06-verify-revoked}{width=0.80\textwidth, trim=50 897 454 1766, clip}\\[-1pt]
+\uishot{ui-06-verify-revoked}{width=0.80\textwidth, trim=50 0 454 2752, clip}\\[2pt]
+{\small (a) Văn bằng đã bị thu hồi: kết luận, phép tham khảo ``Cần lưu ý'' và nhóm hiệu lực}\\[8pt]
+\uishot{ui-07-verify-chain-down}{width=0.80\textwidth, trim=50 900 454 723, clip}\\[2pt]
+{\small (b) Nút đầy đủ không trả lời: phần kết luận và nhóm đơn vị cấp}
+\caption{Hai kết luận không đạt của bộ xác minh}
+\label{fig:v3-ui-verify-bad}
+\end{figure}
+
+Bên xác minh đã đăng nhập xem lại các lần mình đã xác minh (Hình~\ref{fig:pl-ui-verifier-history}).
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-11-verifier-history}{width=0.78\textwidth, trim=50 50 50 20, clip}
+\caption{Lịch sử xác minh của bên xác minh}
+\label{fig:pl-ui-verifier-history}
+\end{figure}
+
+% Phụ lục B: mô hình đe doạ đầy đủ và các rào chắn kèm phép kiểm.
+\chapter{MÔ HÌNH ĐE DOẠ VÀ RÀO CHẮN}
+\label{chap:phu-luc-tk}
+
+Phụ lục này gom hai bảng chi tiết được dẫn từ Chương~\ref{chap:giai-phap} và Chương~\ref{chap:danh-gia}: hai mươi hai hành vi của mô hình đe doạ cùng rào chắn tương ứng, và các rào chắn chính cùng phép kiểm được viết để làm từng rào chắn thất bại.
+
+\input{tables/threat-model}
+
+\input{tables/barriers}
+
+% Phụ lục C: số đo bổ sung (hình F, G sinh bởi tools/plot_v3.py; bảng gas sinh bởi tools/plot_live.py).
+\chapter{SỐ ĐO BỔ SUNG}
+\label{chap:phu-luc-do}
+
+Phụ lục này giữ các số đo chi tiết mà Chương~\ref{chap:danh-gia} chỉ dùng kết luận. Bảng~\ref{tab:live-anchor-fit} đối chiếu gas đo được của từng nhóm giao dịch neo với mô hình hồi quy ở Mục~\ref{sec:tn-chain}; Bảng~\ref{tab:live-tx-gas} cho gas của các giao dịch quản trị và trạng thái. Hình~\ref{fig:v3-sweep} và Hình~\ref{fig:v3-scale} là số liệu của thí nghiệm F và G (Mục~\ref{sec:tn-load}): p95 và thông lượng theo số yêu cầu đồng thời, và trung vị thời gian phục vụ khi chỉ mục tăng tới $10^5$ văn bằng.
+
+\input{generated/live/tab-anchor-fit}
+
+\input{generated/live/tab-tx-gas}
+
+\input{generated/eval/fig-sweep}
+
+\input{generated/eval/fig-scale}

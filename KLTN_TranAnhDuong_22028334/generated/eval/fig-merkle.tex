@@ -1,0 +1,18 @@
+% SINH TỰ ĐỘNG bởi tools/plot_v3.py — đừng sửa tay.
+% Nguồn: client-r*.json (20 lượt)
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\textwidth, height=5.8cm, xmode=log, ymode=log, log basis x=2, xtick={2,8,32,128,512,2048}, xticklabels={2,8,32,128,512,2048},
+    xmin=1.5, xmax=6000, ymin=0.005, ymax=200, xlabel={Số văn bằng trong lô $N$}, ylabel={Thời gian (ms)}, grid=both, grid style={gray!18}, label style={font=\small}, tick label style={font=\footnotesize}, legend style={font=\scriptsize, fill=white, fill opacity=0.9, text opacity=1, draw=gray!40}, legend cell align=left, legend pos=north west]
+    \addplot[color=blue!70!black, mark=*, mark size=1.5pt, thick, error bars/.cd, y dir=both, y explicit] coordinates {(2,0.0123) -= (0,0.0005) += (0,0.0095) (4,0.0337) -= (0,0.0012) += (0,0.0413) (8,0.0734) -= (0,0.0027) += (0,0.0191) (16,0.1600) -= (0,0.0129) += (0,0.0213) (32,0.3310) -= (0,0.0060) += (0,0.0953) (64,0.7069) -= (0,0.0389) += (0,0.3934) (128,1.4506) -= (0,0.0985) += (0,1.3306) (256,2.9950) -= (0,0.2139) += (0,3.4932) (1024,11.8446) -= (0,0.7328) += (0,10.7552) (4096,53.5853) -= (0,5.2612) += (0,67.8877)};
+    \addlegendentry{dựng cây (trung vị, min--max giữa 20 lượt)}
+    \addplot[color=green!45!black, mark=square*, mark size=1.4pt, thick] coordinates {(2,0.01186) (4,0.02101) (8,0.02973) (16,0.03937) (32,0.04865) (64,0.05719) (128,0.06436) (256,0.07279) (1024,0.09085) (4096,0.11151)};
+    \addlegendentry{kiểm một bằng chứng}
+    \addplot[black!40, dashed, domain=2:4096, samples=2] {0.0118*x};
+    \addlegendentry{tham chiếu tuyến tính}
+\end{axis}
+\end{tikzpicture}
+\caption{Thời gian dựng cây Merkle và kiểm một bằng chứng theo kích thước lô}
+\label{fig:v3-merkle}
+\end{figure}

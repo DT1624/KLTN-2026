@@ -1,0 +1,324 @@
+% Chương 3: Giải pháp đề xuất (bản v3, viết lại 04/12: một văn bằng xuyên suốt, bớt chi tiết vận hành,
+% mỗi ngoại lệ chỉ nêu đầy đủ ở Mục 4.5 và 5.2). Bản trước: review/backup-0412-truoc-viet-lai/.
+\chapter{GIẢI PHÁP ĐỀ XUẤT}
+\label{chap:giai-phap}
+\input{generated/live/numbers-live}
+
+Làm thế nào để một nhà tuyển dụng tự kiểm được văn bằng của sinh viên ĐHQGHN, cả nội dung lẫn thẩm quyền của nơi cấp, mà không phải hỏi nhà trường và không để hạ tầng công khai biết ai nhận văn bằng nào? Chương này trả lời câu hỏi đó bằng hệ thống VNU-Trust. Để các cơ chế không rời rạc, chương theo một văn bằng xuyên suốt: bằng cử nhân của sinh viên Nguyen Van A, ngành Công nghệ thông tin, Trường Đại học Công nghệ (Đoạn mã~\ref{lst:v3-vc}). Văn bằng ấy được cấp cùng đợt với hàng trăm văn bằng khác, nằm trong ví của A, được A gửi cho một nhà tuyển dụng, và về sau có thể bị thu hồi.
+
+\section{Phân tích yêu cầu}
+\label{sec:yeu-cau}
+
+\subsection{Tác nhân và yêu cầu}
+
+Bốn tác nhân ở Mục~\ref{sec:bai-toan} có mục tiêu khác nhau. Thực thể gốc và quản trị viên quyết định đơn vị nào được cấp loại văn bằng nào, trong bao lâu, và rút lại quyết định đó khi đơn vị sai phạm; họ không cần và không nên đọc nội dung văn bằng. Đơn vị cấp, ở đây là Trường Đại học Công nghệ, cần cấp, tạm ngưng, thu hồi và cấp lại văn bằng trong phạm vi được giao. Người học như A cần tự giữ văn bằng, chọn chia sẻ văn bằng nào cho ai, trong bao lâu, và rút lại được liên kết đã gửi. Bên xác minh cần một kết luận rõ ràng mà không phải tạo tài khoản, liên hệ nơi cấp hay tin vào máy chủ của nhà trường.
+
+Các yêu cầu chức năng ở Bảng~\ref{tab:v3-func} xoay quanh vòng đời văn bằng và thêm nhóm yêu cầu về thẩm quyền (F2--F4) mà mô hình ba bên của SSI không có. Mười yêu cầu phi chức năng N1--N10 được phát biểu sao cho kiểm được bằng một phép thử có thể thất bại: quy tắc phải được thi hành ở nơi không bỏ qua được (N1), chuỗi không biết ai nhận gì (N2), dịch vụ không quyết định kết luận (N3), khoá và bản rõ không rời thiết bị (N4), gian lận bị phát hiện đúng loại (N5), xác minh không cần nơi cấp (N6), cùng các ngưỡng về chi phí, thời gian và mức tuân thủ chuẩn (N7--N10). Tiêu chí đầy đủ của từng yêu cầu, bằng chứng và kết quả được gom trong Bảng~\ref{tab:v3-req-evidence} ở Chương~\ref{chap:danh-gia}.
+
+\input{tables/requirements}
+
+\subsection{Nguyên tắc thiết kế}
+\label{sec:nguyen-tac}
+
+\textbf{Phi tập trung có kiểm soát.} Hệ thống bỏ điểm xác minh trung tâm nhưng giữ một thực thể gốc lo việc quản trị thẩm quyền. Thực thể gốc quyết định ai được cấp loại văn bằng nào, nhưng không giữ dữ liệu người học, không tham gia từng lần xác minh và không có khả năng kỹ thuật để ký thay đơn vị cấp nào.
+
+\textbf{Mọi tuyên bố phải kiểm được tại nguồn.} Quyền hạn được kiểm trên chuỗi chứ không dựa vào vai trò ghi trong phiên đăng nhập, và mọi bản ghi tham chiếu tới giao dịch đều được đối chiếu với nút đầy đủ trước khi ghi. Cơ sở dữ liệu quan hệ vì vậy chỉ là chỉ mục; nguồn sự thật là trạng thái trên chuỗi.
+
+\textbf{Người thực hiện thao tác là người ký.} Mọi thao tác ghi lên chuỗi do chính người thực hiện ký bằng ví trong trình duyệt. Dịch vụ không giữ khoá của vai trò nào, nên không tự khởi tạo được một thay đổi trạng thái.
+
+\textbf{Mỗi nơi chỉ giữ phần dữ liệu nó buộc phải giữ.} Chuỗi công khai và bất biến, nên chỉ nhận gốc Merkle của lô và các bit trạng thái. Dịch vụ là nơi dễ bị xâm nhập nhất, nên chỉ giữ bản mã tạm thời và siêu dữ liệu lập chỉ mục, không có cột người nhận. Khoá riêng và bản rõ chỉ tồn tại trên thiết bị của người học và đơn vị cấp. Đây là cách hiện thực nguyên lý tối thiểu hoá dữ liệu của Luật Bảo vệ dữ liệu cá nhân \cite{LuatBVDLCN2025} và của khuyến nghị về blockchain của Uỷ ban Bảo vệ dữ liệu châu Âu \cite{EDPB2025}.
+
+\section{Kiến trúc tổng thể}
+\label{sec:kien-truc-tong-the}
+
+\subsection{Các thực thể và luồng hoạt động}
+
+Đơn vị cấp, người học và bên xác minh tạo thành mô hình ba bên của SSI; thực thể gốc cùng các quản trị viên là tác nhân bổ sung, chỉ quản lý sổ thẩm quyền và không tham gia luồng cấp hay xác minh thông thường (Hình~\ref{fig:v3-luong}).
+
+\input{figures/diagrams/luong-v3}
+
+Đường đi của văn bằng của A đi qua bảy luồng đánh số trong hình. Trước hết, A, nhà trường và nhà tuyển dụng đều đăng ký định danh (0): mỗi bên sinh khoá trong trình duyệt và ghi định danh cùng giá trị băm của DID Document lên chuỗi. Quản trị viên phê duyệt Trường Đại học Công nghệ được cấp bằng cử nhân (1). Đến đợt tốt nghiệp, trường cấp theo lô (2): dựng và ký văn bằng của A cùng các bạn cùng đợt, gom thành cây Merkle, ghi một gốc duy nhất lên chuỗi rồi gửi các phong bì đã mã hoá vào hộp thư. Ví của A nhận (3) phong bì của mình mà không cần đăng nhập, giải mã, tự kiểm rồi cất vào két. Khi ứng tuyển, A chia sẻ (4) bằng một liên kết có hạn, và trình duyệt của nhà tuyển dụng xác minh (5) trực tiếp với chuỗi. Nếu về sau phát hiện văn bằng là kết quả gian lận, bên có thẩm quyền thu hồi (6) bằng cách lật một bit trên chuỗi, và mọi lần xác minh sau đó đều từ chối văn bằng dù chữ ký vẫn đúng.
+
+\subsection{Kiến trúc ba lớp}
+\label{sec:ba-lop}
+
+Các thành phần được chia thành ba lớp theo câu hỏi: \emph{nếu thành phần này bị chiếm, kẻ tấn công làm được gì?} (Hình~\ref{fig:v3-kien-truc}). Trong hình, mũi tên mảnh giữa các mô-đun hợp đồng chỉ chiều phụ thuộc, còn hai đường đậm hai bên là hai đường đi thẳng từ trình duyệt tới chuỗi, không qua lớp dịch vụ.
+
+\input{figures/diagrams/kien-truc}
+
+\textit{Lớp neo niềm tin} là hợp đồng Move gồm bốn mô-đun trên mạng Movement. Lớp này công khai và bất biến: ai cũng đọc được mà không cần tài khoản, và không ai sửa được lịch sử. Mọi quy tắc phân quyền được thi hành ở đây, nên kẻ tấn công gọi thẳng hợp đồng, bỏ qua mọi lớp khác, vẫn bị chặn.
+
+\textit{Lớp dịch vụ}, viết bằng Go, ghi chỉ mục sau khi đối chiếu giao dịch với chuỗi, giữ hộp thư mù và kho chia sẻ có hạn, ghi nhật ký kiểm toán dạng chuỗi băm, và khi bên xác minh chủ động bật thì chạy một báo cáo xác minh để tham khảo. Mục tiêu trung tâm của kiến trúc là đưa lớp này \emph{ra khỏi đường tin cậy}: dịch vụ bị chiếm chỉ có bản mã nên không đọc được văn bằng của A, không có cột người nhận nên không suy ra được A nhận gì, và không làm được nhà tuyển dụng chấp nhận văn bằng giả vì trình duyệt tự kiểm với chuỗi. Thiệt hại tối đa về tính đúng là từ chối phục vụ. Về quyền riêng tư, dịch vụ vẫn thấy một phần siêu dữ liệu; Mục~\ref{sec:de-doa} và Mục~\ref{sec:kl-han-che} nêu rõ phần đó.
+
+\textit{Lớp biên} là trình duyệt của từng tác nhân, nơi duy nhất có khoá riêng và bản rõ. Ví sinh khoá, ký giao dịch và mã hoá văn bằng; két văn bằng nằm trong IndexedDB ở dạng đã mã hoá. Trình duyệt đi thẳng tới chuỗi theo hai đường, gửi giao dịch đã ký và gọi hàm đọc của bộ xác minh, nên dịch vụ trở thành thành phần thay thế được. Điểm phụ thuộc còn lại của lớp này là nơi phục vụ mã JavaScript của ví và bộ xác minh: ai thay được mã đó thì thay được cả kết luận. Mục~\ref{sec:de-doa} xếp điểm này vào nhóm những gì còn phải tin.
+
+\section{Định danh số}
+\label{sec:dinh-danh}
+
+Mọi cơ chế ở các mục sau đều đứng trên định danh: sổ thẩm quyền ghi quyền theo định danh, gốc Merkle được neo dưới định danh của đơn vị cấp, phong bì được niêm phong cho định danh của người học, và khi xác minh, nhà tuyển dụng nối ba định danh với nhau: nhà trường đã ký, A là người được cấp, và người đang trình bày. Mục này đặc tả phương thức \texttt{did:vnu} theo khung mà DID Core yêu cầu ở mỗi phương thức \cite{W3C_DIDCore2022}.
+
+\subsection{Vai trò của định danh trong mô hình niềm tin}
+
+Nhìn vào văn bằng của A, nhà tuyển dụng cần trả lời ba câu hỏi về bên đã ký: khoá này thuộc định danh nào, định danh đó là của tổ chức nào ngoài đời thực, và tổ chức đó có quyền cấp bằng cử nhân không. Câu thứ nhất là việc của phương thức định danh, câu thứ ba là việc của sổ thẩm quyền. Câu thứ hai không giải được bằng mật mã: liên kết giữa một định danh và một tổ chức có thật phải do một bên có thẩm quyền xác nhận \cite{Ambati2026}.
+
+Hệ thống hiện trả lời câu thứ hai ở mức thực thể gốc. ĐHQGHN công bố địa chỉ của thực thể gốc qua kênh chính thức ngoài chuỗi, và mọi đơn vị cấp đều phải được gốc hoặc quản trị viên phê duyệt trên chuỗi. Nhà tuyển dụng vì vậy kiểm được rằng văn bằng của A do một đơn vị đang được ĐHQGHN uỷ quyền cấp bằng cử nhân ký. Việc đơn vị đó đúng là Trường Đại học Công nghệ thì chưa được chuỗi xác nhận: tên hiển thị là nhãn do chủ ví tự khai, và chứng thư mà hợp đồng lưu lúc phê duyệt mới gồm địa chỉ, phạm vi và thời hạn. Đưa tên cùng mã cơ sở đào tạo vào chứng thư phê duyệt để bộ xác minh đối chiếu và hiển thị là bước tiếp theo tự nhiên, không cần đổi hợp đồng. Với người học, liên kết giữa định danh và con người được nhà trường xác lập qua hệ thống quản lý đào tạo trước khi cấp; về lâu dài, cả hai liên kết có thể dựa vào nguồn định danh quốc gia như VNeID hay NDADID.
+
+Từ cách chia việc này có một quy tắc: định danh chỉ mang khoá và trạng thái, không mang vai trò. Một địa chỉ có thể vừa là người học vừa là bên xác minh, và quyền của nó luôn được tra từ sổ thẩm quyền chứ không suy ra từ hình dạng định danh.
+
+\subsection{Cú pháp và DID Document}
+
+Định danh có dạng
+\begin{center}
+\texttt{did-vnu = "did:vnu:" "0x" 64HEXDIG}
+\end{center}
+trong đó phần định danh riêng là địa chỉ tài khoản Movement viết bằng chữ thường. Địa chỉ này được dẫn xuất từ khoá công khai Ed25519, nên chủ thể kiểm soát định danh bằng chính cặp khoá dùng để ký giao dịch. Ví và dịch vụ sinh định danh theo đúng dạng này, và mọi định danh trong hệ thống được đo ở Chương~\ref{chap:danh-gia} đều có dạng này. Hợp đồng kiểm một ràng buộc lỏng hơn, đủ để không ai đăng ký được định danh mang địa chỉ người khác: chuỗi bắt đầu bằng \texttt{did:vnu:}, kết thúc bằng đúng địa chỉ của người ký và dài không quá 128 byte. Ràng buộc đó vẫn nhận dạng cũ \texttt{did:vnu:issuer:<địa chỉ>} của các phiên bản giao diện trước; bộ xác minh đọc được cả hai và chỉ dùng địa chỉ ở cuối. Siết hợp đồng về đúng cú pháp trên là một thay đổi nhỏ ở gói kế tiếp.
+
+DID Document (Đoạn mã~\ref{lst:v3-diddoc}) chỉ chứa một phương thức xác minh Ed25519, dùng cho cả xác thực lẫn ký khẳng định, và không chứa dữ liệu cá nhân. Khoá X25519 dùng để mã hoá phong bì được suy ra từ khoá Ed25519 nên không ghi riêng. Tài liệu được lưu theo địa chỉ nội dung; trên chuỗi chỉ có định danh nội dung, giá trị băm SHA3-256, số phiên bản, trạng thái cùng thời điểm tạo và cập nhật. Tài liệu do ví sinh ra còn hai chỗ lệch so với sổ đăng ký thuộc tính DID: khoá được ghi bằng thuộc tính cũ \texttt{publicKeyHex} thay vì \texttt{publicKeyMultibase}, và trường \texttt{created} nằm trong thân tài liệu thay vì trong siêu dữ liệu. Cả hai không ảnh hưởng tới phép đối chiếu giá trị băm và sửa được ở phía ví cho các định danh đăng ký sau.
+
+\lstinputlisting[language=json, caption={DID Document của một đơn vị cấp, đúng như ví sinh ra}, label={lst:v3-diddoc}]{listings/did-doc.json}
+
+\subsection{Bốn thao tác của phương thức}
+
+Bảng~\ref{tab:v3-did-ops} ánh xạ bốn thao tác của DID Core sang các hàm của mô-đun \texttt{did\_registry}; mọi thao tác ghi lấy danh tính từ người ký giao dịch chứ không từ tham số.
+
+\begin{table}[!htbp]
+\centering
+\caption{Bốn thao tác của phương thức \texttt{did:vnu} và hàm tương ứng trên chuỗi}
+\label{tab:v3-did-ops}
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabular}{|p{2.17cm}|p{3.71cm}|p{2.58cm}|p{5.78cm}|}
+\hline
+\textbf{Thao tác} & \textbf{Hàm} & \textbf{Người thực hiện} & \textbf{Ràng buộc chính} \\ \hline
+Tạo & \texttt{register\_did} & Chủ địa chỉ & Định danh kết thúc bằng địa chỉ người ký; mỗi địa chỉ một định danh hiện hành; địa chỉ đã bị thu hồi định danh không đăng ký lại được \\ \hline
+Đọc (phân giải) & \texttt{resolve\_did}, \texttt{has\_active\_did} & Bất kỳ ai, không cần tài khoản & Trả định danh nội dung, giá trị băm, phiên bản, trạng thái; bên đọc tự tải tài liệu và đối chiếu giá trị băm \\ \hline
+Cập nhật & \texttt{update\_did\_\allowbreak document} & Chủ địa chỉ & Định danh đang hoạt động; phiên bản kỳ vọng phải khớp, nên hai cập nhật đồng thời không ghi đè nhau \\ \hline
+Vô hiệu hoá tạm thời & Tự tạm ngưng, tự mở lại; quản trị viên tạm ngưng, kích hoạt lại & Chủ địa chỉ hoặc quản trị viên & Chủ chỉ mở lại được khoá do chính mình đặt; quản trị viên khoá đè thì chỉ quản trị viên mở \\ \hline
+Vô hiệu hoá vĩnh viễn & Thu hồi định danh & Chỉ thực thể gốc & Không lùi được; tương ứng \texttt{deactivated} trong siêu dữ liệu phân giải \\ \hline
+\end{tabular}
+\end{table}
+
+Phân giải gồm bốn bước: tách địa chỉ khỏi định danh, đọc hợp đồng lấy định danh nội dung, giá trị băm, phiên bản và trạng thái, tải DID Document, rồi tính lại giá trị băm và đối chiếu. Vì bên tra cứu luôn đối chiếu với chuỗi, kho tài liệu chỉ quyết định tài liệu có sẵn hay không, không quyết định tài liệu có đúng hay không; bản thử nghiệm dùng một kho mô phỏng có cùng cách tính định danh nội dung như IPFS \cite{Benet2014}. Quyền vô hiệu hoá được chia có chủ đích: quản trị viên chỉ tạm ngưng hay kích hoạt lại, còn thu hồi định danh thuộc riêng thực thể gốc và là vĩnh viễn, để người bị thu hồi vì gian lận không tái lập được danh tính trên địa chỉ cũ, trong khi một khoá quản trị viên bị lộ không xoá vĩnh viễn được danh tính của ai (Hình~\ref{fig:v3-did}).
+
+\input{figures/diagrams/vong-doi-did}
+
+\subsection{Định danh trong phép xác minh}
+
+Khi nhà tuyển dụng kiểm văn bằng của A, bộ xác minh không tải DID Document. Nó dùng một ràng buộc chặt hơn mà phương thức sẵn có: địa chỉ trong định danh được dẫn xuất từ khoá công khai, nên chỉ cần dẫn xuất lại địa chỉ từ khoá đi kèm bản trình bày rồi so với định danh; trạng thái của định danh vẫn được hỏi thẳng từ chuỗi. Cách làm này bỏ được một phụ thuộc và một vòng gọi mạng khỏi đường xác minh, đổi lại khoá gắn cứng với định danh. Khi mất hay lộ khoá, hệ thống hiện dùng định danh mới và quy trình cấp lại (Mục~\ref{sec:khoi-phuc}). Vì tài khoản Movement đổi được khoá xác thực mà giữ nguyên địa chỉ, phương thức có thể hỗ trợ xoay khoá về sau, khi bộ xác minh đọc khoá hiện hành từ chuỗi thay vì dẫn xuất từ địa chỉ.
+
+\subsection{An ninh và quyền riêng tư của phương thức}
+
+Chỉ người giữ khoá riêng của địa chỉ mới tạo và cập nhật được định danh, và mọi thay đổi trạng thái đều phát sự kiện trên chuỗi nên lịch sử của một định danh luôn truy được. DID Document không chứa dữ liệu cá nhân, nhưng sổ định danh là công khai, và A dùng một định danh cho mọi văn bằng, nên hai nhà tuyển dụng có thể đối chiếu với nhau để biết họ đang xem văn bằng của cùng một người. Tính công khai là cần thiết với đơn vị cấp; với người học, định danh riêng cho từng mối quan hệ là hướng phát triển tự nhiên.
+
+\section{Khung quản trị niềm tin}
+\label{sec:khung-quan-tri}
+
+Khi mọi niềm tin đều cần cấp trên xác nhận, niềm tin của cấp cao nhất phải đến từ bên ngoài hệ thống kỹ thuật: thẩm quyền của ĐHQGHN đến từ sự công nhận pháp lý của Nhà nước. Hệ thống không thay thế sự công nhận đó mà làm cho nó kiểm chứng được. Câu hỏi thể chế ``ĐHQGHN có đáng tin không'' được chuyển thành câu hỏi kỹ thuật ``đơn vị đã ký văn bằng của A có đang được ĐHQGHN uỷ quyền cấp bằng cử nhân không'', và nhà tuyển dụng tự kiểm được điều đó. Đây cũng là nguyên tắc của EBSI: sổ cái ghi nhận quyết định về niềm tin chứ không tạo ra chúng \cite{EBSI_TrustModel}. Mục này trả lời khoảng trống G3 ở Bảng~\ref{tab:v3-gap}: thẩm quyền không chỉ là có hoặc không, mà có phạm vi, thời hạn và số cấp, và mọi ràng buộc phải được thi hành tại hợp đồng chứ không ở dịch vụ (N1).
+
+\subsection{Chuỗi thẩm quyền và phạm vi cấp phát}
+
+Thẩm quyền được biểu diễn bằng bốn vai trò (Hình~\ref{fig:v2-authority}). \textit{Thực thể gốc} là duy nhất và được xác lập khi khởi tạo. Gốc cấp quyền cho các \textit{quản trị viên}; quản trị viên phê duyệt \textit{đơn vị cấp} kèm phạm vi; đơn vị cấp có quyền uỷ quyền lại thì phê duyệt được \textit{đơn vị cấp dưới} trong phạm vi hẹp hơn. Hai vai trò đầu chỉ quản trị, hai vai trò sau mới cấp văn bằng; ``uỷ quyền hai cấp'' vì vậy chỉ phần cấp phát: quyền cấp văn bằng đi qua tối đa hai cấp đơn vị.
+
+\input{figures/diagrams/chuoi-tham-quyen}
+
+Phạm vi thẩm quyền là một mặt nạ bit (Bảng~\ref{tab:v2-mask}): mỗi loại văn bằng ứng với một bit, và phạm vi của một đơn vị là phép hợp các bit. Trường Đại học Công nghệ được cấp bằng cử nhân, thạc sĩ và bảng điểm có $M = 1 \vee 2 \vee 8 = 11$. Câu hỏi ``đơn vị có được cấp loại $T$ không'' rút về $M \wedge T \neq 0$, còn ``phạm vi $A$ có là tập con của $B$ không'' rút về $A \wedge \neg B = 0$; cả hai có chi phí hằng số. Khi neo một lô, loại văn bằng phải là đúng một bit, nên bản ghi gốc khẳng định được loại của mọi văn bằng trong lô. Phạm vi được chia theo loại văn bằng chứ không theo ngành hay chương trình đào tạo: một trường được cấp bằng cử nhân thì hợp đồng cho phép trường cấp bằng cử nhân của mọi ngành. Mức này được chọn vì câu hỏi bên xác minh cần trả lời trước tiên là đơn vị có được cấp loại văn bằng đó hay không; còn việc một ngành cụ thể có được mở hay không hiện không được hệ thống kiểm, mà thuộc quy trình nội bộ của trường. Muốn kiểm tới mức ngành thì không thể chỉ dùng thêm bit trống của số nguyên 64 bit, vì số ngành lớn hơn nhiều, mà phải thêm một trường phạm vi riêng, chẳng hạn danh sách mã ngành trong bản ghi thẩm quyền. Mỗi bản ghi thẩm quyền còn mang thời hạn, phản ánh chu kỳ kiểm định của trường; giá trị 0 nghĩa là vô thời hạn. Khi trường được kiểm định lại, thời hạn được gia hạn ngay trên bản ghi hiện có, không phải phê duyệt lại, và mỗi lần gia hạn để lại một sự kiện.
+
+\input{tables/vc-type-mask}
+
+\subsection{Uỷ quyền hai cấp có ràng buộc}
+\label{sec:uy-quyen}
+
+Trường có thể cần uỷ quyền tiếp cho một khoa. Nếu uỷ quyền lại không giới hạn, chuỗi thẩm quyền mất ý nghĩa: đơn vị chỉ được cấp bằng cử nhân có thể trao cho đơn vị khác quyền cấp bằng tiến sĩ. Hợp đồng thi hành ba ràng buộc: phạm vi của cấp dưới là tập con của cấp trên, thời hạn không vượt thời hạn của cấp trên, và quyền uỷ quyền lại không truyền tiếp, vì chuỗi sâu không giới hạn khiến việc truy trách nhiệm gần như bất khả thi. Hai cấp khớp với cấu trúc thật của ĐHQGHN ở Hình~\ref{fig:v2-authority}: ĐHQGHN phê duyệt trường thành viên, trường uỷ quyền cho khoa. Một đơn vị sâu hơn, như trung tâm thuộc khoa, không nhận được uỷ quyền từ khoa; nếu cần cấp văn bằng, nó được quản trị viên phê duyệt trực tiếp như một đơn vị cấp, hoặc văn bằng được cấp dưới tên khoa. Cách này giữ mỗi văn bằng cách gốc tối đa ba bước, nên bên xác minh luôn truy được ai đã cho phép.
+
+Giả sử Trường Đại học Công nghệ được phê duyệt với $M_A = 1 \vee 2 \vee 8 \vee 32 = 43$ (cử nhân, thạc sĩ, bảng điểm và quyền uỷ quyền lại), hạn đến hết năm 2028, và muốn uỷ quyền cho Khoa Công nghệ thông tin. Bảng~\ref{tab:v2-delegation} cho thấy quyết định của hợp đồng với một số yêu cầu. Dòng cuối là trường hợp biên dễ bị bỏ sót: vì 0 nghĩa là vô thời hạn, phép so ``hạn con không lớn hơn hạn cha'' bằng số học thông thường sẽ để lọt yêu cầu có hạn bằng 0.
+
+\begin{table}[!htbp]
+\centering
+\caption{Ví dụ các yêu cầu uỷ quyền lại và quyết định của hợp đồng}
+\label{tab:v2-delegation}
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{|p{3.99cm}|c|c|p{2.35cm}|p{5.40cm}|}
+\hline
+\textbf{Yêu cầu} & \textbf{Mặt nạ} & \textbf{Hạn} & \textbf{Kết quả} & \textbf{Lý do} \\ \hline
+Cử nhân và bảng điểm & 9 & 2027 & Chấp nhận & $9 \wedge \neg 43 = 0$; hạn không vượt 2028 \\ \hline
+Thêm bằng tiến sĩ & 13 & 2027 & Từ chối & Bit 2 (giá trị 4, tiến sĩ) không thuộc phạm vi cha: $13 \wedge \neg 43 = 4$ \\ \hline
+Cử nhân, hạn 2030 & 1 & 2030 & Từ chối & Hạn vượt hạn của bên uỷ quyền \\ \hline
+Cử nhân kèm quyền uỷ quyền lại & 33 & 2027 & Từ chối & Quyền uỷ quyền lại không truyền tiếp \\ \hline
+Vô thời hạn & 1 & 0 & Từ chối & Giá trị 0 nghĩa là vô hạn, vượt hạn 2028 \\ \hline
+\end{tabular}
+\end{table}
+
+Thu hồi thẩm quyền ở cấp trên lan xuống cấp dưới, nhưng chỉ với \emph{quyền cấp phát mới}. Văn bằng của A đã được cấp đúng thẩm quyền tại thời điểm cấp, nên nó không mất hiệu lực chỉ vì về sau trường bị tạm ngưng. Văn bằng cụ thể được xử lý theo chỉ số hoặc theo lô. Quản trị viên hoặc đơn vị cha thu hồi, tạm ngưng được tới 256 chỉ số trong một giao dịch, và quản trị viên tạm ngưng được cả một lô. Thu hồi cả một lô, dùng khi khoá của đơn vị cấp bị lộ, chỉ thuộc thực thể gốc và là một giao dịch: hợp đồng đánh dấu gốc Merkle và đồng thời lật bit thu hồi của mọi chỉ số trong lô. Lật bit là cần thiết, vì nếu chỉ đánh dấu gốc, kẻ giữ khoá có thể neo lại chính các lá cũ dưới một gốc mới.
+
+\subsection{Chuyển quyền gốc hai bước}
+
+Thiết kế trực quan nhất cho việc chuyển quyền gốc là gốc hiện tại chỉ định địa chỉ người kế nhiệm. Nhưng không có gì bảo đảm địa chỉ đích có người giữ khoá: nhập sai một ký tự là quyền gốc mất vĩnh viễn. Thiết kế vì vậy tách thành \emph{đề cử} và \emph{ký nhận}, kèm thao tác huỷ đề cử; trong lúc đề cử còn hiệu lực, hợp đồng từ chối dựng sẵn vai trò quản trị hay đơn vị cấp cho chính địa chỉ được đề cử. Nguyên tắc rút ra: khi một thao tác không thể hoàn tác, điều kiện tiên quyết của nó phải được chứng minh bằng hành động của bên bị ảnh hưởng, không phải bằng khai báo của bên thực hiện.
+
+\subsection{Bất đối xứng giữa cấp và thu hồi}
+\label{sec:bat-doi-xung}
+
+Cách thiết kế tự nhiên là đối xứng: cần thẩm quyền còn hiệu lực để cấp thì cũng cần thẩm quyền còn hiệu lực để thu hồi. Giả sử thẩm quyền của trường hết hạn cuối năm 2026, và năm 2027 phát hiện văn bằng của A là kết quả gian lận. Với thiết kế đối xứng, trường không thu hồi được, và văn bằng gian lận tiếp tục qua mọi phép xác minh.
+
+Nguyên tắc được chọn là \emph{thu hồi luôn phải dễ hơn cấp}. Neo một lô đòi thẩm quyền còn hiệu lực, loại nằm trong phạm vi và chỉ số chưa dùng; thu hồi chỉ đòi đúng chủ dải bit (hoặc đơn vị cha hiện hành, hoặc quản trị viên), định danh còn hoạt động và vai trò chưa bị cấp trên tạm ngưng, không xét thời hạn uỷ quyền. Điều kiện cuối dành cho trường hợp lộ khoá: khi một đơn vị đã bị tạm ngưng vì nghi khoá bị lộ, kẻ giữ khoá không dùng được chính khoá đó để thu hồi hàng loạt văn bằng thật. Thu hồi là một chiều và đứng trên tạm ngưng; văn bằng đã hết hạn vẫn thu hồi được, vì hết hạn nói rằng văn bằng không còn giá trị từ một thời điểm, còn thu hồi nói rằng nó chưa bao giờ đáng tin.
+
+\subsection{Dấu vết kiểm toán và phân quyền}
+
+Mọi thay đổi quản trị phải để lại dấu vết không xoá được, nhưng một đơn vị bị thu hồi vẫn phải được cấp lại sau khi khắc phục. Thiết kế tách hai việc: bảng tra ``đơn vị hiện ứng với bản ghi nào'' được cập nhật, còn bản ghi cũ giữ nguyên và mỗi bản ghi mang số phiên bản tăng dần. Bảng~\ref{tab:v3-role} quy định thao tác nào thuộc vai trò nào. Kích hoạt lại một văn bằng bị tạm ngưng chỉ thuộc quản trị viên, kể cả khi chính đơn vị cấp đã tạm ngưng nó, để việc tạm ngưng không bị lặng lẽ hoàn tác. Cấp lại thuộc đơn vị đã cấp văn bằng cũ hoặc đơn vị cha hiện hành, vì chỉ bên nắm nội dung cũ mới dựng được văn bằng thay thế đúng nội dung.
+
+\input{tables/role-permission}
+
+\section{Neo văn bằng theo lô và trạng thái theo dải bit}
+\label{sec:mo-hinh-du-lieu}
+
+\subsection{Vì sao không neo từng văn bằng}
+\label{sec:vi-sao-lo}
+
+Cách neo trực quan là mỗi văn bằng một bản ghi trên chuỗi: định danh, người nhận, loại, giá trị băm nội dung, trạng thái. Cách này có ba vấn đề. Chuỗi sẽ ghi vĩnh viễn rằng địa chỉ của A nhận bằng cử nhân vào tháng 6/2026, và địa chỉ ví liên kết được với con người khi có thêm thông tin phụ, nên đây là dữ liệu cá nhân theo cả luật Việt Nam lẫn hướng dẫn của châu Âu \cite{LuatBVDLCN2025, EDPB2025}. Giá trị băm công khai của văn bằng trở thành một \emph{máy xác nhận}: vì định danh nằm ngay trong bản ghi, ai đoán được mẫu văn bằng thì thử từng xếp loại, từng mức điểm cho tới khi khớp. Và chi phí tỉ lệ với số văn bằng: một đợt tốt nghiệp vài nghìn người là vài nghìn giao dịch. Neo theo lô giải quyết cả ba: trên chuỗi không còn người nhận, không còn giá trị băm của từng văn bằng, và một giao dịch phục vụ tới 256 văn bằng. Mục~\ref{sec:tn-oracle} đo tấn công dò trên cả hai cách neo.
+
+\subsection{Cây Merkle của một lô}
+
+Trường gom văn bằng của A cùng các văn bằng cử nhân khác của đợt, tối đa $N = 256$ văn bằng cùng loại, thành một lô và tính cây Merkle \cite{Merkle1987}. Lá của văn bằng thứ $i$ và nút trong có hai con $a$, $b$ được tính theo
+\begin{align}
+\ell_i &= H\big(\texttt{0x00} \,\Vert\, H(\mathrm{JCS}(\mathrm{VC}_i))\big), \label{eq:la}\\
+n(a,b) &= H\big(\texttt{0x01} \,\Vert\, \min(a,b) \,\Vert\, \max(a,b)\big), \label{eq:nut}
+\end{align}
+trong đó $H$ là SHA3-256 \cite{NIST_FIPS202}, $\mathrm{JCS}$ là phép tuần tự hoá tất định \cite{RFC8785} và $\Vert$ là phép nối dãy byte. Hai byte tiền tố khác nhau tách miền giữa lá và nút trong, theo cách của nhật ký minh bạch chứng thư \cite{RFC9162}: thiếu chúng, một nút trong có thể được trình ra như một lá, và kẻ tấn công dựng được bằng chứng cho một văn bằng không tồn tại. Cặp con được sắp theo giá trị trước khi băm, nên bằng chứng chỉ là danh sách các nút anh em, không cần bit chỉ vị trí.
+
+Chỉ gốc $R$ được ghi lên chuỗi qua hàm \texttt{anchor\_batch}$(R, \text{loại}, [s_1, \ldots, s_N])$. Bản ghi gốc (Hình~\ref{fig:v3-neo-lo}) gồm đơn vị cấp, loại, số lượng, danh sách chỉ số của lô, thời điểm neo và cờ thu hồi cả lô; mỗi gốc chỉ neo được một lần. Trong ví dụ ở hình, VC$_3$ đã bị thu hồi và VC$_4$ đang tạm ngưng; trên chuỗi không có người nhận, nội dung hay giá trị băm của từng văn bằng. Bằng chứng của mỗi văn bằng dài tối đa 8 nút và đi theo văn bằng tới ví người học. Để kiểm văn bằng, nhà tuyển dụng cần chính văn bằng và bằng chứng do A mang tới; chuỗi chỉ cung cấp gốc. Đây là điểm đảo ngược so với neo từng văn bằng: chuỗi không còn tự trả lời được câu hỏi ``văn bằng có nội dung $X$ có tồn tại không''.
+
+\input{figures/diagrams/neo-lo}
+
+\subsection{Dải bit trạng thái}
+\label{sec:dai-bit}
+
+Trạng thái được quản lý theo mô hình Bitstring Status List của W3C \cite{W3C_BitstringStatusList2025}. Mỗi đơn vị cấp có ba dải 131.072 bit trên chuỗi: \emph{đã dùng}, \emph{thu hồi} và \emph{tạm ngưng}. Văn bằng của A nhận một chỉ số $s$ trong dải của Trường Đại học Công nghệ, ghi trong trường \texttt{credentialStatus} của chính văn bằng; thu hồi văn bằng là lật bit $s$ của dải thu hồi. Dải được lưu thành 64 khối, khối chưa ghi coi là toàn bit 0, nên một đơn vị mới không tốn dung lượng cho tới khi cấp.
+
+Hai quyết định có lý do riêng. Thứ nhất, chỉ số được chọn ngẫu nhiên trong các vị trí còn trống, vì chỉ số cấp theo thứ tự sẽ tiết lộ thứ tự cấp và quy mô của đơn vị qua thời gian. Mọi văn bằng của một đơn vị dùng chung một dải, nên tải cả dải không cho biết bên xác minh quan tâm tới chỉ số nào; đặc tả W3C gọi đây là quyền riêng tư theo đám đông. Vì danh sách chỉ số của lô công khai trong giao dịch neo, đám đông thực tế của một văn bằng là lô của nó. Cái giá của chỉ số ngẫu nhiên là phí tạo khối ở những lô đầu tiên, được đo ở Mục~\ref{sec:tn-chain}. Thứ hai, dải ``đã dùng'' bảo đảm mỗi chỉ số chỉ cấp được một lần, nên thu hồi văn bằng của A không bao giờ vô tình thu hồi văn bằng của người khác.
+
+Thu hồi, tạm ngưng và kích hoạt lại nhận một danh sách tối đa 256 chỉ số; lỗi phân quyền làm hỏng cả danh sách, còn mục không áp dụng được thì được bỏ qua và ghi vào sự kiện, để một mục sai không chặn cả đợt xử lý. Nếu A mất khoá, việc cấp lại là một giao dịch nguyên tử: neo gốc mới với đúng một chỉ số mới và thu hồi chỉ số cũ với lý do \texttt{replaced}; một trong hai bước thất bại thì không bước nào được ghi.
+
+\subsection{Biểu diễn văn bằng}
+\label{sec:bieu-dien-vc}
+
+Văn bằng của A (Đoạn mã~\ref{lst:v3-vc}) theo mô hình dữ liệu VC 2.0 \cite{W3C_VCDM2025}: ngữ cảnh của bản 2.0, thời điểm hiệu lực \texttt{validFrom}, \texttt{validUntil}, và trường \texttt{credentialStatus} kiểu \texttt{BitstringStatusListEntry}. Các thuộc tính riêng nằm trong không gian tên \texttt{vnu}, và định danh văn bằng là một UUID ngẫu nhiên nằm trong nội dung được băm; vì định danh không lên chuỗi, nó còn đóng vai trò như một muối cho giá trị băm của văn bằng.
+
+Mức tuân thủ dừng ở mô hình dữ liệu, với ba điểm lệch. Chữ ký của đơn vị cấp được lưu tách rời thay vì nhúng theo Data Integrity hay VC-JOSE-COSE, vì lá Merkle được tính trên chính đối tượng văn bằng; hướng chuyển tự nhiên là bộ mật mã \texttt{eddsa-jcs-2022}, vốn cũng dựa trên Ed25519 và JCS. Trường \texttt{credentialStatus} trỏ tới một tài liệu dải bit không ký do dịch vụ phục vụ cho công cụ bên ngoài, còn bộ xác minh của hệ thống đọc thẳng dải bit trên chuỗi; dải ``đã dùng'' là phần mở rộng riêng. Bản trình bày còn mang ngữ cảnh của bản 1.1; vì chữ ký tính trên dãy byte JCS, điểm này không ảnh hưởng tới kết luận, nhưng một công cụ kiểm tra theo VC 2.0 sẽ coi bản trình bày là chưa đúng chuẩn.
+
+\lstinputlisting[language=json, caption={Văn bằng của Nguyen Van A như giao diện của đơn vị cấp sinh ra}, label={lst:v3-vc}]{listings/vc.json}
+
+\section{Giao nhận và lưu giữ văn bằng}
+\label{sec:ma-hoa}
+
+\subsection{Phong bì mã hoá cho hai người nhận}
+
+Văn bằng của A được mã hoá ngay trên trình duyệt của trường trước khi rời khỏi máy. Mỗi văn bằng có một khoá nội dung ngẫu nhiên 256 bit dùng cho AES-256-GCM \cite{NIST_SP800_38D}, với giá trị băm của định danh văn bằng làm dữ liệu xác thực kèm theo, để bản mã không ghép được sang văn bằng khác. Khoá nội dung được bọc riêng cho từng người nhận theo lược đồ ECIES, cùng họ với HPKE: khoá X25519 \cite{RFC7748} của người nhận được suy từ khoá Ed25519 sẵn có trong ví, mỗi lần bọc sinh một khoá tạm, và HKDF-SHA256 \cite{RFC5869} tạo khoá bọc từ bí mật chung. Nhờ khoá công khai đã có trên chuỗi, trường mã hoá được cho A mà không cần A trực tuyến.
+
+Người nhận gồm A và chính trường, vì trường cần đọc lại để đối soát và cấp lại. Hệ thống cố ý không có khoá lưu giữ của nhà trường: khoá đó giúp khôi phục khi cả hai bên mất khoá, nhưng người giữ nó đọc được mọi văn bằng. Mục người nhận của trường mang địa chỉ của trường, vốn đã công khai; mục của A thì được \emph{làm mù}.
+
+\subsection{Hộp thư mù}
+\label{sec:hop-thu}
+
+Nếu phong bì ghi địa chỉ của A, dịch vụ giữ phong bì sẽ biết A nhận văn bằng nào dù không đọc được nội dung. Thiết kế thay địa chỉ bằng một \emph{thẻ hộp thư} mà chỉ trường (lúc niêm phong) và A tính được:
+\begin{align}
+\text{thẻ} &= \mathrm{HKDF}(\mathit{ss},\ \text{salt} = \mathit{epk},\ \text{info} = \texttt{inbox-tag},\ 16), \label{eq:the}\\
+\text{bí mật nhận} &= \mathrm{HKDF}(\mathit{ss},\ \text{salt} = \mathit{epk},\ \text{info} = \texttt{inbox-ack},\ 32), \label{eq:bimat}
+\end{align}
+trong đó $\mathit{epk}$ là khoá tạm của lần bọc, $\mathit{ss}$ là bí mật chung X25519 giữa khoá tạm và khoá của A, và tham số cuối là độ dài đầu ra tính theo byte. Dịch vụ lưu phong bì kèm thẻ và giá trị băm của bí mật nhận, không lưu gì về người nhận. Ví của A quét hộp thư mà không cần đăng nhập: dịch vụ trả các cặp khoá tạm và thẻ, ví tự tính thẻ bằng khoá riêng của A, so cục bộ, rồi chỉ mở những phong bì khớp (Hình~\ref{fig:v3-cap-lo}). Thẻ được trả kèm khoá tạm là có chủ đích: nếu ví phải hỏi dịch vụ ``thẻ này có phong bì không'' cho từng khoá tạm, chính nhịp hỏi đó sẽ để lộ ví nào đang nhận bao nhiêu văn bằng. Cái giá của cách quét này là chi phí của mỗi ví tăng theo tổng số phong bì của toàn hệ thống chứ không theo số văn bằng của người học, vì ví phải tính một phép X25519 cho mỗi cặp. Con trỏ lưu trên thiết bị giới hạn việc quét ở các phong bì mới từ lần trước, nhưng không giúp ví lâu không mở hay ví khôi phục trên thiết bị mới, vốn phải quét lại mọi phong bì còn lưu. Chia hộp thư theo đơn vị cấp hay theo đợt sẽ giảm khối lượng này nhưng để lộ thêm ví nào nhận từ đơn vị nào; khoá luận chưa đo chi phí phía ví ở quy mô lớn. Biết thẻ vẫn chưa đủ để đọc phong bì: muốn mở, ví phải gửi kèm bí mật nhận (\ref{eq:bimat}), và dịch vụ chỉ trả phong bì khi giá trị băm khớp.
+
+\input{figures/diagrams/cap-lo}
+
+Sau khi giải mã, ví của A tự kiểm: nội dung khớp giá trị băm, lá cùng bằng chứng dẫn tới gốc, gốc tồn tại trên chuỗi và do đúng trường neo. Đạt thì ví cất văn bằng vào két và gửi bí mật nhận để xác nhận; dịch vụ đặt hạn xoá phong bì sau 30 ngày kể từ lúc nhận. Chỉ A tính được bí mật nhận, nên không ai xác nhận hộ được để khiến phong bì bị xoá sớm.
+
+\subsection{Két văn bằng và sao lưu}
+
+Két là một kho IndexedDB riêng của ví. Mỗi bản ghi gồm phong bì và siêu dữ liệu (đơn vị cấp, loại, chỉ số, gốc, bằng chứng, chữ ký), được mã hoá cả bản bằng khoá dẫn xuất từ khoá riêng của ví; siêu dữ liệu cũng được mã hoá vì bản thân nó cho biết ai cấp, loại gì, khi nào. Nhờ két, A xem được văn bằng của mình kể cả khi dịch vụ ngừng hoạt động, chỉ trạng thái hiệu lực là phải hỏi chuỗi. Toàn bộ két xuất được thành một tệp sao lưu đã mã hoá; khôi phục trên máy mới chỉ cần mười hai từ và tệp đó. Trường cũng có két riêng theo cùng cơ chế để đọc lại văn bằng đã cấp sau khi phong bì bị xoá khỏi hộp thư.
+
+\section{Chia sẻ và xác minh}
+\label{sec:xac-minh}
+
+\subsection{Chia sẻ có hạn}
+
+Khi ứng tuyển, A chọn văn bằng trong két, dựng bản trình bày, ký bằng khoá của mình, đóng gói cùng bằng chứng Merkle, rồi mã hoá cả gói bằng một khoá ngẫu nhiên $K$ đặt trong phần sau dấu \texttt{\#} của liên kết (Hình~\ref{fig:v3-xac-minh}). Trình duyệt không gửi phần này lên máy chủ, nên dịch vụ chỉ giữ bản mã. Bản mã bị xoá thật khỏi cơ sở dữ liệu khi hết hạn hoặc khi A thu hồi liên kết. A gửi liên kết dưới dạng chữ hoặc mã QR; mỗi lần chia sẻ sinh một khoá mới. Phương án ghim bản trình bày lên IPFS bị loại vì nội dung đã ghim không xoá được: nếu khoá trong liên kết lộ ra về sau, bản trình bày đọc được mãi mãi.
+
+Chữ ký của A chứng minh chủ định danh đã tạo và cho phép bản trình bày này, và nội dung chưa bị sửa. Nó không chứng minh người đang gửi liên kết chính là A: bản trình bày không gắn với một nhà tuyển dụng cụ thể và không chứa thách thức dùng một lần, nên liên kết bị chuyển tiếp vẫn cho kết luận hợp lệ. Trong mô hình liên kết, điều này được giảm nhẹ bằng thời hạn và khả năng thu hồi, giống một bản sao có chứng thực được người học chủ động trao đi. Khi nhà tuyển dụng cần chắc người đối diện là chủ văn bằng, chẳng hạn trong phỏng vấn trực tuyến, luồng thách thức--đáp ứng như của OpenID for Verifiable Presentations là hướng phù hợp.
+
+\input{figures/diagrams/xac-minh-v3}
+
+\subsection{Xác minh trong trình duyệt}
+\label{sec:xac-minh-tb}
+
+Trình duyệt của nhà tuyển dụng giải mã gói bằng $K$ rồi tự kiểm, chỉ dùng nút đầy đủ của chuỗi. Các phép kiểm chia thành ba nhóm (Bảng~\ref{tab:v3-checks}), ứng với các thuộc tính ở Mục~\ref{sec:thuoc-tinh}: nhóm toàn vẹn bảo đảm toàn vẹn nội dung và một phần xác thực nguồn gốc, nhóm đơn vị cấp bảo đảm thẩm quyền của bên phát hành (Mục~\ref{sec:ba-tang}), nhóm hiệu lực bảo đảm trạng thái theo thời gian. Nhóm \emph{toàn vẹn} chạy cục bộ: chữ ký của A, bằng chứng Merkle và chữ ký của trường. Nhóm \emph{đơn vị cấp} hỏi chuỗi gốc $R$ có tồn tại, do đúng trường neo không, và loại văn bằng khai trong nội dung có khớp loại đã neo. Nhóm \emph{hiệu lực} hỏi bit thu hồi và tạm ngưng tại chỉ số của văn bằng, cờ thu hồi cả lô, chỉ số có thuộc lô của $R$ không, thời hạn, và người nhận có trùng người trình bày không. Một phép mà chuỗi không trả lời được mang trạng thái ``không xác định'' và không bao giờ được tính là đạt.
+
+Cách đọc trạng thái cũng phải giữ kín văn bằng đang được kiểm. Nếu hỏi nút đầy đủ bit tại đúng chỉ số của văn bằng, nhà vận hành nút biết ngay văn bằng nào đang được quan tâm, đúng thông tin mà dải bit chung được thiết kế để che. Bộ xác minh vì vậy tải nguyên ba dải của trường rồi tra bit cục bộ, và với phép ``chỉ số thuộc lô'' thì chỉ gửi gốc rồi so cục bộ danh sách chỉ số nhận về. Nút đầy đủ biết lô, không biết văn bằng nào trong lô, và số lời gọi không phụ thuộc số văn bằng trong bản trình bày. Bộ xác minh cũng giới hạn thời gian, giới hạn số lời gọi đồng thời và thử lại có giới hạn, để nút công khai chậm hay giới hạn tần suất chỉ dẫn tới kết luận ``chưa xác minh được'', không bao giờ thành ``hợp lệ''.
+
+\input{tables/verify-checks}
+
+Phép kiểm bằng chứng Merkle là phép mà hệ thống chỉ theo dõi trạng thái không có. Nếu A sửa xếp loại rồi tự ký lại bản trình bày, chữ ký của A vẫn đúng, bit trạng thái vẫn ``đang hiệu lực'', và chỉ việc lá mới không còn dẫn tới gốc đã neo mới phát hiện được. Kết luận là hợp lệ khi và chỉ khi mọi phép không mang nhãn ``(tham khảo)'' đều đạt. Hai phép ``đơn vị còn được tin cậy'' và ``DID đơn vị cấp còn hoạt động'' chỉ để tham khảo: nếu khoá một đơn vị làm mọi văn bằng nó từng cấp mất hiệu lực, việc đó vừa trái với nguyên tắc lan truyền ở Mục~\ref{sec:uy-quyen}, vừa cho kẻ giữ khoá bị lộ một cách vô hiệu hoá mọi văn bằng thật chỉ bằng một giao dịch. Báo cáo chỉ rõ nhóm nào hỏng vì mỗi nhóm cần một cách xử lý khác (Bảng~\ref{tab:v3-matrix}).
+
+\begin{table}[!htbp]
+\centering
+\caption{Ma trận kết luận xác minh}
+\label{tab:v3-matrix}
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{|p{1.96cm}|p{1.96cm}|p{1.96cm}|p{1.85cm}|p{6.09cm}|}
+\hline
+\textbf{Toàn vẹn} & \textbf{Đơn vị cấp} & \textbf{Hiệu lực} & \textbf{Kết luận} & \textbf{Ý nghĩa với bên xác minh} \\ \hline
+Đạt & Đạt & Đạt & Hợp lệ & Hợp lệ cả về nội dung lẫn thẩm quyền \\ \hline
+Không đạt & -- & -- & Từ chối & Nội dung bị sửa, chữ ký sai, bản trình bày không do chủ khoá dựng: gian lận chủ động \\ \hline
+Đạt & Không đạt & -- & Từ chối & Gốc chưa từng neo hoặc do đơn vị khác neo: mạo danh \\ \hline
+Đạt & Đạt & Không đạt & Từ chối & Văn bằng thật nhưng đã bị thu hồi, tạm ngưng hoặc hết hạn \\ \hline
+Đạt & Chỉ phép tham khảo không đạt & Đạt & Hợp lệ, kèm lưu ý & Đơn vị mất thẩm quyền hoặc định danh bị khoá sau khi cấp; chờ cấp trên xem xét \\ \hline
+\end{tabular}
+\end{table}
+
+Nhà tuyển dụng có thể chủ động bật thêm một báo cáo do dịch vụ chạy để đối chiếu; mặc định tuỳ chọn này tắt, và khi bật thì dịch vụ thấy nội dung bản trình bày, còn nếu nhà tuyển dụng đã đăng nhập thì báo cáo được lưu vào lịch sử xác minh của họ. Báo cáo này chỉ để tham khảo; kết luận hiển thị luôn là của trình duyệt. Lý do rất đơn giản: nếu dịch vụ kết luận, dịch vụ bị chiếm có thể trả ``hợp lệ'' cho văn bằng giả, và nhà tuyển dụng lại phải tin vào chính thành phần mà kiến trúc muốn loại khỏi đường tin cậy.
+
+\section{Các đánh đổi thiết kế}
+\label{sec:danh-doi}
+
+Mỗi quyết định ở các mục trên đổi một tính chất lấy một tính chất khác. Bảng~\ref{tab:v3-tradeoff} tóm tắt tám quyết định chính cùng thứ thu được, cái giá phải trả và phương án bị loại; mỗi cái giá đều được đo hoặc phân tích lại ở Chương~\ref{chap:danh-gia}.
+
+\input{tables/design-tradeoff}
+
+% Không chèn rào chắn hình ở đầu mục này: Bảng các đánh đổi (mục trước) được phép nằm đầu trang
+% cùng với phần đầu mục này, thay vì đứng một mình trên trang hình gần trống.
+\begingroup\let\FloatBarrier\relax
+\section{Hiện thực hoá hệ thống}
+\label{sec:hien-thuc}
+\label{sec:moi-truong}
+\endgroup
+
+Các mục trên mô tả thiết kế độc lập với nền tảng; mục này trình bày các lựa chọn hiện thực và lý do của chúng. Hệ thống gồm ba phần tương ứng ba lớp: hợp đồng Move trên mạng thử nghiệm Movement, dịch vụ viết bằng Go với PostgreSQL, và giao diện React chạy trong trình duyệt. So với các chuỗi dùng máy ảo EVM, Move có mô hình hướng tài nguyên \cite{Blackshear2019Move} ngăn ở tầng ngôn ngữ việc bản ghi thẩm quyền bị nhân bản hay huỷ ngoài ý muốn. Giữa các mạng chạy Move, thiết kế không phụ thuộc riêng vào Movement: bộ kiểm thử hợp đồng chạy với cả trình biên dịch của Movement lẫn của Aptos (Bảng~\ref{tab:v3-tests}). Nhờ kiến trúc phân lớp, khung quản trị có thể chuyển sang một chuỗi liên minh như NDAChain \cite{NDAChain2025} mà không phải thiết kế lại.
+
+\label{sec:hop-dong}
+\textit{Hợp đồng} gồm bốn mô-đun với quan hệ phụ thuộc một chiều. Trong mọi hàm ghi, danh tính của người thực hiện được suy ra từ người ký giao dịch chứ không từ tham số; nếu lấy từ tham số, một đơn vị hợp lệ có thể khai là trường khác. Mỗi loại vi phạm có mã lỗi riêng, và mỗi phép kiểm thử vi phạm khẳng định cả mã lỗi lẫn mô-đun, vì một phép kiểm chỉ có giá trị khi nó thất bại đúng vì nguyên nhân dự kiến. Gói thử nghiệm được xuất bản không kèm mã nguồn; bytecode vẫn công khai, nhưng một triển khai thật nên kèm mã nguồn để bên thứ ba đối chiếu trực tiếp.
+
+\label{sec:tang-dich-vu}
+\textit{Dịch vụ} không giữ khoá của vai trò nào; nó chỉ ghi lại những gì đã xảy ra trên chuỗi. Mọi yêu cầu ghi có tham chiếu trên chuỗi đều kèm mã giao dịch, và dịch vụ kiểm giao dịch tồn tại, thành công, đúng hàm, đúng người gửi, đúng tham số trước khi ghi chỉ mục. Các điều đó chứng minh giao dịch có thật nhưng chưa chứng minh nó còn đúng: một giao dịch tạm ngưng cũ, gửi lại sau khi văn bằng đã được kích hoạt trở lại, vẫn qua được. Mọi tuyến đổi trạng thái vì thế còn hỏi lại chuỗi trạng thái hiện tại. Đăng nhập theo cơ chế thách thức--đáp ứng, ví ký một số dùng một lần, nên không mật khẩu nào đi qua mạng. Nhật ký kiểm toán là một chuỗi băm, nên sửa hay xoá một bản ghi làm đứt chuỗi đúng tại vị trí đó.
+
+\label{sec:vi}
+\textit{Ví} dẫn xuất khoá Ed25519 \cite{RFC8032} từ mười hai từ BIP-39 \cite{BIP39} qua SLIP-0010 \cite{SLIP0010}, và lưu khoá dưới dạng mã hoá với khoá dẫn xuất từ mật khẩu qua PBKDF2-HMAC-SHA256 \cite{NIST_SP800_132} 600.000 vòng theo khuyến nghị của OWASP \cite{OWASP_PasswordStorage}. Ví tự ký và tự gửi giao dịch mà không dùng bộ công cụ của nền tảng: nút đầy đủ tuần tự hoá giao dịch, trình duyệt chỉ ký. Lựa chọn này giữ gói giao diện nhẹ, đổi lại mỗi giao dịch thêm một vòng gọi mạng.
+
+\label{sec:giao-dien}
+\textit{Giao diện} chỉ hiện những thao tác mà vai trò được phép làm trên chuỗi; trang xác minh dùng được không cần ví. Mỗi thao tác ghi hiển thị các bước chuẩn bị, ký, chờ xác nhận và ghi chỉ mục, để người dùng phân biệt được thiếu gas, bị hợp đồng từ chối hay chuỗi xác nhận chậm. Màn hình của mọi vai trò được trình bày ở Phụ lục~\ref{chap:phu-luc-gd}, trong đó két của người học (Hình~\ref{fig:v3-ui-holder}) và báo cáo xác minh (Hình~\ref{fig:v3-ui-verify}) là hai đầu của đường đi văn bằng. Mỗi văn bằng có một hoa văn sinh tất định từ định danh văn bằng, nên A và nhà tuyển dụng nhận ra ngay nếu đang nói về hai văn bằng khác nhau.
+
+\label{sec:kich-ban}
+Đường đi của văn bằng của A ở Mục~\ref{sec:kien-truc-tong-the}, từ đăng ký định danh tới thu hồi đơn vị cấp, cũng chính là trình tự của mỗi lượt chạy trọn vòng đời trên chuỗi thật ở Chương~\ref{chap:danh-gia}; các biến thể gian lận của nó được mở rộng thành ma trận giả mạo ở Mục~\ref{sec:ma-tran}.
+
+\subsection{Khôi phục khi mất hoặc lộ khoá}
+\label{sec:khoi-phuc}
+
+Nếu A \textit{mất máy}, A khôi phục ví bằng mười hai từ và két bằng tệp sao lưu. Nếu A \textit{mất hết khoá}, A lập ví mới, nhà trường xác minh danh tính A ngoài hệ thống, rồi trường, vốn là người nhận thứ hai của phong bì, giải mã văn bằng cũ và cấp lại sang ví mới bằng giao dịch nguyên tử. Liên kết giữa ví cũ và ví mới không được ghi lên chuỗi, vì đó sẽ là một mối nối công khai và vĩnh viễn giữa hai danh tính. Nếu cả A lẫn trường cùng mất khoá và A không có bản sao lưu, nội dung không khôi phục được; đó là cái giá có chủ đích của việc không có khoá lưu giữ.
+
+Khi \textit{lộ khoá}, chủ thể tự tạm ngưng định danh của mình và mọi vai trò của địa chỉ đó ngừng hiệu lực. Với đơn vị cấp, việc này chặn cấp mới, còn văn bằng đã cấp như của A vẫn hợp lệ kèm cảnh báo. Lô nào do kẻ giữ khoá neo thì quản trị viên tạm ngưng ngay cả lô, và thực thể gốc thu hồi cả lô bằng một giao dịch. Nếu kẻ đánh cắp khoá mở lại trước, quản trị viên tạm ngưng đè lên, và từ đó chỉ quản trị viên mới mở được.
+
+\section{Mô hình đe doạ}
+\label{sec:de-doa}
+
+Mô hình giả định kẻ tấn công gửi được yêu cầu bất kỳ tới dịch vụ, đọc được mọi dữ liệu công khai trên chuỗi, kiểm soát một tài khoản hợp lệ của chính mình, và trong một số kịch bản chiếm được chính dịch vụ. Mô hình không giả định kẻ tấn công chiếm được khoá của người khác hay làm sai lệch trạng thái chuỗi. Hai mươi hai hành vi ở Bảng~\ref{tab:v3-threat} (Phụ lục~\ref{chap:phu-luc-tk}) được lấy từ ba nguồn tương đối độc lập với thiết kế: rà soát mã có hệ thống, các hành vi chỉ xuất hiện khi chạy với nút đầy đủ công khai, và tài liệu về tấn công trong lĩnh vực SSI \cite{Krul2024, Ambati2026}. Chúng gom được thành năm nhóm.
+
+\textit{Vượt quyền trên chuỗi} (D1--D4, D14--D16, D20): tự khai là đơn vị cấp, neo ngoài phạm vi hay sau khi hết hạn, dùng lại chỉ số, tự bật lại văn bằng đã bị ngưng. Mọi rào chắn của nhóm này nằm trong hợp đồng, vì kẻ tấn công luôn gọi thẳng hợp đồng được. \textit{Lừa dịch vụ ghi chỉ mục sai} (D5, D6): khai giao dịch bịa hay phát lại giao dịch cũ; dịch vụ đọc lại giao dịch và hỏi trạng thái hiện tại. \textit{Gian lận khi trình bày} (D7--D9, D19): sửa rồi tự ký lại, dựng bản trình bày không có khoá, mạo danh đơn vị cấp bằng khoá tự sinh; bộ xác minh bắt ở nhóm toàn vẹn hoặc nhóm đơn vị cấp. \textit{Dịch vụ bị chiếm} (D10--D13): kết luận không phụ thuộc dịch vụ, nhưng phần riêng tư mới chặn được một phần, vì dịch vụ vẫn thấy nhịp truy vấn, địa chỉ IP, giá trị băm trong chỉ mục và tự chọn chỉ số trạng thái (D11).
+
+Nhóm cuối là \textit{những gì còn phải tin} (D17, D18, D21, D22): nút đầy đủ được tin như nó trả lời; khoá gốc vừa là gốc của sổ thẩm quyền vừa giữ quyền nâng cấp gói hợp đồng; nơi phục vụ mã giao diện có thể thay ví và bộ xác minh; và liên kết chia sẻ chuyển tiếp được. Hệ thống chưa có rào chắn kỹ thuật cho nhóm này; hướng giảm nhẹ cho từng điểm được nêu ở Mục~\ref{sec:kl-huong}. Riêng khi khoá của một đơn vị cấp bị lộ, kẻ giữ khoá cấp được văn bằng hợp lệ trong phạm vi của đơn vị cho tới khi bị phát hiện, như mọi hệ thống chữ ký đơn \cite{Saramago2021}; thiết kế giới hạn thiệt hại nhờ thẩm quyền có hạn, có phạm vi và nhờ thu hồi cả lô bằng một giao dịch.

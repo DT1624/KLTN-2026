@@ -1,0 +1,22 @@
+% SINH TỰ ĐỘNG bởi tools/plot_live.py — đừng sửa tay.
+% Nguồn: fee-breakdown.json (50 giao dịch anchor_batch)
+\definecolor{lvexec}{HTML}{2F6DB5}\definecolor{lvio}{HTML}{3F9E7A}\definecolor{lvst}{HTML}{E08A2E}\definecolor{lvworst}{HTML}{B8466A}\definecolor{lvgray}{HTML}{6B6B6B}
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.9\textwidth, height=7cm, xmin=0.4, xmax=5.6, ymin=0, ymax=30559, xtick={1,...,5}, xticklabels={1,4,16,64,256}, scaled y ticks=false, y tick label style={/pgf/number format/.cd, use comma, 1000 sep={.}}, grid=major, grid style={gray!18}, label style={font=\small}, tick label style={font=\footnotesize}, legend style={font=\scriptsize, fill=white, fill opacity=0.92, text opacity=1, draw=gray!40}, legend cell align=left, ybar stacked, bar width=17pt, xlabel={Số văn bằng trong lô $k$}, ylabel={Gas của một giao dịch \texttt{anchor\_batch}},
+    legend pos=north west, xmajorgrids=false]
+  \addplot[fill=lvexec, draw=white] coordinates {(1,411.0) (2,535.0) (3,1146.5) (4,2700.0) (5,5412.5)}; \addlegendentry{thực thi}
+  \addplot[fill=lvio, draw=white] coordinates {(1,139.5) (2,131.0) (3,147.5) (4,188.0) (5,212.0)}; \addlegendentry{đọc, ghi trạng thái}
+  \addplot[fill=lvst, draw=white] coordinates {(1,3040.6) (2,917.2) (3,4128.4) (4,9298.0) (5,5109.6)}; \addlegendentry{phí lưu trữ (quy ra gas: octa/100)}
+\end{axis}
+\begin{axis}[width=0.9\textwidth, height=7cm, xmin=0.4, xmax=5.6, ymin=0, ymax=30559, xtick={1,...,5}, xticklabels={1,4,16,64,256}, scaled y ticks=false, y tick label style={/pgf/number format/.cd, use comma, 1000 sep={.}}, axis lines=none, ticks=none, legend style={font=\scriptsize, fill=white, draw=gray!40, at={(0.03,0.62)}, anchor=north west}, legend cell align=left]
+  \addplot[only marks, mark=-, mark size=0pt, black, error bars/.cd, y dir=both, y explicit, error mark=-, error bar style={line width=0.8pt}] coordinates {(1,3591.1) -= (0,452.1) += (0,1315.9) (2,1583.2) -= (0,676.2) += (0,1750.8) (3,5422.4) -= (0,292.4) += (0,735.6) (4,12186.0) -= (0,1415.0) += (0,1779.0) (5,10734.1) -= (0,1221.1) += (0,1809.9)};
+  \addlegendentry{tổng: khoảng min--max}
+  \addplot[only marks, mark=diamond*, mark size=3.6pt, color=lvworst, mark options={draw=white, line width=0.6pt}] coordinates {(1,941.8) (2,2003.4) (3,5807.9) (4,15850.5) (5,27284.5)};
+  \addlegendentry{ước lượng khi dải bit còn trống}
+\end{axis}
+\end{tikzpicture}
+\caption{Gas của giao dịch neo lô theo kích thước lô, tách theo thành phần phí}
+\label{fig:live-anchor-gas}
+\end{figure}

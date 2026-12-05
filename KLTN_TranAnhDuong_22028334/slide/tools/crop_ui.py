@@ -1,7 +1,7 @@
-"""Cắt ảnh giao diện (chụp bằng Playwright trên hệ thống thật, ../images/ui-live) cho slide.
+"""Cắt ảnh giao diện (chụp bằng Playwright trên hệ thống thật, ../figures/screenshots) cho slide.
 Khung cắt (trái, trên, phải, dưới) theo pixel, cùng vùng với báo cáo. Cần PyMuPDF (PYTHONPATH)."""
 import os, pymupdf
-SRC = os.path.join(os.path.dirname(__file__), '..', '..', 'images', 'ui-live')
+SRC = os.path.join(os.path.dirname(__file__), '..', '..', 'figures', 'screenshots')
 OUT = os.path.join(os.path.dirname(__file__), '..', 'assets')
 CROPS = {
     # Khung khớp tỉ lệ ô ảnh trong build/deck.js (ảnh bị kéo giãn theo w, h của ô).

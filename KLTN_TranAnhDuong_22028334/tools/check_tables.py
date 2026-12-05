@@ -1,10 +1,10 @@
 """Rà bảng kẻ đủ nét: đặc tả cột có viền trái/phải và giữa mọi cột; mỗi hàng kết thúc bằng \\hline (hoặc \\cline)."""
 import re,glob,sys
-files=['front_v3/abbreviations.tex']+glob.glob('chapters_v3/*.tex')+glob.glob('source/v3/**/*.tex',recursive=True)
-used=set(re.findall(r'\\input\{([^}]+)\}',''.join(open(f,encoding='utf-8').read() for f in glob.glob('chapters_v3/*.tex'))))
+files=['frontmatter/abbreviations.tex']+glob.glob('chapters/*.tex')+[f for d in ('tables','generated','figures/diagrams') for f in glob.glob(d+'/**/*.tex',recursive=True)]
+used=set(re.findall(r'\\input\{([^}]+)\}',''.join(open(f,encoding='utf-8').read() for f in glob.glob('chapters/*.tex'))))
 bad=0
 for f in files:
-    if f.startswith('source/') and f[:-4] not in used: continue
+    if f.startswith(('tables/','generated/','figures/')) and f[:-4] not in used: continue
     s=re.sub(r'(?<!\\)%.*','',open(f,encoding='utf-8').read())
     for m in re.finditer(r'\\begin\{(tabular|longtable)\}(\{[^{}]*(?:\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}[^{}]*)*\})',s):
         spec=re.sub(r'[>]\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}','',m.group(2)[1:-1])

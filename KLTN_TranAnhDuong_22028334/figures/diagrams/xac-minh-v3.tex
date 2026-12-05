@@ -1,0 +1,40 @@
+% Tuần tự chia sẻ và xác minh: kho chia sẻ có hạn, khoá trong phần sau dấu #,
+% trình duyệt bên xác minh tự kiểm với nút đầy đủ; báo cáo của dịch vụ chỉ để tham khảo.
+% Vẽ lại 05/12/2026 theo cùng bố cục với Hình 3.3 và 3.6.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=0.95cm]
+  \seqhead{h}{0}{Người học\\[-1pt]{\footnotesize\mdseries trình duyệt}}
+  \seqhead{v}{4.3}{Bên xác minh\\[-1pt]{\footnotesize\mdseries trình duyệt}}
+  \seqhead{s}{8.6}{Dịch vụ Go\\[-1pt]{\footnotesize\mdseries kho chia sẻ}}
+  \seqhead{c}{12.9}{Nút đầy đủ\\[-1pt]{\footnotesize\mdseries hợp đồng}}
+  \foreach \x in {0,4.3,8.6,12.9} {\seqline{\x}{-14.0}}
+
+  \seqphase{-1.45}{14.35}{-0.55}{Chia sẻ}
+  \seqact[west]{-1.3}{-1.6}{chọn văn bằng trong két;\\ dựng và ký bản trình bày;\\ mã hoá bằng khoá ngẫu nhiên $K$}
+  \seqmsg{0}{8.6}{-2.9}{bản mã, băm bản trình bày, hạn dùng}
+  \seqact{8.6}{-3.55}{lưu bản mã có hạn}
+  \seqmsg[ngoai]{0}{4.3}{-4.45}{liên kết hoặc mã QR}
+  \node[nhan, below=1pt] at (2.15,-4.45) {\texttt{/verify/<mã>\#k=}$K$};
+
+  \seqphase{-1.45}{14.35}{-5.45}{Tự kiểm trong trình duyệt}
+  \seqmsg{4.3}{8.6}{-6.3}{lấy bản mã theo mã chia sẻ}
+  \seqmsg[tra]{8.6}{4.3}{-6.9}{bản mã (hết hạn thì từ chối)}
+  \seqact{4.3}{-7.75}{giải mã bằng $K$;\\ \textbf{toàn vẹn}: chữ ký, khoá khớp DID,\\ $\ell + \pi \to R$}
+  \seqmsg{4.3}{12.9}{-9.0}{\textbf{đơn vị cấp}: gốc $R$ đã neo, đúng đơn vị, đúng loại}
+  \seqmsg{4.3}{12.9}{-9.65}{\textbf{hiệu lực}: cả ba dải bit của đơn vị, DID người học}
+  \seqmsg[tra]{12.9}{4.3}{-10.3}{trạng thái hiện tại trên chuỗi}
+  \seqact{4.3}{-11.0}{so cục bộ; kết luận ba nhóm}
+
+  \seqphase{-1.45}{14.35}{-11.8}{Đối chiếu phía máy chủ (tuỳ chọn, mặc định tắt)}
+  \seqmsg{4.3}{8.6}{-12.5}{gửi bản trình bày dạng rõ}
+  \seqmsg{8.6}{12.9}{-13.1}{các phép đọc tương ứng}
+  \seqmsg[tra]{8.6}{4.3}{-13.7}{báo cáo để tham khảo}
+
+  \node[ghichu, anchor=north west, text width=15.4cm] at (-1.45,-14.25)
+    {Phần sau dấu \texttt{\#} của liên kết không được trình duyệt gửi lên máy chủ, nên dịch vụ chỉ giữ bản mã.
+     Kết luận hiển thị là của trình duyệt bên xác minh; dịch vụ bị chiếm cũng không làm văn bằng giả thành hợp lệ.};
+\end{tikzpicture}
+\caption{Sơ đồ tuần tự chia sẻ và xác minh văn bằng}
+\label{fig:v3-xac-minh}
+\end{figure}

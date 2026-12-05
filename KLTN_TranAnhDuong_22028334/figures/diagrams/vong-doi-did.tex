@@ -1,0 +1,36 @@
+% Vòng đời định danh: đăng ký (ví tự ký) và phân giải (kiểm băm với bản neo).
+% Vẽ lại 05/12/2026: bốn đường đời cách đều 4,3 cm, dải giai đoạn ngang, ghi chú tách khỏi vùng đường đời.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm]
+  \seqhead{w}{0}{Ví chủ thể\\[-1pt]{\footnotesize\mdseries trình duyệt}}
+  \seqhead{s}{4.3}{Dịch vụ\\[-1pt]{\footnotesize\mdseries chỉ mục, kho}}
+  \seqhead{c}{8.6}{Nút đầy đủ\\[-1pt]{\footnotesize\mdseries \texttt{did\_registry}}}
+  \seqhead{v}{12.9}{Bên tra cứu\\[-1pt]{\footnotesize\mdseries bất kỳ ai}}
+  \foreach \x in {0,4.3,8.6,12.9} {\seqline{\x}{-12.5}}
+
+  \seqphase{-1.45}{14.35}{-0.55}{Đăng ký}
+  \seqact[west]{-1.3}{-1.4}{dựng DID Document;\\ $h$ = SHA3-256 của bản\\ tuần tự hoá tất định}
+  \seqmsg{0}{4.3}{-2.6}{lưu tài liệu theo nội dung}
+  \seqmsg[tra]{4.3}{0}{-3.2}{định danh nội dung (CID)}
+  \seqmsg{0}{8.6}{-3.85}{\texttt{register\_did}(did, CID, $h$), ví tự ký}
+  \seqact{8.6}{-4.75}{kiểm: người ký chưa có DID,\\ chưa bị thu hồi; ghi bản ghi}
+  \seqmsg[tra]{8.6}{0}{-5.65}{mã giao dịch}
+  \seqmsg{0}{4.3}{-6.3}{mã giao dịch, did, CID, $h$}
+  \seqmsg{4.3}{8.6}{-6.95}{đọc giao dịch và bản ghi DID}
+  \seqact{4.3}{-7.8}{khớp hàm, người gửi, CID, $h$\\ $\Rightarrow$ ghi chỉ mục}
+
+  \seqphase{-1.45}{14.35}{-8.75}{Phân giải}
+  \seqmsg{12.9}{8.6}{-9.45}{đọc bản ghi theo địa chỉ}
+  \seqmsg[tra]{8.6}{12.9}{-10.1}{CID, $h$, phiên bản, trạng thái}
+  \seqmsg{12.9}{4.3}{-10.75}{tải tài liệu theo CID}
+  \seqmsg[tra]{4.3}{12.9}{-11.4}{DID Document}
+  \seqact[east]{14.3}{-12.0}{tính lại SHA3-256, so với $h$}
+
+  \node[ghichu, anchor=north west, text width=15.4cm] at (-1.45,-12.75)
+    {Phân giải: \texttt{did:vnu:0x\ldots} được tách lấy địa chỉ để đọc bản ghi. Kho tài liệu không cần được tin:
+     nội dung sai thì băm không khớp bản neo; không tải được thì không kết luận, không báo hợp lệ.};
+\end{tikzpicture}
+\caption{Vòng đời định danh: đăng ký và phân giải}
+\label{fig:v3-did}
+\end{figure}

@@ -1,3 +1,5 @@
+% Khoá luận (khoảng 70-75 trang nội dung). Bản v1/v2 cũ đã gỡ 05/12/2026 (lưu ~/kltn-ban-cu-v1-v2-2026-12-05.tar.gz).
+\PassOptionsToPackage{table}{xcolor}    % \rowcolor cho dòng tiêu đề bảng
 \documentclass[a4paper]{extreport}      % có chapter
 % \usepackage{extsizes}                   % hỗ trợ font size mở rộng
 
@@ -32,10 +34,63 @@
 
 % ===== Toán + Hình =====
 \usepackage{amsmath, amssymb}
+\numberwithin{equation}{chapter}
 \usepackage{graphicx}
 \usepackage{float}
 \usepackage{tikzpagenodes}              % vẽ viền cho bìa
-\usetikzlibrary{calc} 
+\usetikzlibrary{calc,arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+
+% ----- Đặt hình và bảng ------------------------------------------------------
+% Trước đây mọi hình/bảng dùng [H]: không vừa chỗ còn lại thì cả khối nhảy sang
+% trang sau và để trống phần cuối trang trước. Nay dùng [!htbp] để TeX được đặt
+% hình ở đầu trang kế tiếp trong khi văn bản tiếp tục lấp chỗ trống; placeins
+% giữ mỗi hình trong đúng mục của nó.
+\usepackage[section]{placeins}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.6}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\setlength{\textfloatsep}{12pt plus 4pt minus 4pt}
+\setlength{\floatsep}{10pt plus 3pt minus 3pt}
+\setlength{\intextsep}{10pt plus 3pt minus 3pt}
+
+% ----- Kiểu chung cho sơ đồ TikZ ----------------------------------------------
+% Một bảng màu cho mọi sơ đồ: xanh = tác nhân và trình duyệt, xanh lục = chuỗi, xám = dịch vụ;
+% một màu nhấn duy nhất (sdNhan) cho phần cần chỉ ra. Nhãn có nền trắng nên không bị đường kẻ đè.
+\definecolor{sdVien}{HTML}{3E4C5E}    % viền khối
+\definecolor{sdNen}{HTML}{E8EEF7}     % tác nhân, trình duyệt
+\definecolor{sdChuoi}{HTML}{E4F1EA}   % chuỗi, hợp đồng
+\definecolor{sdDV}{HTML}{F1F1F1}      % dịch vụ
+\definecolor{sdNhan}{HTML}{B5462F}    % nhấn
+\definecolor{sdPha}{HTML}{EDF0F4}     % dải giai đoạn trong sơ đồ tuần tự
+\definecolor{sdDuong}{gray}{0.70}     % đường đời
+\tikzset{
+  khoi/.style={draw=sdVien!80, fill=#1, rounded corners=2pt, align=center, font=\small, inner sep=4pt,
+               line width=0.6pt},
+  khoi/.default={white},
+  ben/.style={draw=sdVien, fill=sdNen, rounded corners=2pt, align=center, font=\small\bfseries,
+              minimum height=8mm, inner sep=3pt, line width=0.6pt},
+  goi/.style={-{Stealth[length=2.2mm]}, line width=0.7pt, draw=black!80},
+  tra/.style={-{Stealth[length=2.2mm]}, line width=0.7pt, draw=black!80, dash pattern=on 3pt off 2pt},
+  ngoai/.style={-{Stealth[length=2.2mm]}, line width=0.7pt, draw=black!80, densely dotted},
+  nhan/.style={font=\footnotesize, align=center, inner sep=1.5pt, fill=white, text=black},
+  ghichu/.style={draw=black!25, fill=black!3, font=\footnotesize, align=left, inner sep=4pt,
+                 rounded corners=2pt},
+  buoc/.style={draw=black!35, fill=white, font=\footnotesize, align=left, inner sep=3pt, rounded corners=1pt},
+  doanh/.style={draw=sdVien!45, dashed, rounded corners=4pt, inner sep=6pt},
+}
+% Sơ đồ tuần tự: đầu đường đời, đường đời, thông điệp, bước nội bộ, dải giai đoạn.
+% \seqhead{tên}{x}{nhãn}   \seqline{x}{y cuối}   \seqmsg[kiểu]{x đi}{x đến}{y}{nhãn}
+% \seqact[neo]{x}{y}{nội dung}   \seqphase{x trái}{x phải}{y}{nhãn}
+\newcommand{\seqhead}[3]{\node[ben, text width=2.7cm, minimum height=11.5mm, anchor=south] (#1) at (#2,0) {#3};}
+\newcommand{\seqline}[2]{\begin{scope}[on background layer]\draw[sdDuong, line width=0.8pt] (#1,0) -- (#1,#2);\end{scope}}
+\newcommand{\seqmsg}[5][goi]{\draw[#1] (#2,#4) -- node[nhan, above=0.5pt] {#5} (#3,#4);}
+\newcommand{\seqact}[4][center]{\node[buoc, anchor=#1] at (#2,#3) {#4};}
+\newcommand{\seqphase}[4]{\fill[sdPha] (#1,#3-0.24) rectangle (#2,#3+0.24);
+  \node[font=\footnotesize\bfseries, anchor=west, inner sep=0pt] at ($(#1,#3)+(0.15,0)$) {#4};}
 
 % thư viện vẽ sơ đồ cây
 % \usepackage{tikz}
@@ -55,11 +110,26 @@
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.18}
 \usepgfplotslibrary{groupplots}
+\usepgfplotslibrary{fillbetween}
 
 % ===== Code =====
 \usepackage{listings}
 \usepackage[most]{tcolorbox}
 \usepackage{xcolor}
+\usepackage{caption}
+\captionsetup{labelfont=bf, labelsep=colon, skip=5pt}
+\captionsetup[table]{position=top}
+\definecolor{dauBang}{gray}{0.90}       % không còn dùng: hàng tiêu đề bảng để nền trắng
+% Ô bảng kiểu p{} căn trái thay vì căn đều hai bên, để tiêu đề và ô hẹp không bị giãn chữ.
+% Chỉ tác động tới cột p/m/b của array (\parbox, minipage dùng \@parboxrestore, không bị ảnh hưởng);
+% cột có >{\raggedleft...} hay >{\centering...} vẫn ghi đè được vì mã của > chạy sau.
+\makeatletter
+% Trang chỉ chứa hình/bảng: đặt từ mép trên thay vì canh giữa theo chiều dọc.
+\setlength{\@fptop}{0pt}\setlength{\@fpsep}{14pt}\setlength{\@fpbot}{0pt plus 1fil}
+\AtBeginDocument{%
+  \let\kltn@arrayparboxrestore\@arrayparboxrestore
+  \def\@arrayparboxrestore{\kltn@arrayparboxrestore\raggedright\arraybackslash}}
+\makeatother
 % \usepackage{minted}
 \lstset{
     basicstyle=\ttfamily\small,
@@ -70,8 +140,11 @@
     frame=single,
     numbers=none,
     numberstyle=\tiny,
-    tabsize=4
+    tabsize=4,
+    aboveskip=6pt,
+    belowskip=4pt
 }
+\renewcommand{\lstlistingname}{Đoạn mã}
 
 \definecolor{json_key}{RGB}{163, 21, 21}   % Màu xanh cho Key
 \definecolor{json_value}{RGB}{0, 16, 255}   % Màu đỏ cho Value
@@ -186,17 +259,52 @@
 
 
 \titlespacing{\chapter}
-{0pt}{0pt}{0pt}
+{0pt}{0pt}{12pt}
 
 \titlespacing{\section}
-{0pt}{0pt}{0pt}
+{0pt}{10pt}{4pt}
 
 \titlespacing{\subsection}
-{0pt}{0pt}{0pt}
+{0pt}{6pt}{2pt}
+
+\titlespacing{\subsubsection}
+{0pt}{4pt}{0pt}
 
 % \titlespacing{\subsubsection}
 % {0pt}{0pt}{0pt}
 
+
+% ----- Cỡ chữ thống nhất ---------------------------------------------------------
+% Thân bài 13pt; \small (bảng, mã) 11,5pt; \footnotesize (nhãn sơ đồ, bảng rộng) 10,5pt; chú thích 12pt.
+% Khoảng dòng cơ sở bằng cỡ chữ, nhân \setstretch{1.3} như thân bài.
+\makeatletter
+\renewcommand\normalsize{\@setfontsize\normalsize{13}{13}%
+  \abovedisplayskip 8\p@ \@plus2\p@ \@minus4\p@ \abovedisplayshortskip \z@ \@plus3\p@
+  \belowdisplayshortskip 5\p@ \@plus3\p@ \@minus3\p@ \belowdisplayskip \abovedisplayskip
+  \let\@listi\@listI}
+\renewcommand\small{\@setfontsize\small{11.5}{11.5}}
+\renewcommand\footnotesize{\@setfontsize\footnotesize{10.5}{10.5}}
+\renewcommand\scriptsize{\@setfontsize\scriptsize{9.5}{9.5}}
+\renewcommand\tiny{\@setfontsize\tiny{8}{8}}
+% Sơ đồ TikZ được dàn theo toạ độ cố định cho chữ nhỏ; giữ cỡ chữ riêng trong tikzpicture để không chồng chữ.
+\newcommand{\cochusodo}{%
+  \renewcommand\small{\@setfontsize\small{\cosodoS}{\cosodoS}}%
+  \renewcommand\footnotesize{\@setfontsize\footnotesize{\cosodoF}{\cosodoF}}%
+  \renewcommand\scriptsize{\@setfontsize\scriptsize{\cosodoT}{\cosodoT}}}
+\newcommand{\cosodoS}{10}\newcommand{\cosodoF}{9}\newcommand{\cosodoT}{8}
+\AtBeginEnvironment{tikzpicture}{\cochusodo}
+% Biểu đồ pgfplots tự dàn theo cỡ chữ nên dùng chữ lớn hơn sơ đồ: 11 / 10,5 / 10pt.
+\newcommand{\cochubieudo}{%
+  \renewcommand\small{\@setfontsize\small{11}{11}}%
+  \renewcommand\footnotesize{\@setfontsize\footnotesize{10.5}{10.5}}%
+  \renewcommand\scriptsize{\@setfontsize\scriptsize{10}{10}}}
+\AtBeginEnvironment{axis}{\cochubieudo}
+\AtBeginEnvironment{semilogxaxis}{\cochubieudo}
+\AtBeginEnvironment{loglogaxis}{\cochubieudo}
+\AtBeginEnvironment{groupplot}{\cochubieudo}
+\makeatother
+\DeclareCaptionFont{cocaption}{\fontsize{12}{12}\selectfont}
+\captionsetup{font=cocaption}
 
 \newcommand{\fsize}[1]{
     \fontsize{#1}{#1}\selectfont
@@ -235,21 +343,25 @@
 % ================= FRONT =================
 \pagenumbering{roman} % i, ii, iii
 \fsize{12}
-\include{front/cover_vi}                 % Trang bìa chính
-\include{front/cover_en}                % Trang bìa tiếng anh
-\include{front/title_page_vi}           % Trang bìa phụ Tiếng Việt
-\include{front/title_page_en}           % Trang bìa phụ Tiếng Anh
-\include{front/abstract_vi}             % Tóm tắt nội dung bằng Tiếng Việt
-\include{front/abstract_en}             % Tóm tắt nội dung bằng Tiếng Anh
-\include{front/acknowledgement}         % Lời cảm ơn
-\include{front/commitment}              % Lời cam đoan
+\include{frontmatter/cover_vi}                 % Trang bìa chính
+\include{frontmatter/cover_en}                % Trang bìa tiếng anh
+\include{frontmatter/title_page_vi}           % Trang bìa phụ Tiếng Việt
+\include{frontmatter/title_page_en}           % Trang bìa phụ Tiếng Anh
+\include{frontmatter/abstract_vi}             % Tóm tắt nội dung bằng Tiếng Việt
+\include{frontmatter/abstract_en}             % Tóm tắt nội dung bằng Tiếng Anh
+\include{frontmatter/acknowledgement}         % Lời cảm ơn
+\include{frontmatter/commitment}              % Lời cam đoan
 
 \fsize{13}
 % Thứ tự cần xin lời khuyên để sắp xếp lại
 \tableofcontents
-\include{front/abbreviations}           % Danh sách viết tắt
+% Hai danh mục dùng giãn dòng 1,15 thay vì 1,3: với giãn dòng chung, mỗi danh mục
+% tràn đúng một hai dòng sang trang mới và để lại gần trọn một trang trắng.
+\begingroup\setstretch{1.0}
 \listoffigures
 \listoftables
+\endgroup
+\include{frontmatter/abbreviations}           % Danh mục viết tắt (sau danh sách hình, bảng)
 % \renewcommand{\listfigurename}{DANH MỤC HÌNH VẼ}
 % % \renewcommand{\listtablename}{Danh mục bảng}
 % % \renewcommand{\bibname}{Tài liệu tham khảo}
@@ -257,34 +369,22 @@
 % ===== MAIN =====
 \clearpage
 \pagenumbering{arabic} % 1,2,3
-% \fsize{13}
-\include{chapters/c1_introduction}
-\include{chapters/c2_related_work}
-\include{chapters/c3_methodology}
-\include{chapters/c4_implementation}
-\include{chapters/c5_conclusion}
+\input{generated/eval/numbers}   % số liệu sinh từ data/eval-v2 (tools/plot_v3.py)
+\input{tables/testnums}
+\include{chapters/c1_gioi_thieu}
+\include{chapters/c2_co_so_ly_thuyet}
+\include{chapters/c3_giai_phap}
+\include{chapters/c4_danh_gia}
+\include{chapters/ket_luan}
 
 % ================= BACK =================
 \bibliographystyle{plainnat}
 \bibliography{references}
+
+% ================= PHỤ LỤC =================
+\appendix
+\titleformat{\chapter}[block]{\bfseries\fsize{16}}{PHỤ LỤC \thechapter.\ }{0pt}{\MakeUppercase}
+\include{chapters/phu_luc}
 % \printbibliography
 
-\appendix
-\clearpage               % bắt đầu trang mới
-\phantomsection          % đảm bảo hyperlink trỏ đúng
-\let\oldchapterformat\titleformat
-
-% Override riêng cho phụ lục
-\titleformat{\chapter}
-{\bfseries\fsize{16}}
-{PHỤ LỤC \Alph{chapter}.\ }
-{0pt}
-{\MakeUppercase}
-
-  
-% \include{appendix/appendix_a}
-% \include{appendix/appendix_b}
-% \include{appendix/appendix_c}
-% \include{appendix/appendix_d}
-% \include{appendix/appendix_e}
 \end{document}

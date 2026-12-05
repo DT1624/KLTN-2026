@@ -1,0 +1,18 @@
+% SINH TỰ ĐỘNG bởi tools/plot_v3.py — đừng sửa tay.
+% Nguồn: scale-go.json (10 lượt × 200 yêu cầu mỗi điểm)
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.86\textwidth, height=6.2cm, xmode=log, ymode=log, xtick={100,1000,10000,100000}, xticklabels={$\approx$0,$10^3$,$10^4$,$10^5$},
+    ymin=0.1, ymax=100, xlabel={Số văn bằng và phong bì nạp thêm $N$}, ylabel={Trung vị thời gian phục vụ (ms)}, grid=both, grid style={gray!18}, label style={font=\small}, tick label style={font=\footnotesize}, legend style={font=\scriptsize, fill=white, fill opacity=0.9, text opacity=1, draw=gray!40}, legend cell align=left, legend pos=north west, legend columns=2]
+    \addplot[color=orange!85!black, mark=square*, mark size=1.6pt, thick] coordinates {(1000,0.206) (10000,0.231) (100000,0.231)}; \addlegendentry{danh sách bit của đơn vị có $\min(N,10^5)$ văn bằng}
+    \addplot[color=cyan!60!black, mark=triangle, mark size=1.6pt, thick] coordinates {(100,0.539) (1000,0.619) (10000,0.785) (100000,0.801)}; \addlegendentry{quét hộp thư từ đầu}
+    \addplot[color=cyan!60!black, mark=triangle*, mark size=1.6pt, thick] coordinates {(100,0.505) (1000,0.587) (10000,0.791) (100000,0.733)}; \addlegendentry{quét hộp thư từ cuối}
+    \addplot[color=red!70!black, mark=triangle*, mark size=1.6pt, thick] coordinates {(100,3.199) (1000,3.247) (10000,4.650) (100000,3.673)}; \addlegendentry{xác minh $k{=}1$}
+    \addplot[color=green!50!black, mark=pentagon*, mark size=1.6pt, thick] coordinates {(100,4.111) (1000,4.315) (10000,5.017) (100000,4.632)}; \addlegendentry{xác minh $k{=}8$}
+    \addplot[color=blue!70!black, mark=*, mark size=1.6pt, thick] coordinates {(100,0.499) (1000,0.460) (10000,0.504) (100000,0.504)}; \addlegendentry{phân giải DID}
+\end{axis}
+\end{tikzpicture}
+\caption{Thời gian phục vụ của dịch vụ Go khi dữ liệu tăng tới $10^5$ văn bằng}
+\label{fig:v3-scale}
+\end{figure}

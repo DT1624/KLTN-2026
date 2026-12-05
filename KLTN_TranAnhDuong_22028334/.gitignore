@@ -1,2 +1,4 @@
+# Bản nộp (PDF, Word) và tệp trung gian khi dựng: sinh lại bằng ./build.sh và tools/make_docx.py
 out/
-out_v2/
+build/
+node_modules/

@@ -1,7 +1,7 @@
 # Nhật ký TASK 87.A — Chương 3, Chương 4, bảng/hình, phụ lục
 
-Phạm vi đã sửa: `chapters_v3/c3_giai_phap.tex`, `c4_danh_gia.tex`, `phu_luc.tex`, `source/v3/table/*`, `source/v3/fig/xac-minh-v3.tex`,
-`tools/plot_v3.py`, `tools/plot_live.py` (+ tệp sinh lại `source/v3/chart3/*`, `source/v3/live/numbers-live.tex`). Không build.
+Phạm vi đã sửa: `chapters/c3_giai_phap.tex`, `c4_danh_gia.tex`, `phu_luc.tex`, `tables/*`, `figures/diagrams/xac-minh-v3.tex`,
+`tools/plot_v3.py`, `tools/plot_live.py` (+ tệp sinh lại `generated/eval/*`, `generated/live/numbers-live.tex`). Không build.
 Bản trước khi sửa: `/tmp/claude-1001/s/028154346616/scratchpad/` (có thể mất khi khởi động lại máy).
 
 ## Mức A
@@ -48,6 +48,6 @@ Bản trước khi sửa: `/tmp/claude-1001/s/028154346616/scratchpad/` (có th�
 - \cite dùng thêm: `Peffers2007`, `EDPB2025` (đã có trong references.bib, nằm trong danh sách giữ của B25).
 
 ## Bỏ qua
-- B6–B11, B23–B25: ngoài phạm vi (c1, c2, ket_luan, front, main_v3, references.bib).
+- B6–B11, B23–B25: ngoài phạm vi (c1, c2, ket_luan, front, main, references.bib).
 - Sai số theo cụm trong `plot_live.py` (A8 tuỳ chọn): không làm; chỉ sửa lời.
 - C khác (X25519 dùng chung khoá, lan truyền qua QTV, cha hết hạn, định nghĩa trung vị 123,1/121,6, cột chồng): không đụng các đoạn đó.

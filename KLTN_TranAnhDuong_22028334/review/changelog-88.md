@@ -1,6 +1,6 @@
 # Changelog 88.2: sửa theo review/88-phan-bien.md
 
-Build: `./build_v3.sh` → 101 trang; tràn lề 0, thiếu ký tự 0, tham chiếu/trích dẫn hỏng 0. Chương 1–5: trang 1–71 (71 trang, TLTK bắt đầu trang 72).
+Build: `./build.sh` → 101 trang; tràn lề 0, thiếu ký tự 0, tham chiếu/trích dẫn hỏng 0. Chương 1–5: trang 1–71 (71 trang, TLTK bắt đầu trang 72).
 
 ## CAO (5/5)
 | # | Đã sửa | Vị trí |

@@ -17,18 +17,21 @@ const THEME = {
   },
 };
 const HEX = {
-  ink: "1F2328",      // chữ chính
-  muted: "5F6B7A",    // chữ phụ, chú thích
-  rule: "C8CDD3",     // đường kẻ mảnh
-  accent: "034EA1",   // màu nhấn duy nhất (xanh UET)
+  ink: "0F172A",      // chữ chính (token UET --icd-color-text)
+  muted: "64748B",    // chữ phụ, chú thích (UET --icd-color-muted)
+  rule: "D5DBE3",     // đường kẻ mảnh
+  accent: "034EA1",   // xanh UET: tiêu đề, nhấn
+  soft: "EEF3FA",     // nền rất nhạt cho khối cần tách (dùng ít)
+  gold: "FFB606",     // vạch vàng UET, chỉ dùng ở khuôn trang
   red: "B42318",      // chỉ dùng cho "không hợp lệ / bị từ chối"
   white: "FFFFFF",
   // tên cũ để tools/ và đoạn mã cũ không vỡ
-  navy: "1F2328", slate: "5F6B7A", panel: "F3F5F7", line: "C8CDD3",
+  navy: "0F172A", slate: "64748B", panel: "F3F5F7", line: "D5DBE3",
 };
 
 const W = 13.333, H = 7.5, MX = 0.6;
-const TITLE = { x: MX, y: 0.42, w: W - 2 * MX, h: 0.75 };
+const LOGO = require("path").join(__dirname, "..", "assets", "logo-uet.png");
+const TITLE = { x: MX, y: 0.36, w: W - 2 * MX - 0.85, h: 0.78 };
 const RULE_Y = 1.22;
 const BODY_TOP = 1.5, BODY_BOTTOM = 6.85;
 const FONT = "Calibri";
@@ -42,33 +45,48 @@ function makePres() {
   pres.title = "Bảo vệ khoá luận: khung quản trị niềm tin và kiến trúc định danh số cho văn bằng số";
   pres.subject = "Khoá luận tốt nghiệp 2026";
 
-  const footer = { text: "Trần Ánh Dương · Bảo vệ khoá luận tốt nghiệp · 2026",
-    options: { x: MX, y: 7.05, w: 7, h: 0.3, fontSize: 10, color: HEX.muted, fontFace: FONT, margin: 0 } };
+  const footRule = { line: { x: MX, y: 7.0, w: W - 2 * MX, h: 0, line: { color: HEX.rule, width: 0.75 } } };
+  const footer = { text: { text: "Trần Ánh Dương · Khoá luận tốt nghiệp ngành Khoa học máy tính · Trường Đại học Công nghệ, ĐHQGHN",
+    options: { x: MX, y: 7.06, w: 10, h: 0.28, fontSize: 10, color: HEX.muted, fontFace: FONT, margin: 0 } } };
+  // đường kẻ xanh dưới tiêu đề, đoạn đầu là vạch vàng ngắn (nhận diện UET)
+  const headRule = [
+    { line: { x: MX, y: RULE_Y, w: W - 2 * MX, h: 0, line: { color: HEX.accent, width: 1.25 } } },
+    { rect: { x: MX, y: RULE_Y - 0.025, w: 0.9, h: 0.05, fill: { color: HEX.gold }, line: { color: HEX.gold, width: 0 } } },
+  ];
 
   pres.defineSlideMaster({
     title: "TIEU_DE",
     background: { color: HEX.white },
     objects: [
-      { placeholder: { options: { name: "title", type: "title", x: MX, y: 2.55, w: 12.1, h: 1.7, fontFace: FONT,
-        fontSize: 32, bold: true, color: HEX.ink, valign: "top", margin: 0 }, text: "" } },
+      { image: { x: MX, y: 0.45, w: 0.95, h: 0.95, path: LOGO } },
+      { text: { text: "ĐẠI HỌC QUỐC GIA HÀ NỘI", options: { x: MX + 1.15, y: 0.5, w: 8, h: 0.36, fontSize: 15, color: HEX.ink, fontFace: FONT, margin: 0 } } },
+      { text: { text: "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ", options: { x: MX + 1.15, y: 0.88, w: 8, h: 0.42, fontSize: 19, bold: true, color: HEX.accent, fontFace: FONT, margin: 0 } } },
+      { line: { x: MX, y: 1.62, w: W - 2 * MX, h: 0, line: { color: HEX.accent, width: 1.25 } } },
+      { rect: { x: MX, y: 1.595, w: 0.9, h: 0.05, fill: { color: HEX.gold }, line: { color: HEX.gold, width: 0 } } },
+      { placeholder: { options: { name: "title", type: "title", x: MX + 0.4, y: 2.55, w: W - 2 * MX - 0.8, h: 1.45, fontFace: FONT,
+        fontSize: 30, bold: true, color: HEX.accent, valign: "middle", align: "center", margin: 0 }, text: "" } },
     ],
   });
   pres.defineSlideMaster({
     title: "NOI_DUNG",
     background: { color: HEX.white },
     objects: [
-      { placeholder: { options: { name: "title", type: "title", ...TITLE, fontFace: FONT, fontSize: 26, bold: true,
-        color: HEX.ink, valign: "bottom", margin: 0 }, text: "" } },
-      { text: footer },
+      { placeholder: { options: { name: "title", type: "title", ...TITLE, fontFace: FONT, fontSize: 25, bold: true,
+        color: HEX.accent, valign: "bottom", align: "left", margin: 0 }, text: "" } },
+      { image: { x: W - MX - 0.62, y: 0.47, w: 0.62, h: 0.62, path: LOGO } },
+      ...headRule, footRule, footer,
     ],
-    slideNumber: { x: W - MX - 0.6, y: 7.05, w: 0.6, h: 0.3, fontSize: 10, color: HEX.muted, align: "right", fontFace: FONT },
+    slideNumber: { x: W - MX - 0.6, y: 7.06, w: 0.6, h: 0.28, fontSize: 10, color: HEX.muted, align: "right", fontFace: FONT },
   });
   pres.defineSlideMaster({
     title: "KET_THUC",
     background: { color: HEX.white },
     objects: [
-      { placeholder: { options: { name: "title", type: "title", x: MX, y: 2.7, w: 12.1, h: 1.0, fontFace: FONT,
-        fontSize: 34, bold: true, color: HEX.ink, valign: "top", align: "center", margin: 0 }, text: "" } },
+      { image: { x: (W - 1.3) / 2, y: 1.15, w: 1.3, h: 1.3, path: LOGO } },
+      { placeholder: { options: { name: "title", type: "title", x: MX, y: 2.85, w: W - 2 * MX, h: 0.95, fontFace: FONT,
+        fontSize: 34, bold: true, color: HEX.accent, valign: "top", align: "center", margin: 0 }, text: "" } },
+      { line: { x: (W - 3) / 2, y: 3.95, w: 3, h: 0, line: { color: HEX.accent, width: 1.25 } } },
+      { rect: { x: (W - 3) / 2, y: 3.925, w: 0.9, h: 0.05, fill: { color: HEX.gold }, line: { color: HEX.gold, width: 0 } } },
     ],
   });
   return pres;
@@ -77,9 +95,9 @@ function makePres() {
 // ---------------------------------------------------------------- vết cho trình xem trước
 const TRACE = [];
 const LAYOUT_TITLE = {
-  TIEU_DE: { x: MX, y: 2.55, w: 12.1, h: 1.7, size: 32, color: HEX.ink, font: FONT, bold: true },
-  NOI_DUNG: { ...TITLE, size: 26, color: HEX.ink, font: FONT, bold: true, valign: "bottom" },
-  KET_THUC: { x: MX, y: 2.7, w: 12.1, h: 1.0, size: 34, color: HEX.ink, font: FONT, bold: true, align: "center" },
+  TIEU_DE: { x: MX + 0.4, y: 2.55, w: W - 2 * MX - 0.8, h: 1.45, size: 30, color: HEX.accent, font: FONT, bold: true, align: "center", valign: "middle" },
+  NOI_DUNG: { ...TITLE, size: 25, color: HEX.accent, font: FONT, bold: true, valign: "bottom" },
+  KET_THUC: { x: MX, y: 2.85, w: W - 2 * MX, h: 0.95, size: 34, color: HEX.accent, font: FONT, bold: true, align: "center" },
 };
 
 function runsOf(text, o) {
@@ -185,8 +203,8 @@ class Deck {
   }
   /** Ô trong sơ đồ: nền trắng, viền xám mảnh, tên đậm và một dòng phụ. */
   node(x, y, w, h, label, sub, o = {}) {
-    this.box(x, y, w, h, { line: o.line || "8A94A0", lineW: o.lineW || 1, fill: HEX.white });
-    const lab = [{ text: label, options: { bold: true, fontSize: o.fontSize || 16, color: HEX.ink, breakLine: !!sub } }];
+    this.box(x, y, w, h, { shape: "rrect", r: 0.05, line: o.line || "94A3B8", lineW: o.lineW || 1, fill: o.fill || HEX.white });
+    const lab = [{ text: label, options: { bold: true, fontSize: o.fontSize || 16, color: o.color || HEX.ink, breakLine: !!sub } }];
     if (sub) lab.push({ text: sub, options: { fontSize: o.subSize || 13, color: HEX.muted } });
     this.text(x + 0.08, y + 0.04, w - 0.16, h - 0.08, lab, { align: "center", valign: "middle", fontSize: o.fontSize || 16 });
   }
@@ -207,4 +225,4 @@ class Deck {
   write(file) { return this.pres.writeFile({ fileName: file }); }
 }
 
-module.exports = { Deck, THEME, HEX, W, H, MX, TITLE, BODY_TOP, BODY_BOTTOM, TRACE, FONT };
+module.exports = { Deck, THEME, HEX, W, H, MX, TITLE, LOGO, BODY_TOP, BODY_BOTTOM, TRACE, FONT };

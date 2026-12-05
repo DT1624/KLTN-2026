@@ -1,0 +1,138 @@
+% Chương 2: Cơ sở lý thuyết (bản v3, cô đọng)
+\chapter{CƠ SỞ LÝ THUYẾT}
+\label{chap:co-so}
+
+Chương này xây dựng nền tảng cho giải pháp ở Chương~\ref{chap:giai-phap}. Phần đầu trình bày các thuộc tính làm nên một văn bằng số đáng tin cùng các chuẩn và kỹ thuật đáp ứng chúng: định danh tự chủ, DID, VC, nền tảng mật mã và vai trò của blockchain. Phần sau phân biệt ba tầng niềm tin để chỉ ra phần việc mà mật mã không tự giải quyết được, rồi đặt các hệ thống hiện có ở Việt Nam và trên thế giới cạnh nhau để xác định khoảng trống.
+
+\section{Kiến thức nền tảng}
+\label{sec:nen-tang}
+
+\subsection{Văn bằng số và các thuộc tính của sự tin cậy}
+\label{sec:thuoc-tinh}
+
+Văn bằng số hoá như tệp PDF hay bản ghi trên cổng tra cứu cải thiện việc lưu trữ nhưng giữ nguyên cơ chế niềm tin: tệp PDF sửa được, còn bản ghi trên cổng chỉ đáng tin bằng tổ chức vận hành cổng. Văn bằng số theo nghĩa của khoá luận mang theo thông tin đủ để kiểm chứng: chữ ký số trên toàn bộ nội dung, tham chiếu tới nơi tra khoá công khai của bên ký và tham chiếu tới nơi tra trạng thái. Tổng hợp từ mô hình dữ liệu của W3C \cite{W3C_VCDM2025} và các tài liệu nền về định danh tự chủ \cite{Preukschat2021, Sedlmeir2021}, một văn bằng số đáng tin cần đồng thời ba thuộc tính. Thuộc tính thứ nhất là \emph{xác thực nguồn gốc}: chứng minh được văn bằng do một thực thể xác định phát hành mà không cần liên hệ thực thể đó. Thuộc tính thứ hai là \emph{toàn vẹn nội dung}: mọi thay đổi sau khi phát hành, dù chỉ một ký tự, đều bị phát hiện. Thuộc tính thứ ba là \emph{trạng thái hiệu lực theo thời gian}: kết quả phản ánh đúng trạng thái tại thời điểm xác minh, kể cả khi văn bằng đã bị thu hồi, tạm ngưng hay hết hạn.
+
+Ba thuộc tính này không thay thế được cho nhau. Một văn bằng đã bị thu hồi vì gian lận vẫn mang chữ ký hợp lệ về mặt toán học; ngược lại, một hệ thống chỉ theo dõi trạng thái không phát hiện được nội dung bị sửa sau khi cấp, vì trạng thái bản ghi vẫn là ``đang hiệu lực'' (Mục~\ref{sec:dg-chuc-nang}). Ngoài ra còn một thuộc tính thứ tư quyết định giá trị thực tế của văn bằng là \emph{thẩm quyền của bên phát hành}; thuộc tính này thuộc một tầng khác và được phân tích ở Mục~\ref{sec:ba-tang}.
+
+\subsection{Định danh tự chủ}
+\label{sec:ssi}
+
+Các mô hình quản lý định danh tập trung, liên kết và hướng người dùng \cite{Preukschat2021} đều có chung một điểm: sự tồn tại của định danh phụ thuộc vào một tổ chức trung gian. Với văn bằng, loại dữ liệu cần giữ giá trị qua nhiều thập kỷ, đây là hạn chế nền tảng. Định danh tự chủ (Self-Sovereign Identity, SSI) do Allen đề xuất năm 2016 \cite{Allen2016} tách \emph{quyền khẳng định thuộc tính} khỏi \emph{quyền kiểm soát dữ liệu}: trường đại học vẫn là bên duy nhất có thẩm quyền khẳng định một người đã tốt nghiệp, nhưng người học là bên giữ lời khẳng định đó và quyết định chia sẻ cho ai, chia sẻ những gì.
+
+SSI vận hành theo mô hình ba bên \cite{Preukschat2021}. \emph{Bên phát hành} (issuer) tạo và ký chứng thực; \emph{người giữ} (holder) nhận, lưu giữ và quyết định trình bày, và trong giáo dục người giữ thường cũng là chủ thể (subject) của chứng thực; \emph{bên xác minh} (verifier) kiểm tra chứng thực mà không cần quan hệ trước với bên phát hành. Dữ liệu và niềm tin đi theo hai đường khác nhau: dữ liệu luôn nằm trong tay người giữ, còn niềm tin do bên xác minh tự thiết lập bằng cách tra cứu hạ tầng công bố, nên người giữ không làm sai lệch được kết quả xác minh dù nắm toàn bộ dữ liệu. Khoá luận quy ước: ``chứng thực'' là khái niệm chung của W3C, ``văn bằng'' là chứng thực trong giáo dục; ``bên phát hành'' dùng khi nói về mô hình chung, còn trong hệ thống đề xuất vai trò này gọi là ``đơn vị cấp''.
+
+SSI giải quyết trực tiếp hai giới hạn đầu ở Mục~\ref{sec:boi-canh}: bên xác minh tự kiểm tra được kể cả khi dịch vụ của trường hay hệ thống tra cứu trung tâm không phản hồi, và người học trình chứng thực thẳng cho bên xác minh nên ở mức mô hình không để lại dấu vết tra cứu ở một nơi trung tâm (Mục~\ref{sec:xac-minh-tb} nêu phần dấu vết còn lại ở nút đầy đủ); người học cũng tích luỹ được chứng thực từ nhiều trường vào cùng một ví. Mô hình này cũng phù hợp với yêu cầu bảo vệ dữ liệu cá nhân \cite{LuatBVDLCN2025}, vì không cần gom hồ sơ học tập về một chỗ. Còn lại hai giới hạn. Một là gánh nặng quản lý khoá: mất khoá có thể đồng nghĩa với mất định danh, và không thể có cơ chế ``quên mật khẩu'' nếu không để một bên khác kiểm soát được định danh. Hai, và quan trọng hơn với đề tài, SSI không giải quyết bài toán thẩm quyền: nó khẳng định được ``chứng thực này do chủ khoá $K$ ký và chưa bị sửa'', nhưng không khẳng định được ``chủ khoá $K$ có thẩm quyền cấp loại văn bằng này''.
+
+\subsection{DID, VC và ví định danh số}
+\label{sec:ha-tang}
+
+DID là một URI dạng \texttt{did:<phương-thức>:<định-danh-riêng>} do W3C chuẩn hoá \cite{W3C_DIDCore2022}. Quyền kiểm soát DID thuộc về người giữ khoá tương ứng. Mỗi DID gắn với một DID Document chứa khoá công khai và các phương thức xác thực; quá trình chuyển từ DID sang DID Document gọi là phân giải và phụ thuộc vào phương thức. Bảng~\ref{tab:v2-did-method} so sánh các phương thức phổ biến với phương thức \texttt{did:vnu} mà khoá luận đề xuất.
+
+\begin{table}[!htbp]
+\centering
+\caption{So sánh các phương thức DID theo các tiêu chí liên quan tới văn bằng}
+\label{tab:v2-did-method}
+\renewcommand{\arraystretch}{1.25}
+\small
+\begin{tabular}{|p{2.11cm}|p{2.84cm}|p{2.32cm}|p{1.69cm}|p{4.85cm}|}
+\hline
+\textbf{Phương thức} & \textbf{Hạ tầng phân giải} & \textbf{Tính bất biến} & \textbf{Xoay khoá} & \textbf{Hệ quả với văn bằng} \\ \hline
+\texttt{did:web} & DNS và HTTPS & Thấp & Có & Chủ tên miền sửa được lịch sử khoá, không đủ làm điểm neo thẩm quyền \\ \hline
+\texttt{did:key} & Suy từ khoá công khai & Tuyệt đối & Không & Lộ khoá thì không thu hồi được; chỉ hợp với định danh tạm \\ \hline
+\texttt{did:ethr} & Ethereum & Cao & Có & Bất biến tốt, chi phí biến động theo thị trường \\ \hline
+\texttt{did:ion} & Bitcoin, Sidetree, IPFS & Rất cao & Có & Rẻ nhờ gộp lô nhưng độ trễ cao, phụ thuộc hạ tầng ngoài \\ \hline
+\texttt{did:vnu} (đề xuất) & Hợp đồng Move; tài liệu theo địa chỉ nội dung & Cao & Không; lập định danh mới, cấp lại & Định danh và thẩm quyền chung một miền quản trị; bên xác minh cần bộ phân giải riêng \\ \hline
+\end{tabular}
+\end{table}
+
+Mỗi phương thức sẵn có đều vướng một điểm: \texttt{did:web} để chủ tên miền sửa được DID Document, \texttt{did:key} không thu hồi được khi lộ khoá, còn \texttt{did:ethr} và \texttt{did:ion} phụ thuộc vào hệ sinh thái bên ngoài. Theo DID Core, mỗi phương thức phải tự đặc tả cú pháp của định danh, bốn thao tác tạo, đọc (phân giải), cập nhật và vô hiệu hoá, cùng các cân nhắc về an ninh và quyền riêng tư \cite{W3C_DIDCore2022}. Khoá luận đề xuất phương thức riêng \texttt{did:vnu} để sổ định danh và sổ thẩm quyền nằm trong cùng một miền quản trị, nhờ đó một lần đọc chuỗi trả lời được cả ``khoá nào'' lẫn ``có quyền gì''; đặc tả đầy đủ ở Mục~\ref{sec:dinh-danh}. Cái giá là phương thức chưa đăng ký với W3C nên khả năng liên thông còn hạn chế, và phiên bản hiện tại chưa hỗ trợ xoay khoá.
+
+Một VC gồm siêu dữ liệu (định danh, loại, bên phát hành, thời điểm phát hành và hết hạn), phần \texttt{credentialSubject} chứa các tuyên bố về chủ thể, và chữ ký \cite{W3C_VCDM2025}. Vì chữ ký được tính trên dãy byte, phải có quy tắc tất định để chuyển dữ liệu thành dãy byte; khoá luận theo nguyên tắc của JCS \cite{RFC8785}. Mô hình dữ liệu 2.0 dùng \texttt{validFrom}, \texttt{validUntil} cho thời hạn và \texttt{credentialStatus} để trỏ tới nơi tra trạng thái. Khi trình bày, người giữ đóng gói các VC vào một bản trình bày (VP) và ký bằng khoá của mình. Chữ ký này chứng minh chủ của định danh đã \emph{cho phép} bản trình bày; nó chỉ chứng minh được người đang trình bày chính là người giữ khi bên xác minh đưa ra một thách thức dùng một lần (\texttt{challenge}, \texttt{domain}) và người giữ ký kèm thách thức đó, như cách giao thức OpenID for Verifiable Presentations thực hiện. Khoá luận dùng liên kết chia sẻ có thời hạn, không có thách thức, để bên xác minh không phải chạy dịch vụ riêng; hệ quả của lựa chọn này được phân tích ở Mục~\ref{sec:xac-minh}, và việc thay bằng giao thức chuẩn chỉ ảnh hưởng tới lớp tương tác.
+
+Chứng thực không tự cập nhật trạng thái, nên bên xác minh phải tra cứu. Bảng~\ref{tab:v2-status} so sánh ba họ cơ chế: trạng thái theo bản ghi trên chuỗi, danh sách trạng thái dạng dải bit theo chuẩn W3C (Bitstring Status List) \cite{W3C_BitstringStatusList2025} và bộ tích luỹ mật mã. Khoá luận chọn dải bit nhưng đặt chính dải bit đó trên chuỗi, trong cùng hợp đồng với sổ định danh và sổ thẩm quyền: trạng thái vẫn cập nhật tức thời như phương án theo bản ghi, đồng thời văn bằng không còn để lại bản ghi riêng nêu đích danh nó. Mục~\ref{sec:tn-statuslist} định lượng kích thước dải bit và Mục~\ref{sec:tn-chain} đo chi phí ghi.
+
+\begin{table}[!htbp]
+\centering
+\caption{So sánh các cơ chế quản lý trạng thái chứng thực}
+\label{tab:v2-status}
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{|p{2.85cm}|p{3.72cm}|p{3.72cm}|p{3.94cm}|}
+\hline
+\textbf{Tiêu chí} & \textbf{Theo bản ghi trên chuỗi} & \textbf{Dải bit (W3C)} & \textbf{Bộ tích luỹ mật mã} \\ \hline
+Chi phí thu hồi & Một giao dịch mỗi chứng thực & Một lần công bố cho nhiều chứng thực & Cập nhật giá trị tích luỹ; người giữ phải cập nhật bằng chứng \\ \hline
+Tra cứu của bên xác minh & Một lời gọi, nêu đích danh chứng thực & Tải cả dải, lưu đệm được & Kiểm một bằng chứng do người giữ gửi \\ \hline
+Quyền riêng tư khi tra & Lộ chứng thực đang được kiểm & Theo nhóm, giới hạn khi nhóm nhỏ & Tốt nhất \\ \hline
+Độ trễ của trạng thái & Tức thời & Theo chu kỳ công bố & Theo chu kỳ cập nhật \\ \hline
+Độ phức tạp & Thấp & Thấp & Cao, chưa chuẩn hoá trong mô hình W3C \\ \hline
+\end{tabular}
+\end{table}
+
+Ví định danh hiện thực hoá vai trò người giữ: quản lý khoá, lưu chứng thực và dựng bản trình bày. Ví lưu ký tiện hơn nhưng cho bên vận hành khả năng ký thay người dùng, khi đó lập luận ``chỉ người giữ mới trình bày được chứng thực của mình'' không còn đứng vững. Khoá luận chọn ví không lưu ký và xử lý việc mất khoá bằng quy trình cấp lại (Mục~\ref{sec:khoi-phuc}).
+
+\subsection{Nền tảng mật mã}
+\label{sec:mat-ma}
+
+Ba thuộc tính ở Mục~\ref{sec:thuoc-tinh} được bảo đảm bằng các công cụ mật mã sau: chữ ký số cho xác thực nguồn gốc; hàm băm cùng tuần tự hoá tất định cho toàn vẹn nội dung; cây Merkle để gom nhiều văn bằng vào một giá trị neo mà không công bố từng văn bằng; và mã hoá lai để chuyển văn bằng qua một bên trung gian không đọc được nội dung. Hai mục cuối bảo vệ khoá trên thiết bị và giới hạn những gì người học phải tiết lộ.
+
+\textbf{Chữ ký số Ed25519.} Hệ thống dùng Ed25519 \cite{RFC8032}. Lược đồ này tất định nên tránh được lớp lỗi lộ khoá do dùng lại số ngẫu nhiên như ở ECDSA; khoá dài 32 byte, chữ ký 64 byte; ngoài ra các mạng dùng máy ảo Move hỗ trợ lược đồ này cho tài khoản, nên một cặp khoá dùng được cho cả chứng thực lẫn giao dịch.
+
+\textbf{Hàm băm và tuần tự hoá tất định.} Thay vì ghi nội dung lên chuỗi, hệ thống chỉ ghi giá trị băm SHA3-256 \cite{NIST_FIPS202} của DID Document và gốc Merkle của các lô văn bằng. Điều kiện để phép đối chiếu có nghĩa là mọi bên phải tuần tự hoá cùng một đối tượng ra cùng một dãy byte: khoá đối tượng sắp tăng dần, không khoảng trắng thừa. Một khác biệt nhỏ ở bước này đủ làm bước kiểm tra toàn vẹn thất bại trong khi dữ liệu nguyên vẹn.
+
+\textbf{Cây Merkle.} Cây Merkle \cite{Merkle1987} gom $N$ giá trị băm thành một gốc; chứng minh một phần tử thuộc tập chỉ cần $\lceil \log_2 N \rceil$ nút anh em trên đường từ lá lên gốc. Nhật ký minh bạch chứng thư dùng cấu trúc này để công bố hàng triệu chứng thư bằng một giá trị gốc, kèm quy ước băm lá và nút trong với hai tiền tố khác nhau để không thể trình một nút trong ra như một lá \cite{RFC9162}. Tính chất quan trọng với văn bằng là \emph{chiều ngược}: gốc không tiết lộ gì về các lá, nên công bố gốc không công bố từng văn bằng.
+
+\textbf{Mã hoá lai cho nhiều người nhận.} Mã hoá một tài liệu cho người có khoá công khai thường theo lược đồ tích hợp: bên gửi sinh một cặp khoá tạm, tính bí mật chung với khoá công khai của người nhận bằng trao đổi khoá Diffie--Hellman trên đường cong, rồi dẫn xuất khoá đối xứng từ bí mật chung. Lược đồ HPKE của IETF chuẩn hoá cách làm này \cite{RFC9180}. Khoá luận dùng X25519 \cite{RFC7748} cho trao đổi khoá, HKDF-SHA256 \cite{RFC5869} cho dẫn xuất, AES-256-GCM cho mã hoá; khoá X25519 của mỗi người được suy ra từ khoá Ed25519 sẵn có trong ví, nên không phải quản lý thêm cặp khoá nào. Nội dung được mã hoá một lần bằng khoá ngẫu nhiên, rồi khoá đó được bọc riêng cho từng người nhận.
+
+\textbf{Bảo vệ khoá tại thiết bị.} Khoá riêng được mã hoá bằng AES-256-GCM \cite{NIST_SP800_38D}; khoá mã hoá được dẫn xuất từ mật khẩu bằng PBKDF2-HMAC-SHA256 \cite{NIST_SP800_132} với 600.000 vòng lặp theo khuyến nghị của OWASP \cite{OWASP_PasswordStorage}, mỗi ví một muối riêng. Số vòng lặp lớn làm mỗi lần đoán mật khẩu trở nên đắt với kẻ tấn công, và cũng làm mỗi lần mở ví chậm đi với người dùng; Mục~\ref{sec:tn-crypto} đo cái giá phía người dùng. Để dùng trên thiết bị khác, khoá được dẫn xuất tất định từ cụm từ khôi phục theo BIP-39 \cite{BIP39} qua SLIP-0010 \cite{SLIP0010}.
+
+\textbf{Tiết lộ chọn lọc.} Có ba mức: chọn chứng thực nào đưa vào bản trình bày; ẩn một trường bên trong chứng thực mà chữ ký vẫn kiểm được, đòi hỏi bên phát hành ký theo cấu trúc như SD-JWT \cite{RFC9901} hay chữ ký BBS; và chứng minh không tiết lộ thông tin. Khoá luận chỉ triển khai mức thứ nhất. Hai mức sau phải được quyết định từ lúc ký nên không bổ sung được cho chứng thực đã cấp.
+
+\subsection{Blockchain với vai trò lớp neo niềm tin}
+\label{sec:blockchain}
+
+Trong kiến trúc này, blockchain không lưu văn bằng. Nó là nơi công bố một lượng dữ liệu tối thiểu nhưng cần ba tính chất mà cơ sở dữ liệu thông thường không có: bất biến kiểm chứng được từ bên ngoài, đọc được mà không cần xin phép, và có thứ tự cùng dấu thời gian khách quan. Trên chuỗi chỉ có định danh và giá trị băm của DID Document, bản ghi thẩm quyền của đơn vị cấp, gốc Merkle của từng lô văn bằng và các bit trạng thái. DID Document được định địa chỉ theo nội dung như trên IPFS \cite{Benet2014}, nên không thể thay nội dung mà giữ nguyên tham chiếu; còn nội dung văn bằng được mã hoá đầu cuối và không nằm trên hạ tầng công khai nào (Mục~\ref{sec:ma-hoa}).
+
+Cần xét liệu blockchain có thực sự cần thiết. Phương án đơn giản nhất là trường ký văn bằng và công bố khoá công khai trên trang web, nhưng bên xác minh vẫn phải lấy khoá từ nơi cấp, không có cơ chế thu hồi, và không có gì ràng buộc khoá với tổ chức có thẩm quyền; thiếu sót cuối cùng này chính là lỗ hổng mà Baldi và cộng sự đã khai thác \cite{Baldi2019}. Một sổ ghi chỉ-thêm theo mô hình minh bạch chứng thư \cite{RFC9162, Saramago2021} đáp ứng đủ ba thuộc tính ở Mục~\ref{sec:thuoc-tinh} với chi phí thấp hơn, nhưng nó chỉ ghi nhận những gì đã được công bố. Quy tắc ai được công bố cái gì cần một môi trường thực thi từ chối được thao tác sai ngay lúc nó diễn ra: với hợp đồng thông minh, một đơn vị không có thẩm quyền thất bại ngay khi gọi hàm cấp phát. Lập luận này biện minh cho một môi trường thi hành quy tắc, chưa biện minh cho một chuỗi công khai; chuỗi liên minh cũng đáp ứng được.
+
+Chỉ ghi giá trị băm lên chuỗi chưa đủ để nói trên chuỗi không có dữ liệu cá nhân. Hướng dẫn 02/2025 của Uỷ ban Bảo vệ dữ liệu châu Âu, bản 2.0 thông qua ngày 07/07/2026, coi giá trị băm của dữ liệu cá nhân vẫn là dữ liệu cá nhân; hướng dẫn nêu biện pháp chỉ đưa lên chuỗi giá trị băm có muối hoặc có khoá, với muối ngẫu nhiên đủ dài hay khoá bí mật được giữ ngoài chuỗi, và lưu ý rằng giá trị băm không muối, không khoá nhìn chung không đủ để bảo đảm tính bí mật cần thiết trên chuỗi công khai \cite[đoạn 52]{EDPB2025}. Một giá trị băm nội dung công khai cho từng văn bằng vì thế là điểm yếu kể cả khi nội dung được mã hoá: ai đoán được nội dung thì kiểm được phỏng đoán đó có đúng không. Thiết kế ở Chương~\ref{chap:giai-phap} không ghi giá trị băm của từng văn bằng lên chuỗi mà chỉ ghi gốc Merkle của cả lô; Mục~\ref{sec:tn-oracle} đo khác biệt giữa hai cách.
+
+Về loại mạng, mạng công khai cho phép mọi bên xác minh đọc dữ liệu nhưng phát sinh phí giao dịch; mạng cấp phép kiểm soát được thành viên nhưng bên ngoài không đọc trực tiếp được. Chuỗi liên minh phù hợp nhất cho triển khai thật, và nền tảng blockchain quốc gia NDAChain do Trung tâm Dữ liệu quốc gia (Bộ Công an) chủ trì cũng đi theo hướng này: mạng cấp phép, đồng thuận theo thẩm quyền (Proof of Authority), kèm giải pháp định danh phi tập trung NDADID \cite{NDAChain2025}. Bản thử nghiệm dùng mạng thử nghiệm công khai Movement, chạy ngôn ngữ Move vốn được thiết kế theo mô hình hướng tài nguyên \cite{Blackshear2019Move}, vì chỉ trên mạng công khai mới kiểm chứng được tính chất ``xác minh không cần xin phép''. Đây là lựa chọn phục vụ kiểm chứng, không phải khuyến nghị cho môi trường vận hành thật.
+
+\section{Ba tầng niềm tin và sổ đăng ký tin cậy}
+\label{sec:ba-tang}
+
+Để định vị phần việc mà mật mã không giải quyết được, cần phân biệt ba tầng niềm tin \cite{Krul2024}. \textit{Niềm tin kỹ thuật}: ai cũng kiểm được dữ liệu chưa bị sửa và được ký bởi chủ của một khoá; tầng này giải quyết trọn bằng mật mã. \textit{Niềm tin thể chế}: thừa nhận rằng tổ chức giữ khoá có thẩm quyền trong lĩnh vực mình cấp chứng thực; về mặt toán học, chứng thực của một trường được công nhận và của một ``lò'' cấp bằng giống hệt nhau. \textit{Niềm tin quản trị}: cơ chế quyết định ai được thêm vào hay loại khỏi tập bên phát hành được tin cậy, theo quy trình nào.
+
+Trong giáo dục, niềm tin hình thành theo một đồ thị phân cấp đúng như cấu trúc thể chế (Hình~\ref{fig:v2-trust-propagation}). Mỗi cung là một quan hệ công nhận, và điểm quan trọng là cung đó phải được biểu diễn thành dữ liệu kiểm chứng và thu hồi được độc lập.
+
+\input{figures/diagrams/lan-truyen-niem-tin}
+
+Thành phần hiện thực hoá hai tầng trên là \emph{sổ đăng ký tin cậy} (trust registry), nơi công bố định danh, trạng thái, phạm vi được phép, thời hạn và quan hệ uỷ quyền của các bên phát hành. Trust over IP đã phê duyệt Trust Registry Query Protocol (TRQP) 2.0 \cite{ToIP_TRQP2026}, nhưng phiên bản này chỉ định nghĩa truy vấn cấp phép và công nhận, còn loại truy vấn về \emph{uỷ quyền} được hoãn sang phiên bản sau. Từ đó, một khung quản trị cần năm đặc tính: tra cứu được độc lập; thay đổi có hiệu lực ngay ở lần xác minh tiếp theo; phạm vi thẩm quyền được biểu diễn tường minh thay vì chỉ có hai trạng thái; dấu vết kiểm toán không xoá được, kể cả bởi bên quản trị sổ đăng ký; và tách khỏi lớp xác minh.
+
+\section{Các giải pháp liên quan}
+\label{sec:khao-sat}
+
+Các giải pháp được xem xét theo hai nhóm: các hệ thống quốc tế đã định hình cách làm, và các mô hình đang có ở Việt Nam. Bảng~\ref{tab:v3-related} đặt cả hai nhóm cạnh mô hình đề xuất theo ba câu hỏi: bên xác minh có tự kiểm được bằng mật mã không, thẩm quyền của đơn vị cấp được biểu diễn ra sao, và việc quản trị, tra cứu để lại dấu vết gì.
+
+\textbf{Blockcerts} là chuẩn mở cho chứng thực neo trên blockchain: bên phát hành ký chứng thực, và mỗi lô được neo bằng một giao dịch ghi gốc Merkle của lô \cite{Blockcerts2016}. Hệ thống sớm cho thấy xác minh độc lập là khả thi, nhưng theo chính tài liệu của dự án, nó không chứng nhận ánh xạ từ khoá công khai tới tổ chức và không có quy trình đăng ký bên phát hành \cite{Blockcerts2016}. Baldi và cộng sự đã khai thác đúng điểm này bằng một tấn công mạo danh \cite{Baldi2019}, và bảy năm sau cùng nhóm báo cáo một tấn công tương tự trên hệ thống thương mại Block.co \cite{Zonneveld2026}. Cả hai hệ thống đều có chữ ký hợp lệ và giá trị băm được neo đúng: thêm cơ chế mật mã không lấp được khoảng trống về thẩm quyền.
+
+\textbf{EDC và EBSI} của Liên minh châu Âu \cite{EDC_ELM, EBSI_TrustModel} giải quyết đủ ba tầng: tổ chức kiểm định được tin cậy công nhận bên phát hành theo lĩnh vực và địa bàn, và chính sự công nhận cũng là một chứng thực. Khoá luận kế thừa hai nguyên tắc của EBSI: sổ cái ghi nhận quyết định về niềm tin chứ không tạo ra chúng, và mỗi bên xác minh tự chọn gốc niềm tin. Điểm khác nằm ở thời điểm thi hành. Ở EBSI, bên xác minh lần ngược chuỗi công nhận để kết luận, còn việc cấp từng văn bằng không đi qua sổ cái; ở khung đề xuất, phạm vi, thời hạn và giới hạn uỷ quyền được hợp đồng thi hành ngay lúc neo, nên đơn vị vượt quyền bị từ chối từ đầu thay vì bị phát hiện về sau.
+
+\textbf{Các hệ thống khác.} Theo nhận định của khoá luận, Open Badges 3.0 biểu diễn huy hiệu dưới dạng VC nhưng giá trị của huy hiệu dựa vào uy tín xã hội của bên phát hành; Trust over IP là kiến trúc tham chiếu, chưa có mô hình triển khai cho giáo dục; EduCTX \cite{Turkanovic2018} xử lý liên thông tín chỉ giữa nhiều trường nhưng không xử lý thẩm quyền cấp phát; Saramago và cộng sự đi theo hướng minh bạch \cite{Saramago2021}. Các hướng hình thành niềm tin từ chính cộng đồng phù hợp khi không có cơ quan quản trị được công nhận. Giáo dục đại học là trường hợp ngược lại, vì luôn có một cơ quan có thẩm quyền theo luật, nên một mô hình uỷ quyền thể chế có cấu trúc khớp với thực tiễn hơn. Họ đặc tả VC 2.0 của W3C \cite{W3C_VCDM2025, W3C_BitstringStatusList2025} là nền chung cho mọi hướng này, vì nó tách nội dung chứng thực khỏi nơi neo.
+
+\textbf{Bối cảnh Việt Nam.} Các mô hình xác minh văn bằng trong nước có thể xếp theo mức độ tập trung. Ở mức đơn vị, nhiều trường mở cổng tra cứu riêng theo số hiệu và số vào sổ; Cục Quản lý chất lượng vận hành phần mềm tra cứu văn bằng của các cơ sở giáo dục đại học, đến cuối năm 2023 có hơn 4,7 triệu bản ghi \cite{DDK_TraCuuVB2023}. Ở mức quốc gia, cơ sở dữ liệu văn bằng, chứng chỉ dùng chung theo Thông tư 10/2026/TT-BGDĐT, cùng HEMIS và VNeID, đang trở thành nguồn thẩm quyền \cite{TT10_2026, VNeID_LSVN2026}. Cả hai mức đều là mô hình tra cứu: bên xác minh hỏi một hệ thống và tin câu trả lời.
+
+Blockchain cũng đã được dùng cho văn bằng trong nước. Từ 30/6/2021, Bộ Giáo dục và Đào tạo vận hành Hệ thống tra cứu thông tin văn bằng, chứng chỉ ứng dụng blockchain trên nền TomoChain cho dữ liệu giai đoạn 2018--2020 \cite{TNCK_NQA2021}; đây là tiền lệ ở cấp quốc gia, nhưng nguồn công khai không mô tả dữ liệu nào được ghi lên chuỗi hay bên xác minh tự kiểm được gì. DNC-Chain của Đà Nẵng đặt việc xác minh văn bằng thành một lớp hỗ trợ, không thay cơ sở dữ liệu gốc \cite{DNCChain2026}. NDAChain là mạng cấp phép quốc gia kèm định danh phi tập trung NDADID, chỉ ghi giá trị băm lên chuỗi và nêu xác thực bằng cấp như một ứng dụng hướng tới \cite{NDAChain2025}. Gần với cách neo của khoá luận nhất là bằng sáng chế US11886557 của Đại học Quốc gia TP. Hồ Chí Minh \cite{Tran2024Patent}: văn bằng được cấp theo lô, gốc Merkle được công bố trên Ethereum cùng danh sách thu hồi, và người giữ ẩn được thành phần tuỳ chọn khi trình bày. Bên phát hành ở đó được nhận diện qua chứng thư X.509, không có phạm vi theo loại văn bằng, thời hạn hay uỷ quyền được thi hành lúc neo; ngược lại, khoá luận chưa có tiết lộ chọn lọc ở mức thuộc tính như công trình này.
+
+\input{tables/related-compare}
+
+Đặt cạnh nhau, các giải pháp hiện có hoặc trả lời câu hỏi ``bản ghi có tồn tại không'', hoặc cung cấp một nơi ghi giá trị băm. Trong tài liệu công khai, khoá luận chưa thấy hệ thống nào vừa biểu diễn thẩm quyền của từng đơn vị cấp thành quy tắc tra cứu độc lập được, vừa neo văn bằng mà không để lại dấu vết người nhận. Khung đề xuất vì vậy được thiết kế độc lập với nền tảng neo: trên chuỗi chỉ có gốc Merkle, dải bit trạng thái và sổ thẩm quyền, phù hợp với nguyên tắc chỉ lưu giá trị băm mà NDAChain công bố.
+
+\section{Khoảng trống nghiên cứu}
+\label{sec:khoang-trong}
+
+Bảng~\ref{tab:v3-gap} phân loại khoảng trống thành bảy nhóm kèm phạm vi xử lý của khoá luận. Bốn nhóm G2--G5 thuộc phạm vi kiến trúc nên được xử lý trực tiếp: đặt sổ đăng ký tin cậy thành trạng thái của hợp đồng trên chuỗi (G2); biểu diễn thẩm quyền với ba chiều phạm vi, thời hạn và số cấp uỷ quyền thay vì chỉ có hai trạng thái (G3); khi một văn bằng bị từ chối thì chỉ ra đó là nội dung bị sửa, đơn vị bị mạo danh hay văn bằng bị thu hồi, và kết luận được lập trên thiết bị của chính bên xác minh (G4); và không để lớp neo công khai ghi lại ai nhận văn bằng nào (G5). G5 được xử lý ở tầng chuỗi; ở tầng dịch vụ còn những giới hạn nêu ở Mục~\ref{sec:kl-han-che}. Với G1, khoá luận chỉ đóng góp một cách biểu diễn cụ thể cho phần chuẩn còn hoãn; với G7, khoá luận xử lý trong phạm vi một trường hợp nghiên cứu. G6, nghiên cứu với người dùng, là khoảng trống mà khoá luận cũng mắc phải: trong 47 công trình được Ambati và cộng sự phân loại, chỉ 2 công trình có đánh giá với người dùng \cite[Mục 5]{Ambati2026}.
+
+\input{tables/gap-taxonomy}
+
+Chương~\ref{chap:giai-phap} trình bày thiết kế nhắm vào các khoảng trống này: G2 và G3 ở khung quản trị niềm tin, G5 ở cách neo theo lô, G4 ở bộ xác minh trong trình duyệt. Chương~\ref{chap:danh-gia} kiểm chúng lần lượt bằng các phép kiểm vi phạm của hợp đồng, thí nghiệm dò dữ liệu trên chuỗi và ma trận giả mạo.

@@ -1,0 +1,26 @@
+% Gộp hai bảng cũ: các hướng liên quan tới Việt Nam và khảo sát theo ba tầng niềm tin.
+\begin{table}[!htbp]
+\centering
+\caption[So sánh các giải pháp liên quan với mô hình đề xuất]{So sánh các giải pháp liên quan với mô hình đề xuất; hàng Open Badges 3.0 và Trust over IP là nhận định của khoá luận}
+\label{tab:v3-related}
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabular}{|p{3.14cm}|p{3.56cm}|p{3.77cm}|p{3.77cm}|}
+\hline
+\textbf{Giải pháp} & \textbf{Bên xác minh tự kiểm bằng mật mã} & \textbf{Thẩm quyền đơn vị cấp} & \textbf{Quản trị, dấu vết} \\ \hline
+\multicolumn{4}{|l|}{\textit{Việt Nam}} \\ \hline
+Cổng tra cứu của trường, của Cục QLCL & Không; tin vào nơi trả lời & Ngầm định theo nơi vận hành & Mỗi lần tra cứu qua máy chủ \\ \hline
+CSDL văn bằng quốc gia, VNeID & Không; tin vào hệ thống & Cơ quan quản lý nắm, không công bố thành quy tắc & Tra cứu qua hệ thống trung tâm \\ \hline
+Tra cứu VBCC trên TomoChain (2021) & Nguồn công khai không mô tả & Do Bộ quản lý, ngoài chuỗi & Tra cứu qua hệ thống của Bộ \\ \hline
+DNC-Chain (Đà Nẵng) & Đối chiếu bằng chứng trên chuỗi & Thuộc cơ quan có thẩm quyền, ngoài chuỗi & Chưa công bố \\ \hline
+NDAChain, NDADID & Nền tảng chung; ứng dụng văn bằng chưa công bố & Chưa công bố & Chỉ lưu giá trị băm (theo mô tả) \\ \hline
+Bằng sáng chế US11886557 (ĐHQG-HCM) & Có: gốc Merkle của lô trên Ethereum & Chứng thư X.509; không có phạm vi theo loại & Danh sách thu hồi trên chuỗi \\ \hline
+\multicolumn{4}{|l|}{\textit{Quốc tế}} \\ \hline
+Blockcerts & Có & Không có sổ đăng ký; đã bị khai thác \cite{Baldi2019} & Đơn vị cấp tự giữ danh sách thu hồi \\ \hline
+EDC/EBSI & Có & Tổ chức kiểm định công nhận bên phát hành & Đầy đủ, gắn với hạ tầng Liên minh châu Âu \\ \hline
+Open Badges 3.0 & Có & Dựa vào uy tín xã hội & Không có khung thống nhất \\ \hline
+Trust over IP & Mức tham chiếu & Mô tả khái niệm & Đầy đủ nhất về mô tả, chưa có triển khai \\ \hline
+EduCTX & Có, cho tín chỉ & Không phải trọng tâm & Không thu hồi được thẩm quyền \\ \hline
+\textbf{Mô hình đề xuất} & Có, ngay trong trình duyệt & Mặt nạ bit, thời hạn, uỷ quyền, thi hành lúc neo & Công khai trên chuỗi; nút đầy đủ chỉ biết lô \\ \hline
+\end{tabular}
+\end{table}

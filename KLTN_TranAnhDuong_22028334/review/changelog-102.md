@@ -1,10 +1,10 @@
 # Changelog 102: thay ảnh giao diện (bản phân trang 12 mục), dựng lại PDF, slide, DOCX
 
 Nguồn ảnh: `vnu-trust/eval-live/2026-12-04/ui-final/` (12 ảnh, cao tối đa 2.880 px, liên kết và QR đã che).
-Sao lưu: ảnh cũ ở `review/backup-0412/images/ui-live/`; các tệp .tex trước khi sửa ở `review/backup-0412/truoc-102/`
+Sao lưu: ảnh cũ ở `review/backup-0412/figures/screenshots/`; các tệp .tex trước khi sửa ở `review/backup-0412/truoc-102/`
 (`c3_giai_phap.tex`, `phu_luc.tex`, `ket_luan.tex`, `verify-checks.tex`); ảnh slide cũ ở `slide/backup-0412/assets/`.
 
-## Ảnh đã thay (cùng tên tệp trong `images/ui-live/`, chỉ đổi tham số trim/clip)
+## Ảnh đã thay (cùng tên tệp trong `figures/screenshots/`, chỉ đổi tham số trim/clip)
 | Vị trí | Ảnh | Vùng hiển thị (px, ảnh mới) | Chú thích mới |
 |---|---|---|---|
 | Hình 3.8 `fig:v3-ui-holder` (c3) | ui-03-vault | đầu trang, số tóm tắt, 2 thẻ văn bằng, khung chia sẻ; width 0,92 → 0,80 | Két … 12 văn bằng mỗi trang, số liệu tóm tắt tính trên trang đang xem, nhãn trạng thái hỏi từ chuỗi |
@@ -23,14 +23,14 @@ Sao lưu: ảnh cũ ở `review/backup-0412/images/ui-live/`; các tệp .tex tr
 ## Văn bản sửa theo giao diện mới
 - c3 (đoạn hai màn hình đại diện): nhãn "Đạt" màu xanh, hai phép "(tham khảo)", phép "Gốc Merkle do đúng đơn vị cấp neo" ghi thời điểm neo và loại văn bằng chuỗi đã kiểm lúc neo.
 - c3 (mục xác minh): "mọi phép không mang nhãn cảnh báo" → "không mang nhãn (tham khảo)"; hai phép tin cậy/DID đơn vị "chỉ để tham khảo; khi không đạt hiện nhãn Cần lưu ý, không ảnh hưởng kết luận chính"; ma trận kết luận: "Chỉ cảnh báo" → "Chỉ phép tham khảo không đạt".
-- `source/v3/table/verify-checks.tex`: "(chỉ cảnh báo)" → "(chỉ tham khảo)".
+- `tables/verify-checks.tex`: "(chỉ cảnh báo)" → "(chỉ tham khảo)".
 - ket_luan: hai chỗ "chỉ là cảnh báo" → "phép tham khảo".
 - Phụ lục A: két 12 văn bằng mỗi trang, số "(trang này)" tính trên trang đang xem; sao chép liên kết hoặc tải mã QR; nhật ký 12 bản ghi mỗi trang, lọc theo nhóm; mục "Bên xác minh" giải thích phép tham khảo "Cần lưu ý" trong ảnh văn bằng thu hồi và thêm đoạn + Hình A.9 lịch sử xác minh.
 - Giữ nguyên: "giới hạn 20 văn bằng" (giới hạn chọn trong một bản trình bày, không phải phân trang); "bước cuối chỉ là cảnh báo" của báo cáo máy chủ.
 - Không ghi ngày giờ nào trong chú thích, văn bản. Ngày giờ hiển thị bên trong ảnh (thời điểm neo, ngày cấp, cột thời điểm) là dữ liệu giao diện.
 
 ## Build
-- `./build_v3.sh`: 104 trang (trước: 103); tràn lề 0, thiếu ký tự 0, tham chiếu/trích dẫn hỏng 0, "??" 0. Đã chép sang `out/KLTN_TranAnhDuong_22028334.pdf` (4,77 MB).
+- `./build.sh`: 104 trang (trước: 103); tràn lề 0, thiếu ký tự 0, tham chiếu/trích dẫn hỏng 0, "??" 0. Đã chép sang `out/KLTN_TranAnhDuong_22028334.pdf` (4,77 MB).
 - Chương 1–5: trang 1–73, tài liệu tham khảo bắt đầu trang 74 → **73 trang** (không đổi). Phụ lục A trang 80–86, B trang 87.
 - Quét văn bản PDF (pypdf): không có ngày đo. Các ngày còn lại là ngày truy cập/đăng tài liệu tham khảo, ngày ban hành/hiệu lực văn bản pháp lý, mốc HEMIS (03/11/2026) và `validFrom` trong ví dụ JSON, như bản trước. Không có "TypeScript", "(cảnh báo)".
 
@@ -44,7 +44,7 @@ Sao lưu: ảnh cũ ở `review/backup-0412/images/ui-live/`; các tệp .tex tr
 ## DOCX
 - `tools/make_docx.py`: ảnh trim/clip vẫn báo khung bao của cả ảnh gốc nên hình trong DOCX có khoảng trắng lớn; thêm bước cắt bỏ hàng trắng tinh trên/dưới khi khoảng trắng > 25 % chiều cao (hình khác không đổi).
 - `out/KLTN_TranAnhDuong_22028334.docx` (3,89 MB): python-docx mở được; 13 đề mục cấp 1 (5 phần đầu, Chương 1–5, Tài liệu tham khảo, Phụ lục A, B); 32 ảnh (4 logo + 28 hình, khớp 28 mục trong danh sách hình của PDF), chú thích Hình 3.8, 3.9, A.1–A.9 đúng; không còn "??", "(cảnh báo)"; quét ngày cho cùng kết quả như PDF.
-- Thư mục làm việc `build_docx/` đã xoá sau khi xuất.
+- Thư mục làm việc `build/docx/` đã xoá sau khi xuất.
 
 ## Còn lưu ý
 1. Ảnh `ui-06-verify-revoked` dừng ở tiêu đề nhóm hiệu lực, không thấy dòng "Văn bằng chưa bị thu hồi"; dòng kết luận ở đầu ("Văn bằng chưa bị thu hồi: Văn bằng đã bị thu hồi.") vẫn nêu phép hỏng.

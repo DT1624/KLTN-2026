@@ -3,20 +3,20 @@
 
     PYTHONPATH=<thư mục có pymupdf, python-docx> python3 tools/make_docx.py
 
-Cần chạy ./build_v3.sh trước (đọc .aux, .bbl trong out_v3/ để lấy số hình, bảng, mục, công thức, trích dẫn).
+Cần chạy ./build.sh trước (đọc .aux, .bbl trong build/ để lấy số hình, bảng, mục, công thức, trích dẫn).
 Các bước:
-  1. Làm phẳng main_v3.tex (mở \\include, \\input), thay macro số liệu bằng giá trị.
+  1. Làm phẳng main.tex (mở \\include, \\input), thay macro số liệu bằng giá trị.
   2. Mỗi môi trường figure (TikZ, pgfplots, ảnh cắt khung) được biên dịch riêng bằng tectonic với đúng
-     phần đầu của main_v3.tex, cắt theo khung nội dung và xuất PNG 220 dpi.
+     phần đầu của main.tex, cắt theo khung nội dung và xuất PNG 220 dpi.
   3. Thay \\ref, \\cite bằng số lấy từ .aux; thêm "Hình x.y:", "Bảng x.y:" vào chú thích; số công thức.
   4. pandoc -> docx với tệp mẫu (Times New Roman 13pt, giãn dòng 1,3, bảng kẻ khung).
-Thư mục làm việc: build_docx/ (đã được .gitignore bỏ qua).
+Thư mục làm việc: build/docx/ (đã được .gitignore bỏ qua).
 """
 import os, re, subprocess, sys, shutil, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)
-BUILD = os.path.join(ROOT, 'build_docx')
+BUILD = os.path.join(ROOT, 'build/docx')
 OUTDIR = os.path.join(ROOT, 'out')
 NAME = 'KLTN_TranAnhDuong_22028334'
 TECTONIC = os.environ.get('TECTONIC', os.path.expanduser('~/.local/bin/tectonic'))
@@ -47,14 +47,14 @@ def flatten(path):
         return flatten(p)
     return re.sub(r'\\(input|include)\{([^}]+)\}', sub, s)
 
-main = strip_comments(read('main_v3.tex'))
+main = strip_comments(read('main.tex'))
 preamble = main[:main.index(r'\begin{document}')]
-doc = flatten('main_v3.tex')
+doc = flatten('main.tex')
 body = doc[doc.index(r'\begin{document}') + len(r'\begin{document}'):doc.index(r'\end{document}')]
 
 # macro số liệu (không đối số)
 macros = {}
-for f in ['source/v3/chart3/numbers.tex', 'source/v3/table/testnums.tex', 'source/v3/live/numbers-live.tex']:
+for f in ['generated/eval/numbers.tex', 'tables/testnums.tex', 'generated/live/numbers-live.tex']:
     s = strip_comments(read(f))
     for m in re.finditer(r'\\(?:re)?newcommand\{?\\([A-Za-z]+)\}?\{', s):
         a = m.end() - 1; b = balanced(s, a)
@@ -66,10 +66,10 @@ def expand_macros(s):
 
 # ---------- nhãn và trích dẫn từ .aux ----------
 labels = {}
-for aux in glob.glob('out_v3/**/*.aux', recursive=True):
+for aux in glob.glob('build/**/*.aux', recursive=True):
     for m in re.finditer(r'\\newlabel\{([^}]+)\}\{\{([^}]*)\}', read(aux)):
         labels[m.group(1)] = m.group(2)
-cites = {m.group(1): m.group(2) for m in re.finditer(r'\\bibcite\{([^}]+)\}\{\{(\d+)\}', read('out_v3/main_v3.aux'))}
+cites = {m.group(1): m.group(2) for m in re.finditer(r'\\bibcite\{([^}]+)\}\{\{(\d+)\}', read('build/main.aux'))}
 
 # ---------- 2. hình: biên dịch riêng từng hình ----------
 figs = []
@@ -99,11 +99,11 @@ def take_figure(m):
 figdefs = '\n'.join(sorted(set(re.findall(r'\\(?:definecolor|colorlet)\{[^}]*\}(?:\{[^}]*\}){1,2}', body))))
 body = re.sub(r'\\begin\{figure\}.*?\\end\{figure\}', take_figure, body, flags=re.S)
 
-uishot = r'\providecommand{\uishot}[2]{\includegraphics[#2]{images/ui-live/#1.png}}'
+uishot = r'\providecommand{\uishot}[2]{\includegraphics[#2]{figures/screenshots/#1.png}}'
 figdoc = preamble + r'''
 \begin{document}
 \pagestyle{empty}
-''' + '\n'.join(f'\\input{{{f}}}' for f in ['source/v3/chart3/numbers', 'source/v3/table/testnums', 'source/v3/live/numbers-live']) + '\n' + uishot + '\n' + figdefs + '\n'
+''' + '\n'.join(f'\\input{{{f}}}' for f in ['generated/eval/numbers', 'tables/testnums', 'generated/live/numbers-live']) + '\n' + uishot + '\n' + figdefs + '\n'
 for f in figs:
     figdoc += '\\clearpage\\thispagestyle{empty}\\centering\\fsize{13}\n' + f + '\n\\par\n'
 figdoc += '\\end{document}\n'
@@ -219,7 +219,7 @@ body = re.sub(r'\\(begingroup|endgroup)\b', '', body)
 body = re.sub(r'\\providecommand\{\\uishot\}.*\n', '', body)
 
 # tài liệu tham khảo: lấy từ .bbl, giữ đúng số
-bbl = read('out_v3/main_v3.bbl')
+bbl = read('build/main.bbl')
 items = re.split(r'\\bibitem', bbl)[1:]
 refs = []
 for it in items:
@@ -319,8 +319,24 @@ for tbl in dd.tables:
     for old in tblPr.findall(qn('w:tblBorders')): tblPr.remove(old)
     tblPr.append(parse_xml(f'<w:tblBorders xmlns:w="{W}">' + ''.join(
         f'<w:{e} w:val="single" w:sz="4" w:space="0" w:color="000000"/>' for e in ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']) + '</w:tblBorders>'))
+    # Kẻ viền ở từng ô: kiểu bảng của pandoc có định dạng riêng cho hàng đầu (firstRow) ghi đè viền
+    # của bảng, làm hàng tiêu đề mất viền dọc trong Word; tắt định dạng đó và đặt viền tường minh.
+    look = tblPr.find(qn('w:tblLook'))
+    if look is not None:
+        for a_ in ['w:firstRow', 'w:lastRow', 'w:firstColumn', 'w:lastColumn', 'w:noHBand', 'w:noVBand']:
+            look.set(qn(a_), '0' if a_ in ('w:firstRow', 'w:lastRow', 'w:firstColumn', 'w:lastColumn') else '1')
+        look.set(qn('w:val'), '0000')
     for row in tbl.rows:
         for cell in row.cells:
+            tcPr = cell._tc.get_or_add_tcPr()
+            for old in tcPr.findall(qn('w:tcBorders')): tcPr.remove(old)
+            for old in tcPr.findall(qn('w:shd')): tcPr.remove(old)
+            bd = parse_xml(f'<w:tcBorders xmlns:w="{W}">' + ''.join(
+                f'<w:{e} w:val="single" w:sz="4" w:space="0" w:color="000000"/>' for e in ['top', 'left', 'bottom', 'right']) + '</w:tcBorders>')
+            # đúng thứ tự lược đồ OOXML: tcBorders đứng trước shd, noWrap, tcMar, textDirection, tcFitText, vAlign, hideMark
+            after = [c for c in tcPr if c.tag in {qn('w:' + t) for t in ('shd', 'noWrap', 'tcMar', 'textDirection', 'tcFitText', 'vAlign', 'hideMark', 'headers', 'cellIns', 'cellDel', 'cellMerge', 'tcPrChange')}]
+            if after: after[0].addprevious(bd)
+            else: tcPr.append(bd)
             for para in cell.paragraphs:
                 para.paragraph_format.line_spacing = 1.0
                 para.paragraph_format.space_after = Pt(0)

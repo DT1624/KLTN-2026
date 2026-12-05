@@ -4,12 +4,12 @@
     python3 tools/plot_v3.py
 
 Đầu vào: data/eval-v2/*.json (dữ liệu thô, không sửa)
-    client-r*.json     thí nghiệm phía máy khách, nhiều lượt độc lập (frontend/scripts/eval-client.mts)
-    chain-sim-r*.json  độ trễ view + gas mô phỏng anchor_batch trên testnet (scripts/eval-v2/chain-sim.mjs)
-    sweep-go.json      quét tải dịch vụ Go (backend/scripts/eval-load-go.mjs sweep)
+    client-r*.json     thí nghiệm phía máy khách, nhiều lượt độc lập (frontend/tools/eval-client.mts)
+    chain-sim-r*.json  độ trễ view + gas mô phỏng anchor_batch trên testnet (eval/v2/chain-sim.mjs)
+    sweep-go.json      quét tải dịch vụ Go (tests/tools/eval-load-go.mjs sweep)
     scale-go.json      quy mô dữ liệu (… scale)
     live-v2.json       giao dịch thật trên gói thử, làn Go (trích từ nhật ký chạy 25/11/2026)
-Đầu ra: source/v3/chart3/*.tex — mỗi tệp ghi nguồn ở dòng đầu.
+Đầu ra: generated/eval/*.tex — mỗi tệp ghi nguồn ở dòng đầu.
 Mọi con số tổng hợp = trung vị giữa các lượt; độ phân tán = min–max giữa các lượt.
 """
 import glob, json, math, os, statistics as st
@@ -17,7 +17,7 @@ import glob, json, math, os, statistics as st
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DATA = os.path.join(ROOT, "data", "eval-v2")
-OUT = os.path.join(ROOT, "source", "v3", "chart3")
+OUT = os.path.join(ROOT, "generated", "eval")
 os.makedirs(OUT, exist_ok=True)
 
 AX = ("grid=both, grid style={gray!18}, label style={font=\\small}, tick label style={font=\\footnotesize}, "
@@ -27,7 +27,13 @@ def vn(x, d=1):
     s = f"{x:,.{d}f}".replace(",", "X").replace(".", "{,}").replace("X", ".")
     return s
 
+# Hình không còn được main.tex dùng (05/12/2026): vẫn tính số liệu, nhưng không ghi tệp.
+SKIP = {"fig-gas.tex", "fig-verify-k.tex", "fig-verifypath.tex", "tab-live.tex"}
+
 def write(name, src, body):
+    if name in SKIP:
+        print("  -- bỏ qua", name, "(không dùng trong main)")
+        return
     with open(os.path.join(OUT, name), "w", encoding="utf8") as f:
         f.write(f"% SINH TỰ ĐỘNG bởi tools/plot_v3.py — đừng sửa tay.\n% Nguồn: {src}\n{body}")
     print("  ->", name)
@@ -77,9 +83,9 @@ if C:
 \\label{{tab:v3-crypto}}
 \\renewcommand{{\\arraystretch}}{{1.15}}
 \\small
-\\begin{{tabular}}{{|p{{6.6cm}}|r|c|r|r|}}
+\\begin{{tabular}}{{|p{{8.82cm}}|r|c|r|r|}}
 \\hline
-\\rowcolor{{dauBang}}\\textbf{{Thao tác}} & \\textbf{{p50}} & \\textbf{{p50 min--max}} & \\textbf{{p95}} & \\textbf{{CV}} \\\\ \\hline
+\\textbf{{Thao tác}} & \\textbf{{p50}} & \\textbf{{p50 min--max}} & \\textbf{{p95}} & \\textbf{{CV}} \\\\ \\hline
 {chr(10).join(lines)}
 \\end{{tabular}}
 \\end{{table}}
@@ -108,7 +114,7 @@ if C:
     \\addlegendentry{{tham chiếu tuyến tính}}
 \\end{{axis}}
 \\end{{tikzpicture}}
-\\caption{{Thời gian dựng cây Merkle và kiểm một bằng chứng theo kích thước lô, trên mã của giao diện; bằng chứng dài $\\lceil\\log_2 N\\rceil$ nút (8 nút với lô 256)}}
+\\caption{{Thời gian dựng cây Merkle và kiểm một bằng chứng theo kích thước lô}}
 \\label{{fig:v3-merkle}}
 \\end{{figure}}
 """)
@@ -142,6 +148,8 @@ if C:
 
     # ---- H: ma trận giả mạo
     Hs = C[0]["H"]; gname = {"integrity": "T", "issuer": "Đ", "validity": "H"}; hl = []
+    # Lớp giả mạo ↔ hành vi đe doạ ở Bảng tab:v3-threat (Phụ lục B); "--" = lớp đối chứng hoặc trạng thái hợp lệ hoá.
+    DMAP = {"T1": "D7", "T2": "D7", "T3": "D8", "T4": "D8", "T5": "D9", "T6": "D7", "T7": "D9", "T10": "D20", "T13": "D20", "T14": "D19"}
     totv = 0; totc = 0
     for i, h in enumerate(Hs):
         corr = sum(c["H"][i]["correct"] for c in C); reps = sum(c["H"][i]["reps"] for c in C)
@@ -154,17 +162,18 @@ if C:
             n = g.get(k, 0)
             return "--" if n == 0 else ("\\checkmark" if n == reps else f"{n}")
         exp = "hợp lệ" if h["expect"] == "valid" else "từ chối"
-        hl.append(f"{h['id']} & {h['label'].replace('Người giữ', 'Người học').replace('người giữ', 'người học')} & {exp} & {corr}/{reps} & {cell('integrity')} & {cell('issuer')} & {cell('validity')} & {'\\checkmark' if adv == reps else ('--' if adv == 0 else adv)} \\\\ \\hline")
+        hl.append(f"{h['id']} & {DMAP.get(h['id'], '--')} & {h['label'].replace('Người giữ', 'Người học').replace('người giữ', 'người học')} & {exp} & {corr}/{reps} & {cell('integrity')} & {cell('issuer')} & {cell('validity')} & {'\\checkmark' if adv == reps else ('--' if adv == 0 else adv)} \\\\ \\hline")
     summary["H"] = (totc, totv, len(Hs))
     write("tab-tamper.tex", f"client-r*.json ({R} lượt)", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Ma trận giả mạo trên bộ xác minh trong trình duyệt]{{Ma trận giả mạo trên bộ xác minh trong trình duyệt: {len(Hs)} lớp, mỗi lớp {Hs[0]['reps']*R} biến thể ngẫu nhiên ({R} lượt); dấu \\checkmark{{}} nghĩa là nhóm đó có phép không đạt ở mọi biến thể; cột cuối là phép cảnh báo}}
+\\caption[Ma trận giả mạo trên bộ xác minh trong trình duyệt]{{Ma trận giả mạo trên bộ xác minh trong trình duyệt: {len(Hs)} lớp, mỗi lớp {Hs[0]['reps']*R} biến thể ngẫu nhiên ({R} lượt); dấu \\checkmark{{}} nghĩa là nhóm đó có phép không đạt ở mọi biến thể; cột ``Đe doạ'' trỏ tới hành vi tương ứng ở Bảng~\\ref{{tab:v3-threat}}; cột cuối là phép cảnh báo}}
 \\label{{tab:v3-tamper}}
 \\renewcommand{{\\arraystretch}}{{1.12}}
 \\footnotesize
-\\begin{{tabular}}{{|c|p{{3.7cm}}|c|c|c|c|c|c|}}
+\\setlength{{\\tabcolsep}}{{4pt}}
+\\begin{{tabular}}{{|c|c|p{{3.48cm}}|c|c|c|c|c|c|}}
 \\hline
-\\rowcolor{{dauBang}}\\textbf{{Lớp}} & \\textbf{{Biến đổi}} & \\textbf{{Mong đợi}} & \\textbf{{Đúng}} & \\textbf{{Toàn vẹn}} & \\textbf{{Đơn vị}} & \\textbf{{Hiệu lực}} & \\textbf{{Cảnh báo}} \\\\ \\hline
+\\textbf{{Lớp}} & \\textbf{{Đe doạ}} & \\textbf{{Biến đổi}} & \\textbf{{Mong đợi}} & \\textbf{{Đúng}} & \\textbf{{Toàn vẹn}} & \\textbf{{Đơn vị}} & \\textbf{{Hiệu lực}} & \\textbf{{Cảnh báo}} \\\\ \\hline
 {chr(10).join(hl)}
 \\end{{tabular}}
 \\end{{table}}
@@ -184,13 +193,13 @@ if C:
         rowsB.append(f"{name} & {res} & {vn(t,0)} & {vn(ms,0)} \\\\ \\hline")
     write("tab-oracle.tex", f"client-r*.json ({R} lượt)", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Dò thuộc tính văn bằng từ dữ liệu trên chuỗi]{{Dò xếp loại, năm tốt nghiệp và điểm của một văn bằng khi kẻ tấn công biết mẫu văn bằng và định danh văn bằng; không gian dò {vn(C[0]['B']['space'],0)} tổ hợp; cả {R} lượt dò cùng một mục tiêu, nên số lần thử không đổi giữa các lượt và thời gian là trung vị của {R} lần đo}}
+\\caption[Dò thuộc tính văn bằng từ dữ liệu trên chuỗi]{{Dò xếp loại, năm tốt nghiệp và điểm của một văn bằng khi kẻ tấn công biết mẫu và định danh văn bằng; không gian dò {vn(C[0]['B']['space'],0)} tổ hợp; thời gian là trung vị của {R} lần đo}}
 \\label{{tab:v3-oracle}}
 \\renewcommand{{\\arraystretch}}{{1.15}}
 \\small
-\\begin{{tabular}}{{|p{{5.6cm}}|c|r|r|}}
+\\begin{{tabular}}{{|p{{7.29cm}}|c|r|r|}}
 \\hline
-\\rowcolor{{dauBang}}\\textbf{{Thứ có trên chuỗi}} & \\textbf{{Kết quả}} & \\textbf{{Số lần thử}} & \\textbf{{Thời gian (ms)}} \\\\ \\hline
+\\textbf{{Thứ có trên chuỗi}} & \\textbf{{Kết quả}} & \\textbf{{Số lần thử}} & \\textbf{{Thời gian (ms)}} \\\\ \\hline
 {chr(10).join(rowsB)}
 \\end{{tabular}}
 \\end{{table}}
@@ -216,7 +225,7 @@ if C:
     \\addplot[black!50, densely dotted, thick, domain=0.08:12, samples=2] {{16384}}; \\addlegendentry{{chưa nén: 16.384 byte}}
 \\end{{axis}}
 \\end{{tikzpicture}}
-\\caption{{Kích thước dải bit thu hồi 131.072 vị trí sau khi nén gzip, theo tỉ lệ thu hồi và cách chọn chỉ số; mỗi điểm là trung vị của {R} lượt với vị trí bit ngẫu nhiên khác nhau}}
+\\caption{{Kích thước dải bit thu hồi sau khi nén, theo tỉ lệ thu hồi và cách chọn chỉ số}}
 \\label{{fig:v3-statuslist}}
 \\end{{figure}}
 """)
@@ -300,7 +309,7 @@ if os.path.exists(L):
 \\small
 \\begin{{tabular}}{{|p{{5.2cm}}|c|r|r|r|c|}}
 \\hline
-\\rowcolor{{dauBang}}\\textbf{{Giao dịch}} & \\textbf{{$n$}} & \\textbf{{Gas}} & \\textbf{{mMOVE}} & \\textbf{{p50 (s)}} & \\textbf{{min--max (s)}} \\\\ \\hline
+\\textbf{{Giao dịch}} & \\textbf{{$n$}} & \\textbf{{Gas}} & \\textbf{{mMOVE}} & \\textbf{{p50 (s)}} & \\textbf{{min--max (s)}} \\\\ \\hline
 {chr(10).join(rows)}
 \\end{{tabular}}
 \\end{{table}}
@@ -348,7 +357,7 @@ if os.path.exists(SW):
 \\end{{groupplot}}
 \\end{{tikzpicture}}
 \\pgfplotslegendfromname{{sweepleg}}
-\\caption{{Thời gian phục vụ và thông lượng của dịch vụ Go theo số yêu cầu đồng thời; điểm là trung vị, thanh là min--max của {sw['rounds']} lượt, mỗi lượt {vn(sw['n'],0)} yêu cầu; đường đứt là ngưỡng 500\\,ms của N8}}
+\\caption{{Thời gian phục vụ và thông lượng của dịch vụ Go theo số yêu cầu đồng thời; đường đứt là ngưỡng 500\\,ms của N8}}
 \\label{{fig:v3-sweep}}
 \\end{{figure}}
 """)
@@ -376,11 +385,11 @@ if os.path.exists(SC):
 \\centering
 \\begin{{tikzpicture}}
 \\begin{{axis}}[width=0.86\\textwidth, height=6.2cm, xmode=log, ymode=log, xtick={{100,1000,10000,100000}}, xticklabels={{$\\approx$0,$10^3$,$10^4$,$10^5$}},
-    ymin=0.1, ymax=100, xlabel={{Số văn bằng và phong bì độn thêm $N$}}, ylabel={{Trung vị thời gian phục vụ (ms)}}, {AX}, legend pos=north west, legend columns=2]
+    ymin=0.1, ymax=100, xlabel={{Số văn bằng và phong bì nạp thêm $N$}}, ylabel={{Trung vị thời gian phục vụ (ms)}}, {AX}, legend pos=north west, legend columns=2]
 {chr(10).join(pl)}
 \\end{{axis}}
 \\end{{tikzpicture}}
-\\caption{{Trung vị thời gian phục vụ của dịch vụ Go theo kích thước dữ liệu, một yêu cầu đồng thời; mỗi điểm là trung vị của {sc['rounds']} lượt $\\times$ {sc['perRound']} yêu cầu; hai trục theo thang logarit}}
+\\caption{{Thời gian phục vụ của dịch vụ Go khi dữ liệu tăng tới $10^5$ văn bằng}}
 \\label{{fig:v3-scale}}
 \\end{{figure}}
 """)

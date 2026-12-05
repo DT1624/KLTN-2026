@@ -1,0 +1,49 @@
+% Hình tổng quan — bốn thực thể, bốn sổ trên chuỗi, dịch vụ trung gian và các luồng.
+% Vẽ lại 05/12/2026: mũi tên theo chiều dữ liệu (liền = ghi, do bên thực hiện ký; đứt = đọc),
+% mỗi nhãn nằm trong khoảng trống riêng, không đè lên mũi tên khác.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm,
+    tt/.style={ben, text width=2.9cm, minimum height=12mm},
+    so/.style={khoi=white, text width=2.8cm, minimum height=11mm, font=\footnotesize}]
+  % dịch vụ trung gian (không nằm trên đường tin cậy)
+  \node[khoi=sdDV, text width=10.9cm, font=\footnotesize, minimum height=9mm] (svc) at (9.95,2.35)
+    {\textbf{Dịch vụ trung gian}: hộp thư mù $\cdot$ kho chia sẻ có hạn $\cdot$ chỉ mục};
+
+  % bốn thực thể
+  \node[tt] (gov) at (1.75,0)  {Cơ quan quản trị\\[-1pt]{\footnotesize\mdseries gốc, quản trị viên}};
+  \node[tt] (iss) at (5.8,0)   {Đơn vị cấp\\[-1pt]{\footnotesize\mdseries trường, khoa}};
+  \node[tt] (hol) at (9.95,0)  {Người học\\[-1pt]{\footnotesize\mdseries giữ ví và két}};
+  \node[tt] (ver) at (14.0,0)  {Bên xác minh\\[-1pt]{\footnotesize\mdseries nhà tuyển dụng}};
+
+  % luồng với dịch vụ
+  \draw[goi] (iss.north) -- node[nhan, right=1pt] {(2) phong bì} (iss.north |- svc.south);
+  \draw[goi] ([xshift=-5mm]hol.north) -- node[nhan, left=1pt] {(4) chia sẻ} ([xshift=-5mm]hol.north |- svc.south);
+  \draw[tra] ([xshift=5mm]hol.north |- svc.south) -- node[nhan, right=1pt] {(3) nhận} ([xshift=5mm]hol.north);
+  \draw[tra] (ver.north |- svc.south) -- node[nhan, right=1pt] {(5) bản mã} (ver.north);
+
+  % bốn sổ trên chuỗi
+  \node[so] (stq) at (1.75,-3.3)  {Sổ thẩm quyền\\[-1pt]\texttt{authority}};
+  \node[so] (sct) at (5.0,-3.3)   {Sổ gốc Merkle\\[-1pt]\texttt{vc\_anchor}};
+  \node[so] (sst) at (8.25,-3.3)  {Dải bit trạng thái\\[-1pt]\texttt{status\_list}};
+  \node[so] (sdd) at (11.5,-3.3)  {Sổ định danh\\[-1pt]\texttt{did\_registry}};
+  \node[font=\footnotesize\itshape, align=center] (hd) at (14.3,-3.3) {hợp đồng Move\\ trên chuỗi};
+  \begin{scope}[on background layer]
+    \node[draw=sdVien!60, fill=sdChuoi, rounded corners=3pt, inner sep=6pt, fit=(stq)(sct)(sst)(sdd)(hd)] (chain) {};
+  \end{scope}
+
+  % luồng ghi xuống chuỗi và đọc từ chuỗi
+  \draw[goi] (gov.south) -- node[nhan, right=1pt, align=left] {(1) phê duyệt,\\ thu hồi đơn vị cấp} (gov.south |- stq.north);
+  \draw[goi] (5.0,0 |- iss.south) -- node[nhan, right=1pt, pos=0.3] {(2) neo lô} (5.0,0 |- sct.north);
+  \draw[goi] (6.9,0 |- iss.south) -- node[nhan, right=1pt, align=left, pos=0.62] {(6) thu hồi,\\ tạm ngưng} (6.9,0 |- sst.north);
+  \draw[goi] (10.9,0 |- hol.south) -- node[nhan, left=1pt, align=right, pos=0.45] {(0) đăng ký\\ định danh} (10.9,0 |- sdd.north);
+  \draw[tra] (14.0,0 |- chain.north) -- node[nhan, left=1pt, align=right] {(5) tự kiểm gốc,\\ bit, thẩm quyền} (ver.south);
+
+  % chú giải
+  \node[font=\footnotesize, anchor=north west, align=left] at ([yshift=-3mm]chain.south west)
+    {\tikz[baseline=-0.6ex]\draw[goi] (0,0)--(0.7,0); ~ghi, do chính bên thực hiện ký \qquad
+     \tikz[baseline=-0.6ex]\draw[tra] (0,0)--(0.7,0); ~đọc, không cần tài khoản (mũi tên theo chiều dữ liệu)};
+\end{tikzpicture}
+\caption{Bốn thực thể, bốn sổ trên chuỗi và các luồng hoạt động; số trong ngoặc là thứ tự luồng nêu trong văn bản}
+\label{fig:v3-luong}
+\end{figure}

@@ -1,0 +1,42 @@
+% Hình 2.1 — Mô hình lan truyền niềm tin phân cấp.
+% Vẽ lại 05/12/2026: uỷ quyền vẽ theo một thanh ngang chung (không còn nhãn đè lên mũi tên),
+% sổ thẩm quyền là một vùng nền riêng, bên xác minh và văn bằng nằm ngoài vùng đó.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm,
+    dv/.style={khoi=white, text width=3.2cm, font=\footnotesize, minimum height=11mm}]
+  % Nguồn thẩm quyền bên ngoài hệ thống kỹ thuật
+  \node[khoi=sdDV, text width=5.2cm, font=\footnotesize] (nn) at (7.8,2.55)
+    {\textbf{Nhà nước (Bộ GD\&ĐT)}\\ công nhận pháp lý, ngoài hệ thống};
+  % Phần được biểu diễn thành dữ liệu kiểm chứng được
+  \node[ben, text width=3.4cm] (r) at (7.8,0.95) {ĐHQGHN\\[-1pt]{\footnotesize\mdseries thực thể gốc}};
+  \node[dv] (u1) at (1.8,-0.95)  {\textbf{Trường ĐH Công nghệ}\\ cử nhân, thạc sĩ};
+  \node[dv] (u2) at (5.8,-0.95)  {\textbf{Trường ĐH Kinh tế}\\ cử nhân, bảng điểm};
+  \node[dv] (u3) at (9.8,-0.95)  {\textbf{Trường ĐH KHTN}\\ mọi loại văn bằng};
+  \node[dv] (u4) at (13.8,-0.95) {\textbf{Đơn vị khác}\\ chứng chỉ};
+  \node[dv] (k)  at (1.8,-2.75)  {\textbf{Khoa CNTT}\\ phạm vi hẹp hơn};
+
+  \draw[ngoai] (nn) -- node[nhan, right=2pt, pos=0.3] {công nhận} (r);
+  % thanh uỷ quyền chung
+  \draw[line width=0.7pt, black!80] (r.south) -- (7.8,0.0);
+  \draw[line width=0.7pt, black!80] (1.8,0.0) -- (13.8,0.0);
+  \foreach \u in {u1,u2,u3,u4} \draw[goi] (\u.north |- 0,0) -- (\u.north);
+  \node[nhan, anchor=south west] at (2.0,0.08) {uỷ quyền có phạm vi và thời hạn};
+  \draw[goi] (u1) -- node[nhan, right=2pt] {uỷ quyền lại} (k);
+
+  \begin{scope}[on background layer]
+    \node[doanh, fill=sdChuoi!60, fit=(r)(u1)(u4)(k), inner sep=5pt] (so) {};
+  \end{scope}
+  \node[font=\footnotesize\itshape, anchor=north east] at ([xshift=-3pt, yshift=-3pt]so.north east) {sổ thẩm quyền trên chuỗi};
+
+  % Văn bằng và bên xác minh, ngoài sổ thẩm quyền
+  \node[khoi=sdNen, text width=3.0cm, font=\footnotesize\bfseries, minimum height=9mm] (vc) at (7.8,-4.85) {Văn bằng số};
+  \node[khoi=sdNen, text width=2.6cm, font=\footnotesize\bfseries, minimum height=9mm] (bx) at (13.8,-4.85) {Bên xác minh};
+  \foreach \u in {k,u2,u3} \draw[goi, black!55] (\u.south) -- (vc.north);
+  \node[nhan, text=black!75] at (4.55,-3.85) {ký và neo};
+  \draw[tra] (bx) -- node[nhan, above=1pt] {kiểm nội dung} (vc);
+  \draw[tra] (bx.north) -- node[nhan, left=2pt, align=right] {tra từng cung:\\ đơn vị còn được\\ uỷ quyền?} (u4.south);
+\end{tikzpicture}
+\caption{Mô hình lan truyền niềm tin phân cấp}
+\label{fig:v2-trust-propagation}
+\end{figure}

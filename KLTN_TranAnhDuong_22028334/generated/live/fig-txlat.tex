@@ -1,0 +1,16 @@
+% SINH TỰ ĐỘNG bởi tools/plot_live.py — đừng sửa tay.
+% Nguồn: raw/round-*.json (10 lượt)
+\definecolor{lvexec}{HTML}{2F6DB5}\definecolor{lvio}{HTML}{3F9E7A}\definecolor{lvst}{HTML}{E08A2E}\definecolor{lvworst}{HTML}{B8466A}\definecolor{lvgray}{HTML}{6B6B6B}
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.78\textwidth, height=6.4cm, grid=major, grid style={gray!18}, label style={font=\small}, tick label style={font=\footnotesize}, legend style={font=\scriptsize, fill=white, fill opacity=0.92, text opacity=1, draw=gray!40}, legend cell align=left, xmin=0, xmax=2.2, ymin=0.4, ymax=14.6, ytick={14,13,12,11,10,9,8,7,6,5,4,3,2,1},
+    yticklabels={{Đăng ký định danh},{Phê duyệt đơn vị cấp},{Thu hồi đơn vị cấp},{Neo lô, $k=1$},{Neo lô, $k=4$},{Neo lô, $k=16$},{Neo lô, $k=64$},{Neo lô, $k=256$},{Tạm ngưng một văn bằng},{Kích hoạt lại},{Thu hồi một văn bằng},{Thu hồi lô 16 chỉ số},{Thu hồi lô 64 chỉ số},{Thu hồi lô 256 chỉ số}}, y tick label style={font=\scriptsize}, ymajorgrids=false, xlabel={Thời gian (s)}, x tick label style={/pgf/number format/.cd, use comma},
+    legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=8pt}}]
+  \addplot[color=lvexec, only marks, mark=*, mark size=2.2pt, error bars/.cd, x dir=both, x explicit] coordinates {(0.939,14) -= (0.022,0) += (0.039,0) (0.921,13) -= (0.023,0) += (0.012,0) (0.918,12) -= (0.013,0) += (0.013,0) (0.952,11) -= (0.019,0) += (0.499,0) (1.155,10) -= (0.220,0) += (0.295,0) (1.163,9) -= (0.224,0) += (0.301,0) (1.468,8) -= (0.021,0) += (0.017,0) (1.462,7) -= (0.009,0) += (0.011,0) (0.925,6) -= (0.022,0) += (0.029,0) (0.915,5) -= (0.014,0) += (0.024,0) (0.901,4) -= (0.006,0) += (0.019,0) (1.210,3) -= (0.275,0) += (0.249,0) (1.446,2) -= (0.014,0) += (0.009,0) (1.447,1) -= (0.016,0) += (0.017,0)}; \addlegendentry{ký, gửi tới khi xác nhận}
+  \addplot[color=lvst, only marks, mark=o, mark size=2.2pt] coordinates {(0.469,14) (0.467,13) (0.463,12) (0.481,11) (0.717,10) (0.718,9) (1.003,8) (1.000,7) (0.467,6) (0.463,5) (0.454,4) (0.742,3) (0.990,2) (0.990,1)}; \addlegendentry{chỉ từ lúc gửi tới khi xác nhận}
+\end{axis}
+\end{tikzpicture}
+\caption{Thời gian xác nhận từng loại giao dịch trên Movement testnet}
+\label{fig:live-txlat}
+\end{figure}

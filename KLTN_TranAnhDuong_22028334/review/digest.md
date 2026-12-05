@@ -1,10 +1,10 @@
 # Digest khoá luận v3 (03/12/2026)
 
 Đề tài: *Đề xuất khung quản trị niềm tin và kiến trúc định danh số cho danh tính số và văn bằng số của sinh viên ĐHQGHN*.
-Báo cáo: `main_v3.tex` → `out/KLTN_TranAnhDuong_22028334.pdf` (97 tr.; chương 1–5 = 67 tr.). Mã: `../vnu-trust/`
+Báo cáo: `main.tex` → `out/KLTN_TranAnhDuong_22028334.pdf` (97 tr.; chương 1–5 = 67 tr.). Mã: `../vnu-trust/`
 (hợp đồng `contracts-v2/`, dịch vụ `backend-go/`, giao diện `frontend/`). Số liệu: `data/eval-v2/` (cục bộ),
-`../vnu-trust/eval-live/` (chuỗi thật), sinh macro qua `tools/plot_v3.py`, `tools/plot_live.py` → `source/v3/chart3/`,
-`source/v3/live/`. Tham chiếu dưới dạng `tệp:dòng` (thư mục `chapters_v3/`) hoặc nhãn LaTeX.
+`../vnu-trust/eval-live/` (chuỗi thật), sinh macro qua `tools/plot_v3.py`, `tools/plot_live.py` → `generated/eval/`,
+`generated/live/`. Tham chiếu dưới dạng `tệp:dòng` (thư mục `chapters/`) hoặc nhãn LaTeX.
 
 ## Ch.1 Giới thiệu (`c1_gioi_thieu.tex`, 5 tr.)
 - Động lực (c1:10–20): xác minh là thủ tục hành chính (37.436 hồ sơ, 4,74 % không công nhận 2017–11/2023; TT65/2026 tối đa

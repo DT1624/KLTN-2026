@@ -48,8 +48,8 @@ Cột "Loại sửa": **BC** = chỉ sửa báo cáo; **MÃ** = cần sửa mã 
 | B20 | V4 | c4:57 | UI: 2 trong 10 lượt khoảng 10 s, văn bản chỉ nói lượt đầu → nêu min–max | BC |
 | B21 | V5 | c4 §4.7.1–4.7.2 | Câu dồn 5–8 con số → tách câu | BC |
 | B22 | V5 | toàn bài | "chứng thực" lẫn "văn bằng"; "bên phát hành" lẫn "đơn vị cấp" → quy ước, rà | BC |
-| B23 | V6 | front/ | Phần đầu viết "khóa", thân bài "khoá" → thống nhất | BC |
-| B24 | V6 | main_v3.tex | Giãn dòng thực ≈ 1,3 × cỡ chữ, chặt hơn kiểu Word; đổi thì nội dung khoảng 77 trang | QĐ |
+| B23 | V6 | frontmatter/ | Phần đầu viết "khóa", thân bài "khoá" → thống nhất | BC |
+| B24 | V6 | main.tex | Giãn dòng thực ≈ 1,3 × cỡ chữ, chặt hơn kiểu Word; đổi thì nội dung khoảng 77 trang | QĐ |
 | B25 | Người dùng | references.bib | Giảm còn 40–45 tài liệu, giữ cái quan trọng: phương án bỏ 25 mục → **45** (danh sách ở cuối tệp) | BC |
 
 ## Mức C: góp ý nhỏ (sẽ sửa cùng nếu đụng tới đoạn đó)

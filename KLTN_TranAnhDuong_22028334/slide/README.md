@@ -1,9 +1,10 @@
 # Slide bảo vệ
 
-24 trang: 20 trang trình bày (khoảng 18 phút) và 4 trang dự phòng cho phần hỏi đáp. Phong cách tối giản: nền trắng,
-một màu nhấn xanh UET (`034EA1`), đỏ chỉ cho "không hợp lệ / từ chối", không thẻ số to, không hiệu ứng. Mọi con số đọc
-qua `build/data.js` từ các tệp mà `tools/plot_v3.py` (data/eval-v2) và `tools/plot_live.py` (vnu-trust/eval-live) sinh
-ra cho báo cáo (`source/v3/chart3/`, `source/v3/live/`, `source/v3/table/testnums.tex`), nên slide và báo cáo cùng một
+26 trang: 22 trang trình bày (khoảng 20 phút) và 4 trang dự phòng cho phần hỏi đáp. Bản 05/12: khuôn trang theo nhận diện
+UET (logo `assets/logo-uet.png`, tên trường ở bìa, tiêu đề xanh `034EA1` canh trái, đường kẻ xanh có vạch vàng `FFB606`),
+thêm trang mục lục và trang định danh số; sơ đồ dùng bảng màu của báo cáo; đỏ chỉ cho "không hợp lệ / từ chối". Bản trước ở `backup-0512/`. Mọi con số đọc
+qua `build/data.js` từ các tệp mà `tools/plot_v3.py` (data/eval-v2) và `tools/plot_live.py` (vnu-trust/eval/results) sinh
+ra cho báo cáo (`generated/eval/`, `generated/live/`, `tables/testnums.tex`), nên slide và báo cáo cùng một
 nguồn. Biểu đồ là biểu đồ native của PowerPoint.
 
 | Tệp | Nội dung |
@@ -11,14 +12,14 @@ nguồn. Biểu đồ là biểu đồ native của PowerPoint.
 | `slides.pptx`, `slides.pdf` | Bộ slide và bản PDF (xuất bằng LibreOffice) |
 | `script.md` | Kịch bản nói theo từng slide (sinh từ ghi chú trong `build/deck.js`) và 15 câu hỏi dự kiến (`build/hoi-dap.md`) |
 | `build/deck.js`, `build/kit.js`, `build/data.js`, `build/hoi-dap.md` | Nội dung, bố cục, nguồn số liệu, phần hỏi đáp |
-| `assets/` | Ảnh giao diện đã cắt (`tools/crop_ui.py` từ `../images/ui-live/`) |
+| `assets/` | Ảnh giao diện đã cắt (`tools/crop_ui.py` từ `../figures/screenshots/`) |
 | `backup-0412/` | Bản sao `deck.js`, `data.js`, `hoi-dap.md`, `slides.pptx`, `slides.pdf` trước đợt cập nhật theo khoá luận sửa xong |
 
 Dựng lại (dùng `node_modules` của bộ cũ):
 
 ```bash
 cd slide
-NODE_PATH=../slides/build/node_modules node build/deck.js     # -> slides.pptx, script.md
+node build/deck.js                                           # -> slides.pptx, script.md (thư viện ở build/node_modules)
 soffice --headless --convert-to pdf slides.pptx               # -> slides.pdf
 ```
 
@@ -26,12 +27,12 @@ Máy không cài sẵn LibreOffice: tải `LibreOffice_<phiên bản>_Linux_x86-
 giải nén các gói `.deb` bằng `dpkg-deb -x` vào thư mục tạm, rồi gọi `<thư mục>/opt/libreoffice*/program/soffice`.
 
 Kiểm tràn chữ: đặt `TRACE_OUT=<tệp>.json` khi chạy `deck.js` để ghi vết bố cục, chép tệp đó thành `out/trace.json`
-cạnh một bản sao `../slides/tools/preview.py` rồi chạy (cần Pillow, matplotlib; biểu đồ native không được vẽ lại).
+cạnh một bản sao `tools/preview.py` rồi chạy (cần Pillow, matplotlib; biểu đồ native không được vẽ lại).
 
 ## Ảnh giao diện
 
 Ảnh trong `assets/` cắt từ bộ chụp trên hệ thống thật (bản giao diện phân trang 12 mục mỗi trang, liên kết và QR đã
-che), chép ở `../images/ui-live/`. Ảnh bị kéo giãn theo đúng ô trong `deck.js`, nên khung cắt ở `tools/crop_ui.py`
+che), chép ở `../figures/screenshots/`. Ảnh bị kéo giãn theo đúng ô trong `deck.js`, nên khung cắt ở `tools/crop_ui.py`
 phải giữ tỉ lệ của ô; một khung có thể là danh sách nhiều vùng, ghép dọc theo thứ tự. Bộ ảnh cũ ở `backup-0412/assets/`.
 
 | Slide | Ảnh | Khung trong `deck.js` (x, y, w, h, inch) | Nguồn, vùng cắt |

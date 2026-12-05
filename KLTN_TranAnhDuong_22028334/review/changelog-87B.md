@@ -8,17 +8,17 @@ Chưa build. Bản bib trước khi sửa: `/tmp/claude-1001/s/028154346616/scra
   NDAChain_TuoiTre2025, Movement2024, W3C_DIDResolution, DIDWeb2023, DIDKey2022, DIDEthr2023, DIDION2021, OpenID4VP2025,
   Looker_BBS2025, eIDAS2_2024, EBSI_Diploma, ToIP_Stack2022, OpenBadges2024, Eer2022, DeSalve2023, Zaeem2021, Muhle2018,
   Schardong2022.
-- Kiểm: mọi `\cite` trong chapters_v3/, source/v3/, front_v3/ đều có trong bib; mọi mục bib đều còn được cite.
-- **Cần 87.A bỏ cite:** `RFC9180` ở `chapters_v3/c3_giai_phap.tex:164` (mục mã hoá nội dung). Bỏ xong thì xoá mục
+- Kiểm: mọi `\cite` trong chapters/, source/v3/, frontmatter/ đều có trong bib; mọi mục bib đều còn được cite.
+- **Cần 87.A bỏ cite:** `RFC9180` ở `chapters/c3_giai_phap.tex:164` (mục mã hoá nội dung). Bỏ xong thì xoá mục
   `RFC9180` khỏi references.bib, khi đó còn 45. (Tệp cũ `source/table/gap-taxonomy.tex` còn cite OpenBadges2024 và DeSalve2023,
-  nhưng main_v3.tex không nạp tệp này.)
+  nhưng main.tex không nạp tệp này.)
 - Câu viết lại hoặc bỏ do mất nguồn: c1:10 (bỏ câu phí TT164, chuyên án Hà Nội); c1:12 (bỏ Luật GDĐT 2023, bỏ "226 cơ sở,
   2,78 triệu"); c1:14 ("Các vụ việc năm 2026…" thành "Vì vậy, …"); c1:25 (bỏ số chỉ tiêu); c1:18 (chỉ còn Sedlmeir2021);
   c2:20 (Muhle2018 → Preukschat2021); c2:29, 48, 50, 82, 86 (DID Resolution, did:*, OpenID4VP, HPKE, BBS chỉ nêu tên);
   c2:97 (bỏ Tuổi Trẻ, Movement2024); c2:120 (bỏ EBSI_Diploma, eIDAS); c2:122 (bỏ Eer, DeSalve, ToIP stack, Open Badges
   chỉ nêu tên); c2:126 (bỏ "12 nút", bỏ VBSN, "Bốn" → "Ba hạ tầng"); c2 Bảng 2.3 bỏ dòng VBSN; c2:152 bỏ Zaeem2021;
-  kl:110 bỏ VBSN và cite Tuổi Trẻ; kl:112 bỏ EBSI_Diploma; kl:101 bỏ Looker_BBS2025; front_v3/abbreviations bỏ VBSN.
-- Bảng 2.5 (`source/v3/table/gap-taxonomy.tex`) dòng G2: thêm "(nhận định của khoá luận)", không trích dẫn.
+  kl:110 bỏ VBSN và cite Tuổi Trẻ; kl:112 bỏ EBSI_Diploma; kl:101 bỏ Looker_BBS2025; frontmatter/abbreviations bỏ VBSN.
+- Bảng 2.5 (`tables/gap-taxonomy.tex`) dòng G2: thêm "(nhận định của khoá luận)", không trích dẫn.
 
 ## A/B trong phạm vi
 - **A1, A2** c1:29 phạm vi: chuỗi không ghi người nhận hay băm từng văn bằng; dịch vụ chỉ giữ tạm bản mã, không đọc nội
@@ -50,7 +50,7 @@ Chưa build. Bản bib trước khi sửa: `/tmp/claude-1001/s/028154346616/scra
   kl:97 mục mới thu hẹp siêu dữ liệu ở tầng dịch vụ (A1, B1). Định hướng VN giữ nguyên.
 
 ## B22, B23, tóm tắt
-- B23: đổi kiểu dấu cũ (óa, ủy, …) sang kiểu thân bài trong front/*, front_v3/*, c1, c2, ket_luan, hai bảng chương 2;
+- B23: đổi kiểu dấu cũ (óa, ủy, …) sang kiểu thân bài trong frontmatter/*, frontmatter/*, c1, c2, ket_luan, hai bảng chương 2;
   còn 0 chỗ "khóa".
 - B22: c2:22 thêm quy ước chứng thực/văn bằng, bên phát hành/đơn vị cấp; c1:27, 29 và kl:108–111 dùng "văn bằng"/"đơn vị cấp".
 - Tóm tắt vi/en: bỏ "phí theo từng văn bằng" (mất nguồn TT164); đoạn kết quả còn 4 số (256, 45, 11, 114), "dưới hai giây",
