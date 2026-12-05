@@ -53,7 +53,7 @@ const payload: any = { v: 2, vp, holderProof: signMessage(holder, canonicalize(v
 // ---- fullnode gia o muc fetch ----
 const base = "http://127.0.0.1:4094/v1";
 const realFetch = globalThis.fetch;
-const st = { mode: "down" as "down" | "ok" | "first2-429" | "slow-first" | "fail-first4", calls: 0, per: new Map<string, number>() };
+const st = { mode: "down" as "down" | "ok" | "ok7" | "first2-429" | "slow-first" | "fail-first4", calls: 0, per: new Map<string, number>() };
 const resetFake = (mode: typeof st.mode) => { st.mode = mode; st.calls = 0; st.per = new Map(); };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 globalThis.fetch = (async (input: any, init?: any) => {
@@ -69,7 +69,10 @@ globalThis.fetch = (async (input: any, init?: any) => {
   try { const b = JSON.parse(String(init?.body)); fn = String(b.function ?? ""); args = b.arguments ?? []; } catch { /* bo qua */ }
   const n = (st.per.get(fn) ?? 0) + 1; st.per.set(fn, n);
   if (st.mode === "first2-429" && n <= 2) return json(429, { message: "rate limited" });
-  if (/::get_root$/.test(fn)) return json(200, [true, issuer.address, "1", "0", "0", false]);
+  // "ok7": dung hinh dang that cua vc_anchor::get_root (7 phan tu: exists, issuer, vc_type, count, anchored_at, revoked, revoked_at).
+  if (/::get_root$/.test(fn)) return json(200, st.mode === "ok7"
+    ? [true, issuer.address, "1", "2", "1780000000", true, "1780000060"]
+    : [true, issuer.address, "1", "0", "0", false]);
   if (/get_root_indices$/.test(fn)) return json(200, [[String(idx)]]);
   if (/get_status_list$/.test(fn)) {
     const bytes = new Uint8Array(16384);
@@ -92,6 +95,13 @@ try {
   resetFake("ok");
   { const r = await V.verifyPayload(payload, V.chainViews(), NOW);
     check("nen: fullnode gia khoe => overallValid=true", r.overallValid === true, JSON.stringify(r.checks.filter((c) => c.passed !== true))); }
+
+  // 05/12/2026: chainViews.getRoot doc them count (r[3]) va revoked_at (r[6]) tu CUNG loi goi get_root (chi de hien thi).
+  resetFake("ok7");
+  { const g = await V.chainViews().getRoot((payload as any).evidence[0].merkleRoot);
+    check("get_root 7 phan tu => count=2, anchoredAt, revoked, revokedAt dung vi tri",
+      !!g && g.count === 2 && g.anchoredAt === 1780000000 && g.revoked === true && g.revokedAt === 1780000060, JSON.stringify(g));
+    check("get_root: dung mot loi goi fetch", st.calls === 1, `${st.calls} loi goi`); }
 
   // chuoi chan: fetch nem TypeError NGAY. Thoi gian do LAP_DO lan, so TRUNG VI voi nguong (bai hoc #25: nguong theo mot
   // lan do don le gion khi may ban: 4407 ms > 4000 ms ngay 05/12/2026). So loi goi fetch khong phu thuoc tai may: kiem tung lan.

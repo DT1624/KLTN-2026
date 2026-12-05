@@ -328,6 +328,86 @@ async function main() {
     const s = scenario(); s.world.nullFor.add("getStatus"); s.payload.holderProof = signMessage(s.other, canonicalize(s.payload.vp));
     check("Co phep hong + chuoi null => overallValid=false", (await run(s)).overallValid === false);
   }
+
+  // ----- authenticByVcId (05/12/2026): giao dien chi hien noi dung VC khi true -----
+  // Dac ta: true khi moi phep chinh nhom integrity + issuer cua VC do dat VA moi phep integrity cua ca VP dat;
+  // co phep false => false; con null => null. Nhom validity KHONG anh huong (VC da thu hoi van la noi dung that).
+  {
+    const auth = (r: ClientReport, s: Scn) => s.vcs.map((v) => r.authenticByVcId[v.id]);
+    const s0 = scenario(); const r0 = await run(s0);
+    check("authentic: hop le => moi VC true", auth(r0, s0).every((x) => x === true), JSON.stringify(r0.authenticByVcId));
+    check("authentic: co dung mot muc cho moi VC", Object.keys(r0.authenticByVcId).length === 2, JSON.stringify(r0.authenticByVcId));
+
+    const s1 = scenario(); s1.payload.vp.verifiableCredential[0].credentialSubject["vnu:major"] = "Y khoa"; resign(s1);
+    const a1 = auth(await run(s1), s1);
+    check("authentic: sua noi dung VC 0 => VC 0 false, VC 1 van true", a1[0] === false && a1[1] === true, JSON.stringify(a1));
+
+    const s2 = scenario(); s2.payload.evidence[1].proofValue = signMessage(s2.other, canonicalize(s2.vcs[1]));
+    const a2 = auth(await run(s2), s2);
+    check("authentic: chu ky issuer VC 1 sai => VC 1 false, VC 0 true", a2[0] === true && a2[1] === false, JSON.stringify(a2));
+
+    const s3 = scenario(); s3.payload.holderProof = signMessage(s3.other, canonicalize(s3.payload.vp));
+    check("authentic: chu ky holder sai (loi cap VP) => moi VC false", auth(await run(s3), s3).every((x) => x === false));
+
+    const s4 = scenario(); for (const v of s4.world.roots.values()) v.issuer = s4.other.address;
+    check("authentic: goc do dia chi khac neo => moi VC false", auth(await run(s4), s4).every((x) => x === false));
+
+    const s5 = scenario(); s5.world.roots.clear();
+    check("authentic: goc khong co tren chuoi (tu dung lo gia) => moi VC false", auth(await run(s5), s5).every((x) => x === false));
+
+    const s6 = scenario(); s6.world.nullFor.add("getRoot");
+    check("authentic: chuoi khong tra loi getRoot => null (khong phai true)", auth(await run(s6), s6).every((x) => x === null));
+
+    const s7 = scenario(); s7.world.bits.get(bitKey(s7.issuer.address, 5))!.revoked = true;
+    const r7 = await run(s7); const a7 = auth(r7, s7);
+    check("authentic: VC 0 bi thu hoi => overallValid false nhung VC 0 van true (nhom validity khong tinh)",
+      r7.overallValid === false && a7[0] === true && a7[1] === true, JSON.stringify({ ov: r7.overallValid, a7 }));
+
+    const s8 = scenario(); s8.world.activeIssuers.clear();
+    check("authentic: don vi cap het quyen (chi canh bao) => van true", auth(await run(s8), s8).every((x) => x === true));
+  }
+
+  // ----- facts (05/12/2026): du kien chi tiet de hien thi, KHONG goi them chuoi, KHONG doi ket luan -----
+  {
+    const fact = (r: ClientReport, name: string, vcId: string | undefined, label: string) =>
+      r.checks.find((c) => c.name === name && c.vcId === vcId)?.facts?.find((f) => f.label === label)?.value;
+    const s = scenario();
+    const ANCHOR = 1_780_000_000;
+    for (const v of s.world.roots.values()) Object.assign(v, { count: 2, anchoredAt: ANCHOR });
+    const r = await run(s);
+    const v0 = s.vcs[0];
+    // Gia tri ky vong tinh doc lap tu du lieu kich ban (bai hoc #1), khong lay tu verify.ts.
+    check("facts: ma bam noi dung = SHA3 cua VC", fact(r, "Văn bằng nằm trong gốc Merkle", v0.id, "Mã băm nội dung (SHA3-256)") === sha3_256Hex(v0));
+    check("facts: goc Merkle = goc trong bang chung", fact(r, "Văn bằng nằm trong gốc Merkle", v0.id, "Gốc Merkle") === s.evidence[0].merkleRoot);
+    check("facts: so tang bang chung = do dai proof", fact(r, "Văn bằng nằm trong gốc Merkle", v0.id, "Số tầng bằng chứng") === String(s.evidence[0].merkleProof.length));
+    check("facts: khoa cong khai nguoi giu", fact(r, "Chữ ký của người giữ văn bằng", undefined, "Khoá công khai người giữ") === s.holder.publicKeyHex);
+    check("facts: dia chi suy ra tu khoa don vi cap = dia chi vi don vi cap",
+      fact(r, "Khoá đơn vị cấp khớp địa chỉ", v0.id, "Địa chỉ suy ra từ khoá") === s.issuer.address.toLowerCase());
+    check("facts: so van bang trong lo lay tu chuoi (count)", fact(r, "Gốc Merkle có trên chuỗi", v0.id, "Số văn bằng trong lô") === "2");
+    check("facts: thoi diem neo tu chuoi (giay -> ISO)",
+      fact(r, "Gốc Merkle do đúng đơn vị cấp neo", v0.id, "Thời điểm neo") === new Date(ANCHOR * 1000).toISOString());
+    check("facts: loai da neo theo chuoi", fact(r, "Loại văn bằng khớp loại đã neo", v0.id, "Loại đã neo (theo chuỗi)") !== undefined);
+    check("facts: chi so trang thai", fact(r, "Chỉ số trạng thái đã được cấp", v0.id, "Chỉ số trạng thái") === "5");
+    check("facts: DID chu the", fact(r, "Văn bằng cấp cho đúng người giữ", v0.id, "DID chủ thể văn bằng") === s.holder.did);
+    check("facts: goc chua thu hoi => khong co 'Thoi diem thu hoi'",
+      fact(r, "Gốc Merkle chưa bị thu hồi", v0.id, "Thời điểm thu hồi") === undefined);
+    // Khong goi them chuoi: moi goc dung mot getRoot, mot getRootIndices; khong co ham view moi.
+    const fns = new Set(s.world.calls.map((c) => c.fn));
+    check("facts: khong them loai loi goi chuoi nao", [...fns].every((f) => ["getRoot", "getRootIndices", "getStatusList"].includes(f)), [...fns].join(","));
+    check("facts: moi goc dung mot getRoot", s.world.calls.filter((c) => c.fn === "getRoot").length === 1,
+      String(s.world.calls.filter((c) => c.fn === "getRoot").length));
+
+    const sr = scenario();
+    for (const v of sr.world.roots.values()) Object.assign(v, { revoked: true, revokedAt: ANCHOR + 60 });
+    const rr = await run(sr);
+    check("facts: goc da thu hoi => co thoi diem thu hoi tu chuoi",
+      fact(rr, "Gốc Merkle chưa bị thu hồi", sr.vcs[0].id, "Thời điểm thu hồi") === new Date((ANCHOR + 60) * 1000).toISOString());
+
+    const sb = scenario(); sb.payload.evidence[0].proofValue = signMessage(sb.other, canonicalize(sb.vcs[0]));
+    const rb = await run(sb);
+    check("facts: phep khong dat van co facts, va ket luan khong doi vi facts", rb.overallValid === false
+      && (rb.checks.find((c) => c.name === "Chữ ký của đơn vị cấp" && c.vcId === sb.vcs[0].id)?.facts?.length ?? 0) > 0);
+  }
 }
 
 main().then(finish).catch((e) => { console.log("LOI  ngoai le:", e?.message ?? e); fail++; finish(); });

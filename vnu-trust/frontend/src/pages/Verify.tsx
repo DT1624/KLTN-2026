@@ -6,8 +6,9 @@ import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
 import { openPresentation, parseShareInput } from "../lib/vcStore";
 import type { ShareBlob } from "../lib/vcCrypto";
-import { chainViews, verifyPayload, type CheckGroup, type ClientReport, type SharePayload } from "../lib/verify";
+import { chainViews, verifyPayload, type CheckFact, type CheckGroup, type ClientReport, type SharePayload } from "../lib/verify";
 import { credentialTitle, statusBase } from "../lib/vcBuild";
+import { subjectName, subjectView } from "../lib/vcDisplay";
 import { Alert, Spinner, Mono, Empty, Row, StatusBadge, Badge, Section } from "../components/ui";
 import { IconCheck, IconCross } from "../components/icons";
 import Rosette from "../components/Rosette";
@@ -45,6 +46,83 @@ interface VerifyResult {
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
+/**
+ * Chi tiết của một phép kiểm, thu gọn mặc định. Chỉ dựng nội dung khi người dùng mở (trang có thể có hàng trăm
+ * phép kiểm khi bản trình bày nhiều văn bằng), nên không tốn gì lúc hiện kết quả.
+ */
+function CheckFacts({ facts }: { facts: CheckFact[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="mt-1" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer text-sm text-muted select-none">Chi tiết</summary>
+      {open && (
+        <dl className="mt-2 space-y-1.5">
+          {facts.map((f, k) => (
+            <Row key={k} label={f.label}>
+              {f.kind === "hex" ? <Mono value={f.value} />
+                : f.kind === "time" ? new Date(f.value).toLocaleString("vi-VN")
+                  : f.value}
+            </Row>
+          ))}
+        </dl>
+      )}
+    </details>
+  );
+}
+
+/** Ngày giờ ISO → ngày kiểu Việt Nam; không hợp lệ thì null. */
+const viDate = (x: unknown): string | null => {
+  const t = typeof x === "string" ? Date.parse(x) : NaN;
+  return Number.isNaN(t) ? null : new Date(t).toLocaleDateString("vi-VN");
+};
+
+/**
+ * Nội dung một văn bằng cho bên xác minh. CHỈ hiện khi `authentic === true` (verify.ts: toàn vẹn + đơn vị cấp đều
+ * đạt); nếu không, nói rõ vì sao không hiện, để không ai đọc nhầm một nội dung đã bị sửa hay do khoá lạ ký.
+ */
+function CredentialContent({ vc, authentic, validity }: {
+  vc: Record<string, unknown>; authentic: boolean | null | undefined; validity: boolean | null;
+}) {
+  if (authentic !== true) {
+    return (
+      <p className="mt-3 text-sm text-muted">
+        {authentic === null
+          ? "Chưa hiện nội dung: chưa kiểm xong đơn vị cấp với chuỗi. Thử xác minh lại sau."
+          : "Không hiện nội dung: văn bằng không qua phép kiểm toàn vẹn hoặc đơn vị cấp, nội dung không đáng tin."}
+      </p>
+    );
+  }
+  const { rows, courses } = subjectView(vc);
+  const until = viDate(vc.validUntil);
+  return (
+    <div className="mt-3">
+      {validity !== true && (
+        <p className="mb-2 text-sm text-son">
+          {validity === null
+            ? "Nội dung đúng của đơn vị cấp, nhưng chưa kiểm được hiệu lực với chuỗi."
+            : "Nội dung đúng của đơn vị cấp, nhưng văn bằng không còn hiệu lực (xem nhóm “Hiệu lực văn bằng”)."}
+        </p>
+      )}
+      <dl className="space-y-2">
+        {rows.map((r) => (
+          <Row key={r.key} label={r.label}>{r.label === r.key ? <span className="hex">{r.value}</span> : r.value}</Row>
+        ))}
+        {until && <Row label="Hết hạn">{until}</Row>}
+      </dl>
+      {courses.length > 0 && (
+        <div className="mt-3 overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Học phần</th><th>Tín chỉ</th><th>Điểm</th></tr></thead>
+            <tbody>
+              {courses.map((c, k) => <tr key={k}><td>{c.name}</td><td>{c.credits}</td><td>{c.grade}</td></tr>)}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const GROUPS: Array<{ id: CheckGroup; title: string }> = [
   { id: "issuer", title: "Đúng đơn vị cấp" },
   { id: "integrity", title: "Toàn vẹn dữ liệu" },
@@ -60,6 +138,15 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
   const [pageRaw, setPage] = useState(0);
   const pages = Math.max(1, Math.ceil(vcs.length / PAGE_SIZE));
   const page = Math.min(pageRaw, pages - 1);
+  const vcIdAt = (v: unknown, i: number) => (isRecord(v) && typeof v.id === "string" ? v.id : `#${i + 1}`);
+  // Hiệu lực của từng văn bằng: các phép chính nhóm hiệu lực gắn vcId đó, cộng phép "DID người giữ còn hoạt động" (của cả VP).
+  const validityOf = (id: string): boolean | null => {
+    const xs = client?.checks.filter((c) => c.group === "validity" && !c.advisory && (c.vcId === id || c.vcId === undefined)) ?? [];
+    return xs.length === 0 || xs.some((c) => c.passed === false) ? false : xs.some((c) => c.passed === null) ? null : true;
+  };
+  // Họ tên người trình bày: chỉ lấy từ văn bằng có nội dung xác thực (đơn vị cấp đã ký lên họ tên).
+  const holderNames = [...new Set(vcs.flatMap((v, i) =>
+    client?.authenticByVcId?.[vcIdAt(v, i)] === true ? [subjectName(v)].filter(Boolean) : []))];
 
   const content = vcs.length > 0 && (
     <Section title="Văn bằng trong bản trình bày">
@@ -67,7 +154,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
         {vcs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((v, j) => {
           const i = page * PAGE_SIZE + j;
           const vc = isRecord(v) ? v : {};
-          const id = typeof vc.id === "string" ? vc.id : `#${i + 1}`;
+          const id = vcIdAt(v, i);
           const issuer = typeof vc.issuer === "string" ? vc.issuer : "";
           const from = typeof vc.validFrom === "string" ? Date.parse(vc.validFrom) : NaN;
           return (
@@ -83,6 +170,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
                 {!Number.isNaN(from) && (
                   <p className="mt-1 text-sm text-muted">Có hiệu lực từ ngày {new Date(from).toLocaleDateString("vi-VN")}</p>
                 )}
+                <CredentialContent vc={vc} authentic={client?.authenticByVcId?.[id]} validity={validityOf(id)} />
               </div>
             </li>
           );
@@ -90,7 +178,17 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
       </ul>
       <Pager page={page} pages={pages} hasNext={page < pages - 1} onPage={setPage} />
       {typeof vp.holder === "string" && (
-        <dl className="space-y-3 mt-4"><Row label="Người trình bày"><Mono value={vp.holder} /></Row></dl>
+        <dl className="space-y-3 mt-4">
+          {holderNames.length > 0 && (
+            <Row label="Họ tên người trình bày">
+              {holderNames.join("; ")}
+              <span className="block text-sm text-muted">
+                {holderNames.length > 1 ? "Các văn bằng ghi họ tên khác nhau, cần đối chiếu thêm." : "Theo văn bằng đã được đơn vị cấp ký."}
+              </span>
+            </Row>
+          )}
+          <Row label="Người trình bày"><Mono value={vp.holder} /></Row>
+        </dl>
       )}
     </Section>
   );
@@ -164,6 +262,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
                         {c.advisory && c.passed === false && (
                           <p className="text-sm text-muted">Không ảnh hưởng kết luận chính.</p>
                         )}
+                        {c.facts && c.facts.length > 0 && <CheckFacts facts={c.facts} />}
                       </div>
                       {c.passed === true ? <Badge tone="ok">Đạt</Badge>
                         : c.passed === null ? <Badge tone={c.advisory ? "muted" : "warn"}>Không kiểm được</Badge>
