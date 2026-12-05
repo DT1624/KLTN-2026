@@ -13,7 +13,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium, PASS } from "./lib.mjs";
-import { createHarness, findChrome, UI, OUT, sleep, CHAIN, acceptPending } from "./lib.mjs";
+import { createHarness, findChrome, UI, OUT, sleep, CHAIN, acceptPending, readGroups } from "./lib.mjs";
 import { ROOT_MNEMONIC } from "./config.mjs";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
@@ -54,8 +54,8 @@ async function seedAdminBatch({ chainCount, dbRows, indexed = dbRows }) {
   if (rows.length) sql(rows.join("\n"));
   return { issuer, root, ids };
 }
-const seedHolderVault = (issuerWords, holderWords, n, startIndex, tag) => {
-  const out = JSON.parse(execFileSync(TSX, [path.join(HERE, "seed-p3.mts"), JSON.stringify({ issuerWords, holderWords, n, startIndex, tag })], { encoding: "utf8", maxBuffer: 1 << 28 }));
+const seedHolderVault = (issuerWords, holderWords, n, startIndex, tag, legacyLast = false) => {
+  const out = JSON.parse(execFileSync(TSX, [path.join(HERE, "seed-p3.mts"), JSON.stringify({ issuerWords, holderWords, n, startIndex, tag, legacyLast })], { encoding: "utf8", maxBuffer: 1 << 28 }));
   sql(out.sql);
   return out;
 };
@@ -142,7 +142,7 @@ try {
   const N = 45;
   let seeded;
   await seg("P1-gieo", async () => {
-    seeded = seedHolderVault(WORDS.B.join(" "), WORDS.H.join(" "), N, 0, "A");
+    seeded = seedHolderVault(WORDS.B.join(" "), WORDS.H.join(" "), N, 0, "A", true);
     await postJson("/v1/__seed", seeded.chain);
     rec("P1.0", `gieo ${N} van bang that (ky + niem phong) vao hop thu mu + goc/chi so tren fullnode gia`, `${N} hang credentials/vc_envelopes; fullnode co goc count=${N}`, `ids=${seeded.ids.length}; holder=${seeded.holder === ADDR.H}`, seeded.ids.length === N && seeded.holder === ADDR.H);
   });
@@ -200,7 +200,7 @@ try {
       await v.page.goto(link); await v.page.getByRole("button", { name: "Xác minh", exact: true }).click();
       const hv = v.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh được đầy đủ/ });
       if (await visible(hv, 70000)) { await sleep(600); verdict = (await hv.first().innerText()).trim(); }
-      groups = await v.page.evaluate(() => Object.fromEntries([...document.querySelectorAll("h3")].filter((h) => /Đúng đơn vị cấp|Toàn vẹn dữ liệu|Hiệu lực văn bằng/.test(h.textContent)).map((h) => [h.textContent.trim(), h.parentElement.innerText.replace(h.textContent, "").trim()])));
+      groups = await readGroups(v.page);
       text = await body(v.page);
       await inspect(v, "xac-minh-p2");
     }

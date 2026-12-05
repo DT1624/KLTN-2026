@@ -24,6 +24,7 @@ import { randomUUID } from "node:crypto";
 import { fakeShareBlob } from "../lib/envelope.mjs";
 import { issueBatch, plainVp, fakeTx } from "../lib/v2.mjs";
 import { guardBases } from "../lib/guard.mjs";
+import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE; // bat buoc dat ro (guardBases)
@@ -71,7 +72,7 @@ issuer.sign = sign(issuer); holder.sign = sign(holder);
 
 // Cả hai bên đều phải có DID trong chỉ mục thì luồng mới chạy.
 for (const a of [issuer, holder]) {
-  const doc = { "@context": ["https://www.w3.org/ns/did/v1"], id: a.did };
+  const doc = didDoc(a.did, a.pub);
   const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did" }, a.token);
   await call("POST", "/did/save",
     { did: a.did, documentCid: pin.data.data.cid, documentHash: sha3(doc), docJson: doc, txHash: fakeTx() }, a.token);

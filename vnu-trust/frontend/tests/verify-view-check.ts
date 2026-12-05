@@ -7,7 +7,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { verifyPayload, statusOf, type ChainViews, type ClientCheck, type ClientReport } from "../src/lib/verify";
-import { mergeChecks, groupByScopeKey, summarizeStates } from "../src/lib/verifyView";
+import { mergeChecks, groupByScopeKey, summarizeStates, cardOf, groupOf } from "../src/lib/verifyView";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -207,6 +207,94 @@ async function main() {
     check("statusByVcId: overallValid khong doi (false khi co VC thu hoi)", r.overallValid === false);
     check("summarizeStates tu bao cao that: '1/3 văn bằng hợp lệ · 1 đã bị thu hồi · 1 đang bị tạm ngưng'",
       summarizeStates(r.statusByVcId) === "1/3 văn bằng hợp lệ · 1 đã bị thu hồi · 1 đang bị tạm ngưng", summarizeStates(r.statusByVcId));
+  }
+
+  // ===== 2b. Thẻ một văn bằng: cardOf (verifyView.ts) tính MỌI thứ Verify.tsx hiện: trạng thái, ba nhóm, dòng đơn vị cấp, ghi chú nội dung, tiêu đề, mô tả =====
+  // Luong: ban trinh bay hong / van bang gia / chuoi khong tra loi / thu hoi / hop le. Ky vong viet tay tu dac ta 120 + 122 (A1, A12), khong tinh lai bang ham dang kiem.
+  // Rao: ownChecksOf bo phep presentation (statusOf khong 'tampered' vi VP hong); trusted CHI khi authenticByVcId===true; vpOnly; A1 (chua xac thuc khong hien name/description/nganh).
+  const ownOf = (r: ClientReport, id: string) => r.checks.filter((c) => c.vcId === id && c.scope !== "presentation");
+  const NAMED = { name: "Bằng cử nhân CNTT", description: "Bằng cử nhân CNTT cấp cho Nguyen Van A." };
+  const claimed = (s: Scn) => ({ kind: "claimed", issuer: s.issuer.did });
+  { // (a) VC hop le trong ban trinh bay co chu ky nguoi giu sai
+    const s = scenario(1, [{ extra: NAMED }]); s.payload.holderProof = signMessage(s.other, canonicalize(s.payload.vp)); const r = await run(s); const id = s.vcs[0].id;
+    const card = cardOf(r, s.vcs[0], id);
+    const failing = r.checks.filter((c) => c.passed === false && !c.advisory);
+    check("2b-a VP hong chu ky: the van 'Hợp lệ' (chi tinh phep cua rieng van bang)", card.status?.state === "valid" && card.status.label === "Hợp lệ", JSON.stringify(card.status));
+    check("2b-a VP hong chu ky: overallValid=false, moi phep khong dat thuoc ban trinh bay (scope presentation) va co 'Chữ ký của người giữ văn bằng'",
+      r.overallValid === false && failing.length >= 1 && failing.every((c) => c.scope === "presentation") && failing.some((c) => c.name === "Chữ ký của người giữ văn bằng"), JSON.stringify(failing.map((c) => [c.name, c.scope])));
+    check("2b-a VP hong chu ky: ba nhom cua rieng van bang deu Dat (true), ownChecksOf khong co phep presentation",
+      card.groups.map((g) => g.s).join() === "true,true,true" && card.own.every((c) => c.scope !== "presentation") && card.own.length > 0, JSON.stringify([card.groups.map((g) => g.s), card.own.map((c) => c.scope)]));
+    check("2b-a VP hong chu ky: noi dung AN: authentic=false, contentNote 'vpOnly', dong don vi 'claimed' (chua xac thuc) theo vc.issuer",
+      r.authenticByVcId[id] === false && card.contentNote === "vpOnly" && JSON.stringify(card.issuerLine) === JSON.stringify(claimed(s)), JSON.stringify([r.authenticByVcId, card.contentNote, card.issuerLine]));
+    check("2b-a VP hong chu ky: tieu de = nhan loai tu chuoi 'Bằng cử nhân' (khong name, khong nganh), mo ta null du VC co name/description",
+      card.title === "Bằng cử nhân" && card.description === null, JSON.stringify([card.title, card.description]));
+    const withVp = statusOf(ownOf(r, id), r.checks.filter((c) => c.scope === "presentation"));
+    check("2b-a doi chieu: truyen them phep ban trinh bay vao statusOf thi the se 'tampered' (nen cardOf PHAI chi dung phep cua rieng van bang)", withVp.state === "tampered", JSON.stringify(withVp));
+  }
+  { // (b) van bang gia khai issuer cua don vi that: goc Merkle do dia chi khac neo
+    const s = scenario(1, [{ extra: NAMED }]); for (const v of s.world.roots.values()) v.issuer = s.other.address; const r = await run(s); const id = s.vcs[0].id;
+    const card = cardOf(r, s.vcs[0], id);
+    check("2b-b van bang gia: authentic=false, the 'unauthorized', nhom Don vi cap khong dat (false), contentNote 'notAuthentic'",
+      r.authenticByVcId[id] === false && card.status?.state === "unauthorized" && card.groups[1]!.s === false && card.contentNote === "notAuthentic", JSON.stringify([r.authenticByVcId, card.status, card.groups.map((g) => g.s), card.contentNote]));
+    check("2b-b van bang gia: dong don vi 'claimed' (khong ten da duyet), tieu de = nhan loai, mo ta null; overallValid=false",
+      JSON.stringify(card.issuerLine) === JSON.stringify(claimed(s)) && card.title === "Bằng cử nhân" && card.description === null && r.overallValid === false, JSON.stringify([card.issuerLine, card.title, card.description]));
+  }
+  { // (c) chuoi khong tra loi (getRoot null): chua kiem duoc don vi cap
+    const s = scenario(1, [{ extra: NAMED }]); s.world.nullFor.add("getRoot"); const r = await run(s); const id = s.vcs[0].id;
+    const card = cardOf(r, s.vcs[0], id);
+    check("2b-c chuoi null: authentic=null, contentNote 'unknownIssuer', the 'unknown', nhom Don vi cap 'chua kiem duoc' (null)",
+      r.authenticByVcId[id] === null && card.contentNote === "unknownIssuer" && card.status?.state === "unknown" && card.groups[1]!.s === null, JSON.stringify([r.authenticByVcId, card.contentNote, card.status, card.groups.map((g) => g.s)]));
+    check("2b-c chuoi null: dong don vi 'claimed'; chua co loai tren chuoi => tieu de 'Văn bằng (chưa xác nhận loại trên chuỗi)', khong hien name; mo ta null",
+      JSON.stringify(card.issuerLine) === JSON.stringify(claimed(s)) && card.title === "Văn bằng (chưa xác nhận loại trên chuỗi)" && card.description === null, JSON.stringify([card.issuerLine, card.title, card.description]));
+  }
+  { // (d) hop le + name/description: thanh phan duoc hien chi vi da xac thuc
+    const s = scenario(1, [{ extra: NAMED }]); const r = await run(s); const id = s.vcs[0].id;
+    const card = cardOf(r, s.vcs[0], id);
+    check("2b-d hop le: authentic=true, contentNote 'ok', the 'valid', ba nhom Dat",
+      r.authenticByVcId[id] === true && card.contentNote === "ok" && card.status?.state === "valid" && card.groups.map((g) => g.s).join() === "true,true,true", JSON.stringify([card.contentNote, card.status, card.groups.map((g) => g.s)]));
+    check("2b-d hop le: dong don vi 'verified' co ten + ma tu chung thu phe duyet (khong tu vc), dia chi la vc.issuer",
+      JSON.stringify(card.issuerLine) === JSON.stringify({ kind: "verified", name: "Trường Đại học Công nghệ", code: "UET-01", issuer: s.issuer.did }), JSON.stringify(card.issuerLine));
+    check("2b-d hop le: tieu de = name da ky, mo ta = description da ky", card.title === NAMED.name && card.description === NAMED.description, JSON.stringify([card.title, card.description]));
+    const s2 = scenario(1); s2.world.issuerInfo.clear(); const r2 = await run(s2); const c2 = cardOf(r2, s2.vcs[0], s2.vcs[0].id);
+    check("2b-d hop le nhung chua co ten don vi (khong co chung thu): 'verified' voi name=null (giao dien hien dia chi), tieu de kieu cu 'Bằng cử nhân: CNTT'",
+      c2.contentNote === "ok" && JSON.stringify(c2.issuerLine) === JSON.stringify({ kind: "verified", name: null, issuer: s2.issuer.did }) && c2.title === "Bằng cử nhân: CNTT" && c2.description === null, JSON.stringify([c2.contentNote, c2.issuerLine, c2.title, c2.description]));
+  }
+  { // (e) van bang bi thu hoi: noi dung van xac thuc, hieu luc khong dat
+    const s = scenario(1); bitOf(s, 0).revoked = true; const r = await run(s); const id = s.vcs[0].id;
+    const card = cardOf(r, s.vcs[0], id);
+    check("2b-e thu hoi: authentic=true (noi dung hien), the 'revoked' nhan 'Đã bị thu hồi', nhom Hieu luc khong dat, ly do khong rong; overallValid=false",
+      r.authenticByVcId[id] === true && card.contentNote === "ok" && card.status?.state === "revoked" && card.status.label === "Đã bị thu hồi" && card.status.reason.length > 0 && card.groups[2]!.s === false && r.overallValid === false, JSON.stringify([r.authenticByVcId, card.status, card.groups.map((g) => g.s)]));
+  }
+  { // (f) VP hong + van bang thu hoi: noi dung an, the van 'revoked'
+    const s = scenario(1); bitOf(s, 0).revoked = true; s.payload.holderProof = signMessage(s.other, canonicalize(s.payload.vp)); const r = await run(s); const id = s.vcs[0].id;
+    const card = cardOf(r, s.vcs[0], id);
+    check("2b-f VP hong + thu hoi: noi dung an (vpOnly), the 'revoked' (khong 'tampered' do phep ban trinh bay)", r.authenticByVcId[id] === false && card.contentNote === "vpOnly" && card.status?.state === "revoked", JSON.stringify([r.authenticByVcId, card.contentNote, card.status]));
+  }
+  { // (g) khong co bao cao: khong dong don vi, khong the
+    const vc = { issuer: "did:vnu:0x1", name: "X" };
+    const c0 = cardOf(null, vc, "v1");
+    check("2b-g chua co bao cao (client null): khong dong don vi, khong trang thai, ba nhom null, own rong, tieu de 'chưa xác nhận loại'",
+      c0.issuerLine === null && c0.status === undefined && c0.groups.every((g) => g.s === null) && c0.own.length === 0 && c0.title === "Văn bằng (chưa xác nhận loại trên chuỗi)" && c0.description === null, JSON.stringify(c0));
+  }
+  { // ownChecksOf thuan: phep scope presentation KHONG tinh vao the du mang vcId (verifyPayload khong sinh, nhung rao nay giu the khong 'tampered' vi ban trinh bay)
+    const ok: ClientCheck = { group: "integrity", name: "Chữ ký của đơn vị cấp", passed: true, detail: "d", scope: "credential", vcId: "v1" };
+    const vpBad: ClientCheck = { group: "integrity", name: "Chữ ký của người giữ văn bằng", passed: false, detail: "d", scope: "presentation", vcId: "v1" };
+    const rep = { overallValid: false, checks: [ok, vpBad], vcTypeByVcId: { v1: 1 }, anchoredAtByVcId: {}, authenticByVcId: { v1: true }, issuerNameByAddress: {}, statusByVcId: { v1: { state: "valid", label: "Hợp lệ", reason: "" } } } as unknown as ClientReport;
+    const c = cardOf(rep, { issuer: "did:vnu:0x1" }, "v1");
+    check("ownChecksOf: phep presentation (du co vcId) bi loai khoi the: own = [phep credential], nhom Toan ven = true", c.own.length === 1 && c.own[0]!.name === "Chữ ký của đơn vị cấp" && c.groups[0]!.s === true, JSON.stringify([c.own.map((x) => x.name), c.groups.map((g) => g.s)]));
+    check("cardOf: client co authenticByVcId[id] chi la truthy khac true (vd 'yes') KHONG duoc coi la xac thuc (trusted phai === true)",
+      cardOf({ ...rep, authenticByVcId: { v1: "yes" } } as unknown as ClientReport, { issuer: "did:vnu:0x1", name: "N", description: "D" }, "v1").contentNote !== "ok");
+  }
+  { // groupOf thuan: thu tu uu tien false > null > true; phep advisory bi bo qua; rong => null
+    const mk = (passed: boolean | null, advisory = false): ClientCheck => ({ group: "issuer", name: `p${String(passed)}`, passed, detail: "d", advisory, scope: "credential", vcId: "v" });
+    const g1 = groupOf([mk(null), mk(false), mk(true)], "issuer");
+    check("groupOf: co false => s=false, first la phep false (khong phai phep null dung truoc)", g1.s === false && g1.first?.passed === false, JSON.stringify(g1));
+    const g2 = groupOf([mk(true), mk(null)], "issuer");
+    check("groupOf: khong false, co null => s=null, first la phep null", g2.s === null && g2.first?.passed === null, JSON.stringify(g2));
+    check("groupOf: toan true => s=true, khong first", JSON.stringify(groupOf([mk(true), mk(true)], "issuer")) === JSON.stringify({ s: true }));
+    check("groupOf: chi phep advisory (false) hoac nhom khac hoac rong => s=null (khong co phep bat buoc), khong 'false'",
+      groupOf([mk(false, true)], "issuer").s === null && groupOf([mk(true)], "integrity").s === null && groupOf([], "issuer").s === null);
+    check("groupOf: phep advisory false di cung phep true => s=true (advisory khong keo xuong)", groupOf([mk(false, true), mk(true)], "issuer").s === true);
   }
 
   // ===== 3. uu tien chong =====

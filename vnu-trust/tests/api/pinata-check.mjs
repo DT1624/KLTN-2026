@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { ed25519 } from "@noble/curves/ed25519";
 import { sha3_256 } from "@noble/hashes/sha3";
+import { didDoc as didDocLib } from "../lib/did-doc.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
 
@@ -106,11 +107,7 @@ async function actor() {
   const vf = await call("POST", "/auth/verify", { address, nonce: ch.data.data.nonce, signature: sig });
   return { address, did, pub, token: vf.data.data.token };
 }
-const didDocOf = (a) => ({
-  "@context": ["https://www.w3.org/ns/did/v1"], id: a.did,
-  verificationMethod: [{ id: `${a.did}#key-1`, type: "Ed25519VerificationKey2020", controller: a.did, publicKeyMultibase: hex(a.pub) }],
-  authentication: [`${a.did}#key-1`],
-});
+const didDocOf = (a) => didDocLib(a.did, a.pub);
 const putObject = (cid, doc) => sql(`INSERT INTO ipfs_objects (cid, content) VALUES ('${cid}', '${JSON.stringify(doc).replace(/'/g, "''")}'::jsonb)`);
 
 try {

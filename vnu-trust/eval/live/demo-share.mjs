@@ -20,6 +20,7 @@ import * as L from "./lib.mjs";
 import { CFG, MOD, REPO } from "./config.mjs";
 import { buildTree, leafOf } from "../../frontend/src/lib/merkle";
 import { sealForInbox } from "../../frontend/src/lib/vcCrypto";
+import { createProof } from "../../frontend/src/lib/dataIntegrity";
 
 const PROD_PKG = "0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630";
 const GO = process.argv.includes("--go");
@@ -128,8 +129,10 @@ for (const vcType of [1, 8, 16]) {
   ensure(fr.status === 200, `free indices: ${fr.status} ${L.errText(fr)}`);
   const indices = fr.d.indices;
   const until = vcType === 1 ? null : Date.now() + 5 * 365 * 86_400_000;
-  const docs = subs.map((s, i) => vcOf(issuer, vcType, indices[i], s, until));
-  const hashes = docs.map((d) => L.sha3_256Hex(d));
+  const bare = subs.map((s, i) => vcOf(issuer, vcType, indices[i], s, until));
+  // proof Data Integrity nhung nhu vcBuild.buildCredential; contentHash (la Merkle) tren VC CHUA proof.
+  const docs = bare.map((d) => createProof(d, { wallet: issuer, purpose: "assertionMethod", created: d.validFrom }));
+  const hashes = bare.map((d) => L.sha3_256Hex(d));
   const { root, proofs } = buildTree(hashes.map(leafOf));
   const items = [];
   for (let i = 0; i < docs.length; i++) {
@@ -138,7 +141,7 @@ for (const vcType of [1, 8, 16]) {
       { address: issuer.address, role: "issuer", ed25519PubHex: issuer.publicKeyHex },
     ]);
     L.secret(sealed.ackSecret);
-    items.push({ vcId: docs[i].id, statusIndex: indices[i], contentHash: hashes[i], proofValue: L.signMessage(issuer, L.canonicalize(docs[i])),
+    items.push({ vcId: docs[i].id, statusIndex: indices[i], contentHash: hashes[i], proofValue: docs[i].proof.proofValue,
       merkleProof: proofs[i], envelope: sealed.envelope, inboxTag: sealed.inboxTag, ackHash: sealed.ackHash,
       issuedAt: iso(Date.now() - 60_000), expiresAt: until ? iso(until) : null });
   }
@@ -173,14 +176,16 @@ const fake = L.randomWallet("fake-issuer"); // KHONG dang ky, KHONG co quyen: tu
 async function payloadWithFake(entries) {
   const built = await L.makePayload(call, holder, entries.filter((e) => !e.fake));
   // them van bang gia vao CUOI, roi holder ky lai VP (holder "trung thuc" voi noi dung minh dua ra)
-  const fdoc = vcOf(fake, 1, 7, { ...SUBJECTS[1][0], "vnu:classification": "Xuất sắc", "vnu:major": "Khoa học máy tính" });
-  const fh = L.sha3_256Hex(fdoc);
+  const fbare = vcOf(fake, 1, 7, { ...SUBJECTS[1][0], "vnu:classification": "Xuất sắc", "vnu:major": "Khoa học máy tính" });
+  const fdoc = createProof(fbare, { wallet: fake, purpose: "assertionMethod", created: fbare.validFrom });
+  const fh = L.sha3_256Hex(fbare);
   const ft = buildTree([leafOf(fh)]);
-  const vp = { ...built.payload.vp, verifiableCredential: [...built.payload.vp.verifiableCredential, fdoc] };
+  const vp = createProof({ ...built.payload.vp, verifiableCredential: [...built.payload.vp.verifiableCredential, fdoc] },
+    { wallet: holder, purpose: "authentication", created: built.payload.vp.proof.created });
   const payload = {
-    ...built.payload, vp, holderProof: L.signMessage(holder, L.canonicalize(vp)),
+    ...built.payload, vp, holderProof: vp.proof.proofValue,
     evidence: [...built.payload.evidence, { vcId: fdoc.id, issuerAddress: fake.address, issuerPublicKeyHex: fake.publicKeyHex, vcType: 1,
-      statusIndex: 7, merkleRoot: ft.root, merkleProof: ft.proofs[0], proofValue: L.signMessage(fake, L.canonicalize(fdoc)) }],
+      statusIndex: 7, merkleRoot: ft.root, merkleProof: ft.proofs[0], proofValue: fdoc.proof.proofValue }],
   };
   return { payload, vpHash: L.sha3_256Hex(vp), proofValue: payload.holderProof };
 }

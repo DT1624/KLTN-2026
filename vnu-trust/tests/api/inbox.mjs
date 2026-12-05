@@ -15,6 +15,7 @@ import { sha3_256 } from "@noble/hashes/sha3";
 import { execFileSync } from "node:child_process";
 import { buildBatch, freeIndices, batchBody, fakeTx, sha3 } from "../lib/v2.mjs";
 import { guardBases } from "../lib/guard.mjs";
+import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE; // bat buoc dat ro (guardBases)
@@ -68,7 +69,7 @@ const issuer = await actor("issuer", "Truong kiem thu hop thu");
 const holder = await actor("holder", "Sinh vien kiem thu hop thu");
 // DID cua hai ben (nhu share-ttl) de che do nghiem ngat/offline deu chap nhan.
 for (const a of [issuer, holder]) {
-  const doc = { "@context": ["https://www.w3.org/ns/did/v1"], id: a.did };
+  const doc = didDoc(a.did, a.pub);
   const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did" }, a.token);
   await call("POST", "/did/save", { did: a.did, documentCid: pin.data.data.cid, documentHash: sha3(doc), docJson: doc, txHash: fakeTx() }, a.token);
 }

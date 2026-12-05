@@ -3,6 +3,7 @@
 //   VERIFY_ONCHAIN=true PORT=4097 (cd ../backend-go && ./run.sh) &
 //   API_BASE=http://localhost:4097/api node api/strict-mode.mjs
 import { ed25519 } from "@noble/curves/ed25519";
+import { didDoc } from "../lib/did-doc.mjs";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -20,7 +21,7 @@ const ch = await call("POST","/auth/challenge",{address});
 const vf = await call("POST","/auth/verify",{address,nonce:ch.data.data.nonce,signature:hex(ed25519.sign(new TextEncoder().encode(ch.data.data.message),priv))});
 const tok = vf.data.data.token;
 
-const doc = {"@context":["https://www.w3.org/ns/did/v1"], id: did};
+const doc = didDoc(did, pub);
 const pin = await call("POST","/ipfs/pin",{json:doc,name:"d"},tok);
 const fakeTx = "0x"+createHash("sha256").update(randomUUID()).digest("hex");
 const save = await call("POST","/did/save",{did,documentCid:pin.data.data.cid,documentHash:sha3(doc),docJson:doc,txHash:fakeTx},tok);

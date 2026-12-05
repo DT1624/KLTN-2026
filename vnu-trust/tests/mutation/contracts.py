@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 PKG = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "contracts-v2")
 S = "sources/status_list.move"
@@ -204,22 +205,45 @@ def run_one(mid, path, old, new, flt, base):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def shard(chosen):
+    """MUT_SHARD=i/n (i tu 0): chi chay chosen[i::n]; khong dat hoac n=1 => giu nguyen."""
+    v = os.environ.get("MUT_SHARD", "").strip()
+    if not v:
+        return chosen
+    try:
+        i, n = (int(x) for x in v.split("/"))
+        if n < 1 or not 0 <= i < n:
+            raise ValueError
+    except ValueError:
+        sys.exit(f"MUT_SHARD sai: {v!r} (dung i/n, n >= 1, 0 <= i < n)")
+    return chosen[i::n]
+
+
+def eta(done, total, elapsed_sum):
+    return f"{elapsed_sum / done * (total - done) / 60:.1f}"
+
+
 def main():
-    args = sys.argv[1:]
-    if args == ["--list"]:
-        print("\n".join(m[0] for m in MUTATIONS))
+    sys.stdout.reconfigure(line_buffering=True)
+    args = [a for a in sys.argv[1:] if a != "--list"]
+    chosen = shard([m for m in MUTATIONS if not args or m[0] in args])
+    if "--list" in sys.argv[1:]:
+        print("\n".join(m[0] for m in chosen))
         return 0
-    chosen = [m for m in MUTATIONS if not args or m[0] in args]
     before = snapshot()
     for k, v in before.items():
         print(f"sha256 truoc {k} = {v}")
     base = tempfile.mkdtemp(prefix="vnu-mut2-", dir=os.environ.get("MUT_TMP"))
     bad = 0
+    spent = 0.0
     try:
         for i, (mid, path, old, new, flt) in enumerate(chosen, 1):
+            t0 = time.time()
             verdict, detail = run_one(mid, path, old, new, flt, base)
+            dt = time.time() - t0
+            spent += dt
             bad += verdict != "BI-BAT"
-            print(f"[{i}/{len(chosen)}] {mid:26} {verdict:16} {detail}", flush=True)
+            print(f"[{i}/{len(chosen)}] {mid:26} {verdict:16} {detail} | {dt:.0f}s — ước còn ~{eta(i, len(chosen), spent)} phút", flush=True)
     finally:
         shutil.rmtree(base, ignore_errors=True)
     after = snapshot()

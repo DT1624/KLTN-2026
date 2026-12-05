@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { seedRole } from "../lib/seed.mjs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
 import { issueBatch, plainVp, fakeTx, canonical, sha3 } from "../lib/v2.mjs";
+import { didDoc, profileOf, multibaseOf } from "../lib/did-doc.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
 
@@ -118,7 +119,7 @@ console.log("\n=== 59.2. Bản trình bày phải có 1–20 văn bằng ===");
   const issuer = await actor("issuer", "Truong kiem thu hop dong API");
   const holder = await actor("holder", "Sinh vien kiem thu hop dong API");
   for (const a of [issuer, holder]) {
-    const doc = { "@context": ["https://www.w3.org/ns/did/v1"], id: a.did };
+    const doc = didDoc(a.did, a.pub);
     const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did" }, a.token);
     await call("POST", "/did/save", { did: a.did, documentCid: pin.data.data.cid, documentHash: sha3(doc), docJson: doc, txHash: fakeTx() }, a.token);
   }
@@ -170,6 +171,131 @@ console.log("\n=== GET /approvals/{cid} (chứng thư phê duyệt đơn vị c�
   check("CID thử đúng dạng CIDv1", /^b[a-z2-7]{58}$/.test(unpinned));
   expect("GET /approvals/{cid} CID đúng dạng nhưng chưa ghim → 404", await call("GET", `/approvals/${unpinned}`), 404, NOAPP);
   expect("GET /approvals/abc (sai dạng) → 400", await call("GET", "/approvals/abc"), 400, /^cid: CID không đúng định dạng IPFS$/);
+}
+
+console.log("\n=== POST /did/save (tài liệu DID đăng ký lần đầu; kiểm nội dung rẻ → đắt, chế độ offline) ===");
+// Luồng: chủ tài khoản đăng ký DID lần đầu. Mỗi ca gác MỘT rào của validateNewDIDDoc (handlers/did_update.go); 400 phải đến TRƯỚC 409 và trước giao dịch.
+{
+  const u = await actor("holder", "Chu DID dang ky lan dau");
+  const CIDS = "b" + "c3".repeat(29);
+  const sv = (doc, o = {}) => call("POST", "/did/save", { did: u.did, documentCid: CIDS, documentHash: sha3(doc), docJson: doc, txHash: fakeTx(), ...o }, u.token);
+  const good = didDoc(u.did, u.pub);
+  expect("docJson.id khác did → 400", await sv({ ...good, id: "did:vnu:0x" + "9".repeat(64) }), 400, /^docJson\.id phải bằng did$/);
+  const noCtx = { ...good }; delete noCtx["@context"];
+  expect("thiếu @context → 400", await sv(noCtx), 400, /^docJson\.@context: bắt buộc, phải là mảng$/);
+  expect("@context không bắt đầu bằng ns/did/v1 → 400", await sv({ ...good, "@context": ["https://w3id.org/security/multikey/v1", "https://www.w3.org/ns/did/v1"] }), 400, /^docJson\.@context: phần tử đầu phải là https:\/\/www\.w3\.org\/ns\/did\/v1$/);
+  expect("Multikey nhưng @context thiếu multikey/v1 → 400", await sv({ ...good, "@context": ["https://www.w3.org/ns/did/v1"] }), 400, /^docJson\.@context: verificationMethod dùng Multikey thì phải có https:\/\/w3id\.org\/security\/multikey\/v1$/);
+  expect("khoá cấp cao lạ (service) → 400", await sv({ ...good, service: [] }), 400, /^docJson: khoá "service" không được phép$/);
+  expect("khoá verificationMethod[0] khác khoá tài khoản → 400", await sv(didDoc(u.did, newKey().pub)), 400, /^docJson\.verificationMethod\[0\]: khoá không khớp khoá công khai của tài khoản đang đăng nhập$/);
+  // Thứ tự rẻ → đắt: băm trước cấu trúc (id sai + băm sai ⇒ báo băm).
+  expect("băm sai + id sai → 400 báo BĂM trước (băm kiểm trước cấu trúc)", await sv({ ...good, id: "did:vnu:0x" + "9".repeat(64) }, { documentHash: "0x" + "00".repeat(32) }), 400, /^Hash tài liệu không khớp nội dung/);
+  // B2: đăng ký lần đầu đúng MỘT khoá, id = did#key-1, authentication/assertionMethod = [did#key-1] (mỗi ca gác một rào).
+  const KEY1 = `${u.did}#key-1`, vm0 = good.verificationMethod[0];
+  expect("controller cấp cao khác did → 400", await sv({ ...good, controller: "did:vnu:0x" + "9".repeat(64) }), 400, /^docJson\.controller: không hợp lệ$/);
+  expect("created không phải chuỗi → 400", await sv({ ...good, created: 20261206 }), 400, /^docJson\.created: không hợp lệ$/);
+  expect("verificationMethod rỗng → 400", await sv({ ...good, verificationMethod: [] }), 400, /^docJson\.verificationMethod: bắt buộc, phải là mảng không rỗng$/);
+  expect("B2: verificationMethod 2 phần tử → 400 'đúng một khoá'", await sv({ ...good, verificationMethod: [vm0, { ...vm0, id: `${u.did}#key-2` }] }), 400, /^docJson\.verificationMethod: đăng ký lần đầu chỉ gồm đúng một khoá$/);
+  const AUTHMSG = (k) => new RegExp(`^docJson\\.${k}: phải đúng \\["${KEY1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\]$`);
+  expect("B2: authentication thêm phần tử → 400", await sv({ ...good, authentication: [KEY1, `${u.did}#key-2`] }), 400, AUTHMSG("authentication"));
+  const noAuth = { ...good }; delete noAuth.authentication;
+  expect("B2: thiếu authentication → 400", await sv(noAuth), 400, AUTHMSG("authentication"));
+  expect("B2: assertionMethod trỏ khoá khác → 400", await sv({ ...good, assertionMethod: [`${u.did}#key-2`] }), 400, AUTHMSG("assertionMethod"));
+  const IDMSG = new RegExp(`^docJson\\.verificationMethod: id phải là ${KEY1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} và controller phải là did$`);
+  expect("B2: VM.id khác did#key-1 → 400", await sv({ ...good, verificationMethod: [{ ...vm0, id: `${u.did}#key-2` }] }), 400, IDMSG);
+  expect("B2: VM.controller khác did → 400", await sv({ ...good, verificationMethod: [{ ...vm0, controller: "did:vnu:0x" + "9".repeat(64) }] }), 400, IDMSG);
+  expect("VM có khoá lạ (service) → 400", await sv({ ...good, verificationMethod: [{ ...vm0, service: "x" }] }), 400, /^docJson\.verificationMethod: khoá "service" không được phép$/);
+  expect("VM type lạ → 400", await sv({ ...good, verificationMethod: [{ ...vm0, type: "JsonWebKey2020" }] }), 400, /^docJson\.verificationMethod: type phải là Ed25519VerificationKey2020 hoặc Multikey$/);
+  expect("Multikey kèm publicKeyHex → 400", await sv({ ...good, verificationMethod: [{ ...vm0, publicKeyHex: hex(u.pub) }] }), 400, /^docJson\.verificationMethod: Multikey chỉ nhận publicKeyMultibase$/);
+  expect("Ed25519VerificationKey2020 có CẢ publicKeyHex và publicKeyMultibase → 400 'không đọc được'", await sv({ ...good, verificationMethod: [{ ...vm0, type: "Ed25519VerificationKey2020", publicKeyHex: hex(u.pub) }] }), 400, /^docJson\.verificationMethod: khoá công khai không đọc được/);
+  // B1: multibase dài bị chặn TRƯỚC khi giải base58 (O(n^2)). Thông điệp trùng với ca 'khoá hỏng' nên chỉ thời gian phân biệt:
+  // trung vị 3 lượt với chuỗi 200.000 ký tự phải dưới 500 ms (giải thật mất nhiều giây).
+  {
+    const longDoc = { ...good, verificationMethod: [{ ...vm0, publicKeyMultibase: "z" + "2".repeat(200000) }] };
+    const ts = [];
+    let last;
+    for (let i = 0; i < 3; i++) { const t0 = performance.now(); last = await sv(longDoc); ts.push(performance.now() - t0); }
+    ts.sort((a, b) => a - b);
+    check("B1: publicKeyMultibase 200.000 ký tự → 400 'không đọc được', trung vị 3 lượt < 500 ms (chặn độ dài trước base58)",
+      last.status === 400 && /^docJson\.verificationMethod: khoá công khai không đọc được/.test(msgOf(last)) && ts[1] < 500, `HTTP ${last.status} trung vị ${ts[1].toFixed(0)} ms`);
+  }
+  const ok = await sv(good);
+  check("tài liệu hợp lệ (Multikey) → 201, version 1", ok.status === 201 && ok.data?.data?.version === 1, `HTTP ${ok.status} "${msgOf(ok).slice(0, 80)}"`);
+  // Thứ tự: nội dung sai báo 400 dù DID đã ghi (400 rẻ trước 409); nội dung đúng mới gặp 409.
+  expect("DID đã ghi + tài liệu sai khoá → 400 (không phải 409)", await sv(didDoc(u.did, newKey().pub)), 400, /^docJson\.verificationMethod\[0\]: khoá không khớp/);
+  expect("DID đã ghi + tài liệu đúng → 409", await sv(good), 409, /^DID này đã được ghi nhận$/);
+}
+
+console.log("\n=== POST /did/update (hồ sơ DID; kiểm rẻ → đắt, chế độ offline) ===");
+// Luồng: chủ DID cập nhật tài liệu (thêm vnu:profile). Mỗi ca gác MỘT bước của handlers/did_update.go; ràng buộc giao dịch ở tx-binding.mjs.
+{
+  const u = await actor("holder", "Chu DID cap nhat ho so");
+  const nodid = await actor("holder", "Chua co DID de cap nhat");
+  const other = await actor("holder", "Nguoi khac DID cap nhat");
+  const legacy = didDoc(u.did, u.pub, "hex");
+  const pin = await call("POST", "/ipfs/pin", { json: legacy, name: "did" }, u.token);
+  const sv = await call("POST", "/did/save", { did: u.did, documentCid: pin.data?.data?.cid, documentHash: sha3(legacy), docJson: legacy, txHash: fakeTx() }, u.token);
+  check("tiền đề: đăng ký DID bản cũ (publicKeyHex) → 201, version 1", sv.status === 201 && sv.data?.data?.version === 1, `HTTP ${sv.status} "${msgOf(sv).slice(0, 80)}"`);
+  const CID = "b" + "a2".repeat(29);
+  const upd = (doc, o = {}, tok = u.token) => call("POST", "/did/update", { did: u.did, documentCid: CID, documentHash: sha3(doc), docJson: doc, txHash: fakeTx(), expectedVersion: 1, ...o }, tok);
+  const prof = (o) => didDoc(u.did, u.pub, "multibase", { "@context": [...didDoc(u.did, u.pub)["@context"], { vnu: "https://vnu.edu.vn/ns/did#" }], "vnu:profile": profileOf(o) });
+  const good = prof();
+  expect("trường lạ trong thân (role) → 400 trường lạ", await upd(good, { role: "admin" }), 400, UNKNOWN_ROLE);
+  expect("did sai dạng → 400 'did: DID không đúng định dạng'", await upd(good, { did: "abc" }), 400, /^did: DID không đúng định dạng$/);
+  expect("thiếu expectedVersion → 400", await upd(good, { expectedVersion: undefined }), 400, /^expectedVersion: số nguyên từ 1$/);
+  expect("expectedVersion 0 → 400", await upd(good, { expectedVersion: 0 }), 400, /^expectedVersion: số nguyên từ 1$/);
+  expect("DID của người khác → 400 'DID không khớp' (trước cả kiểm băm)", await upd(good, { did: other.did, documentHash: "0x" + "00".repeat(32) }), 400, /^DID không khớp với tài khoản đang đăng nhập$/);
+  expect("băm không khớp nội dung → 400 'Hash tài liệu không khớp'", await upd(good, { documentHash: "0x" + "00".repeat(32) }), 400, /^Hash tài liệu không khớp nội dung/);
+  const badId = { ...good, id: other.did };
+  expect("docJson.id khác did → 400", await upd(badId), 400, /^docJson\.id phải bằng did$/);
+  const noCtx = { ...good }; delete noCtx["@context"];
+  expect("thiếu @context → 400", await upd(noCtx), 400, /^docJson\.@context: bắt buộc, phải là mảng$/);
+  expect("chưa có DID (chưa /did/save) → 404", await call("POST", "/did/update", { did: nodid.did, documentCid: CID, documentHash: sha3(didDoc(nodid.did, nodid.pub)), docJson: didDoc(nodid.did, nodid.pub), txHash: fakeTx(), expectedVersion: 1 }, nodid.token), 404, /^Chưa có DID để cập nhật$/);
+  expect("đổi khoá (khoá khác, cùng id) → 400 'không được đổi khoá'", await upd(didDoc(u.did, newKey().pub, "multibase", { "vnu:profile": profileOf() })), 400, /^docJson\.verificationMethod: không được đổi khoá/);
+  expect("vnu:profile.role = root → 400", await upd(prof({ role: "root" })), 400, /^docJson\.vnu:profile\.role: phải là admin hoặc issuer$/);
+  expect("vnu:profile có khoá lạ → 400", await upd(prof({ secret: 1 })), 400, /^docJson\.vnu:profile: khoá "secret" không được phép$|^docJson\.vnu:profile\.[a-z]+: khoá "secret"/);
+  const noMk = { ...good, "@context": ["https://www.w3.org/ns/did/v1", { vnu: "https://vnu.edu.vn/ns/did#" }] };
+  expect("verificationMethod Multikey nhưng @context thiếu multikey/v1 → 400", await upd(noMk), 400, /^docJson\.@context: verificationMethod dùng Multikey thì phải có https:\/\/w3id\.org\/security\/multikey\/v1$/);
+  const { publicKeyMultibase: _drop, ...vmNoMb } = good.verificationMethod[0];
+  const mkHex = { ...good, verificationMethod: [{ ...vmNoMb, publicKeyHex: "0x" + Buffer.from(u.pub).toString("hex") }] };
+  expect("Multikey chỉ có publicKeyHex (không multibase) → 400 'không được đổi khoá hay nội dung'", await upd(mkHex), 400, /^docJson\.verificationMethod: không được đổi khoá/);
+  // Thứ tự: băm trước cấu trúc; cấu trúc/hồ sơ (400) trước phiên bản (409).
+  expect("băm sai + id sai → 400 báo BĂM trước", await upd(badId, { documentHash: "0x" + "00".repeat(32) }), 400, /^Hash tài liệu không khớp nội dung/);
+  expect("hồ sơ sai + expectedVersion lệch → 400 (hồ sơ) trước 409 (phiên bản)", await upd(prof({ role: "root" }), { expectedVersion: 2 }), 400, /^docJson\.vnu:profile\.role: phải là admin hoặc issuer$/);
+  // authentication / assertionMethod / VM: không được đổi so với bản trước (thông điệp riêng từng mảng).
+  const KEY1 = `${u.did}#key-1`;
+  expect("authentication đổi → 400 'không được đổi'", await upd({ ...good, authentication: [KEY1, `${u.did}#key-2`] }), 400, /^docJson\.authentication: không được đổi so với bản trước$/);
+  expect("assertionMethod đổi → 400 'không được đổi'", await upd({ ...good, assertionMethod: [] }), 400, /^docJson\.assertionMethod: không được đổi so với bản trước$/);
+  const vm0 = good.verificationMethod[0];
+  expect("VM đổi id → 400 'không được đổi khoá hay nội dung'", await upd({ ...good, verificationMethod: [{ ...vm0, id: `${u.did}#key-2` }] }), 400, /^docJson\.verificationMethod: không được đổi khoá hay nội dung so với bản trước$/);
+  expect("VM đổi type lạ → 400 'không được đổi khoá hay nội dung'", await upd({ ...good, verificationMethod: [{ ...vm0, type: "JsonWebKey2020" }] }), 400, /^docJson\.verificationMethod: không được đổi khoá hay nội dung so với bản trước$/);
+  expect("VM thêm khoá lạ → 400 'không được đổi khoá hay nội dung'", await upd({ ...good, verificationMethod: [{ ...vm0, service: "x" }] }), 400, /^docJson\.verificationMethod: không được đổi khoá hay nội dung so với bản trước$/);
+  expect("khoá cấp cao lạ (service) → 400", await upd({ ...good, service: [] }), 400, /^docJson: khoá "service" không được phép$/);
+  expect("controller cấp cao khác did → 400", await upd({ ...good, controller: other.did }), 400, /^docJson\.controller: không hợp lệ$/);
+  expect("created không phải chuỗi → 400", await upd({ ...good, created: 1 }), 400, /^docJson\.created: không hợp lệ$/);
+  expect("updated không phải chuỗi → 400", await upd({ ...good, updated: 1 }), 400, /^docJson\.updated: không hợp lệ$/);
+  expect("vnu:profile không phải đối tượng → 400", await upd({ ...good, "vnu:profile": "x" }), 400, /^docJson\.vnu:profile: phải là đối tượng$/);
+  expect("tài liệu > 256 KiB → 400", await upd({ ...good, created: "x".repeat(300 * 1024) }), 400, /^docJson: vượt quá 256 KiB$/);
+  // Từng luật của vnu:profile (validateDIDProfile).
+  for (const [label, o, re] of [
+    ["name rỗng", { name: "" }, /^docJson\.vnu:profile\.name: chuỗi 1\.\.120 ký tự$/],
+    ["name 121 ký tự", { name: "x".repeat(121) }, /^docJson\.vnu:profile\.name: chuỗi 1\.\.120 ký tự$/],
+    ["code 41 ký tự", { code: "x".repeat(41) }, /^docJson\.vnu:profile\.code: chuỗi tối đa 40 ký tự$/],
+    ["grantedBy chữ hoa", { grantedBy: "0x" + "AB".repeat(32) }, /^docJson\.vnu:profile\.grantedBy: phải là 0x \+ 64 hex chữ thường$/],
+    ["grantedByRole lạ", { grantedByRole: "holder" }, /^docJson\.vnu:profile\.grantedByRole: phải là root, admin hoặc issuer$/],
+    ["grantedAt âm", { grantedAt: -1 }, /^docJson\.vnu:profile\.grantedAt: số nguyên không âm$/],
+    ["roleVersion 0", { roleVersion: 0 }, /^docJson\.vnu:profile\.roleVersion: số nguyên từ 1$/],
+    ["approvalCid sai dạng", { approvalCid: "abc" }, /^docJson\.vnu:profile\.approvalCid: CID không đúng định dạng IPFS$/],
+  ]) expect(`vnu:profile ${label} → 400`, await upd(prof(o)), 400, re);
+  expect("expectedVersion lệch chỉ mục (2 khi hiện tại 1) → 409 (offline)", await upd(good, { expectedVersion: 2 }), 409, /^Phiên bản DID hiện tại là 1, không khớp expectedVersion$/);
+  const ok = await upd(good);
+  check("nâng cấp Ed25519VerificationKey2020+publicKeyHex → Multikey+multibase CÙNG khoá, thêm hồ sơ → 200, version 2, tài liệu mới",
+    ok.status === 200 && ok.data?.data?.version === 2 && ok.data.data.document_cid === CID && ok.data.data.doc_json?.verificationMethod?.[0]?.publicKeyMultibase === multibaseOf(u.pub) && ok.data.data.doc_json.verificationMethod[0].type === "Multikey", `HTTP ${ok.status} "${msgOf(ok).slice(0, 90)}" v=${ok.data?.data?.version}`);
+  expect("cập nhật lại với expectedVersion cũ (1) → 409 'hiện tại là 2'", await upd(good), 409, /^Phiên bản DID hiện tại là 2, không khớp expectedVersion$/);
+  // B3 (phải ở CUỐI khối: đổi trạng thái DID): chủ DID tự khoá -> cập nhật bị từ chối như đường trực tuyến, và kiểm trạng thái
+  // đến TRƯỚC kiểm phiên bản (expectedVersion 5 lệch cũng báo trạng thái, không phải 409).
+  const lock = await call("POST", "/did/self-status", { status: "suspended", txHash: fakeTx() }, u.token);
+  check("tiền đề: chủ DID tự khoá (offline) → 200", lock.status === 200 && lock.data?.data?.status === "suspended", `HTTP ${lock.status} "${msgOf(lock).slice(0, 80)}"`);
+  expect("B3: DID đang suspended → 400 'trạng thái \"suspended\"' (trước kiểm phiên bản)", await upd(good, { expectedVersion: 5 }), 400, /^DID trên chuỗi đang ở trạng thái "suspended"$/);
 }
 
 const failed = rows.filter((r) => !r.ok);

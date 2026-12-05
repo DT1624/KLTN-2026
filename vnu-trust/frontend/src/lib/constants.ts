@@ -39,6 +39,7 @@ export type Tone = "ok" | "warn" | "bad" | "info" | "muted";
  */
 export const AUDIT_ACTION: Record<string, { label: string; tone: Tone; group: AuditGroup }> = {
   "did.save": { label: "Ghi nhận DID", tone: "info", group: "did" },
+  "did.update": { label: "Cập nhật hồ sơ DID", tone: "info", group: "did" },
   "vc.issue": { label: "Cấp văn bằng", tone: "ok", group: "vc" },
   "vc.revoke": { label: "Thu hồi văn bằng", tone: "bad", group: "vc" },
   "vc.suspend": { label: "Tạm ngưng văn bằng", tone: "warn", group: "vc" },

@@ -8,9 +8,10 @@
  *  - `contentHash` = SHA3-256 của VC tuần tự hoá tất định (bất biến #5) và là LÁ của cây
  *    Merkle của lô — chuỗi chỉ giữ gốc.
  */
-import { canonicalize, signMessage, sha3_256Hex, type UnlockedWallet } from "./wallet";
+import { sha3_256Hex, type UnlockedWallet } from "./wallet";
+import { createProof } from "./dataIntegrity";
 import { getBackend } from "./backend";
-import { maskLabel } from "./constants";
+import { credentialNaming } from "./vcDisplay";
 
 export type VcKind = "degree" | "transcript" | "micro";
 
@@ -110,13 +111,7 @@ export function recipientFromSubject(
   };
 }
 
-/** Tiêu đề hiển thị của một văn bằng đã giải mã. */
-export function credentialTitle(plain: Record<string, unknown> | null, vcType: number): string {
-  const subj = plain?.credentialSubject as Record<string, unknown> | undefined;
-  const kind = vcKindOf(vcType);
-  const extra = kind === "degree" ? subj?.["vnu:major"] : kind === "micro" ? subj?.["vnu:certificateName"] : null;
-  return extra ? `${maskLabel(vcType)}: ${String(extra)}` : maskLabel(vcType);
-}
+// credentialTitle / credentialDescription đã dời sang vcDisplay.ts (thuần, chạy được dưới tsx).
 
 /**
  * URL gốc công khai của backend đang chọn — nơi `GET /status/:issuer/:purpose` trả danh
@@ -165,6 +160,9 @@ export function buildCredential(
   const expiresIso = expiresAt ? new Date(expiresAt).toISOString() : null;
   if (expiresIso && expiresIso <= issuedAt) throw new Error("Thời điểm hết hạn phải sau thời điểm cấp");
 
+  // Chỉ dùng dữ liệu của biểu mẫu; không ghi tên đơn vị tự khai (tên đơn vị lấy từ chứng thư phê duyệt khi xác minh).
+  const { name: credName, description: credDescription } = credentialNaming(vcType, r);
+
   const vc: Record<string, unknown> = {
     "@context": [
       "https://www.w3.org/ns/credentials/v2",
@@ -172,6 +170,9 @@ export function buildCredential(
     ],
     id: vcId,
     type: ["VerifiableCredential", TYPE_NAME[kind]],
+    // VC Data Model 2.0 "Names and Descriptions": tự mô tả, nằm trong phần băm và ký.
+    name: credName,
+    description: credDescription,
     issuer: wallet.did,
     validFrom: issuedAt,
     credentialSubject: buildSubject(kind, r),
@@ -183,9 +184,11 @@ export function buildCredential(
   if (expiresIso) vc.validUntil = expiresIso;
   if (replaces) vc["vnu:replaces"] = replaces;
 
+  // contentHash tính trên VC CHƯA proof (lá Merkle không đổi); proof Data Integrity nhúng vào bản niêm phong.
+  const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });
   return {
-    vcId, issuedAt, expiresIso, vc,
+    vcId, issuedAt, expiresIso, vc: secured,
     contentHash: sha3_256Hex(vc),
-    proofValue: signMessage(wallet, canonicalize(vc)),
+    proofValue: (secured.proof as { proofValue: string }).proofValue,
   };
 }

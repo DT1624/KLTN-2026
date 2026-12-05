@@ -103,6 +103,8 @@ step_frontend() {
   run "Ví: một kiểu đăng ký, vai trò đọc từ chuỗi"     "cd '$ROOT/frontend' && $TSX tests/wallet-unify-check.ts | tee \$FULL | tail -1"   # DESIGN_ROLE_UNIFY
   run "Ví: giữ phiên qua tải lại trang"                "cd '$ROOT/frontend' && $TSX tests/session-check.ts | tee \$FULL | tail -1"
   run "Ví: nhắc sao lưu"                               "cd '$ROOT/frontend' && $TSX tests/backup-check.ts | tee \$FULL | tail -1"          # P4.3
+  run "Hồ sơ DID: multibase, dựng tài liệu, đối chiếu quyền với chuỗi" "cd '$ROOT/frontend' && $TSX tests/did-profile-check.ts | tee \$FULL | tail -1"   # vòng 121
+  run "Data Integrity eddsa-jcs-2022: véc-tơ W3C, vòng ký/kiểm, từ chối" "cd '$ROOT/frontend' && $TSX tests/data-integrity-check.ts | tee \$FULL | tail -1"   # vòng 121
   # Mật mã và Merkle
   run "Merkle: giao diện khớp cài đặt tham chiếu và vector chung với Go" "cd '$ROOT/frontend' && $TSX tests/merkle-check.ts | tee \$FULL | tail -1"
   run "Mã hoá văn bằng (phong bì, bọc khoá)"           "cd '$ROOT/frontend' && $TSX tests/vc-crypto-check.ts | tee \$FULL | tail -1"     # P3
@@ -115,6 +117,7 @@ step_frontend() {
   run "Xác minh: loại văn bằng neo, DID đơn vị cấp chỉ cảnh báo, fullnode 429" "cd '$ROOT/frontend' && $TSX tests/verify-audit85-check.ts | tee \$FULL | tail -1"  # đợt kiểm 85
   run "Xác minh: chuỗi bị chặn thì vẫn kết luận nhanh"       "cd '$ROOT/frontend' && $TSX tests/verify-chaindown-check.ts | tee \$FULL | tail -1"       # 96.2
   run "Xác minh: phạm vi phép kiểm, trạng thái từng văn bằng, gộp hiển thị" "cd '$ROOT/frontend' && $TSX tests/verify-view-check.ts | tee \$FULL | tail -1"   # 117
+  run "Xác minh: nhiều mục chờ nhận, cầu dao, đệm theo đơn vị" "cd '$ROOT/frontend' && $TSX tests/pending-scale-check.ts | tee \$FULL | tail -1"
   # Két, hộp thư, chia sẻ
   run "Két văn bằng"                                   "cd '$ROOT/frontend' && $TSX tests/vault-check.ts | tee \$FULL | tail -1"       # GĐ1
   run "Hộp thư mù: quét, mở, xác nhận"                 "cd '$ROOT/frontend' && $TSX tests/inbox-check.ts | tee \$FULL | tail -1"       # GĐ4
@@ -131,6 +134,7 @@ step_deploy_static() {
   # CLI giả + fullnode giả (cổng 4191); không giao dịch thật, không faucet, không sửa chain.env thật.
   # KHÔNG đặt TMPDIR trong repo (như .run): deploy.sh từ chối KEY_DIR nằm trong repo git (deploy.sh:116), 20 ca sẽ đỏ vì lý do đó.
   run "deploy.sh và simulate-upgrade với CLI giả" "DC_PORT=4191 '$ROOT/tests/repo/deploy-check.sh' | tee \$FULL | tail -2"
+  run "Cách ly IPFS: mọi lệnh khởi động backend ép kho giả, không JWT thật" "'$ROOT/tests/repo/ipfs-isolation-check.sh' | tee \$FULL | tail -2"   # S1
 }
 step_deploy_build() {
   [ "$CUR_STEP" = 4 ] || step 4
@@ -172,7 +176,7 @@ step_api() {
   # Truy vấn đường offline (v2) tra theo (issuer_address, status_index) và merkle_root: thiếu chỉ mục thì quét toàn bảng credentials.
   run "Lược đồ: truy vấn trạng thái dùng đúng chỉ mục" ". '$ROOT/scripts/lib.sh' && { chk() { echo \"SET enable_seqscan = off; EXPLAIN SELECT status FROM credentials WHERE \$2;\" | psql_c -d '$TEST_DB' -At | grep -q \"\$1\" || { echo \"thiếu chỉ mục \$1 cho: \$2\"; exit 1; }; }; chk uq_vc_issuer_status_index \"issuer_address = '0x1' AND status_index = 1\"; chk uq_vc_issuer_status_index \"issuer_address = '0x1' AND status_index = ANY('{1,2}'::int[])\"; chk idx_vc_merkle_root \"merkle_root = '0x1'\"; echo 'chỉ mục uq_vc_issuer_status_index + idx_vc_merkle_root được dùng (3/3)'; }"
 
-  local ENV="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 VERIFY_ONCHAIN=false LOG_LEVEL=warn"
+  local ENV="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 VERIFY_ONCHAIN=false LOG_LEVEL=warn IPFS_PROVIDER=mock PINATA_JWT="
   start_svc t-go "$ROOT/backend-go" env "${GOCOV[@]}" $ENV PORT=4011 ./run.sh
   wait_up "$GO/health" "backend Go (:4011)" 120 || exit 1
 
@@ -198,7 +202,7 @@ step_chain() {
   if [ "${SKIP_LIVE_CHAIN:-0}" = 1 ]; then
     echo; echo "── Chế độ nghiêm ngặt — fullnode thật: BỎ QUA vì SKIP_LIVE_CHAIN=1"
   else
-    local STRICT="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB VERIFY_ONCHAIN=true LOG_LEVEL=warn"
+    local STRICT="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB VERIFY_ONCHAIN=true LOG_LEVEL=warn IPFS_PROVIDER=mock PINATA_JWT="
     start_svc t-go-strict "$ROOT/backend-go" env "${GOCOV[@]}" $STRICT PORT=4098 ./run.sh
     if wait_up "http://localhost:4098/health" "Go nghiêm ngặt (:4098)" 120; then
       run "Chế độ nghiêm ngặt — fullnode thật" "cd '$ROOT/tests' && API_BASE=http://localhost:4098/api node api/strict-mode.mjs | tee \$FULL | tail -2"
@@ -207,7 +211,7 @@ step_chain() {
 
   # Xác minh giao dịch ở chế độ nghiêm ngặt, với fullnode GIẢ (tx-binding.mjs tự bật
   # ở :4099): chứng minh backend đối chiếu đủ tham số mà không phải ghi gì lên chuỗi.
-  local MOCK="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB VERIFY_ONCHAIN=true CHAIN_FULLNODE=http://localhost:4099/v1 LOG_LEVEL=warn RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000"
+  local MOCK="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB VERIFY_ONCHAIN=true CHAIN_FULLNODE=http://localhost:4099/v1 LOG_LEVEL=warn RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 IPFS_PROVIDER=mock PINATA_JWT="
   start_svc t-go-mock "$ROOT/backend-go" env "${GOCOV[@]}" $MOCK PORT=4096 ./run.sh
   if wait_up "http://localhost:4096/health" "Go nghiêm ngặt-giả (:4096)" 120; then
     run "Fullnode giả: đối chiếu giao dịch đủ tham số" "cd '$ROOT/tests' && GO_BASE=http://localhost:4096/api node api/tx-binding.mjs | tee \$FULL | tail -2"
@@ -238,6 +242,7 @@ case "${1:-}" in
   *) err "đối số lạ: $1 (dùng --quick, --integration hoặc --only <bước,...>)"; exit 2 ;;
 esac
 
+echo "Kho IPFS: mock (ép cho kiểm thử)"
 [ -n "${WANT[1]:-}" ] && step_contract
 [ -n "${WANT[2]:-}" ] && step_service
 [ -n "${WANT[3]:-}" ] && step_frontend

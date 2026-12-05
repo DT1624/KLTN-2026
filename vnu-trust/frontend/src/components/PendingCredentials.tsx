@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { UnlockedWallet } from "../lib/wallet";
 import type { Vault, VaultRecord } from "../lib/vault";
 import { openRecord } from "../lib/vcStore";
 import { addDeclined } from "../lib/inbox";
-import { chainViews, presentationPayload, verifyPayload, type CheckGroup, type ClientCheck, type ClientReport } from "../lib/verify";
-import { credentialTitle } from "../lib/vcBuild";
+import { chainViews, presentationPayload, verifyMany, type CheckGroup, type ClientCheck, type ClientReport } from "../lib/verify";
+import { credentialDescription, credentialTitle } from "../lib/vcDisplay";
 import { Alert, Badge, Mono, Row, Section, Spinner } from "./ui";
 import CredentialFields from "./CredentialFields";
 
@@ -25,6 +25,16 @@ const combine = (xs: ClientCheck[]): boolean | null =>
 const factOf = (r: ClientReport, name: string, label: string) =>
   r.checks.find((c) => c.name === name)?.facts?.find((f) => f.label === label)?.value;
 
+const KEY_FAIL_REASON = "Chưa lấy được khoá của đơn vị cấp từ máy chủ; thử kiểm lại.";
+
+/** Khoá công khai của đơn vị cấp; lỗi bất kỳ (mạng/5xx/429/404) ⇒ null, không bao giờ coi là đạt. */
+const fetchKey = async (a: string): Promise<string | null> => {
+  try { return (await api.get<{ public_key_hex: string }>(`/entities/by-address/${a}`)).public_key_hex || null; }
+  catch { return null; }
+};
+
+const addrKey = (a: string) => "0x" + a.replace(/^0x/i, "").toLowerCase().padStart(64, "0");
+
 /**
  * Văn bằng mới về từ hộp thư, chờ người học nhận. Mỗi mục được giải mã ngay trên máy để xem trước, rồi chạy
  * CHÍNH bộ xác minh của bên xác minh (verify.ts) trên một bản trình bày một văn bằng do ví này ký: kiểm chữ ký
@@ -35,6 +45,12 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  // Đơn vị cấp lấy khoá thất bại (mục của họ chưa kiểm được); mục đang kiểm lại; khung xác nhận đang mở.
+  const [keyFail, setKeyFail] = useState<Set<string>>(new Set());
+  const [rechk, setRechk] = useState<Set<string>>(new Set());
+  // Mục mà verifyPayload ném lỗi: chưa kiểm được (không phải đạt), có nút Kiểm lại.
+  const [errorIds, setErrorIds] = useState<Set<string>>(new Set());
+  const [confirmOf, setConfirmOf] = useState<{ kind: "one"; id: string } | { kind: "all" } | null>(null);
 
   const pending = useQuery({
     queryKey: ["vault", "pending", wallet.address],
@@ -61,21 +77,33 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
   // Xác minh đầy đủ với chuỗi, chỉ cho mục đã giải mã sạch. Một ChainViews dùng chung (gom lời gọi theo gốc/đơn vị).
   const okRecs = recs.filter((r) => { const o = opened.data?.get(r.vcId); return o && "plain" in o && o.problems.length === 0; });
   const okIds = okRecs.map((r) => r.vcId).join(",");
+  const runKey = okIds + "|" + wallet.address;
+  const liveKey = useRef(runKey);
+  liveKey.current = runKey;
   const reports = useQuery({
     queryKey: ["pending", "verify", okIds, wallet.address],
     queryFn: async () => {
       const keys = new Map<string, string>();
+      const failed = new Set<string>();
       for (const a of new Set(okRecs.map((r) => r.meta.issuerAddress))) {
-        // Không lấy được khoá ⇒ để trống: verifyPayload sẽ báo "Chữ ký của đơn vị cấp" không đạt, không bao giờ đạt nhầm.
-        try { keys.set(a, (await api.get<{ public_key_hex: string }>(`/entities/by-address/${a}`)).public_key_hex); } catch { /* để trống */ }
+        // Không lấy được khoá ⇒ không verify mục của đơn vị đó (chưa kiểm được, không phải "không đạt"); kiểm lại sẽ lấy khoá lại.
+        const k = await fetchKey(a);
+        if (k) keys.set(a, k); else failed.add(a);
       }
+      if (liveKey.current === runKey) { setKeyFail(failed); setErrorIds(new Set()); }
       const views = chainViews();
       const out = new Map<string, ClientReport>();
-      await Promise.all(okRecs.map(async (r) => {
+      const items = okRecs.filter((r) => !failed.has(r.meta.issuerAddress)).map((r) => {
         const o = opened.data!.get(r.vcId) as { plain: Record<string, unknown> };
-        const payload = presentationPayload(wallet, [{ vcId: r.vcId, plain: o.plain, meta: r.meta }], keys);
-        out.set(r.vcId, await verifyPayload(payload, views));
-      }));
+        return { id: r.vcId, payload: presentationPayload(wallet, [{ vcId: r.vcId, plain: o.plain, meta: r.meta }], keys) };
+      });
+      // Hiện dần từng văn bằng; bỏ qua kết quả của lượt cũ (okIds/ví đã đổi).
+      await verifyMany(items, views, Date.now(), (id, rep) => {
+        out.set(id, rep);
+        if (liveKey.current === runKey) qc.setQueryData(["pending", "verify", okIds, wallet.address], new Map(out));
+      }, (id) => {
+        if (liveKey.current === runKey) setErrorIds((s) => new Set(s).add(id));
+      });
       return out;
     },
     enabled: okRecs.length > 0, staleTime: 60_000,
@@ -85,7 +113,41 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
     void qc.invalidateQueries({ queryKey: ["vault"] });
     window.dispatchEvent(new Event("vnu-vault"));
   };
+  // Kiểm lại MỘT mục (và mục cùng đơn vị cấp còn thiếu báo cáo): lấy lại khoá, ChainViews mới, hợp nhất vào Map hiện có.
+  const recheck = async (r: VaultRecord) => {
+    const a = r.meta.issuerAddress;
+    const qkey = ["pending", "verify", okIds, wallet.address];
+    const mine = runKey;
+    const group = okRecs.filter((x) => x.vcId === r.vcId || (x.meta.issuerAddress === a && !reports.data?.get(x.vcId)));
+    setRechk((s) => new Set([...s, ...group.map((x) => x.vcId)])); setMsg(null);
+    setErrorIds((s) => { const n = new Set(s); group.forEach((x) => n.delete(x.vcId)); return n; });
+    try {
+      const k = await fetchKey(a);
+      if (!k) {
+        setKeyFail((s) => new Set(s).add(a));
+        qc.setQueryData(qkey, (m?: Map<string, ClientReport>) => { const n = new Map<string, ClientReport>(m ?? []); n.delete(r.vcId); return n; });
+        return;
+      }
+      setKeyFail((s) => { const n = new Set(s); n.delete(a); return n; });
+      const items = group.flatMap((x) => {
+        const o = opened.data?.get(x.vcId);
+        return o && "plain" in o
+          ? [{ id: x.vcId, payload: presentationPayload(wallet, [{ vcId: x.vcId, plain: o.plain, meta: x.meta }], new Map([[a, k]])) }]
+          : [];
+      });
+      await verifyMany(items, chainViews(), Date.now(), (id, rep) => {
+        if (liveKey.current === mine) qc.setQueryData(qkey, (m?: Map<string, ClientReport>) => new Map<string, ClientReport>(m ?? []).set(id, rep));
+      }, (id) => {
+        if (liveKey.current === mine) setErrorIds((s) => new Set(s).add(id));
+      });
+    } catch (e) {
+      setMsg({ tone: "bad", text: `Chưa kiểm lại được: ${(e as Error).message}` });
+    } finally {
+      setRechk((s) => { const n = new Set(s); group.forEach((x) => n.delete(x.vcId)); return n; });
+    }
+  };
   const accept = async (vcId: string) => {
+    setConfirmOf(null);
     setBusy(vcId); setMsg(null);
     try {
       await vault.acceptPending(vcId);
@@ -98,10 +160,36 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
   // Văn bằng nhận được ngay: nội dung xác thực (toàn vẹn + đơn vị cấp đạt) theo bộ xác minh.
   const authenticOf = (vcId: string): boolean | null | undefined => {
     const rep = reports.data?.get(vcId);
-    return rep ? rep.authenticByVcId[Object.keys(rep.authenticByVcId)[0] ?? ""] ?? null : undefined;
+    if (rep) return rep.authenticByVcId[Object.keys(rep.authenticByVcId)[0] ?? ""] ?? null;
+    const r = recs.find((x) => x.vcId === vcId);
+    // Chưa có báo cáo: đơn vị lấy khoá lỗi hoặc cả lượt lỗi ⇒ chưa kiểm được (null); còn lại là đang chạy (undefined).
+    return r && (keyFail.has(r.meta.issuerAddress) || errorIds.has(vcId) || reports.isError) ? null : undefined;
+  };
+  // Lý do "chưa kiểm được": khoá không lấy được, hoặc các phép kiểm null/false đầu tiên.
+  const reasonOf = (r: VaultRecord): string => {
+    if (keyFail.has(r.meta.issuerAddress)) return KEY_FAIL_REASON;
+    const rep = reports.data?.get(r.vcId);
+    if (!rep && errorIds.has(r.vcId)) return "lỗi khi xác minh";
+    if (!rep) return reports.isError ? (reports.error as Error).message : "đang kiểm";
+    const bad = rep.checks.filter((c) => !c.advisory && c.group !== "validity" && c.passed !== true);
+    return bad.length ? bad.slice(0, 2).map((c) => `${c.name}: ${c.detail}`).join("; ") : "chưa đủ căn cứ";
+  };
+  // Tóm tắt một mục cho khung xác nhận: tiêu đề, đơn vị cấp (tên đã kiểm nếu có), hiệu lực.
+  const summaryOf = (r: VaultRecord) => {
+    const o = opened.data?.get(r.vcId);
+    const rep = reports.data?.get(r.vcId);
+    const st = rep?.statusByVcId?.[r.vcId];
+    const validity = rep ? combine(rep.checks.filter((c) => c.group === "validity" && !c.advisory)) : null;
+    return {
+      title: o && "plain" in o ? credentialTitle(o.plain, r.meta.vcType, authenticOf(r.vcId) === true) : "Văn bằng mới",
+      issuer: rep?.issuerNameByAddress?.[addrKey(r.meta.issuerAddress)]?.name ?? r.meta.issuerAddress,
+      status: st?.label ?? "chưa kiểm được hiệu lực",
+      warn: validity !== true,
+    };
   };
   const acceptable = recs.filter((r) => authenticOf(r.vcId) === true);
   const acceptAll = async () => {
+    setConfirmOf(null);
     setBusy("*"); setMsg(null);
     let ok = 0; const bad: string[] = [];
     for (const r of acceptable) {
@@ -138,10 +226,30 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
       {recs.length > 1 && (
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <button type="button" className="btn-primary" disabled={busy !== null || acceptable.length === 0}
-            onClick={() => { void acceptAll(); }}>
+            onClick={() => setConfirmOf({ kind: "all" })}>
             {busy === "*" ? "Đang nhận…" : `Nhận tất cả văn bằng đạt kiểm tra (${acceptable.length})`}
           </button>
           {reports.isFetching && <span className="text-sm text-muted">Đang kiểm với chuỗi…</span>}
+        </div>
+      )}
+      {confirmOf?.kind === "all" && acceptable.length > 0 && (
+        <div className="mb-4 rounded border border-rule p-4" role="group" aria-label="Xác nhận lưu nhiều văn bằng">
+          <p className="text-sm font-semibold">Lưu {acceptable.length} văn bằng vào két?</p>
+          <ul className="mt-2 space-y-1 text-sm">
+            {acceptable.map((r) => {
+              const s = summaryOf(r);
+              return <li key={r.vcId} className="break-words">{s.title} · {s.issuer} · <span className={s.warn ? "text-son" : ""}>{s.status}</span></li>;
+            })}
+          </ul>
+          {acceptable.some((r) => summaryOf(r).warn) && (
+            <div className="mt-2"><Alert tone="warn">Có văn bằng hiện chưa còn hiệu lực hoặc chưa kiểm được hiệu lực; vẫn có thể lưu nhưng không dùng để trình bày được.</Alert></div>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className="btn-primary" disabled={busy !== null} onClick={() => { void acceptAll(); }}>
+              {`Xác nhận lưu ${acceptable.length} văn bằng`}
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setConfirmOf(null)}>Huỷ</button>
+          </div>
         </div>
       )}
       <ul className="space-y-4">
@@ -161,8 +269,11 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
           return (
             <li key={r.vcId} className="sheet p-5">
               <h3 className="text-base font-semibold">
-                {plain && !broken ? credentialTitle(plain, r.meta.vcType) : "Văn bằng mới"}
+                {plain && !broken ? credentialTitle(plain, r.meta.vcType, authentic === true) : "Văn bằng mới"}
               </h3>
+              {plain && !broken && credentialDescription(plain, authentic === true) && (
+                <p className="mt-1 text-sm text-muted">{credentialDescription(plain, authentic === true)}</p>
+              )}
               {issuerName && (
                 <p className="mt-1 text-sm text-muted break-words">
                   <span className="font-semibold text-ink">{issuerName.name}</span>
@@ -191,6 +302,8 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
                   <div className="mt-4 border-t border-rule pt-3">
                     {reports.isFetching && !rep && <Spinner label="Đang kiểm với chuỗi…" />}
                     {reports.isError && <Alert tone="warn">Chưa kiểm được: {(reports.error as Error).message}</Alert>}
+                    {!rep && keyFail.has(r.meta.issuerAddress) && <Alert tone="warn">{KEY_FAIL_REASON}</Alert>}
+                    {rechk.has(r.vcId) && <Spinner label="Đang kiểm lại…" />}
                     {rep && (
                       <>
                         <div className="flex flex-wrap gap-3">
@@ -232,21 +345,40 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
               <div className="mt-4 flex flex-wrap gap-2">
                 {!broken && (
                   <button type="button" className="btn-primary" disabled={busy !== null || authentic !== true}
-                    onClick={() => { void accept(r.vcId); }}>
+                    onClick={() => setConfirmOf({ kind: "one", id: r.vcId })}>
                     {busy === r.vcId ? "Đang xử lý…" : "Nhận vào két"}
                   </button>
                 )}
-                {!broken && authentic === null && (
-                  <button type="button" className="btn-secondary" disabled={reports.isFetching}
-                    onClick={() => { void reports.refetch(); }}>Kiểm lại</button>
+                {!broken && authentic !== true && (authentic !== undefined || reports.isError) && (
+                  <button type="button" className="btn-secondary" disabled={reports.isFetching || rechk.has(r.vcId)}
+                    onClick={() => { void recheck(r); }}>Kiểm lại</button>
                 )}
                 <button type="button" className="btn-secondary" disabled={busy !== null}
                   onClick={() => { void decline(r.vcId, broken); }}>
                   {broken ? "Xoá" : "Từ chối"}
                 </button>
               </div>
+              {!broken && confirmOf?.kind === "one" && confirmOf.id === r.vcId && authentic === true && (() => {
+                const s = summaryOf(r);
+                return (
+                  <div className="mt-3 rounded border border-rule p-4" role="group" aria-label="Xác nhận lưu văn bằng">
+                    <p className="text-sm font-semibold">Lưu văn bằng này vào két?</p>
+                    <p className="mt-1 text-sm break-words">{s.title}</p>
+                    <p className="text-sm text-muted break-words">Đơn vị cấp: {s.issuer}</p>
+                    <p className="text-sm text-muted">Hiệu lực: {s.status}</p>
+                    {s.warn && <div className="mt-2"><Alert tone="warn">Văn bằng hiện chưa còn hiệu lực hoặc chưa kiểm được hiệu lực; vẫn có thể lưu nhưng không dùng để trình bày được.</Alert></div>}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button type="button" className="btn-primary" disabled={busy !== null} onClick={() => { void accept(r.vcId); }}>Xác nhận lưu</button>
+                      <button type="button" className="btn-secondary" onClick={() => setConfirmOf(null)}>Huỷ</button>
+                    </div>
+                  </div>
+                );
+              })()}
               {!broken && authentic === false && (
                 <p className="mt-2 text-sm text-son">Không nhận được: văn bằng không qua phép kiểm toàn vẹn hoặc đơn vị cấp.</p>
+              )}
+              {!broken && authentic === null && (
+                <p className="mt-2 text-sm text-muted">Chưa kiểm được: {reasonOf(r)}</p>
               )}
             </li>
           );

@@ -11,7 +11,7 @@ import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } fro
 import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
 import { markBackup } from "../lib/backup";
 import { chainViews, presentationPayload, statusReader, type ChainViews, type SharePayload } from "../lib/verify";
-import { credentialTitle } from "../lib/vcBuild";
+import { vaultTitle } from "../lib/vcDisplay";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
 import { explorerTxUrl } from "../lib/chain";
 import { Section, Ledger, StatusBadge, Alert, Spinner, Empty, Mono, Badge } from "../components/ui";
@@ -493,7 +493,7 @@ export default function Holder() {
 
                     <div className="min-w-0 space-y-2">
                       <h3 className="text-base font-semibold">
-                        {credentialTitle(plainOf(c.vc_id), c.vc_type)}
+                        {vaultTitle(plainOf(c.vc_id), c.vc_type)}
                       </h3>
                       <p className="text-sm text-muted break-words">
                         Đơn vị cấp <Mono value={c.issuer_did} />

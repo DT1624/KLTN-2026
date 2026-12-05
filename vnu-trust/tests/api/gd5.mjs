@@ -20,6 +20,7 @@ import { sha3_256 } from "@noble/hashes/sha3";
 import { execFileSync } from "node:child_process";
 import { buildBatch, freeIndices, batchBody, fakeTx, rnd, sha3 } from "../lib/v2.mjs";
 import { guardBases } from "../lib/guard.mjs";
+import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE; // bat buoc dat ro (guardBases)
@@ -63,7 +64,7 @@ async function actor(role, label) {
   const vf = await call("POST", "/auth/verify", { address, nonce: ch.data.data.nonce, signature: sig });
   const a = { priv, pub, address, did, token: vf.data.data.token };
   a.sign = (m) => hex(ed25519.sign(new TextEncoder().encode(m), priv));
-  const doc = { "@context": ["https://www.w3.org/ns/did/v1"], id: did };
+  const doc = didDoc(did, pub);
   const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did" }, a.token);
   await call("POST", "/did/save", { did, documentCid: pin.data.data.cid, documentHash: sha3(doc), docJson: doc, txHash: fakeTx() }, a.token);
   return a;

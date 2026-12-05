@@ -65,6 +65,29 @@ func (s *Store) SaveDID(ctx context.Context, in SaveDIDInput) (*db.DIDDocument, 
 	return d, nil
 }
 
+type UpdateDIDInput struct {
+	EntityID, DID, DocumentCID, DocumentHash, TxHash string
+	DocJSON                                          map[string]any
+	Version                                          int
+}
+
+// UpdateDID đổi tài liệu của DID đã có. Điều kiện version < mới vừa chống phát lại
+// cùng một giao dịch vừa chống ghi lùi phiên bản.
+func (s *Store) UpdateDID(ctx context.Context, in UpdateDIDInput) (*db.DIDDocument, error) {
+	d, err := scanDID(s.DB.Pool.QueryRow(ctx,
+		`UPDATE did_documents SET document_cid=$3, document_hash=$4, doc_json=$5, tx_hash=$6,
+		        version=$7, updated_at=now()
+		  WHERE did=$1 AND entity_id=$2 AND version < $7 RETURNING `+didCols,
+		in.DID, in.EntityID, in.DocumentCID, in.DocumentHash, in.DocJSON, in.TxHash, in.Version))
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, httpx.Conflict("Tài liệu DID đã được cập nhật bởi giao dịch khác")
+	}
+	return d, nil
+}
+
 // vcCols là các cột trả ra ngoài API — cố ý KHÔNG có on_chain_vc_id / ipfs_cid / vc_id_hash
 // của gói v1. Thứ tự phải khớp scanVC; tên cột khớp CRED_COLS bên TypeScript.
 const vcCols = `id, vc_id, issuer_did, issuer_address,

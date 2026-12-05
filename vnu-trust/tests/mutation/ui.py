@@ -7,7 +7,8 @@ Moi dot bien: ghi sha256 truoc, sao luu nguyen ban vao .run/agent/90-6-bak/, tha
 chay `PHASES=3 P3_SEGS=<doan> ./tests/e2e-ui/run.sh`, doc ca HONG, khoi phuc tu ban sao luu va doi chieu sha256
 (khong dung git). Chay TUAN TU; run.sh dung cong co dinh 4180/4181/4182/4189.
 """
-import hashlib, os, re, shutil, subprocess, sys
+import hashlib, os, re, shutil, subprocess, sys, time
+sys.stdout.reconfigure(line_buffering=True)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BAK = os.path.join(ROOT, ".run/agent/90-6-bak")
@@ -27,12 +28,12 @@ MUT = {
                    "          const out: unknown[] = [(dbPage.items ?? []).filter((x) => x.merkle_root === root && x.status_index != null).map((x) => String(x.status_index))];",
                why="tam ngung lo lay chi so tu CSDL (F1: khong phu thuoc CSDL)"),
     # Phase 2 (S7.10): nut 'Ky va thu hoi DID' chi cho root. Khong co doan P3_SEGS nen chay ca pha 2 (lau hon).
-    "u5": dict(file=FE + "admin/IdentitiesTab.tsx", phase="2", segs="", expect=r"HONG S7\.10",
+    "u5": dict(file=FE + "admin/IdentitiesTab.tsx", phase="2", segs="S7-admin-khong-co-nut-thu-hoi-DID", expect=r"HONG S7\.10",
                old="              {callerIsRoot && (", new="              {(callerIsRoot || true) && ( // MUTATION u5: admin thuong thay nut thu hoi DID",
                why="admin thuong thay nut 'Ky va thu hoi DID' (F1)"),
     # 92.10: tra lai sau hanh dong (refresh) khong duoc xoa banner 'Da tam ngung ca lo' va o 'Go lai 8 ky tu'.
     # (P7.1 cua pha 3 KHONG bat duoc dot bien nay: da thu, ui=true vi visible() thay banner truoc khi tra lai xoa no.)
-    "u7": dict(file=FE + "admin/CredentialsTab.tsx", phase="2", segs="", expect=r"HONG S7\.7",
+    "u7": dict(file=FE + "admin/CredentialsTab.tsx", phase="2", segs="S7-admin-tam-ngung-lo", expect=r"HONG S7\.7",
                old='      if (!v?.refresh) { tx.reset(); setConfirmRoot(""); }',
                new='      { tx.reset(); setConfirmRoot(""); } // MUTATION: tra lai sau hanh dong cung xoa ket qua giao dich va o xac nhan',
                why="find.onSuccess luon reset ke ca khi tra lai sau hanh dong (banner S7.7 mat)"),
@@ -58,17 +59,17 @@ MUT = {
                why="bo slice o danh sach van bang cua Verify"),
     # 101.9: dot bien cho yeu cau bo sung (phep tham khao, dong Neo luc, bao cao may chu). Ky vong do lay tu mau chip that o trinh duyet.
     # n1: phep tham khao DAT lai xam => S4.14b do (pha 2, khong co loc doan nen chay ca pha 2).
-    "n1": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.14b",
+    "n1": dict(file=FE + "Verify.tsx", phase="2", segs="S4-tham-khao-dat", expect=r"HONG S4\.14b",
                old='      {c.passed === true ? <Badge tone="ok">Đạt</Badge>\n        : c.passed === null',
                new='      {c.passed === true ? <Badge tone={c.advisory ? "muted" : "ok"}>Đạt</Badge> /* MUTATION n1 */\n        : c.passed === null',
                why="phep tham khao dat lai chip xam"),
     # n2: phep tham khao 'Khong kiem duoc' lai vang => S5.14 do.
-    "n2": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S5\.14",
+    "n2": dict(file=FE + "Verify.tsx", phase="2", segs="S5-chuoi", expect=r"HONG S5\.14",
                old='<Badge tone={c.advisory ? "muted" : "warn"}>Không kiểm được</Badge>',
                new='<Badge tone="warn">Không kiểm được</Badge> /* MUTATION n2 */',
                why="phep tham khao khong kiem duoc lai chip vang"),
     # n3: bo dong 'Neo luc' => S4.15 do.
-    "n3": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.15",
+    "n3": dict(file=FE + "Verify.tsx", phase="2", segs="S4-tham-khao-dat", expect=r"HONG S4\.15",
                old='{c.name === "Gốc Merkle do đúng đơn vị cấp neo" && c.passed === true && c.vcId\n',
                new='{false && c.name === "Gốc Merkle do đúng đơn vị cấp neo" && c.passed === true && c.vcId /* MUTATION n3 */\n',
                why="bo dong 'Neo luc'"),
@@ -80,32 +81,85 @@ MUT = {
     # 113 (05/12/2026). v1: cap lo chi danh dau dong loi DAU TIEN (S2.7 phai do); v2: cong "chi hien noi dung khi xac thuc"
     # de lot truong hop chua kiem xong (ho ten lo ra trang khi chuoi hong: S5.1c phai do). (Ban v2 cu "dung san noi dung
     # trong <details> dong" la dot bien TUONG DUONG: <details> dong thi noi dung van khong hien, nen da bo.)
-    "v1": dict(file=FE + "Issuer.tsx", phase="2", segs="", expect=r"HONG S2\.7",
+    "v1": dict(file=FE + "Issuer.tsx", phase="2", segs="S2-cap-lo", expect=r"HONG S2\.7",
                old="        probs.forEach((p, i) => {\n          if (p === null) return;",
                new="        probs.slice(0, probs.findIndex((x) => x !== null) + 1).forEach((p, i) => { // MUTATION v1\n          if (p === null) return;",
                why="cap lo chi danh dau dong loi dau tien"),
-    "v2": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S5\.1c",
-               old="  if (authentic !== true) {\n    return (\n      <div className=\"mt-3\">",
-               new="  if (authentic === false) { // MUTATION v2: chua kiem xong (null) van hien noi dung\n    return (\n      <div className=\"mt-3\">",
+    "v2": dict(file=FE + "Verify.tsx", phase="2", segs="S5-chuoi", expect=r"HONG S5\.1c",
+               old="  if (note !== \"ok\") {\n    return (\n      <div className=\"mt-3\">",
+               new="  if (note === \"notAuthentic\" || note === \"vpOnly\") { // MUTATION v2: chua kiem xong (unknownIssuer) van hien noi dung\n    return (\n      <div className=\"mt-3\">",
                why="noi dung hien ca khi chua kiem xong don vi cap (chuoi khong tra loi)"),
     # 116 (A1/A2). w1: go viec hien ten don vi o Verify.tsx (S4.17 phai do); w2: go muc "Nguoi xuat trinh" (S4.18 phai do).
-    "w1": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.17",
-               old="                {issuerName && (", new="                {false && issuerName && ( // MUTATION w1: khong hien ten don vi",
-               why="trang xac minh khong hien ten/ma don vi cap da doi chieu chung thu phe duyet"),
-    "w2": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.18",
+    # 120: w1 old/new theo ma moi (dong "Don vi cap: <ten> · ma <code>" cua the; ten chi khi issuerName co) => S4.17/S4.21 do.
+    "w1": dict(file=FE + "Verify.tsx", phase="2", segs="S4-tham-khao-dat", expect=r"HONG S4\.(17|21)",
+               old="                    {card.issuerLine.name\n                      ? <>", new="                    {false && card.issuerLine.name\n                      ? <>",
+               why="the van bang khong hien ten/ma don vi cap (chi hien DID)"),
+    "w2": dict(file=FE + "Verify.tsx", phase="2", segs="S4-tham-khao-dat", expect=r"HONG S4\.18",
                old="  const presenter = client && (", new="  const presenter = false && client && ( // MUTATION w2: bo muc Nguoi xuat trinh",
                why="trang xac minh khong con muc 'Nguoi xuat trinh' (S4.18 do; S4.16, S5.1d cung do)"),
-    # 117 (trang xac minh theo the van bang; chuoi `old` theo ma moi: CheckRow/CheckList/ClientResult).
-    # x1: go gop (mergeChecks): phep don vi cap lap theo tung van bang, khong con "(ap cho N van bang)" => S4.21 do (lien ket 2 van bang cung don vi).
-    "x1": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S4\.21",
-               old='client ? groupByScopeKey(mergeChecks(client.checks, "issuer")) : []',
-               new='client ? groupByScopeKey(client.checks.filter((c) => c.scope === "issuer").map((c) => ({ check: c, vcIds: c.vcId !== undefined ? [c.vcId] : [], merged: false }))) : [] /* MUTATION x1: khong gop, lap theo tung van bang */',
-               why="phep don vi cap lap theo tung van bang (khong gop 'ap cho N van bang')"),
-    # x2: go badge trang thai o the van bang => S4.20 (badge 'Hop le'), S6.2a/S6.2b (badge 'Da bi thu hoi') do.
-    "x2": dict(file=FE + "Verify.tsx", phase="2", segs="", expect=r"HONG S(4\.20|6\.2a)",
+    # 117/120 (trang xac minh theo the van bang). 120: bo cuc gop ("(ap cho N van bang)", mergeChecks) da go; x1 doi sang rao moi:
+    # thu muc nhan/ten don vi phai theo authenticByVcId. Khong co ca e2e dung van bang gia (khoa luan: can export ClientResult de render thuan)
+    # nen x1 chi bat duoc khi co ca "Don vi cap khai: ... (chua xac thuc)" => KHONG khai bao o day (xem handoff).
+    # x1: chu thich hien ten don vi khi xac thuc, doi lai: bo hang "Luu van bang vao ket" xac nhan => khai bao o nhom PendingCredentials ben duoi.
+    "x2": dict(file=FE + "Verify.tsx", phase="2", segs="S4-the-van-bang", expect=r"HONG S(4\.20|6\.2a)",
                old='{st && <Badge tone={st.state === "valid" ? "ok" : st.state === "unknown" ? "muted" : "bad"}>{st.label}</Badge>}',
                new='{false && st && <Badge tone={st.state === "valid" ? "ok" : st.state === "unknown" ? "muted" : "bad"}>{st.label}</Badge>} {/* MUTATION x2: bo badge trang thai */}',
                why="the van bang khong con badge trang thai"),
+    # 120 (muc cho nhan). y1: "Nhan vao ket" luu thang (khong qua khung xac nhan) => S3.0d do; y2: "Nhan tat ca" luu thang => S3.0e do;
+    # y3: loi lay khoa don vi cap bi coi la khoa rac (=> authentic false thay vi null "Chua kiem duoc") => S3.0b do.
+    "y1": dict(file="frontend/src/components/PendingCredentials.tsx", phase="2", segs="S3-cho-nhan", expect=r"HONG S3\.0d",
+               old='onClick={() => setConfirmOf({ kind: "one", id: r.vcId })}', new='onClick={() => { void accept(r.vcId); }} /* MUTATION y1: luu thang, khong xac nhan */',
+               why="'Nhan vao ket' luu ngay, khong qua khung xac nhan"),
+    "y2": dict(file="frontend/src/components/PendingCredentials.tsx", phase="2", segs="S3-cho-nhan", expect=r"HONG S3\.0e",
+               old='onClick={() => setConfirmOf({ kind: "all" })}', new='onClick={() => { void acceptAll(); }} /* MUTATION y2: luu thang */',
+               why="'Nhan tat ca' luu ngay, khong qua khung xac nhan"),
+    "y3": dict(file="frontend/src/components/PendingCredentials.tsx", phase="2", segs="S3-cho-nhan", expect=r"HONG S3\.0b",
+               old="  catch { return null; }\n};\n\nconst addrKey", new='  catch { return "0x" + "00".repeat(32); } /* MUTATION y3: loi => khoa rac */\n};\n\nconst addrKey',
+               why="loi lay khoa don vi cap => khoa rac (authentic=false) thay vi null (chua kiem duoc)"),
+    # 123 (T2/A12): the van bang tinh o verifyView.cardOf. z1: coi 'chua kiem xong' (null) la da xac thuc => the hien 'Don vi cap:' thay 'Don vi cap khai: (chua xac thuc)' (S5.1c2);
+    # z2: mo ta khong cong theo xac thuc => chuoi hong van hien '... cap cho <ho ten>.' (S5.1c2); z3: bo mo ta khoi the => S4.21b do.
+    "z1": dict(file="frontend/src/lib/verifyView.ts", phase="2", segs="S5-chuoi", expect=r"HONG S5\.1c2",
+               old="const trusted = client?.authenticByVcId?.[id] === true;", new="const trusted = client?.authenticByVcId?.[id] !== false; // MUTATION z1",
+               why="chua kiem xong don vi cap (chuoi hong) van coi la xac thuc"),
+    "z2": dict(file="frontend/src/lib/verifyView.ts", phase="2", segs="S5-chuoi", expect=r"HONG S5\.1c2",
+               old="description: credentialDescription(vc, trusted),", new="description: credentialDescription(vc, true), // MUTATION z2",
+               why="mo ta van bang hien ca khi chua xac thuc"),
+    "z3": dict(file="frontend/src/lib/verifyView.ts", phase="2", segs="S4-the-van-bang", expect=r"HONG S4\.21b",
+               old="description: credentialDescription(vc, trusted),", new="description: null, // MUTATION z3",
+               why="the van bang khong con dong mo ta"),
+    # 123 (U1/U2). y4: 'Huy' o khung xac nhan MOT van bang lai luu (S3.0d do); y4b: 'Huy' o khung 'Nhan tat ca' lai luu het (S3.0e do);
+    # y5: sau 'Kiem lai' khong go trang thai 'dang kiem lai' (nut 'Kiem lai' ket bi khoa => S3.0b2 do). (Mot dot bien 'Kiem lai khong xoa keyFail' la TUONG DUONG o e2e:
+    # khi da co bao cao thi keyFail khong con duoc doc; lan tai kiem sau do cung tu dat lai keyFail, nen khong khai bao.)
+    "y4": dict(file="frontend/src/components/PendingCredentials.tsx", phase="2", segs="S3-cho-nhan", expect=r"HONG S3\.0d",
+               old='onClick={() => { void accept(r.vcId); }}>Xác nhận lưu</button>\n                      <button type="button" className="btn-secondary" onClick={() => setConfirmOf(null)}>Huỷ</button>',
+               new='onClick={() => { void accept(r.vcId); }}>Xác nhận lưu</button>\n                      <button type="button" className="btn-secondary" onClick={() => { void accept(r.vcId); }}>Huỷ</button> {/* MUTATION y4 */}',
+               why="'Huy' o khung xac nhan mot van bang lai luu van bang"),
+    "y4b": dict(file="frontend/src/components/PendingCredentials.tsx", phase="2", segs="S3-cho-nhan", expect=r"HONG S3\.0e",
+               old='{`Xác nhận lưu ${acceptable.length} văn bằng`}\n            </button>\n            <button type="button" className="btn-secondary" onClick={() => setConfirmOf(null)}>Huỷ</button>',
+               new='{`Xác nhận lưu ${acceptable.length} văn bằng`}\n            </button>\n            <button type="button" className="btn-secondary" onClick={() => { void acceptAll(); }}>Huỷ</button> {/* MUTATION y4b */}',
+               why="'Huy' o khung 'Nhan tat ca' lai luu het"),
+    "y5": dict(file="frontend/src/components/PendingCredentials.tsx", phase="2", segs="S3-cho-nhan", expect=r"HONG S3\.0b2",
+               old="      setRechk((s) => { const n = new Set(s); group.forEach((x) => n.delete(x.vcId)); return n; });\n    }\n  };\n  const accept",
+               new="      /* MUTATION y5: khong go trang thai dang kiem lai */\n    }\n  };\n  const accept",
+               why="sau 'Kiem lai' khong go trang thai 'dang kiem lai': nut 'Kiem lai' ket bi khoa"),
+    # p1/p2 (pha 1, 5.2g/5.2h): quyen tren chuoi doi sau khi ghi ho so (get_role version+1).
+    # p1: so khop 'can cap nhat' lay phien ban quyen tu CHINH tai lieu thay vi chuoi => dai nhac khong hien lai (5.2h do; 5.2a van xanh). p2: khoi 'Ho so DID' luon 'Khop chuoi' (5.2g do).
+    "p1": dict(file="frontend/src/components/DidProfileView.tsx", phase="1", segs="5-doi-quyen", expect=r"HONG 5\.2h",
+               old="role: profile.role, grantedBy: profile.grantedBy, grantedAt: profile.grantedAt, roleVersion: profile.roleVersion,",
+               new="role: profile.role, grantedBy: profile.grantedBy, grantedAt: profile.grantedAt, roleVersion: Number(((doc as Json)[\"vnu:profile\"] as Partial<DidProfile> | undefined)?.roleVersion ?? profile.roleVersion), // MUTATION p1",
+               why="'can cap nhat' khong so phien ban quyen voi chuoi: dai nhac khong hien lai khi quyen doi"),
+    "p2": dict(file="frontend/src/components/DidProfileView.tsx", phase="1", segs="5-doi-quyen", expect=r"HONG 5\.2g",
+               old="queryFn: () => checkProfileAgainstChain(profile!, address),",
+               new="queryFn: async () => ({ role: \"match\", grantedBy: \"match\", grantedAt: \"match\", roleVersion: \"match\" } as const), // MUTATION p2",
+               why="khoi 'Ho so DID' luon 'Khop chuoi' (khong doi chieu get_role)"),
+    # 123.5: Holder.tsx dung vaultTitle (nhan + nganh) de phan biet nhieu van bang cung loai; doi lai credentialTitle (khong trusted) => chi nhan, certOf khong tim thay 'P3-A-xxx'.
+    "vt1": dict(file=FE + "Holder.tsx", segs="P1", expect=r"HONG P1\.1",
+                old="{vaultTitle(plainOf(c.vc_id), c.vc_type)}", new="{vaultTitle(null, c.vc_type)}{/* MUTATION vt1: chi nhan loai */}",
+                why="Ket hien tieu de chi nhan loai, mat nganh"),
+    # 123.5: summaryOf bo doi so trusted => khung xac nhan hien nhan loai tran, khac the cho nhan (S3.0d2).
+    "vt2": dict(file="frontend/src/components/PendingCredentials.tsx", phase="2", segs="S3-cho-nhan", expect=r"HONG S3\.0d2",
+                old="credentialTitle(o.plain, r.meta.vcType, authenticOf(r.vcId) === true)", new="credentialTitle(o.plain, r.meta.vcType) /* MUTATION vt2 */",
+                why="khung xac nhan luu: tieu de khong theo trang thai xac thuc"),
     "u3": dict(file=FE + "Holder.tsx", segs="P3", expect=r"HONG P3\.1",
                old="const t = setInterval(() => { if (!document.hidden) void sync(); }, SYNC_EVERY_MS);",
                new="const t = setInterval(() => { void sync(); }, SYNC_EVERY_MS); // MUTATION u3",
@@ -130,7 +184,11 @@ def run(name):
     try:
         open(path, "w", encoding="utf-8").write(src.replace(m["old"], m["new"], 1))
         mutated = sha(path)
-        env = dict(os.environ, PHASES=m.get("phase", "3"), P3_SEGS=m["segs"])
+        ph = m.get("phase", "3")
+        # 124.3B: `segs` chon doan cua DUNG pha cua muc nay (P1_SEGS/P2_SEGS/P3_SEGS); doan tien quyet tu keo vao (DEPS trong phase1/2.mjs).
+        # Dat UI_FULL=1 de chay ca pha (bo loc doan) khi nghi ngo.
+        segenv = {} if os.environ.get("UI_FULL") else {f"P{ph}_SEGS": m["segs"]}
+        env = dict(os.environ, PHASES=ph, P1_SEGS="", P2_SEGS="", P3_SEGS="", **segenv)
         p = subprocess.run(["./tests/e2e-ui/run.sh"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
         out = p.stdout + p.stderr
         open(log, "w").write(out)
@@ -145,6 +203,11 @@ def run(name):
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(MUT)
-    res = {n: run(n) for n in names}
+    res = {}; T0 = time.time()
+    for i, n in enumerate(names, 1):
+        t = time.time(); res[n] = run(n); el = time.time() - t
+        left = (time.time() - T0) / i * (len(names) - i) / 60
+        kq = "BO-QUA" if res[n] is None else ("DO" if res[n] else "SONG-SOT/LOI")
+        print(f"[{i}/{len(names)}] {n} {kq} {el:.0f}s -- uoc con ~{left:.1f} phut")
     print(res)
     sys.exit(0 if all(res.values()) else 1)

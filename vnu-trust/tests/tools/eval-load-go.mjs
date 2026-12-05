@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
+import { didDoc } from "../lib/did-doc.mjs";
 import { issueBatch, plainVp, fakeTx } from "../lib/v2.mjs";
 
 const API = process.env.API_BASE ?? "http://localhost:4021/api";
@@ -52,7 +53,7 @@ async function actor(role, label) {
   const vf = await call("POST", "/auth/verify", { address, nonce: ch.data.data.nonce, signature: sig });
   const a = { priv, pub, address, did, token: vf.data.data.token };
   a.sign = (m) => hex(ed25519.sign(new TextEncoder().encode(m), priv));
-  const doc = { "@context": ["https://www.w3.org/ns/did/v1"], id: did };
+  const doc = didDoc(did, pub); // SaveDID kiểm nội dung: cần tài liệu Multikey hợp lệ
   const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did" }, a.token);
   await call("POST", "/did/save", { did, documentCid: pin.data.data.cid, documentHash: sha3(doc), docJson: doc, txHash: fakeTx() }, a.token);
   return a;

@@ -6,6 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { buildBatch, batchBody } from "../lib/v2.mjs";
 import { seedRole } from "../lib/seed.mjs";
 import { guardBases } from "../lib/guard.mjs";
+import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE; // bat buoc dat ro (guardBases)
@@ -94,7 +95,7 @@ const bad = await call("POST", "/auth/verify", { address: holder.address, nonce:
 check("Chữ ký từ khoá khác bị từ chối", bad.status === 401);
 
 console.log("\n=== B. Không tin dữ liệu client (khác biệt chính so với backend cũ) ===");
-const doc = { "@context": ["https://www.w3.org/ns/did/v1"], id: holder.did };
+const doc = didDoc(holder.did, holder.acct.publicKey.toUint8Array());
 const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did-doc" }, holder.token);
 check("Ghim DID Document lên IPFS", pin.status === 201, pin.data?.data?.cid);
 const cid = pin.data?.data?.cid;

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { findChrome, openPassed } from "./lib.mjs";
+import { findChrome, openPassed, readGroups } from "./lib.mjs";
 
 const UI = process.env.UI_LIVE ?? "https://vnu-trust.vercel.app";
 const API = process.env.API_LIVE ?? "https://vnu-trust-go.onrender.com/api";
@@ -169,10 +169,10 @@ try {
         const hv = v.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh được đầy đủ/ });
         await hv.first().waitFor({ timeout: 90000 }).catch(async (e) => { console.log("  DEBUG url=", v.page.url().replace(/#.*/, "#..."), "body=", (await v.page.evaluate(() => document.body.innerText)).slice(0, 700)); throw e; });
         const verdict = (await hv.first().innerText()).trim();
-        const groups = await v.page.evaluate(() => Object.fromEntries([...document.querySelectorAll("h3")].filter((h) => /Đúng đơn vị cấp|Toàn vẹn dữ liệu|Hiệu lực văn bằng/.test(h.textContent)).map((h) => [h.textContent.trim(), h.parentElement.innerText.replace(h.textContent, "").trim()])));
+        const groups = await readGroups(v.page);
         const allOk = Object.keys(groups).length === 3 && Object.values(groups).every((x) => x === "Đạt");
         row("2.verify", "xac minh: ba nhom xanh", /thật/.test(verdict) && allOk, t() - t0, `${verdict} ${JSON.stringify(groups)}`);
-        await openPassed(v.page); // 117: phep dat nam trong <details> "Xem N phep kiem dat"
+        await openPassed(v.page); // 117: moi phep nam trong <details> "Xem chi tiet phep kiem"
         const vbody = await v.page.evaluate(() => document.body.innerText);
         row("2.idx", "co phep 'Chi so thuoc dung lo da neo' (nhom hieu luc) va dat; chuoi duoc hoi get_root_indices", /Chỉ số thuộc đúng lô đã neo/.test(vbody) && (chainViews.get_root_indices ?? 0) > 0, 0, `get_root_indices=${chainViews.get_root_indices ?? 0}`);
         row("2.views", "chuoi: goi get_status_list, KHONG goi get_status", (chainViews.get_status_list ?? 0) > 0 && !chainViews.get_status, 0, JSON.stringify(chainViews));

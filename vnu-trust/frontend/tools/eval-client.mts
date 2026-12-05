@@ -18,6 +18,7 @@ import { gzipSync } from "node:zlib";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, verifySignature, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf, verifyProof } from "../src/lib/merkle";
+import { createProof, stripProof, verifyProof as verifyDI } from "../src/lib/dataIntegrity";
 import { verifyPayload, type ChainViews, type ClientReport } from "../src/lib/verify";
 import { sealForInbox, decryptCredential, encryptShare, decryptShare } from "../src/lib/vcCrypto";
 import { openVault, memoryVaultStore } from "../src/lib/vault";
@@ -72,24 +73,32 @@ const A: Record<string, unknown> = {};
   const issuer = mkWallet("issuer"), holder = mkWallet("holder");
   const vc = buildVc(issuer, holder.did, 7);
   const msg = canonicalize(vc);
-  const sig = signMessage(issuer, msg);
-  A.ed25519_sign = await bench(300, () => signMessage(issuer, msg));
-  A.ed25519_verify = await bench(300, () => verifySignature(issuer.publicKeyHex, msg, sig));
-  A.sha3_canonical = await bench(300, () => sha3_256Hex(vc));
+  // Ký/kiểm đo trên đường Data Integrity eddsa-jcs-2022 (JCS ×2 + SHA-256 ×2 + Ed25519 trên 64 byte), đúng thứ giao diện
+  // dùng khi cấp/kiểm; số cũ (Ed25519 trên chuỗi tuần tự hoá) giữ ở *_raw để so sánh. Tên ed25519_sign/verify ĐỔI NGHĨA.
+  const svc = createProof(vc, { wallet: issuer, purpose: "assertionMethod", created: (vc as any).validFrom });
+  const sig = (svc.proof as any).proofValue as string;
+  A.ed25519_sign = await bench(300, () => createProof(vc, { wallet: issuer, purpose: "assertionMethod", created: (vc as any).validFrom }));
+  A.ed25519_verify = await bench(300, () => verifyDI(svc, issuer.publicKeyHex, { purpose: "assertionMethod", controllerDid: issuer.did }));
+  const sigRaw = signMessage(issuer, msg);
+  A.ed25519_sign_raw = await bench(300, () => signMessage(issuer, msg));
+  A.ed25519_verify_raw = await bench(300, () => verifySignature(issuer.publicKeyHex, msg, sigRaw));
+  A.sha3_canonical = await bench(300, () => sha3_256Hex(vc)); // contentHash: trên VC CHƯA proof
   const vcIdHash = vcIdHashOf((vc as any).id);
   const to = [{ address: holder.address, role: "holder" as const, ed25519PubHex: holder.publicKeyHex }, { address: issuer.address, role: "issuer" as const, ed25519PubHex: issuer.publicKeyHex }];
-  const sealed = await sealForInbox(vc, vcIdHash, to);
-  A.envelope_seal = await bench(200, () => sealForInbox(vc, vcIdHash, to));
+  // Phong bì niêm phong VC ĐÃ kèm proof (như buildCredential): envelope_* đo trên bản có proof.
+  const sealed = await sealForInbox(svc, vcIdHash, to);
+  A.envelope_seal = await bench(200, () => sealForInbox(svc, vcIdHash, to));
   const hw = { address: holder.address, privateKey: holder.keyPair.privateKey };
   A.envelope_open = await bench(200, () => decryptCredential(sealed.envelope, hw));
   A.envelope_bytes = JSON.stringify(sealed.envelope).length;
-  A.vc_bytes = msg.length;
+  A.vc_bytes = canonicalize(svc).length; // VC đã kèm proof (ĐỔI NGHĨA so với số cũ)
+  A.vc_bytes_noproof = msg.length; // = số vc_bytes cũ, để so sánh
   const vault = openVault({ address: holder.address, did: holder.did, publicKeyHex: holder.publicKeyHex, keyPair: { privateKey: holder.keyPair.privateKey } }, memoryVaultStore());
   const leaf = leafOf(sha3_256Hex(vc));
   const meta = { issuerAddress: issuer.address, issuerDid: issuer.did, holderDid: holder.did, holderAddress: null, vcType: 1, issuedAt: iso(NOW), expiresAt: null, statusIndex: 7, merkleRoot: leaf, merkleProof: [], contentHash: sha3_256Hex(vc), proofValue: sig, anchorTxHash: null };
   A.vault_put = await bench(100, () => vault.put("holder", (vc as any).id, sealed.envelope, meta));
   A.vault_get = await bench(200, () => vault.get("holder", (vc as any).id));
-  const vp = { type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: [vc] };
+  const vp = { type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: [svc] };
   const sh = await encryptShare(vp);
   A.share_encrypt = await bench(200, () => encryptShare(vp));
   A.share_decrypt = await bench(200, () => decryptShare(sh.blob, sh.key));
@@ -136,14 +145,18 @@ function viewsOf(w: World, delay = 0, counter?: { n: number }): ChainViews {
     isActiveIssuer: (a) => d(w.activeIssuers.has(a)),
   };
 }
+const sealVc = (w: UnlockedWallet, vc: any): any => createProof(vc, { wallet: w, purpose: "assertionMethod", created: vc.validFrom });
+const signVp = (w: UnlockedWallet, vp: any, created: string): any => createProof(vp, { wallet: w, purpose: "authentication", created });
 function scenario(k: number, subject: Record<string, unknown> = {}) {
   const issuer = mkWallet("issuer"), holder = mkWallet("holder"), other = mkWallet("issuer");
   const base = 1000 + Math.floor(Math.random() * 100000);
-  const vcs = Array.from({ length: k }, (_, i) => buildVc(issuer, holder.did, base + i, subject));
-  const { root, proofs } = buildTree(vcs.map((v) => leafOf(sha3_256Hex(v))));
-  const evidence = vcs.map((v, i) => ({ vcId: (v as any).id, issuerAddress: issuer.address, issuerPublicKeyHex: issuer.publicKeyHex, vcType: 1, statusIndex: base + i, merkleRoot: root, merkleProof: proofs[i]!, proofValue: signMessage(issuer, canonicalize(v)) }));
-  const vp: any = { "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: vcs, created: iso(NOW) };
-  const payload: any = { v: 2, vp, holderProof: signMessage(holder, canonicalize(vp)), holderPublicKeyHex: holder.publicKeyHex, evidence };
+  const bare = Array.from({ length: k }, (_, i) => buildVc(issuer, holder.did, base + i, subject));
+  // Phải khớp frontend/src/lib/dataIntegrity.ts: VC mang proof nhúng, lá Merkle tính trên VC chưa proof.
+  const vcs: any[] = bare.map((v) => sealVc(issuer, v));
+  const { root, proofs } = buildTree(bare.map((v) => leafOf(sha3_256Hex(v))));
+  const evidence = vcs.map((v, i) => ({ vcId: (v as any).id, issuerAddress: issuer.address, issuerPublicKeyHex: issuer.publicKeyHex, vcType: 1, statusIndex: base + i, merkleRoot: root, merkleProof: proofs[i]!, proofValue: v.proof.proofValue }));
+  const vp: any = signVp(holder, { "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: vcs }, iso(NOW));
+  const payload: any = { v: 2, vp, holderProof: vp.proof.proofValue, holderPublicKeyHex: holder.publicKeyHex, evidence };
   const world: World = {
     roots: new Map([[root, { exists: true, issuer: issuer.address, vcType: 1, revoked: false, indices: Array.from({ length: k }, (_, i) => base + i) }]]),
     bits: new Map(vcs.map((_, i) => [bk(issuer.address, base + i), { used: true, revoked: false, suspended: false }])),
@@ -152,7 +165,7 @@ function scenario(k: number, subject: Record<string, unknown> = {}) {
   return { payload, world, issuer, holder, other, vcs, root, base };
 }
 type Scn = ReturnType<typeof scenario>;
-const resign = (s: Scn) => { s.payload.holderProof = signMessage(s.holder, canonicalize(s.payload.vp)); };
+const resign = (s: Scn) => { s.payload.vp = signVp(s.holder, s.payload.vp, iso(NOW)); s.payload.holderProof = s.payload.vp.proof.proofValue; };
 
 // ============================================================== V
 console.log("== V. Xác minh trong trình duyệt theo k");
@@ -176,14 +189,14 @@ const classes: { id: string; label: string; expect: "invalid" | "valid"; mutate:
   { id: "T1", label: "Sửa một trường, không ký lại", expect: "invalid", mutate: (s) => { s.payload.vp.verifiableCredential[0].credentialSubject[pickField()] = "X" + Math.random(); } },
   { id: "T2", label: "Người giữ sửa một trường rồi ký lại bản trình bày", expect: "invalid", mutate: (s) => { s.payload.vp.verifiableCredential[0].credentialSubject[pickField()] = "X" + Math.random(); resign(s); } },
   { id: "T3", label: "Ghép văn bằng của người khác vào bản trình bày", expect: "invalid", mutate: (s) => { const o = scenario(1); s.payload.vp.verifiableCredential[0] = o.vcs[0]; resign(s); } },
-  { id: "T4", label: "Chữ ký người giữ bằng khoá khác", expect: "invalid", mutate: (s) => { s.payload.holderProof = signMessage(s.other, canonicalize(s.payload.vp)); } },
-  { id: "T5", label: "Mạo danh đơn vị cấp (tự ký, tự dựng gốc)", expect: "invalid", mutate: (s) => { const e = s.payload.evidence[0]; e.issuerPublicKeyHex = s.other.publicKeyHex; e.issuerAddress = s.other.address; e.proofValue = signMessage(s.other, canonicalize(s.payload.vp.verifiableCredential[0])); } },
+  { id: "T4", label: "Chữ ký người giữ bằng khoá khác", expect: "invalid", mutate: (s) => { s.payload.vp = signVp(s.other, s.payload.vp, iso(NOW)); s.payload.holderProof = s.payload.vp.proof.proofValue; } },
+  { id: "T5", label: "Mạo danh đơn vị cấp (tự ký, tự dựng gốc)", expect: "invalid", mutate: (s) => { const e = s.payload.evidence[0]; e.issuerPublicKeyHex = s.other.publicKeyHex; e.issuerAddress = s.other.address; const forged = sealVc(s.other, s.payload.vp.verifiableCredential[0]); s.payload.vp.verifiableCredential[0] = forged; e.proofValue = forged.proof.proofValue; resign(s); } },
   { id: "T6", label: "Bằng chứng Merkle giả", expect: "invalid", mutate: (s) => { s.payload.evidence[0].merkleProof = [leafOf("0x" + Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex"))]; } },
   { id: "T7", label: "Gốc Merkle chưa từng neo", expect: "invalid", mutate: (s) => { s.world.roots.clear(); } },
   { id: "T8", label: "Văn bằng đã bị thu hồi", expect: "invalid", mutate: (s) => { s.world.bits.get(bk(s.issuer.address, s.base))!.revoked = true; } },
   { id: "T9", label: "Văn bằng đang bị tạm ngưng", expect: "invalid", mutate: (s) => { s.world.bits.get(bk(s.issuer.address, s.base))!.suspended = true; } },
   { id: "T10", label: "Cả lô bị thu hồi (lộ khoá đơn vị cấp)", expect: "invalid", mutate: (s) => { s.world.roots.get(s.root)!.revoked = true; } },
-  { id: "T11", label: "Văn bằng đã hết hạn", expect: "invalid", mutate: (s) => { s.payload.vp.verifiableCredential[0].validUntil = iso(NOW - 1000); /* sửa nội dung => cấp lại hợp lệ */ const vc = s.payload.vp.verifiableCredential; const { root, proofs } = buildTree(vc.map((v: any) => leafOf(sha3_256Hex(v)))); s.world.roots.set(root, { exists: true, issuer: s.issuer.address, vcType: 1, revoked: false, indices: s.world.roots.get(s.root)?.indices }); vc.forEach((v: any, i: number) => { s.payload.evidence[i].merkleRoot = root; s.payload.evidence[i].merkleProof = proofs[i]; s.payload.evidence[i].proofValue = signMessage(s.issuer, canonicalize(v)); }); resign(s); } },
+  { id: "T11", label: "Văn bằng đã hết hạn", expect: "invalid", mutate: (s) => { s.payload.vp.verifiableCredential[0].validUntil = iso(NOW - 1000); /* sửa nội dung => cấp lại hợp lệ */ const vc = s.payload.vp.verifiableCredential; const { root, proofs } = buildTree(vc.map((v: any) => leafOf(sha3_256Hex(stripProof(v))))); s.world.roots.set(root, { exists: true, issuer: s.issuer.address, vcType: 1, revoked: false, indices: s.world.roots.get(s.root)?.indices }); vc.forEach((v: any, i: number) => { vc[i] = sealVc(s.issuer, v); s.payload.evidence[i].merkleRoot = root; s.payload.evidence[i].merkleProof = proofs[i]; s.payload.evidence[i].proofValue = vc[i].proof.proofValue; }); resign(s); } },
   { id: "T12", label: "DID người giữ đã bị khoá", expect: "invalid", mutate: (s) => { s.world.activeDids.delete(s.holder.address); } },
   { id: "T13", label: "Chỉ số trạng thái trong bằng chứng lệch văn bằng", expect: "invalid", mutate: (s) => { s.payload.evidence[0].statusIndex = s.base + 50; } },
   { id: "T14", label: "Đơn vị cấp bị tạm ngưng sau khi cấp", expect: "valid", mutate: (s) => { s.world.activeIssuers.delete(s.issuer.address); } },

@@ -30,6 +30,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { bytesToHex, randomBytes } from "@noble/hashes/utils";
 import { canonicalize, sha3_256Hex } from "./wallet";
+import { stripProof } from "./dataIntegrity";
 
 export const VC_ALG = "A256GCM" as const;
 const WRAP_INFO = "vnu-trust/vc-key-wrap/v1";
@@ -251,7 +252,7 @@ export function checkCredential(
   env?: VcEnvelope,
 ): string[] {
   const problems: string[] = [];
-  if (sha3_256Hex(plain) !== expected.contentHash.toLowerCase()) problems.push("Hash nội dung không khớp bản neo trên chuỗi");
+  if (sha3_256Hex(stripProof(plain)) !== expected.contentHash.toLowerCase()) problems.push("Hash nội dung không khớp bản neo trên chuỗi");
   if (plain.id !== expected.vcId) problems.push("Mã văn bằng trong nội dung không khớp");
   const subj = plain.credentialSubject as Record<string, unknown> | undefined;
   if (subj?.id !== expected.holderDid) problems.push("Văn bằng không cấp cho DID của bạn");

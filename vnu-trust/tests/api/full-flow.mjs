@@ -7,6 +7,7 @@ import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID, createHash } from "node:crypto";
 import { fakeShareBlob } from "../lib/envelope.mjs";
 import { issueBatch, buildBatch, batchBody, freeIndices, plainVp } from "../lib/v2.mjs";
+import { didDoc as didDocOf } from "../lib/did-doc.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
 
@@ -52,13 +53,7 @@ const admin = await actor("admin", "Phòng Đào tạo");
 check("Tạo 4 vai trò và đăng nhập", [issuer, holder, verifier, admin].every(a => a.token));
 
 console.log("\n=== 2. Đăng ký DID cho holder ===");
-const didDoc = {
-  "@context": ["https://www.w3.org/ns/did/v1"],
-  id: holder.did,
-  verificationMethod: [{ id: `${holder.did}#key-1`, type: "Ed25519VerificationKey2020",
-    controller: holder.did, publicKeyMultibase: holder.pub ? hex(holder.pub) : "" }],
-  authentication: [`${holder.did}#key-1`],
-};
+const didDoc = didDocOf(holder.did, holder.pub);
 const pin1 = await call("POST", "/ipfs/pin", { json: didDoc, name: "did-doc" }, holder.token);
 check("Ghim DID Document lên IPFS", pin1.status === 201, pin1.data?.data?.cid?.slice(0, 24) + "…");
 const didSave = await call("POST", "/did/save", {

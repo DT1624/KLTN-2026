@@ -31,6 +31,8 @@ import { execFileSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { gunzipSync } from "node:zlib";
 import { sealInbox, fakeShareBlob } from "../lib/envelope.mjs";
+import { didDoc, profileOf } from "../lib/did-doc.mjs";
+import { diSign, stripProof } from "../lib/v2.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["GO_BASE"], { required: false });
 
@@ -187,6 +189,14 @@ function applyOld(fn, args) {
   }
 }
 function applyOwn(sender, fn, args = []) {
+  // Vong 121 (bai hoc #32): update_did_document ap he qua vao DID cua nguoi gui NEU expected_version khop (hop dong abort neu lech).
+  if (fn === "did_registry::update_did_document") {
+    const d = state.dids.get(hexOf(`did:vnu:${norm(sender)}`).toLowerCase());
+    if (d && (d.version ?? 1) === Number(args[2])) {
+      d.cid = Buffer.from(String(args[0]).replace(/^0x/, ""), "hex").toString("utf8");
+      d.hash = args[1]; d.version = (d.version ?? 1) + 1;
+    }
+  }
   if (fn === "did_registry::suspend_own_did") state.ownerStatus.set(norm(sender), 2);
   if (fn === "did_registry::reactivate_own_did") state.ownerStatus.set(norm(sender), 1);
   // 92.2: kiem duyet DID cua admin/root ap he qua vao trang thai DID cua muc tieu (bai hoc #32: fullnode gia co trang thai).
@@ -228,7 +238,7 @@ function view(fn, args) {
     case "authority::get_delegator": return [short(state.delegators.get(norm(args[0])) ?? "0x0")];
     case "did_registry::resolve_did": {
       const d = state.dids.get(String(args[0]).toLowerCase());
-      return d ? [args[0], hexOf(d.cid), d.hash, 1, "1"] : null;
+      return d ? [args[0], hexOf(d.cid), d.hash, d.status ?? 1, String(d.version ?? 1)] : null; // vong 121: version tang khi update_did_document
     }
     case "did_registry::has_active_did": return [(state.ownerStatus.get(norm(args[0])) ?? 1) === 1];
     case "did_registry::resolve_did_by_owner": {
@@ -371,7 +381,7 @@ async function run(side, base) {
   // --- DID ---
   const h = await actor(base, "holder");
   const other = await actor(base, "holder");
-  const doc = { "@context": ["https://www.w3.org/ns/did/v1"], id: h.did };
+  const doc = didDoc(h.did, h.acct.publicKey.toUint8Array());
   const cid1 = cidOf(), cid2 = cidOf();
   const didArgs = [hexOf(h.did), hexOf(cid1), sha3(doc)];
   const good = tx(h.address, "did_registry::register_did", didArgs);
@@ -387,6 +397,54 @@ async function run(side, base) {
   check(`${side} B8-T6 /did/save: giao dich cua nguoi khac -> 400`, no(r, "Người gửi"), `${r.status} ${err(r)}`);
   r = rec("did-ok", await save(cid1, good));
   check(`${side} S-04 /did/save: giao dich dung (ten ham in dang rut gon) -> 201`, r.status === 201, `${r.status} ${err(r)}`);
+
+
+  // --- POST /did/update (vong 121): chu DID tu ky update_did_document. Luong: rang buoc GIAO DICH + chong phat lai; cau truc tai lieu o contract.mjs ---
+  {
+    const u = await actor(base, "holder");
+    const pk = u.acct.publicKey.toUint8Array();
+    const oldDoc = didDoc(u.did, pk, "hex");
+    const c0 = cidOf();
+    state.dids.set(hexOf(u.did).toLowerCase(), { cid: c0, hash: sha3(oldDoc), version: 1 });
+    const sv = await call(base, "POST", "/did/save", { did: u.did, documentCid: c0, documentHash: sha3(oldDoc), docJson: oldDoc, txHash: tx(u.address, "did_registry::register_did", [hexOf(u.did), hexOf(c0), sha3(oldDoc)]) }, u.token);
+    check(`${side} tien de /did/update: DID ban cu (publicKeyHex) luu 201`, sv.status === 201, `${sv.status} ${err(sv)}`);
+    const mk = (n) => didDoc(u.did, pk, "multibase", { "vnu:profile": profileOf({ roleVersion: n }), "@context": [...didDoc(u.did, pk)["@context"], { vnu: "https://vnu.edu.vn/ns/did#" }] });
+    const docA = mk(1), cidA = cidOf();
+    const upd = (doc, cid, expected, txHash, tok = u.token) => call(base, "POST", "/did/update", { did: u.did, documentCid: cid, documentHash: sha3(doc), docJson: doc, txHash, expectedVersion: expected }, tok);
+    const argsA = [hexOf(cidA), sha3(docA), "1"];
+    r = rec("upd-fn", await upd(docA, cidA, 1, tx(u.address, "did_registry::register_did", argsA, { dry: true })));
+    check(`${side} /did/update: giao dich goi ham khac (register_did) -> 400`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
+    r = rec("upd-sender", await upd(docA, cidA, 1, tx(other.address, "did_registry::update_did_document", argsA, { dry: true })));
+    check(`${side} /did/update: giao dich cua nguoi khac -> 400`, no(r, "Người gửi"), `${r.status} ${err(r)}`);
+    r = rec("upd-u64", await upd(docA, cidA, 1, tx(u.address, "did_registry::update_did_document", [hexOf(cidA), sha3(docA), "2"], { dry: true })));
+    check(`${side} /did/update: expected_version trong giao dich (2) khac expectedVersion khai (1) -> 400 tham so 3`, no(r, "Tham số thứ 3"), `${r.status} ${err(r)}`);
+    r = rec("upd-unwritten", await upd(docA, cidA, 1, tx(u.address, "did_registry::update_did_document", argsA, { dry: true })));
+    check(`${side} /did/update: giao dich dung nhung chuoi CHUA ghi phien ban moi (version van 1) -> 400`, no(r, "Chuỗi chưa ghi phiên bản mới"), `${r.status} ${err(r)}`);
+    const txA = tx(u.address, "did_registry::update_did_document", argsA);
+    r = rec("upd-ok", await upd(docA, cidA, 1, txA));
+    check(`${side} /did/update: giao dich dung, chuoi da len version 2 -> 200, chi muc version 2, nang cap khoa sang Multikey`,
+      r.status === 200 && r.data?.data?.version === 2 && r.data.data.document_cid === cidA && r.data.data.doc_json?.verificationMethod?.[0]?.type === "Multikey", `${r.status} ${err(r)} v=${r.data?.data?.version}`);
+    r = rec("upd-replay", await upd(docA, cidA, 1, txA));
+    check(`${side} /did/update: phat lai CUNG giao dich sau khi da ghi -> 409`, conflictWith(r, "đã được cập nhật bởi giao dịch khác"), `${r.status} ${err(r)}`);
+    // Chuoi di xa hon chi muc (2 cap nhat ma backend chua nghe): giao dich cu khop expected nhung cid/hash hien hanh KHAC -> 409, khong ghi de.
+    const docB = mk(2), cidB = cidOf(), docC = mk(3), cidC = cidOf();
+    const txB = tx(u.address, "did_registry::update_did_document", [hexOf(cidB), sha3(docB), "2"]);
+    tx(u.address, "did_registry::update_did_document", [hexOf(cidC), sha3(docC), "3"]);
+    r = rec("upd-stale", await upd(docB, cidB, 2, txB));
+    check(`${side} /did/update: giao dich cu khi chuoi da co ban moi hon (cid khac) -> 409, khong ghi de`, conflictWith(r, "đã được cập nhật bởi giao dịch khác"), `${r.status} ${err(r)}`);
+    // Hoi lai chuoi (buoc 4): khong doc duoc -> 400 (nghiem ngat khong qua lang le); DID khong con active -> 400 dung trang thai.
+    // Giao dich DUNG tham so (dry: khong ap he qua) de loi den tu buoc hoi lai chu khong phai buoc giao dich.
+    const docD = mk(4), cidD = cidOf(), argsD = [hexOf(cidD), sha3(docD), "2"];
+    state.failViews.add("resolve_did");
+    r = rec("upd-unreadable", await upd(docD, cidD, 2, tx(u.address, "did_registry::update_did_document", argsD, { dry: true })));
+    state.failViews.delete("resolve_did");
+    check(`${side} /did/update: resolve_did loi (fullnode khong tra loi) -> 400 'Khong doc duoc DID', khong ghi`, r.status === 400 && err(r) === "Không đọc được DID này trên chuỗi — không thể đối chiếu bản cập nhật", `${r.status} ${err(r)}`);
+    const chainDid = state.dids.get(hexOf(u.did).toLowerCase());
+    chainDid.status = 2;
+    r = rec("upd-suspended", await upd(docD, cidD, 2, tx(u.address, "did_registry::update_did_document", argsD, { dry: true })));
+    delete chainDid.status;
+    check(`${side} /did/update: DID tren chuoi dang suspended -> 400 dung trang thai`, r.status === 400 && err(r) === 'DID trên chuỗi đang ở trạng thái "suspended"', `${r.status} ${err(r)}`);
+  }
 
   // --- Quyen han ---
   const admin = await actor(base, "admin", "admin");
@@ -434,11 +492,18 @@ async function run(side, base) {
       };
       if (o.expiresAt) d.validUntil = o.expiresAt;
       if (o.tweakDoc) d = o.tweakDoc(i, d, idx);
+      // 121: o.di => proof nhung W3C Data Integrity (eddsa-jcs-2022) do who.did ky; proofValue "z..." thanh chu ky luu o hang CSDL.
+      if (o.di) {
+        const dd = diSign(d, who.did, o.diPurpose ?? "assertionMethod", (m) => signer.sign(m).toUint8Array());
+        sigs.push(dd.proof.proofValue);
+        return o.afterSign ? o.afterSign(i, dd, dd.proof.proofValue) : dd;
+      }
       const sig = signer.sign(new TextEncoder().encode(canonical(d))).toString().replace(/^0x/, "");
       sigs.push(sig);
       return o.afterSign ? o.afterSign(i, d, sig) : d;
     });
-    const contentHashes = docs.map((d) => sha3(d));
+    // contentHash va la Merkle luon tren VC BO proof (dac ta 121).
+    const contentHashes = docs.map((d) => sha3(stripProof(d)));
     const { root, proofs } = buildTree(contentHashes.map(leafOf));
     const itemExpires = "itemExpiresAt" in o ? o.itemExpiresAt : (o.expiresAt ?? null);
     // Dac ta doi o GD4 (DESIGN_HOLDER_CUSTODY D2): item bo holderDid/holderAddress, them inboxTag + ackHash; muc holder cua phong bi
@@ -1098,6 +1163,60 @@ async function run(side, base) {
     await red("until-null", "validUntil co ma expires_at null", { itemExpiresAt: null, tweakDoc: (i, d) => { d.validUntil = E1; return d; } }, "văn bằng có validUntil nhưng bản ghi không có hạn");
   }
 
+  // --- 121 DI: VC/VP nhung proof Data Integrity qua /verify/share (ban trinh bay phai nhat quan voi hang CSDL) ---
+  {
+    // vpMode: false = VP cu (khong proof nhung); true = VP DI hop le; object = bien the VP:
+    //   { di: true, signer, purpose, pv (proofValue luu o CSDL ghi de), downgrade (doi proof.type thanh loai cu sau khi ky) } | { legacyProof: true } (VP proof NHUNG kieu cu).
+    const pbDi = async (o, vpMode = false) => {
+      const vo = vpMode === true ? { di: true } : vpMode || {};
+      const bt = await makeBatch(issuer, hv, 1, { di: true, ...o });
+      const pr = await post(bt, anchor(bt)); track(bt);
+      if (pr.status !== 201) return { fail: `cap lo ${pr.status} ${err(pr)}` };
+      let vp = { "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["VerifiablePresentation"], holder: hv.did, verifiableCredential: [bt.docs[0]] };
+      let proofValue;
+      if (vo.di) {
+        vp = diSign(vp, hv.did, vo.purpose ?? "authentication", (m) => (vo.signer ?? hv.acct).sign(m).toUint8Array());
+        proofValue = vo.pv ?? vp.proof.proofValue;
+        if (vo.downgrade) vp.proof = { ...vp.proof, type: "Ed25519Signature2020" };
+      } else if (vo.legacyProof) {
+        proofValue = hv.acct.sign(new TextEncoder().encode(canonical(vp))).toString();
+        vp.proof = { type: "Ed25519Signature2020", proofValue };
+      } else { vp.created = new Date().toISOString(); proofValue = hv.acct.sign(new TextEncoder().encode(canonical(vp))).toString(); }
+      const res = await call(base, "POST", "/holder/presentations", { vpId: "urn:uuid:" + randomUUID(), verifierDid: null, blob: fakeShareBlob(), vpHash: sha3(vp), proofValue, challenge: null, ttlSeconds: 3600 }, hv.token);
+      const token = res.data?.data?.share?.token;
+      if (!token) return { fail: `tao VP ${res.status} ${err(res)}` };
+      const rp = await call(base, "POST", `/verify/share/${token}`, { vp });
+      return { rp, vcId: bt.vcIds[0], step: stepOf(rp, S5b), sig: stepOf(rp, "Chữ ký của người trình bày"), overall: rp.data?.data?.overallValid };
+    };
+    const g = await pbDi({});
+    check(`${side} DI VC nhung proof DataIntegrityProof (VP cu) -> "khop ban neo" xanh, overallValid`, !g.fail && g.step?.passed === true && g.overall === true, g.fail ?? g.step?.detail);
+    const gv = await pbDi({}, true);
+    check(`${side} DI VP nhung proof authentication (VC moi) -> chu ky nguoi trinh bay xanh, overallValid`, !gv.fail && gv.sig?.passed === true && gv.overall === true, gv.fail ?? JSON.stringify(gv.sig));
+    // VP: moi bien the chi doi MOT thu; chu ky nguoi trinh bay phai do dung ly do (nhanh vp verify.go: Chu ky cua nguoi trinh bay).
+    const gold = await pbDi({ di: false }, true);
+    check(`${side} DI VC CU (hex) + VP DI -> chu ky nguoi trinh bay xanh va "khop ban neo" xanh, overallValid`, !gold.fail && gold.sig?.passed === true && gold.step?.passed === true && gold.overall === true, gold.fail ?? JSON.stringify(gold.sig));
+    const gleg = await pbDi({}, { legacyProof: true });
+    check(`${side} DI VP co proof NHUNG kieu cu (Ed25519Signature2020, khong phai DI) -> duong cu, chu ky xanh, overallValid`, !gleg.fail && gleg.sig?.passed === true && gleg.overall === true, gleg.fail ?? JSON.stringify(gleg.sig));
+    const sigRed = (x, why) => !x.fail && x.sig?.passed === false && x.overall === false && x.sig.detail === why;
+    const vpPv = await pbDi({}, { di: true, pv: "z" + "2".repeat(86) });
+    check(`${side} DI VP proofValue trong ban trinh bay != proofValue da luu o CSDL -> chu ky nguoi trinh bay DO`, sigRed(vpPv, "proof.proofValue không khớp chữ ký đã ghi"), vpPv.fail ?? JSON.stringify(vpPv.sig));
+    const vpKey = await pbDi({}, { di: true, signer: issuer2.acct });
+    check(`${side} DI VP ky bang khoa khac -> chu ky nguoi trinh bay DO, ly do chu ky khong khop`, sigRed(vpKey, "Chữ ký Data Integrity không hợp lệ: chữ ký không khớp nội dung"), vpKey.fail ?? JSON.stringify(vpKey.sig));
+    const vpPur = await pbDi({}, { di: true, purpose: "assertionMethod" });
+    check(`${side} DI VP proofPurpose = assertionMethod (phai la authentication) -> DO, ly do purpose`, sigRed(vpPur, "Chữ ký Data Integrity không hợp lệ: proof.proofPurpose phải là authentication"), vpPur.fail ?? JSON.stringify(vpPur.sig));
+    const vpDown = await pbDi({}, { di: true, downgrade: true });
+    check(`${side} DI VP ha cap (doi proof.type ve loai cu, giu proofValue DI "z...") -> khong duoc roi ve duong cu: DO`, sigRed(vpDown, "Chữ ký không khớp khoá công khai của holder"), vpDown.fail ?? JSON.stringify(vpDown.sig));
+    const bad = await pbDi({ afterSign: (i, d) => ({ ...d, proof: { ...d.proof, proofValue: "z" + d.proof.proofValue.slice(1).split("").reverse().join("") } }) });
+    check(`${side} DI proof.proofValue lech hang CSDL -> "khop ban neo" DO, ly do`,
+      !bad.fail && bad.step?.passed === false && bad.overall === false && bad.step.detail.includes(` — không đạt: ${bad.vcId}: proof.proofValue không khớp chữ ký đã ghi`), bad.fail ?? bad.step?.detail);
+    const vcPur = await pbDi({ diPurpose: "authentication" });
+    check(`${side} DI VC proofPurpose = authentication (phai la assertionMethod) -> "khop ban neo" DO, ly do purpose`,
+      !vcPur.fail && vcPur.step?.passed === false && vcPur.overall === false && vcPur.step.detail.includes(`${vcPur.vcId}: chữ ký Data Integrity của đơn vị cấp không hợp lệ: proof.proofPurpose phải là assertionMethod`), vcPur.fail ?? vcPur.step?.detail);
+    const bsig = await pbDi({ signer: issuer2.acct });
+    check(`${side} DI VC ky bang khoa khac -> "khop ban neo" DO, ly do chu ky Data Integrity`,
+      !bsig.fail && bsig.step?.passed === false && bsig.overall === false && bsig.step.detail.includes(`${bsig.vcId}: chữ ký Data Integrity của đơn vị cấp không hợp lệ: chữ ký không khớp nội dung`), bsig.fail ?? bsig.step?.detail);
+  }
+
   // --- L-1: /free dung bit "da dung" tren chuoi + regex count ---
   {
     const fx = await actor(base, "issuer", "issuer");
@@ -1523,7 +1642,7 @@ async function run(side, base) {
     // 8) by_hash: 404 -> "khong tim thay giao dich" NGAY (1 loi goi); 429 x2 roi OK -> 201; luon 429 -> 502 sau 3 loi goi
     {
       const n = await actor(base, "holder");
-      const ndoc = { "@context": ["https://www.w3.org/ns/did/v1"], id: n.did };
+      const ndoc = didDoc(n.did, n.acct.publicKey.toUint8Array());
       const ncid = cidOf();
       const nsave = (txHash) => call(base, "POST", "/did/save", { did: n.did, documentCid: ncid, documentHash: sha3(ndoc), docJson: ndoc, txHash }, n.token);
       fresh();

@@ -1,6 +1,7 @@
 // Hàm thuần cho trang xác minh: gộp phép kiểm lặp theo văn bằng và tóm tắt trạng thái.
 // Không dùng import.meta.env (chạy được dưới tsx); chỉ nhập kiểu từ verify.ts.
-import type { ClientCheck, ClientReport } from "./verify";
+import { statusOf, type CheckGroup, type ClientCheck, type ClientReport, type VcStatus } from "./verify";
+import { credentialDescription, credentialTitle } from "./vcDisplay";
 
 /** Một dòng phép kiểm sau khi gộp. `merged` = nhiều văn bằng cùng kết quả và cùng chi tiết, gộp thành một dòng. */
 export interface MergedCheck {
@@ -45,6 +46,72 @@ export function groupByScopeKey(items: MergedCheck[]): Array<{ key: string; item
     if (g) g.push(it); else m.set(k, [it]);
   }
   return [...m.entries()].map(([key, xs]) => ({ key, items: xs }));
+}
+
+/**
+ * Phép kiểm của riêng một văn bằng (credential + đơn vị cấp + lô + tham khảo); phép của cả bản trình bày
+ * (scope "presentation") để ở mục Người xuất trình.
+ */
+export function ownChecksOf(client: ClientReport | null | undefined, id: string): ClientCheck[] {
+  return client?.checks.filter((c) => c.vcId === id && c.scope !== "presentation") ?? [];
+}
+
+/** Trạng thái một nhóm theo phép chính: false (kèm phép lỗi đầu tiên) > null (kèm phép chưa kiểm được) > true. Nhóm rỗng ⇒ null. */
+export function groupOf(checks: ClientCheck[], g: CheckGroup): { s: boolean | null; first?: ClientCheck } {
+  const xs = checks.filter((c) => c.group === g && !c.advisory);
+  const bad = xs.find((c) => c.passed === false);
+  if (bad) return { s: false, first: bad };
+  const unk = xs.find((c) => c.passed === null);
+  if (unk) return { s: null, first: unk };
+  return { s: xs.length === 0 ? null : true };
+}
+
+export type ContentNote = "ok" | "unknownIssuer" | "vpOnly" | "notAuthentic";
+export type IssuerLine =
+  /** Nội dung đã xác thực: `name` là tên đã đối chiếu chứng thư phê duyệt, null nếu chưa có (khi đó hiện địa chỉ `issuer`). */
+  | { kind: "verified"; name: string | null; code?: string; issuer: string }
+  | { kind: "claimed"; issuer: string };
+export interface VcCard {
+  /** Phép kiểm của riêng văn bằng (cho chi tiết, lô, tham khảo). */
+  own: ClientCheck[];
+  status?: VcStatus;
+  groups: Array<{ group: CheckGroup; s: boolean | null; first?: ClientCheck }>;
+  issuerLine: IssuerLine | null;
+  contentNote: ContentNote;
+  title: string;
+  description: string | null;
+}
+
+const CARD_GROUPS: CheckGroup[] = ["integrity", "issuer", "validity"];
+
+/**
+ * Mọi thứ thẻ một văn bằng hiện ra, tính từ báo cáo của bộ xác minh. Tên, mô tả, tên đơn vị chỉ lấy khi
+ * `authenticByVcId[id] === true`; chưa xác thực thì chỉ nhãn loại (lấy từ chuỗi) và địa chỉ đơn vị do người trình bày khai.
+ */
+export function cardOf(client: ClientReport | null | undefined, vc: Record<string, unknown>, id: string): VcCard {
+  const own = ownChecksOf(client, id);
+  const authentic = client?.authenticByVcId?.[id];
+  const trusted = client?.authenticByVcId?.[id] === true;
+  const groups = CARD_GROUPS.map((group) => ({ group, ...groupOf(own, group) }));
+  const issuer = typeof vc.issuer === "string" ? vc.issuer : "";
+  const issuerAddr = own.find((c) => c.scope === "issuer" && c.scopeKey)?.scopeKey;
+  const named = trusted && issuerAddr ? client?.issuerNameByAddress?.[issuerAddr] : undefined;
+  const issuerLine: IssuerLine | null = !client ? null
+    : trusted ? { kind: "verified", name: named?.name ?? null, ...(named?.code ? { code: named.code } : {}), issuer }
+      : issuer ? { kind: "claimed", issuer } : null;
+  // Lỗi chỉ nằm ở phép của bản trình bày: ba nhóm của riêng văn bằng không có phép sai.
+  const vpOnly = (["integrity", "issuer"] as CheckGroup[]).every((g) => groupOf(own, g).s !== false);
+  const contentNote: ContentNote = trusted ? "ok" : authentic === null ? "unknownIssuer" : vpOnly ? "vpOnly" : "notAuthentic";
+  const t = client?.vcTypeByVcId?.[id];
+  return {
+    own,
+    status: client?.statusByVcId?.[id] ? statusOf(own, []) : undefined,
+    groups,
+    issuerLine,
+    contentNote,
+    title: t === undefined ? "Văn bằng (chưa xác nhận loại trên chuỗi)" : credentialTitle(vc, t, trusted),
+    description: credentialDescription(vc, trusted),
+  };
 }
 
 /** Dòng tóm tắt đếm theo trạng thái, ví dụ "2/3 văn bằng hợp lệ · 1 đã bị thu hồi". Rỗng khi chưa có văn bằng. */

@@ -8,7 +8,8 @@
 import { privateKeyFromMnemonic } from "../../frontend/src/lib/mnemonic";
 import { ed25519 } from "../../frontend/node_modules/@noble/curves/ed25519.js";
 import { sha3_256 } from "../../frontend/node_modules/@noble/hashes/sha3.js";
-import { canonicalize, signMessage, sha3_256Hex, addressFromPublicKeyHex } from "../../frontend/src/lib/wallet";
+import { sha3_256Hex, addressFromPublicKeyHex, canonicalize, signMessage } from "../../frontend/src/lib/wallet";
+import { createProof } from "../../frontend/src/lib/dataIntegrity";
 import { sealForInbox } from "../../frontend/src/lib/vcCrypto";
 import { vcIdHash } from "../../frontend/src/lib/vcid";
 import { buildTree, leafOf } from "../../frontend/src/lib/merkle";
@@ -39,13 +40,19 @@ for (let i = 0; i < N; i++) {
     credentialSubject: { id: holder.did, "vnu:fullName": "Nguoi Hoc P3", "vnu:certificateName": `P3-${a.tag}-${String(i).padStart(3, "0")}`, "vnu:result": "Dat" },
     credentialStatus: [entry("revocation"), entry("suspension")],
   };
+  // Như vcBuild.buildCredential (không import được dưới tsx: backend.ts dùng import.meta.env): contentHash trên VC
+  // CHƯA proof, bản niêm phong mang proof Data Integrity, proofValue = proof.proofValue.
   const contentHash = sha3_256Hex(vc);
-  const proofValue = signMessage(issuer, canonicalize(vc));
-  const sealed = await sealForInbox(vc, vcIdHash(vcId), [
+  // 123 (E1): `legacyLast` => van bang CUOI (moi nhat) la dang CU: khong co proof nhung, chu ky Ed25519 hex tach roi (signMessage tren canonicalize(vc)),
+  // de e2e co duong cu ben canh duong Data Integrity (nhan 'Dạng chữ ký').
+  const legacy = a.legacyLast === true && i === N - 1;
+  const secured = legacy ? vc : createProof(vc, { wallet: issuer, purpose: "assertionMethod", created: issuedAt });
+  const proofValue = legacy ? signMessage(issuer, canonicalize(vc)) : (secured.proof as { proofValue: string }).proofValue;
+  const sealed = await sealForInbox(secured, vcIdHash(vcId), [
     { address: holder.address, role: "holder", ed25519PubHex: holder.publicKeyHex },
     { address: issuer.address, role: "issuer", ed25519PubHex: issuer.publicKeyHex },
   ]);
-  built.push({ vcId, idx, issuedAt, vc, contentHash, proofValue, sealed });
+  built.push({ vcId, idx, issuedAt, vc, contentHash, proofValue, sealed, legacy });
 }
 const { root, proofs } = buildTree(built.map((b) => leafOf(b.contentHash)));
 const rows: string[] = [];
@@ -62,4 +69,4 @@ for (let i = 0; i < built.length; i++) {
     `INSERT INTO vc_envelopes (vc_id, envelope, inbox_tag, ack_hash) VALUES (${q(b.vcId)}, ${q(JSON.stringify(b.sealed.envelope))}::jsonb, ${q(b.sealed.inboxTag)}, ${q(b.sealed.ackHash)});`,
   );
 }
-process.stdout.write(JSON.stringify({ sql: rows.join("\n"), chain: { issuer: issuer.address, root, vcType: VC_TYPE, indices: built.map((b) => b.idx) }, ids: built.map((b) => b.vcId), holder: holder.address }));
+process.stdout.write(JSON.stringify({ sql: rows.join("\n"), chain: { issuer: issuer.address, root, vcType: VC_TYPE, indices: built.map((b) => b.idx) }, ids: built.map((b) => b.vcId), legacyId: built.find((b) => b.legacy)?.vcId ?? null, holder: holder.address }));

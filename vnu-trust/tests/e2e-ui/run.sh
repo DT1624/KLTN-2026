@@ -27,6 +27,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+echo "Kho IPFS: mock (ép cho kiểm thử)"
 start_db || exit 1
 psql_c -d postgres -c "DROP DATABASE IF EXISTS $UI_DB WITH (FORCE)" -c "CREATE DATABASE $UI_DB" >/dev/null || exit 1
 psql_c -d "$UI_DB" <"$ROOT/db/schema.sql" >/dev/null || exit 1
@@ -42,14 +43,14 @@ wait_up "http://127.0.0.1:4189/v1/" "fullnode gia (:4189)" 30 || exit 1
 # 2) backend Go (VERIFY_ONCHAIN=true tro vao fullnode gia)
 start_svc ui-go "$ROOT/backend-go" env DB_NAME=$UI_DB PORT=4181 FRONTEND_ORIGIN=http://localhost:4180 \
   CHAIN_FULLNODE=http://localhost:4189/v1 VERIFY_ONCHAIN=true RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 \
-  LOG_LEVEL=warn CONTRACT_ADDRESS="$CONTRACT" JWT_SECRET="$JWT" ./run.sh
+  LOG_LEVEL=warn IPFS_PROVIDER=mock PINATA_JWT= CONTRACT_ADDRESS="$CONTRACT" JWT_SECRET="$JWT" ./run.sh
 wait_up "http://localhost:4181/api/health" "backend Go (:4181)" 120 || exit 1
 
 # 2b) backend Go thu hai chi de thu 429 dang nhap (AUTH_RATE_LIMIT_PER_MIN thap). Dung binary da build o buoc 2.
 DBPW=$(grep -E '^DB_PASSWORD=' "$ROOT/backend-go/.env" 2>/dev/null | cut -d= -f2)
 start_svc ui-go2 "$ROOT/backend-go" env ${DBPW:+DB_PASSWORD=$DBPW} DB_NAME=$UI_DB PORT=4182 FRONTEND_ORIGIN=http://localhost:4180 \
   CHAIN_FULLNODE=http://localhost:4189/v1 VERIFY_ONCHAIN=true RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=3 \
-  LOG_LEVEL=warn CONTRACT_ADDRESS="$CONTRACT" JWT_SECRET="$JWT" ./bin/server
+  LOG_LEVEL=warn IPFS_PROVIDER=mock PINATA_JWT= CONTRACT_ADDRESS="$CONTRACT" JWT_SECRET="$JWT" ./bin/server
 wait_up "http://localhost:4182/api/health" "backend Go #2 (:4182, han muc dang nhap thap)" 60 || exit 1
 
 # 3) Vite dev server; bien shell thang frontend/.env; khong dat VITE_API_BASE

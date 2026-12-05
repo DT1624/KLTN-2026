@@ -1,0 +1,344 @@
+/**
+ * HỒ SƠ DID — dựng tài liệu DID (có khối "vnu:profile") và đối chiếu hồ sơ với chuỗi.
+ *
+ * Chủ DID tự khai tên/mã; các trường quyền (role, grantedBy, grantedAt, roleVersion,
+ * approvalCid) CHỈ lấy từ chuỗi (get_role + is_active_* + get_delegator) nên người đọc
+ * phải tự đối chiếu lại: chuỗi không trả lời ⇒ "unknown", không bao giờ "match".
+ *
+ * Không dùng `import.meta.env` ở cấp tệp: `chain.ts` chỉ được nạp động trong hàm,
+ * để các hàm dựng/so sánh chạy được dưới tsx. Hàm đọc chuỗi nhận `viewFn` để thay thế khi kiểm thử.
+ */
+import { hexToBytes } from "./bcs";
+import { base58Decode, base58Encode } from "./base58";
+import { sha3_256Hex } from "./wallet";
+
+export type ViewFn = (fn: string, args: unknown[]) => Promise<unknown[]>;
+export type ProfileRole = "admin" | "issuer";
+export type GrantedByRole = "root" | "admin" | "issuer";
+
+export interface DidProfile {
+  name?: string;
+  code?: string;
+  role: ProfileRole;
+  grantedBy: string;
+  grantedByRole: GrantedByRole;
+  grantedAt: number;
+  roleVersion: number;
+  approvalCid?: string;
+}
+
+export interface RoleRecord {
+  approvedBy: string;
+  approvedAt: number;
+  version: number;
+  vcTypeMask: number;
+  delegationCid?: string;
+  expiresAt: number;
+  /** 1 = active, 2 = revoked, 3 = suspended (authority.move). */
+  status: number;
+}
+
+export type ChainFacts = Pick<DidProfile, "role" | "grantedBy" | "grantedAt" | "roleVersion">;
+export type CheckState = "match" | "mismatch" | "unknown";
+export type ProfileCheck = Record<"role" | "grantedBy" | "grantedAt" | "roleVersion", CheckState>;
+
+const CONTEXT_DID = "https://www.w3.org/ns/did/v1";
+const CONTEXT_ED = "https://w3id.org/security/multikey/v1";
+const CONTEXT_VNU = { vnu: "https://vnu.edu.vn/ns/did#" };
+
+/** Địa chỉ chuẩn hoá: thường, có 0x, đủ 64 hex. */
+export const normAddress = (a: unknown): string => {
+  if (typeof a !== "string") return "";
+  return "0x" + a.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+};
+
+const ZERO_ADDR = normAddress("0x0");
+
+// base58btc dùng chung với dataIntegrity.ts, đặt ở base58.ts.
+
+const cleanHex = (h: string) => h.replace(/^0x/i, "");
+
+/** Khoá Ed25519 (32 byte, hex) → multibase 'z' + base58btc(0xed 0x01 ‖ khoá). */
+export function publicKeyMultibase(pubHex: string): string {
+  const key = hexToBytes(cleanHex(pubHex));
+  if (key.length !== 32) throw new Error("Khoá công khai Ed25519 phải đủ 32 byte");
+  const buf = new Uint8Array(34);
+  buf[0] = 0xed;
+  buf[1] = 0x01;
+  buf.set(key, 2);
+  return "z" + base58Encode(buf);
+}
+
+/** Đọc khoá (hex thường, không 0x) từ một verificationMethod: multibase mới hoặc publicKeyHex cũ; không đọc được ⇒ null. */
+export function keyFromVerificationMethod(vm: unknown): string | null {
+  if (typeof vm !== "object" || vm === null) return null;
+  const v = vm as Record<string, unknown>;
+  if (typeof v.publicKeyMultibase === "string" && v.publicKeyMultibase.startsWith("z")) {
+    const raw = base58Decode(v.publicKeyMultibase.slice(1));
+    if (!raw || raw.length !== 34 || raw[0] !== 0xed || raw[1] !== 0x01) return null;
+    return Array.from(raw.slice(2)).map((x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  if (typeof v.publicKeyHex === "string" && /^(0x)?[0-9a-fA-F]{64}$/.test(v.publicKeyHex)) {
+    return cleanHex(v.publicKeyHex).toLowerCase();
+  }
+  return null;
+}
+
+// ---------- Dựng tài liệu ----------
+
+type Json = Record<string, unknown>;
+
+export interface BuildInput {
+  did: string;
+  publicKeyHex: string;
+  created?: string;
+  profile?: DidProfile;
+  /** Tài liệu hiện hành; có thì id/controller khoá và chỉ đổi biểu diễn khoá. */
+  prev?: Json;
+}
+
+/** Tài liệu DID dùng chung cho đăng ký (không profile) và cập nhật hồ sơ (có profile). */
+export function buildDidDocument(inp: BuildInput): Json {
+  const { did, publicKeyHex, profile, prev } = inp;
+  const pvm = prev?.verificationMethod;
+  const prevVms: Json[] = Array.isArray(pvm) ? (pvm as unknown[]).filter((x): x is Json => typeof x === "object" && x !== null) : [];
+  const prevVm = prevVms[0];
+  const keyId = typeof prevVm?.id === "string" ? prevVm.id : `${did}#key-1`;
+  const keyController = typeof prevVm?.controller === "string" ? prevVm.controller : did;
+  const pa = prev?.authentication;
+  const pm = prev?.assertionMethod;
+  const prevAuth = Array.isArray(pa) ? (pa as unknown[]) : null;
+  const prevAssert = Array.isArray(pm) ? (pm as unknown[]) : null;
+  const context: unknown[] = [CONTEXT_DID, CONTEXT_ED];
+  if (profile) context.push(CONTEXT_VNU);
+
+  const doc: Json = {
+    "@context": context,
+    id: typeof prev?.id === "string" ? prev.id : did,
+    controller: typeof prev?.controller === "string" ? prev.controller : did,
+    // Khoá đầu là khoá của ví (đổi sang Multikey); các khoá còn lại của prev được giữ, khoá Ed25519 đổi sang
+    // Multikey, khoá không đọc được thì giữ nguyên để không làm mất khoá của chủ DID.
+    verificationMethod: [
+      {
+        id: keyId,
+        type: "Multikey",
+        controller: keyController,
+        publicKeyMultibase: publicKeyMultibase(publicKeyHex),
+      },
+      ...prevVms.slice(1).map((vm): Json => {
+        const k = keyFromVerificationMethod(vm);
+        if (!k) return vm;
+        const { publicKeyHex: _hex, ...rest } = vm;
+        return { ...rest, type: "Multikey", publicKeyMultibase: publicKeyMultibase(k) };
+      }),
+    ],
+    authentication: prevAuth ?? [keyId],
+    assertionMethod: prevAssert ?? [keyId],
+  };
+  // DID Core: created/updated là siêu dữ liệu giải quyết DID, không ghi vào thân tài liệu
+  // (doc dựng mới nên các khoá đó của prev tự bị bỏ).
+  if (profile) doc["vnu:profile"] = profile;
+  return doc;
+}
+
+// ---------- Đọc chuỗi ----------
+
+async function defaultView(): Promise<ViewFn> {
+  const c = await import("./chain");
+  if (!c.chainConfigured()) throw new Error("Chưa cấu hình chuỗi");
+  return (fn, args) => c.view<unknown[]>(fn, args);
+}
+
+const toNum = (x: unknown): number => Number(typeof x === "string" || typeof x === "number" ? x : 0);
+
+const hexToUtf8 = (h: unknown): string => {
+  if (typeof h !== "string") return "";
+  const s = cleanHex(h);
+  if (!s) return "";
+  try {
+    return new TextDecoder().decode(hexToBytes(s));
+  } catch {
+    return "";
+  }
+};
+
+/** abort "không có vai trò" (E_OWNER_NOT_EXISTS = 2006 = 0x7d6) của view; lỗi mạng/treo thì KHÔNG phải. */
+const isNoRoleAbort = (e: unknown): boolean => {
+  const x = e as { status?: number; message?: string } | null;
+  return x?.status === 400 && /abort|0x7d6|2006/i.test(String(x.message ?? ""));
+};
+
+/** get_role: struct RoleRecord. Không có vai trò ⇒ null; lỗi khác (mạng, treo) ⇒ ném. */
+export async function readRoleRecord(address: string, viewFn?: ViewFn): Promise<RoleRecord | null> {
+  const view = viewFn ?? (await defaultView());
+  const fn = viewFn ? "get_role" : (await import("./chain")).VIEW.getRole;
+  let r: unknown[];
+  try {
+    r = await view(fn, [normAddress(address)]);
+  } catch (e) {
+    if (isNoRoleAbort(e)) return null;
+    throw e;
+  }
+  const o = Array.isArray(r) ? r[0] : null;
+  if (typeof o !== "object" || o === null) throw new Error("get_role trả dữ liệu không đúng dạng");
+  const s = o as Record<string, unknown>;
+  return {
+    approvedBy: normAddress(s.approved_by),
+    approvedAt: toNum(s.approved_at),
+    version: toNum(s.version),
+    vcTypeMask: toNum(s.vc_type_mask),
+    delegationCid: hexToUtf8(s.delegation_vc_cid) || undefined,
+    expiresAt: toNum(s.expires_at),
+    status: toNum(s.status),
+  };
+}
+
+/** get_delegator: địa chỉ người uỷ quyền; 0x0 (cấp trực tiếp) ⇒ null. */
+export async function readDelegator(address: string, viewFn?: ViewFn): Promise<string | null> {
+  const view = viewFn ?? (await defaultView());
+  const fn = viewFn ? "get_delegator" : (await import("./chain")).VIEW.getDelegator;
+  const r = await view(fn, [normAddress(address)]);
+  const a = normAddress(r?.[0]);
+  return a === ZERO_ADDR ? null : a;
+}
+
+// ---------- Suy ra hồ sơ từ chuỗi ----------
+
+export interface DeriveInput {
+  address: string;
+  isActiveAdmin: boolean;
+  isActiveIssuer: boolean;
+  record: RoleRecord;
+  rootAdmin?: string;
+  /** get_delegator(address) đã đọc (null/0x0 nếu cấp trực tiếp). */
+  delegator?: string | null;
+  /** Chứng thư phê duyệt ĐÃ kiểm hash ở nơi gọi. */
+  approvalDoc?: { name?: string; code?: string } | null;
+  prevProfile?: Partial<DidProfile> | null;
+  entityLabel?: string;
+}
+
+/**
+ * Hồ sơ từ chuỗi. get_role trả bản ghi admin khi admin còn sống, ngược lại bản ghi issuer
+ * (authority.move:472-481), nên khi cả hai cùng hoạt động thì role = admin để khớp `record`.
+ */
+export function deriveProfile(inp: DeriveInput): DidProfile {
+  const { record } = inp;
+  const role: ProfileRole = inp.isActiveAdmin ? "admin" : inp.isActiveIssuer ? "issuer" : "issuer";
+  const grantedBy = normAddress(record.approvedBy);
+  // Người uỷ quyền chỉ có nghĩa với đơn vị cấp; bản ghi admin không đọc get_delegator.
+  const delegator = role === "issuer" && inp.delegator ? normAddress(inp.delegator) : null;
+  const grantedByRole: GrantedByRole =
+    inp.rootAdmin && grantedBy === normAddress(inp.rootAdmin)
+      ? "root"
+      : delegator && delegator !== ZERO_ADDR
+        ? "issuer"
+        : "admin";
+  const name = inp.approvalDoc?.name || inp.prevProfile?.name || inp.entityLabel || undefined;
+  const code = inp.approvalDoc?.code || inp.prevProfile?.code || undefined;
+  const p: DidProfile = {
+    ...(name ? { name } : {}),
+    ...(code ? { code } : {}),
+    role,
+    grantedBy,
+    grantedByRole,
+    grantedAt: record.approvedAt,
+    roleVersion: record.version,
+    ...(record.delegationCid ? { approvalCid: record.delegationCid } : {}),
+  };
+  return p;
+}
+
+/** Tài liệu cần cập nhật hồ sơ khi: chưa có profile, quyền lệch chuỗi, hoặc khoá còn dạng publicKeyHex. */
+export function needsProfileUpdate(doc: Json | null | undefined, facts: ChainFacts): boolean {
+  const p = doc?.["vnu:profile"] as Partial<DidProfile> | undefined;
+  if (!p || typeof p !== "object") return true;
+  if (p.role !== facts.role || normAddress(p.grantedBy) !== normAddress(facts.grantedBy)) return true;
+  if (p.grantedAt !== facts.grantedAt || p.roleVersion !== facts.roleVersion) return true;
+  const vms = Array.isArray(doc?.verificationMethod) ? (doc!.verificationMethod as Json[]) : [];
+  return vms.some((vm) => typeof vm?.publicKeyHex === "string");
+}
+
+/**
+ * Quy tắc DUY NHẤT kiểm chứng thư phê duyệt (dùng ở verify.ts và DidProfileView): băm khớp băm đã neo trên chuỗi,
+ * đúng loại, dành cho đúng địa chỉ, do đúng người phê duyệt ký, có tên. Trả câu báo lỗi, `null` = chứng thư dùng được.
+ */
+export function approvalDocProblem(
+  doc: Record<string, unknown>,
+  addr: string,
+  info: { hash: string; approvedBy: string },
+): string | null {
+  let docHash = "";
+  try {
+    docHash = sha3_256Hex(doc).toLowerCase();
+  } catch {
+    docHash = "";
+  }
+  if (docHash === "" || docHash !== info.hash.toLowerCase()) return "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).";
+  if (doc.type !== "VNUDelegationCredential" || normAddress(doc.subject) !== normAddress(addr)) return "Chứng thư phê duyệt không dành cho đơn vị cấp này.";
+  if (normAddress(doc.issuerAddress) !== normAddress(info.approvedBy)) return "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.";
+  if (typeof doc.name !== "string" || doc.name.trim() === "") return "Chứng thư phê duyệt không ghi tên đơn vị.";
+  return null;
+}
+
+/**
+ * Các rào TRƯỚC khi ký cập nhật hồ sơ DID, trên dữ liệu vừa đọc lại: trả câu báo lỗi hoặc `null` (được ký).
+ * Thứ tự: DID còn hoạt động, tài liệu khớp bản neo, đã tải được tài liệu, khoá khớp ví, quyền trên chuỗi chưa đổi.
+ */
+export function didUpdateGuards(
+  fresh: { status: string; integrityOk: boolean | null | undefined; document: unknown },
+  walletPubHex: string,
+  rec: RoleRecord | null,
+  base: Pick<DidProfile, "roleVersion" | "grantedAt" | "grantedBy">,
+): string | null {
+  if (fresh.status !== "active") return "DID không còn hoạt động nên không cập nhật được.";
+  if (fresh.integrityOk === false) return "Tài liệu DID hiện hành không khớp bản neo trên chuỗi, không cập nhật.";
+  const prev = fresh.document;
+  if (typeof prev !== "object" || prev === null || Array.isArray(prev)) {
+    return "Chưa tải được tài liệu DID hiện hành; thử lại sau.";
+  }
+  const vms = (prev as Json).verificationMethod;
+  const oldKey = keyFromVerificationMethod(Array.isArray(vms) ? vms[0] : undefined);
+  if (!oldKey || oldKey !== cleanHex(walletPubHex).toLowerCase()) {
+    return "Khoá trong tài liệu DID hiện hành khác khoá của ví này, không ký.";
+  }
+  if (!rec || rec.version !== base.roleVersion || rec.approvedAt !== base.grantedAt
+    || normAddress(rec.approvedBy) !== normAddress(base.grantedBy)) {
+    return "Quyền trên chuỗi vừa thay đổi, hãy tải lại trang rồi thử lại.";
+  }
+  return null;
+}
+
+/** Đối chiếu từng trường quyền của hồ sơ với chuỗi. Chuỗi lỗi ⇒ unknown, không bao giờ match. */
+export async function checkProfileAgainstChain(
+  profile: Partial<DidProfile>,
+  address: string,
+  viewFn?: ViewFn,
+): Promise<ProfileCheck> {
+  const unknown: ProfileCheck = { role: "unknown", grantedBy: "unknown", grantedAt: "unknown", roleVersion: "unknown" };
+  try {
+    const view = viewFn ?? (await defaultView());
+    const names = viewFn
+      ? { admin: "is_active_admin", issuer: "is_active_issuer" }
+      : await import("./chain").then((c) => ({ admin: c.VIEW.isActiveAdmin, issuer: c.VIEW.isActiveIssuer }));
+    const addr = normAddress(address);
+    const record = await readRoleRecord(addr, viewFn);
+    if (!record) return { role: "mismatch", grantedBy: "mismatch", grantedAt: "mismatch", roleVersion: "mismatch" };
+    const eq = (ok: boolean): CheckState => (ok ? "match" : "mismatch");
+    let role: CheckState = "unknown";
+    if (profile.role === "admin" || profile.role === "issuer") {
+      const act = await view(profile.role === "admin" ? names.admin : names.issuer, [addr]);
+      role = eq(act?.[0] === true);
+    } else {
+      role = "mismatch";
+    }
+    return {
+      role,
+      grantedBy: eq(normAddress(profile.grantedBy) === record.approvedBy),
+      grantedAt: eq(profile.grantedAt === record.approvedAt),
+      roleVersion: eq(profile.roleVersion === record.version),
+    };
+  } catch {
+    return unknown;
+  }
+}

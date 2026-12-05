@@ -9,6 +9,7 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
+import { createProof, stripProof } from "../src/lib/dataIntegrity";
 import { presentationPayload, verifyPayload, type ChainViews, type ClientReport, type CheckGroup } from "../src/lib/verify";
 
 let pass = 0, fail = 0;
@@ -107,9 +108,11 @@ function buildVc(issuer: UnlockedWallet, holderDid: string, idx: number, extra: 
   };
 }
 
-function scenario(): Scn {
+function scenario(subjectExtra?: Record<string, unknown>): Scn {
   const issuer = mkWallet("issuer"), holder = mkWallet("holder"), other = mkWallet("issuer");
   const vcs = [buildVc(issuer, holder.did, 5), buildVc(issuer, holder.did, 6)];
+  // 118.1: tham so tuy chon, chi them truong noi dung vao credentialSubject TRUOC khi bam/neo/ky (VC van hop le).
+  if (subjectExtra) for (const v of vcs) Object.assign(v.credentialSubject, subjectExtra);
   const leaves = vcs.map((v) => leafOf(sha3_256Hex(v)));
   const { root, proofs } = buildTree(leaves);
   const evidence = vcs.map((v, i) => ({
@@ -459,8 +462,8 @@ async function main() {
     const nameCheck = (r: ClientReport, vcId: string) => r.checks.find((c) => c.name === NAME && c.vcId === vcId);
     const fact = (r: ClientReport, vcId: string, label: string) => nameCheck(r, vcId)?.facts?.find((f) => f.label === label)?.value;
     /** Dung kich ban + chung thu phe duyet + get_info khop (hash that = sha3_256Hex(doc)); mutDoc sua doc TRUOC khi tinh bam. */
-    const withApproval = (mutDoc?: (d: Record<string, unknown>, s: Scn) => void, mutInfo?: (i: any, d: Record<string, unknown>) => void, mutWorld?: (w: World) => void) => {
-      const s = scenario();
+    const withApproval = (mutDoc?: (d: Record<string, unknown>, s: Scn) => void, mutInfo?: (i: any, d: Record<string, unknown>) => void, mutWorld?: (w: World) => void, subjectExtra?: Record<string, unknown>) => {
+      const s = scenario(subjectExtra);
       const doc: Record<string, unknown> = {
         type: "VNUDelegationCredential", name: "Trường Đại học Công nghệ", code: "UET-01",
         issuer: admin.did, issuerAddress: admin.address, subject: s.issuer.address,
@@ -525,6 +528,25 @@ async function main() {
       const r = await expectName("doc bị sửa tên (băm lệch)", a, false, "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).");
       check("ten don vi: khong khop bam => van co facts CID + bam chuoi", fact(r, a.s.vcs[0].id, "CID chứng thư") === CID && fact(r, a.s.vcs[0].id, "Băm chứng thư (theo chuỗi)") === a.info.hash && fact(r, a.s.vcs[0].id, "Tên đơn vị") === undefined);
     }
+    // 118.1 (1b): chung thu bi sua MA don vi (code) sau khi neo bam => bam lech, cung thong diep
+    {
+      const a = withApproval();
+      a.s.world.approvals!.set(CID, { ...(a.s.world.approvals!.get(CID) as object), code: "UET-99" });
+      const r = await expectName("doc bị sửa mã đơn vị (băm lệch)", a, false, "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).");
+      check("ten don vi: doc sua ma => khong lo ten/ma gia vao facts", fact(r, a.s.vcs[0].id, "Mã đơn vị") === undefined && fact(r, a.s.vcs[0].id, "Tên đơn vị") === undefined);
+    }
+    // 118.1 (2): van bang khai ten truong khac. DAC TA: vnu:faculty la noi dung do don vi cap ky; bo xac minh KHONG doi chieu
+    // no voi ten trong chung thu. Ten don vi chi lay tu chung thu phe duyet co bam tren chuoi (doc.name), khong tu noi dung van bang.
+    {
+      const OTHER = "Trường Đại học Bách khoa Hà Nội";
+      const a = withApproval(undefined, undefined, undefined, { "vnu:faculty": OTHER });
+      check("ten don vi: van bang co vnu:faculty khac, da ky + neo dung", a.s.vcs.every((v) => (v.credentialSubject as any)["vnu:faculty"] === OTHER));
+      const r = await expectName("văn bằng khai tên trường khác (vnu:faculty)", a, true, "Chứng thư phê duyệt khớp bản băm trên chuỗi: Trường Đại học Công nghệ (UET-01).");
+      const e = r.issuerNameByAddress[a.s.issuer.address];
+      check("ten don vi: van bang khai truong khac => ten hien thi lay tu chung thu, khong tu vnu:faculty",
+        e?.name === "Trường Đại học Công nghệ" && e?.code === "UET-01" && JSON.stringify(e).indexOf("Bách khoa") < 0, JSON.stringify(e));
+      check("ten don vi: van bang khai truong khac => overallValid=true (khong bi phat)", r.overallValid === true);
+    }
     await expectName("subject khác đơn vị cấp", withApproval((d, s) => { d.subject = s.other.address; }), false, "Chứng thư phê duyệt không dành cho đơn vị cấp này.");
     await expectName("type sai", withApproval((d) => { d.type = "VNUDegreeCredential"; }), false, "Chứng thư phê duyệt không dành cho đơn vị cấp này.");
     await expectName("issuerAddress ≠ approvedBy", withApproval((d, s) => { d.issuerAddress = s.other.address; }), false, "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
@@ -579,4 +601,100 @@ async function main() {
   }
 }
 
-main().then(finish).catch((e) => { console.log("LOI  ngoai le:", e?.message ?? e); fail++; finish(); });
+// ===== 121: Data Integrity. Luồng "VC/VP mới (proof nhúng) × cũ (hex tách rời)". Quy tắc chọn nhánh (FE = Go):
+// proof.type === "DataIntegrityProof" ⇒ DI bắt buộc (+ evidence.proofValue / holderProof khớp proof.proofValue);
+// khác ⇒ đường cũ trên tài liệu BỎ proof. contentHash và lá Merkle luôn trên VC bỏ proof.
+// Phần thuần của hàm DI (véc-tơ, từng rào của verifyProof) ở data-integrity-check.ts; ở đây chỉ kiểm cách verifyPayload chọn nhánh.
+function scenarioDI(vcNew: boolean, vpNew: boolean): Scn {
+  const s = scenario();
+  const bare = s.vcs; // VC chưa proof (cũ) — contentHash/lá Merkle tính trên chúng
+  const vcs = vcNew ? bare.map((v) => createProof(v, { wallet: s.issuer, purpose: "assertionMethod", created: iso(NOW - 3_600_000) })) : bare;
+  const evidence = s.evidence.map((e, i) => ({
+    ...e, proofValue: vcNew ? ((vcs[i] as any).proof.proofValue as string) : e.proofValue,
+  }));
+  s.vcs = vcs; s.evidence = evidence;
+  rebuildVP(s, vpNew);
+  return s;
+}
+function rebuildVP(s: Scn, vpNew: boolean) {
+  s.payload.evidence = s.evidence;
+  if (vpNew) {
+    const vp = createProof({ "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["VerifiablePresentation"], holder: s.holder.did, verifiableCredential: s.vcs },
+      { wallet: s.holder, purpose: "authentication", created: iso(NOW) });
+    s.payload.vp = vp; s.payload.holderProof = (vp.proof as any).proofValue;
+  } else {
+    s.payload.vp = { "@context": ["https://www.w3.org/ns/credentials/v1"], type: ["VerifiablePresentation"], holder: s.holder.did, verifiableCredential: s.vcs, created: iso(NOW) };
+    resign(s);
+  }
+}
+async function diSection() {
+  const bad = async (name: string, groups: CheckGroup[], s: Scn) => {
+    const r = await run(s);
+    const miss = groups.filter((g) => failing(r, g).length === 0);
+    check(`DI ${name} => nhom ${groups.join("+")} co phep passed=false, overallValid=false`, miss.length === 0 && r.overallValid === false,
+      `overallValid=${r.overallValid}; thieu=${miss.join(",") || "-"}; ${JSON.stringify(r.checks.filter((c) => c.passed !== true).map((c) => [c.group, c.name]))}`);
+    return r;
+  };
+  for (const [vcNew, vpNew] of [[true, true], [true, false], [false, true], [false, false]] as const) {
+    const s = scenarioDI(vcNew, vpNew); const r = await run(s);
+    check(`DI to hop VC ${vcNew ? "moi" : "cu"} x VP ${vpNew ? "moi" : "cu"} => overallValid=true`, r.overallValid === true, JSON.stringify(r.checks.filter((c) => c.passed !== true)));
+    check(`DI to hop VC ${vcNew ? "moi" : "cu"} x VP ${vpNew ? "moi" : "cu"}: VC co proof nhung/khong dung nhanh`, s.vcs.every((v: any) => (v.proof?.type === "DataIntegrityProof") === vcNew));
+    // Nhan hien thi 'Dang chu ky' theo NHANH da dung (E1): chu ky don vi cap theo VC, chu ky nguoi giu theo VP. Gia tri viet tay tu dac ta (nhan tren giao dien).
+    const sigForm = (name: string, vcId?: string) => r.checks.filter((c) => c.name === name && (vcId === undefined || c.vcId === vcId)).map((c) => c.facts?.find((f) => f.label === "Dạng chữ ký")?.value);
+    const wantVc = vcNew ? "W3C Data Integrity (eddsa-jcs-2022)" : "Chữ ký tách rời (bản cũ)", wantVp = vpNew ? "W3C Data Integrity (eddsa-jcs-2022)" : "Chữ ký tách rời (bản cũ)";
+    const iss = sigForm("Chữ ký của đơn vị cấp"), hol = sigForm("Chữ ký của người giữ văn bằng");
+    check(`DI to hop VC ${vcNew ? "moi" : "cu"} x VP ${vpNew ? "moi" : "cu"}: fact 'Dạng chữ ký' cua don vi cap = "${wantVc}" (moi VC)`, iss.length === s.vcs.length && iss.every((x) => x === wantVc), JSON.stringify(iss));
+    check(`DI to hop VC ${vcNew ? "moi" : "cu"} x VP ${vpNew ? "moi" : "cu"}: fact 'Dạng chữ ký' cua nguoi giu = "${wantVp}" (khong lay theo VC)`, hol.length === 1 && hol[0] === wantVp, JSON.stringify(hol));
+  }
+  { // Hạ cấp: xoá proof khỏi VC mới, giữ evidence.proofValue 'z…' ⇒ đường cũ không kiểm được 'z…' như hex.
+    const s = scenarioDI(true, true);
+    s.vcs = s.vcs.map((v) => stripProof(v) as any); rebuildVP(s, true);
+    await bad("ha cap: xoa proof cua VC moi, giu evidence 'z...'", ["issuer"], s);
+  }
+  { // proof.type khác DI ⇒ đường cũ trên tài liệu bỏ proof: chữ ký hex cũ + proof "Ed25519Signature2020" vẫn đạt.
+    const s = scenarioDI(false, true);
+    s.vcs = s.vcs.map((v, i) => ({ ...v, proof: { type: "Ed25519Signature2020", proofValue: s.evidence[i]!.proofValue } })); rebuildVP(s, true);
+    const r = await run(s);
+    check("DI proof.type khac DI => di duong cu tren tai lieu bo proof => overallValid=true", r.overallValid === true, JSON.stringify(r.checks.filter((c) => c.passed !== true)));
+  }
+  { // evidence.proofValue ≠ proof.proofValue (chữ ký của chính issuer nhưng cho VC khác)
+    const s = scenarioDI(true, true);
+    s.evidence = s.evidence.map((e, i) => ({ ...e, proofValue: (s.vcs[1 - i] as any).proof.proofValue }));
+    s.payload.evidence = s.evidence;
+    const r = await bad("evidence.proofValue != proof.proofValue", ["issuer"], s);
+    check("DI evidence.proofValue lech: ly do neu dung 'khong trung proof.proofValue'",
+      JSON.stringify(r.checks).includes("không trùng proof.proofValue của văn bằng"));
+  }
+  { // holderProof ≠ vp.proof.proofValue
+    const s = scenarioDI(true, true);
+    s.payload.holderProof = (s.vcs[0] as any).proof.proofValue; // chuỗi 'z…' hợp lệ về dạng nhưng không phải chữ ký VP
+    const r = await bad("holderProof != vp.proof.proofValue", ["integrity"], s);
+    check("DI holderProof lech: ly do neu dung 'khong trung proof.proofValue'", JSON.stringify(r.checks).includes("holderProof không trùng proof.proofValue"));
+  }
+  { // Merkle trên VC bỏ proof: lá tính từ VC CÓ proof ⇒ không khớp gốc đã neo.
+    const s = scenarioDI(true, true);
+    const leaves = s.vcs.map((v) => leafOf(sha3_256Hex(v)));
+    const { root, proofs } = buildTree(leaves);
+    setRoot(s, root);
+    s.evidence = s.evidence.map((e, i) => ({ ...e, merkleRoot: root, merkleProof: proofs[i]! })); rebuildVP(s, true);
+    await bad("la Merkle tinh tren VC CO proof", ["integrity"], s);
+  }
+  { // Sửa nội dung VC mới sau ký: proof DI không khớp nội dung.
+    const s = scenarioDI(true, true);
+    (s.vcs[0] as any).credentialSubject["vnu:major"] = "Y khoa"; rebuildVP(s, true);
+    await bad("sua noi dung VC moi sau khi ky", ["integrity", "issuer"], s);
+  }
+  { // verificationMethod trỏ DID khác (VC ký đúng khoá nhưng ràng sai DID) ⇒ issuer không đạt.
+    const s = scenarioDI(true, true);
+    (s.vcs[0] as any).proof.verificationMethod = `${s.holder.did}#key-1`; rebuildVP(s, true);
+    await bad("VC moi: verificationMethod khac DID don vi cap", ["issuer"], s);
+  }
+  { // proofPurpose sai ở VP (assertionMethod thay vì authentication) ⇒ chữ ký VP không đạt.
+    const s = scenarioDI(true, true);
+    const vp = createProof({ ...stripProof(s.payload.vp), }, { wallet: s.holder, purpose: "authentication" });
+    (vp.proof as any).proofPurpose = "assertionMethod"; s.payload.vp = vp; s.payload.holderProof = (vp.proof as any).proofValue;
+    await bad("VP moi: proofPurpose khac authentication", ["integrity"], s);
+  }
+}
+
+main().then(diSection).then(finish).catch((e) => { console.log("LOI  ngoai le:", e?.message ?? e); fail++; finish(); });

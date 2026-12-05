@@ -3,10 +3,12 @@ package handlers
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/vnu-trust/backend-go/internal/auth"
+	"github.com/vnu-trust/backend-go/internal/dataintegrity"
 	"github.com/vnu-trust/backend-go/internal/db"
 )
 
@@ -67,7 +69,9 @@ func newBP(t *testing.T, mutate func(doc map[string]any, vc *db.Credential)) *bp
 		return hex.EncodeToString(ed25519.Sign(priv, []byte(auth.CanonicalJSON(unsigned))))
 	}
 	sig := sign()
-	doc["proof"] = map[string]any{"type": "DataIntegrityProof", "proofValue": sig}
+	// Đường CŨ (chữ ký hex tách rời): type KHÁC DataIntegrityProof. Từ 121 type "DataIntegrityProof" bắt buộc
+	// đi nhánh Data Integrity (proofValue 'z…'), nên fixture cũ đổi type; ca Data Integrity ở TestBindingProblem_DataIntegrity.
+	doc["proof"] = map[string]any{"type": "Ed25519Signature2020", "proofValue": sig}
 	vc.ProofValue = sig
 	return &bpFixture{doc: doc, vc: vc, holder: bpHolderDID, priv: priv,
 		issuer: &db.Entity{Address: issuerA, PublicKeyHex: hex.EncodeToString(pub)}}
@@ -222,5 +226,41 @@ func TestStatusEntriesMatch(t *testing.T) {
 		if got := statusEntriesMatch(c.doc, 5); got != c.want {
 			t.Errorf("%s: got %v", c.name, got)
 		}
+	}
+}
+
+// Nhánh Data Integrity của bindingProblem: luồng "VC mới" (proof nhúng, proofValue 'z…' khớp bản ghi).
+// Một ca mỗi rào của nhánh; các rào từng trường proof nằm ở dataintegrity_test.go.
+func TestBindingProblem_DataIntegrity(t *testing.T) {
+	mk := func(t *testing.T) *bpFixture {
+		f := newBP(t, nil)
+		unsigned := dataintegrity.StripProof(f.doc)
+		proof := map[string]any{
+			"type": "DataIntegrityProof", "cryptosuite": "eddsa-jcs-2022", "created": "2026-12-06T01:02:03.000Z",
+			"verificationMethod": bpIssuerDID + "#key-1", "proofPurpose": "assertionMethod",
+		}
+		hd, err := dataintegrity.HashData(unsigned, proof)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pv := "z" + dataintegrity.Base58Encode(ed25519.Sign(f.priv, hd))
+		proof["proofValue"] = pv
+		f.doc["proof"] = proof
+		f.vc.ProofValue = pv
+		return f
+	}
+	if p := mk(t).problem(); p != "" {
+		t.Fatalf("VC Data Integrity hop le bi bao: %q", p)
+	}
+	f := mk(t)
+	f.doc["credentialSubject"].(map[string]any)["degree"] = "Tien si"
+	if got := f.problem(); got != "chữ ký Data Integrity của đơn vị cấp không hợp lệ: chữ ký không khớp nội dung" {
+		t.Errorf("noi dung bi sua: %q", got)
+	}
+	// Hạ cấp: proof.type DI nhưng chữ ký là hex cũ ⇒ không được rơi về đường cũ.
+	f = newBP(t, nil)
+	f.doc["proof"].(map[string]any)["type"] = "DataIntegrityProof"
+	if got := f.problem(); !strings.HasPrefix(got, "chữ ký Data Integrity của đơn vị cấp không hợp lệ") {
+		t.Errorf("ha cap: type DI + chu ky hex cu phai bi tu choi o nhanh DI: %q", got)
 	}
 }

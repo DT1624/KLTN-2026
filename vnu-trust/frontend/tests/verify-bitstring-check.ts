@@ -194,6 +194,24 @@ for (const m of ["short", "nothex", "http500"] as const) {
   }
 }
 
+// ---------- E. statusReader (124.3B, k3): ChainViews GIA dem getStatusList, moi (issuer, purpose) DUNG MOT lan trong doi reader ----------
+{
+  const got: Array<[string, number]> = [];
+  const mk = (bits: number[]) => { const b = new Uint8Array(SIZE); for (const i of bits) b[i >> 3]! |= 0x80 >> (i % 8); return b; };
+  const lists: Record<number, Uint8Array> = { 0: mk([5]), 1: mk([6]), 2: mk([5, 6, 1000]) }; // 0 thu hoi, 1 tam ngung, 2 da dung
+  const views = { getStatusList: async (a: string, p: number) => { got.push([a, p]); return lists[p]!; } };
+  const rd = V.statusReader(views);
+  const A = "0x" + "ab".repeat(32), B = "0x" + "cd".repeat(32);
+  const r5 = await rd(A, 5), r6 = await rd(A.toUpperCase().replace("0X", "0x"), 6), r1000 = await rd(A, 1000);
+  check("E (k3) doc 3 chi so cung don vi (ke ca dia chi viet hoa): dung 3 loi goi getStatusList (purpose 0,1,2 moi cai 1 lan)", got.length === 3 && [0, 1, 2].every((p) => got.filter((g) => g[1] === p).length === 1), JSON.stringify(got));
+  const rB = await rd(B, 5);
+  check("E (k3) them don vi thu hai: them dung 3 loi goi (tong 6)", got.length === 6 && got.filter((g) => g[0] === B).length === 3, `tong=${got.length}`);
+  check("E (k3) gia tri bit dung doc lap: 5 = used+revoked, 6 = used+suspended, 1000 = used", r5?.used === true && r5.revoked === true && r5.suspended === false
+    && r6?.used === true && r6.revoked === false && r6.suspended === true && r1000?.used === true && !r1000.revoked && !r1000.suspended && rB?.revoked === true, JSON.stringify([r5, r6, r1000, rB]));
+  const [x, y] = await Promise.all([rd(A, 5), rd(A, 6)]);
+  check("E (k3) doc song song 2 chi so cung don vi da co trong bo nho: khong them loi goi", got.length === 6 && x?.used === true && y?.used === true, `tong=${got.length}`);
+}
+
 console.log(`\n${pass}/${pass + fail} ${fail === 0 ? "DAT" : "LOI"}`);
 server.close();
 process.exit(fail === 0 ? 0 : 1);

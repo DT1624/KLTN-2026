@@ -28,7 +28,8 @@ psql_c -d postgres -c "DROP DATABASE IF EXISTS $EVAL_DB WITH (FORCE)" -c "CREATE
 psql_c -d "$EVAL_DB" <"$ROOT/db/schema.sql" >/dev/null || exit 1
 (cd "$ROOT/backend-go" && go build -o ./bin/server ./cmd/server) || exit 1
 docker update --cpuset-cpus "$SVC_CPUS" "$PG_CONTAINER" >/dev/null || exit 1
-ENV="DB_NAME=$EVAL_DB RATE_LIMIT_PER_MIN=100000000 AUTH_RATE_LIMIT_PER_MIN=1000000 VERIFY_ONCHAIN=false LOG_LEVEL=warn"
+ENV="DB_NAME=$EVAL_DB RATE_LIMIT_PER_MIN=100000000 AUTH_RATE_LIMIT_PER_MIN=1000000 VERIFY_ONCHAIN=false LOG_LEVEL=warn IPFS_PROVIDER=mock PINATA_JWT="
+echo "Kho IPFS: mock (ép cho kiểm thử)"
 start_svc e-go "$ROOT/backend-go" taskset -c "$SVC_CPUS" env $ENV PORT=4021 ./run.sh
 wait_up "$GO/health" "backend Go (:4021)" 120 || exit 1
 export API_BASE=$GO OUT_DIR="$OUT" EVAL_DB DB_USER PG_CONTAINER CPUSET_SVC=$SVC_CPUS CPUSET_LOAD=$LOAD_CPUS

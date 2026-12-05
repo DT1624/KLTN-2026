@@ -57,8 +57,7 @@ const MODULE = {
  */
 export const ENTRY = {
   registerDid: `${MODULE.didRegistry}::register_did`,
-  // update_did_document cố ý KHÔNG khai ở đây: chưa backend nào có tuyến ghi chỉ
-  // mục cho nó, nên giao dịch sẽ lên chuỗi rồi bị bỏ rơi (abi-check bắt chỗ này).
+  updateDid: `${MODULE.didRegistry}::update_did_document`,
   suspendOwnDid: `${MODULE.didRegistry}::suspend_own_did`,
   reactivateOwnDid: `${MODULE.didRegistry}::reactivate_own_did`,
 
@@ -98,6 +97,10 @@ export const VIEW = {
   getRootAdmin: `${MODULE.authority}::get_root_admin`,
   getPendingRoot: `${MODULE.authority}::get_pending_root`,
   getInfo: `${MODULE.authority}::get_info`,
+  /** Bản ghi vai trò hiện hành (struct RoleRecord); không có vai trò ⇒ abort. */
+  getRole: `${MODULE.authority}::get_role`,
+  /** Địa chỉ đã cấp quyền uỷ quyền cho issuer (0x0 nếu cấp trực tiếp). */
+  getDelegator: `${MODULE.authority}::get_delegator`,
   /** Bản ghi DID đầy đủ — cần trường `suspended_by` (ai đã khoá DID). */
   getDidByOwner: `${MODULE.didRegistry}::get_did_by_owner`,
   /** (exists, issuer, vc_type, count, anchored_at, revoked, revoked_at) của một gốc Merkle. */

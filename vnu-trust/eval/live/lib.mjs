@@ -20,6 +20,9 @@ import { buildTree, leafOf } from "../../frontend/src/lib/merkle";
 import { verifyPayload } from "../../frontend/src/lib/verify";
 import { sealForInbox, decryptCredential, ackSecretOf, ackSecretFromEpk, inboxTagFromEpk, encryptShare, decryptShare, checkCredential } from "../../frontend/src/lib/vcCrypto";
 import { vcIdHash } from "../../frontend/src/lib/vcid";
+import { createProof, stripProof } from "../../frontend/src/lib/dataIntegrity";
+import { presentationPayload } from "../../frontend/src/lib/verify";
+import { buildDidDocument } from "../../frontend/src/lib/didProfile";
 
 // @noble nam trong node_modules cua frontend: nap qua createRequire de khong phai chep tep (xem scripts/lib.sh).
 const req = createRequire(new URL("../../frontend/package.json", import.meta.url));
@@ -548,11 +551,8 @@ export function groupStates(report, includeAdvisory = true) {
 
 // ---------------------------------------------------------------- DID, van bang, hop thu, chia se
 export function didDocOf(w) {
-  return {
-    "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/suites/ed25519-2020/v1"], id: w.did, controller: w.did,
-    verificationMethod: [{ id: `${w.did}#key-1`, type: "Ed25519VerificationKey2020", controller: w.did, publicKeyHex: w.publicKeyHex }],
-    authentication: [`${w.did}#key-1`],
-  };
+  // Dung CHINH buildDidDocument cua giao dien (Multikey, khong created) de tai lieu DID khop ban that.
+  return buildDidDocument({ did: w.did, publicKeyHex: w.publicKeyHex });
 }
 
 const iso = (ms) => new Date(ms).toISOString();
@@ -578,9 +578,12 @@ export function buildVc({ issuer, holderDid, idx, subject = {}, validFrom, valid
  */
 export async function buildLot({ issuer, holderOf, indices, vcType = 1, subject = {}, validFrom, validUntil, issuedAt, expiresAt }) {
   const t0 = now();
-  const docs = indices.map((idx, i) => buildVc({ issuer, holderDid: holderOf(i).did, idx, subject, validFrom, validUntil }));
-  const sigs = docs.map((d) => signMessage(issuer, canonicalize(d)));
-  const hashes = docs.map((d) => sha3_256Hex(d));
+  const bare = indices.map((idx, i) => buildVc({ issuer, holderDid: holderOf(i).did, idx, subject, validFrom, validUntil }));
+  // Ky Data Integrity eddsa-jcs-2022 nhu vcBuild.buildCredential (frontend/src/lib/dataIntegrity.ts);
+  // contentHash (la Merkle) tinh tren VC CHUA proof, VC niem phong mang proof nhung.
+  const docs = bare.map((d) => createProof(d, { wallet: issuer, purpose: "assertionMethod", created: d.validFrom }));
+  const sigs = docs.map((d) => d.proof.proofValue);
+  const hashes = bare.map((d) => sha3_256Hex(stripProof(d)));
   const { root, proofs } = buildTree(hashes.map(leafOf));
   const items = [];
   for (let i = 0; i < docs.length; i++) {
@@ -721,26 +724,15 @@ export async function syncHolder(call, w, vault, cursor, { expect, since, timeou
 
 /** Dung SharePayload v2 nhu trang Holder: VP ky boi holder + bang chung lay tu ket (vault) tren thiet bi. */
 export async function makePayload(call, holder, entries) {
-  const vp = {
-    "@context": ["https://www.w3.org/2018/credentials/v1"], type: ["VerifiablePresentation"], holder: holder.did,
-    verifiableCredential: entries.map((e) => e.plain), created: new Date().toISOString(),
-  };
-  const proofValue = signMessage(holder, canonicalize(vp));
   const keys = new Map();
   for (const a of new Set(entries.map((e) => e.meta.issuerAddress))) {
     const r = await call("GET", `/entities/by-address/${a}`, null, null, { name: "GET /entities/by-address/:hex" });
     if (r.status !== 200 || !r.d?.public_key_hex) throw new Error(`khong lay duoc khoa cong khai cua ${a}: ${r.status}`);
     keys.set(a, r.d.public_key_hex);
   }
-  const payload = {
-    v: 2, vp, holderProof: proofValue, holderPublicKeyHex: holder.publicKeyHex,
-    evidence: entries.map((e) => ({
-      vcId: e.plain.id, issuerAddress: e.meta.issuerAddress, issuerPublicKeyHex: keys.get(e.meta.issuerAddress),
-      vcType: e.meta.vcType, statusIndex: e.meta.statusIndex, merkleRoot: e.meta.merkleRoot, merkleProof: e.meta.merkleProof ?? [],
-      proofValue: e.meta.proofValue,
-    })),
-  };
-  return { payload, vpHash: sha3_256Hex(vp), proofValue };
+  // VP v2 + proof Data Integrity (authentication) do CHINH presentationPayload cua giao dien dung; bang chung giu nhu cu.
+  const payload = presentationPayload(holder, entries.map((e) => ({ vcId: e.plain.id, plain: e.plain, meta: e.meta })), keys);
+  return { payload, vpHash: sha3_256Hex(payload.vp), proofValue: payload.holderProof };
 }
 
 /** Ma hoa payload bang khoa ngau nhien (khoa chi o `key`, nhu fragment #k=) roi tao lien ket chia se. */

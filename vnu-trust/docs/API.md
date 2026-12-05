@@ -59,7 +59,8 @@ Mọi phản hồi đều dùng chung một phong bì:
 |---|---|---|
 | `GET` | `/api/auth/me` | mọi vai trò — vai trò hiệu lực tính theo chuỗi như `/auth/verify` (ghi đệm CSDL; chuỗi lỗi hoặc offline giữ vai trò CSDL) |
 | `POST` | `/api/ipfs/pin` | mọi vai trò — chế độ `pinata`: gọi `PINATA_API_URL` (mặc định API Pinata), CID trả về phải đúng dạng CIDv1 (`b` + 58 ký tự `[a-z2-7]`), sai → 502 "Pinata trả CID không hợp lệ"; Pinata lỗi 401/429/5xx → 502. Đọc (`/api/ipfs/{cid}`, `/did/resolve`): chế độ `pinata` đọc bảng `ipfs_objects` trước rồi mới gateway, nên DID ghi ở chế độ `mock` vẫn đọc được |
-| `POST` | `/api/did/save` | mọi vai trò |
+| `POST` | `/api/did/save` | mọi vai trò — sau kiểm băm khớp, kiểm NGHIÊM `docJson` (400, trước khi hỏi CSDL/chuỗi) như `/did/update`: `id == did`, `@context` là mảng có phần tử đầu `https://www.w3.org/ns/did/v1` (dùng `Multikey` thì phải có `https://w3id.org/security/multikey/v1`), khoá cấp cao nhất ∈ tập cho phép, `verificationMethod` có đúng MỘT phần tử (id `<did>#key-1`, controller = did), `authentication` và `assertionMethod` đúng `["<did>#key-1"]`, type `Ed25519VerificationKey2020` hoặc `Multikey` với đúng một trong `publicKeyHex`/`publicKeyMultibase` (multibase dài > 60 ký tự bị từ chối trước khi giải), `vnu:profile` (nếu có) đúng lược đồ; khoá của `verificationMethod[0]` phải **bằng khoá công khai của tài khoản đang đăng nhập** |
+| `POST` | `/api/did/update` | chủ DID — ghi chỉ mục sau khi TỰ ký `did_registry::update_did_document(cid, hash, expected_version)`. Thân đúng 6 trường `{did, documentCid, documentHash, docJson, txHash, expectedVersion}` (trường lạ → 400; `expectedVersion` số nguyên 1..2147483646). Thứ tự kiểm: định dạng (did, CID, hash, txHash, expectedVersion) → `docJson` bắt buộc → `did` = DID của người đăng nhập → băm tất định của `docJson` = `documentHash` → cấu trúc `docJson` (400): `id == did`, `@context` là mảng, [bản ghi DID chưa có → 404 "Chưa có DID để cập nhật"], `verificationMethod` cùng id/type/controller/khoá với bản trước (cho đổi `publicKeyHex` ↔ `publicKeyMultibase` của CÙNG khoá), `authentication`/`assertionMethod` y nguyên, khoá cấp cao nhất ∈ {`@context`,`id`,`controller`,`verificationMethod`,`authentication`,`assertionMethod`,`created`,`updated`,`vnu:profile`}, `vnu:profile` đúng lược đồ (name 1..120, code ≤ 40, role admin\|issuer, grantedBy `0x`+64 hex thường, grantedByRole root\|admin\|issuer, grantedAt ≥ 0, roleVersion ≥ 1, approvalCid là CID), canonical ≤ 256 KiB → giao dịch (tồn tại, thành công, đúng hàm, đúng người gửi, đúng tham số `[cid, hash, expectedVersion]`) → hỏi lại chuỗi: `active`, phiên bản ≥ `expectedVersion+1`, cid/hash hiện hành = thân, nếu không 409 "Tài liệu DID đã được cập nhật bởi giao dịch khác". Offline (`VERIFY_ONCHAIN=false`): bản ghi chỉ mục phải `active` (nếu không 400 "DID trên chuỗi đang ở trạng thái …") và phiên bản trong chỉ mục phải = `expectedVersion`, nếu không 409. 200 trả bản ghi DID; nhật ký `did.update`. `/did/save` vẫn chỉ nhận `register_did` |
 | `GET` | `/api/issuer/stats` · `/api/issuer/credentials` · `/api/issuer/credentials/{vcId}` | issuer — `stats` gồm số theo trạng thái, `byMonth` (12 tháng), `byType`; mỗi VC trả kèm `effective` (xem mục Gói v2) |
 | `POST` | `/api/issuer/credentials` | issuer **+ quyền thật trên chuỗi** — cấp **lô** 1..256 văn bằng, một gốc Merkle (`vc_anchor::anchor_batch`) |
 | `GET` | `/api/issuer/credentials/{vcId}/envelope` | issuer đã cấp VC đó (người khác → 404) — `{envelope}` |
@@ -70,7 +71,7 @@ Mọi phản hồi đều dùng chung một phong bì:
 | `POST` | `/api/issuer/sub-issuers` | issuer **có bit uỷ quyền trên chuỗi** — `authority::approve_issuer`; offline trả 403 |
 | `POST` | `/api/issuer/sub-issuers/{address}/status` | issuer **là cha của địa chỉ đó trên chuỗi** (`get_delegator`) — `status` chỉ `suspended` / `revoked`; offline trả 403 |
 | `GET` | `/api/holder/presentations` · `/shares` | mọi tài khoản đã đăng nhập (holder, issuer, admin, root; mọi tuyến `/holder/*` cùng quy tắc). GD4: **đã bỏ** `GET /holder/credentials`, `/credentials/{vcId}`, `/credentials/{vcId}/envelope` (→ 404 "Không có tuyến"); holder nhận văn bằng qua `/api/inbox/*` |
-| `POST` | `/api/holder/presentations` | holder — thân `{vpId, verifierDid?, blob, vpHash, proofValue, challenge?, ttlSeconds?}`. C4: `blob` **thay** `ipfsCid` (gửi `ipfsCid` → 400, trường lạ): đối tượng đúng 4 khoá `v, alg, iv, ct`, `v = 1`, `alg = "A256GCM"`, `iv` 12 byte, `ct` 16 byte..256 KiB (base64); thiếu/thừa khoá hay sai → 400. GD4: **bỏ `vcIds`** (gửi → 400, trường lạ) và bỏ kiểm sở hữu / trạng thái VC; bảng `presentations` không còn cột `vc_ids`. Thứ tự kiểm: schema → ttl → cấu trúc `blob` → ghi. Blob nằm ở bảng `share_blobs` (hạn = hạn chia sẻ), ghi cùng giao dịch với VP và token |
+| `POST` | `/api/holder/presentations` | holder — thân `{vpId, verifierDid?, blob, vpHash, proofValue, challenge?, ttlSeconds?}`. C4: `blob` **thay** `ipfsCid` (gửi `ipfsCid` → 400, trường lạ): đối tượng đúng 4 khoá `v, alg, iv, ct`, `v = 1`, `alg = "A256GCM"`, `iv` 12 byte, `ct` 16 byte..256 KiB (base64); thiếu/thừa khoá hay sai → 400. GD4: **bỏ `vcIds`** (gửi → 400, trường lạ) và bỏ kiểm sở hữu / trạng thái VC; bảng `presentations` không còn cột `vc_ids`. `proofValue` = chữ ký của holder: VP có `proof` Data Integrity (`proofPurpose = authentication`, `verificationMethod = <holder_did>#key-1`) thì là bản sao `proof.proofValue` (`z`+base58btc), VP cũ thì hex; `vpHash` vẫn băm cả VP kể cả `proof`. Thứ tự kiểm: schema → ttl → cấu trúc `blob` → ghi. Blob nằm ở bảng `share_blobs` (hạn = hạn chia sẻ), ghi cùng giao dịch với VP và token |
 | `DELETE` | `/api/holder/shares/{token}` | holder — đặt `revoked_at` **và xoá blob** cùng giao dịch; không có → 404, của holder khác → 403 |
 | `POST` | `/api/verify/share/{token}/record` | mọi tài khoản đã đăng nhập |
 | `GET` | `/api/verify/history?limit=&offset=` | mọi tài khoản đã đăng nhập — chỉ lịch sử của chính mình; phân trang như mục "Phân trang danh sách (S2)" ở phần Gói v2 (ORDER BY `created_at` giảm dần, rồi `id`) |
@@ -175,7 +176,7 @@ của lô và bitstring thu hồi / tạm ngưng theo **chỉ số** trong danh 
 ```json
 { "txHash": "0x…64", "root": "0x…64", "vcType": 1,
   "items": [ { "vcId": "urn:uuid:…", "inboxTag": "0x…32", "ackHash": "0x…64",
-               "statusIndex": 0, "contentHash": "0x…64", "proofValue": "…≥16 ký tự",
+               "statusIndex": 0, "contentHash": "0x…64", "proofValue": "z… (bản sao proof.proofValue) hoặc hex cũ, ≥16 ký tự",
                "merkleProof": ["0x…64"], "envelope": { }, "issuedAt": "ISO", "expiresAt": "ISO|null" } ] }
 ```
 
@@ -214,8 +215,12 @@ thêm VC cũ tồn tại, quyền, trạng thái, loại, chỉ số — và d�
 lý do nối vào `detail` dạng ` — không đạt: <vcId>: <lý do>; …`): `issuer` (chuỗi hoặc `{id}`) = `issuer_did`;
 `credentialSubject.id` = `holder_did` của VP (GD4: không còn người nhận theo từng VC) và khác DID issuer; `credentialStatus` có đủ hai mục `statusPurpose` `revocation` và
 `suspension`, `statusListCredential` kết thúc bằng `/status/<issuer_address>/<purpose>`; `proof.proofValue`
-(nếu có) = `proof_value` đã ghi, và chữ ký Ed25519 `proof_value` hợp lệ trên `canonicalize(VC bỏ proof)` với
-`entities.public_key_hex` của issuer; hạn: `expires_at` null ⇔ VC không có khoá `validUntil`, có thì cùng thời điểm.
+(nếu có) = `proof_value` đã ghi. VC có `proof.type = "DataIntegrityProof"` (W3C Data Integrity, `eddsa-jcs-2022`)
+BẮT BUỘC đi đường này: `cryptosuite = eddsa-jcs-2022`, `created` đúng RFC 3339, `proofPurpose = assertionMethod`,
+`verificationMethod = <issuer_did>#key-1`, `proofValue` = `z` + base58btc(64 byte), chữ ký Ed25519 của
+`entities.public_key_hex` trên `SHA-256(JCS(proof bỏ proofValue + @context)) ‖ SHA-256(JCS(VC bỏ proof))`. VC không có
+proof (hoặc proof khác) đi đường cũ: `proof_value` (hex) hợp lệ trên `canonicalize(VC bỏ proof)`. Lá Merkle luôn tính
+trên `SHA3-256(canonicalize(VC bỏ proof))`; hạn: `expires_at` null ⇔ VC không có khoá `validUntil`, có thì cùng thời điểm.
 
 **Merkle** (`backend-go/internal/merkle`, phải giống hệt giao diện `frontend/src/lib/merkle.ts`): lá =
 `SHA3-256(0x00 ‖ contentHash 32 byte)`; nút = `SHA3-256(0x01 ‖ min(a,b) ‖ max(a,b))` (so byte); nút

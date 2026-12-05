@@ -8,6 +8,7 @@
  * (không có trong biểu mẫu hiện tại) vẫn hiện, nhãn là tên trường gốc, để bên xác minh không bị
  * giấu phần nào của nội dung đã được đơn vị cấp ký.
  */
+import { maskLabel } from "./constants";
 
 export interface SubjectRow { key: string; label: string; value: string }
 export interface CourseRow { name: string; credits: string; grade: string }
@@ -72,4 +73,40 @@ export function subjectView(vc: unknown): SubjectView {
 export function subjectName(vc: unknown): string {
   const subj = isObj(vc) && isObj(vc.credentialSubject) ? vc.credentialSubject : {};
   return typeof subj["vnu:fullName"] === "string" ? subj["vnu:fullName"].trim() : "";
+}
+
+/**
+ * Tiêu đề hiển thị của một văn bằng đã giải mã. `trusted` = true (đã xác thực) thì ưu tiên `name`
+ * do đơn vị cấp ký; chưa xác thực thì không hiện bất cứ chữ nào do người trình bày khai
+ * (ngành, tên chứng chỉ, name): chỉ nhãn loại lấy từ chuỗi.
+ */
+export function credentialTitle(plain: Record<string, unknown> | null, vcType: number, trusted = false): string {
+  if (trusted && typeof plain?.name === "string" && plain.name.trim() !== "") return plain.name;
+  if (!trusted) return maskLabel(vcType);
+  return vaultTitle(plain, vcType);
+}
+
+/** Tiêu đề trong két: dữ liệu của chính người giữ (đã kiểm khi lưu), nên hiện thêm ngành/tên chứng chỉ để phân biệt các văn bằng cùng loại. */
+export function vaultTitle(plain: Record<string, unknown> | null, vcType: number): string {
+  const subj = plain?.credentialSubject as Record<string, unknown> | undefined;
+  const extra = vcType === 8 ? null : vcType === 16 ? subj?.["vnu:certificateName"] : subj?.["vnu:major"];
+  return extra ? `${maskLabel(vcType)}: ${String(extra)}` : maskLabel(vcType);
+}
+
+/**
+ * `name` và `description` ghi vào văn bằng khi cấp. Chỉ dùng dữ liệu của chính biểu mẫu (không có tên đơn vị
+ * tự khai: tên đơn vị chỉ đáng tin khi lấy từ chứng thư phê duyệt trên chuỗi). Bit loại như vcKindOf (vcBuild.ts):
+ * 8 bảng điểm, 16 chứng chỉ vi mô, còn lại văn bằng.
+ */
+export function credentialNaming(
+  vcType: number, subject: { fullName: string; major?: string; certificateName?: string },
+): { name: string; description: string } {
+  const extra = (vcType === 8 ? "" : vcType === 16 ? subject.certificateName ?? "" : subject.major ?? "").trim();
+  const name = extra ? `${maskLabel(vcType)} — ${extra}` : maskLabel(vcType);
+  return { name, description: `${name} cấp cho ${subject.fullName.trim()}.` };
+}
+
+/** Mô tả một dòng của văn bằng đã xác thực; chưa xác thực hoặc không có thì `null`. */
+export function credentialDescription(plain: Record<string, unknown> | null, trusted: boolean): string | null {
+  return trusted && typeof plain?.description === "string" && plain.description.trim() !== "" ? plain.description : null;
 }

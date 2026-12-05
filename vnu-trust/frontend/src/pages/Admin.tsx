@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useAuthorityRoot, useMe } from "../hooks/useChain";
 import { TabBar, TabPanel, useTabs, type TabDef } from "../components/Tabs";
 import { useTitle } from "../hooks/useTitle";
+import { ProfileUpdateBanner } from "../components/DidProfileView";
 import OverviewTab from "./admin/OverviewTab";
 import IssuersTab from "./admin/IssuersTab";
 import IdentitiesTab from "./admin/IdentitiesTab";
@@ -48,6 +49,8 @@ export default function Admin() {
           <Link className="btn-secondary" to="/root">Quản trị gốc</Link>
         )}
       </header>
+
+      <ProfileUpdateBanner />
 
       <div className="space-y-6">
         <TabBar tabs={visible} active={active} onSelect={select} />

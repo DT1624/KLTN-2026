@@ -75,6 +75,7 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/auth/me", authed(a.AuthMe))
 	mux.Handle("POST /api/ipfs/pin", authed(a.PinIPFS))
 	mux.Handle("POST /api/did/save", authed(a.SaveDID))
+	mux.Handle("POST /api/did/update", authed(a.UpdateDID))
 	mux.Handle("POST /api/did/self-status", authed(a.SelfDIDStatus))
 
 	// --- Issuer ---

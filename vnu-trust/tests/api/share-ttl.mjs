@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import { fakeShareBlob, fakeEnvelope } from "../lib/envelope.mjs";
 import { issueBatch, plainVp, fakeTx } from "../lib/v2.mjs";
 import { guardBases } from "../lib/guard.mjs";
+import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE; // bat buoc dat ro (guardBases)
@@ -84,7 +85,7 @@ const holder = await actor("holder", "Sinh vien kiem thu chia se");
 const other = await actor("holder", "Sinh vien khac");
 
 for (const a of [issuer, holder]) {
-  const doc = { "@context": ["https://www.w3.org/ns/did/v1"], id: a.did };
+  const doc = didDoc(a.did, a.pub);
   const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did" }, a.token);
   await call("POST", "/did/save",
     { did: a.did, documentCid: pin.data.data.cid, documentHash: sha3(doc), docJson: doc, txHash: fakeTx() }, a.token);
@@ -228,8 +229,8 @@ else {
   const g = await call("GET", `/ipfs/${pinEnv.data.data.cid}`);
   check("(5) GET /ipfs/<cid> cua phong bi van bang => 404 (khong phuc vu)", g.status === 404, errOf(g));
 }
-const didDoc = { "@context": ["https://www.w3.org/ns/did/v1"], id: holder.did, note: randomUUID() };
-const pinDid = await call("POST", "/ipfs/pin", { json: didDoc, name: "did" }, holder.token);
+const pinnedDidDoc = { "@context": ["https://www.w3.org/ns/did/v1"], id: holder.did, note: randomUUID() };
+const pinDid = await call("POST", "/ipfs/pin", { json: pinnedDidDoc, name: "did" }, holder.token);
 const gd = pinDid.data?.data?.cid ? await call("GET", `/ipfs/${pinDid.data.data.cid}`) : pinDid;
 check("(5) DID Document van phuc vu => 200 (doi chung, loai tru 404 do tuyen hong)", gd.status === 200, errOf(gd));
 
@@ -275,8 +276,8 @@ const stepDetail = (rep) => (rep.data?.data?.checks ?? []).find((c) => c.name ==
   // (8b) Tu cap: issuer cap VC cho CHINH DID cua minh (may chu khong chan o luc cap, D4). De trinh bay, issuer phai la holder cua VP:
   // doi vai tro trong CSDL TEST (khong co duong API nao cho mot thuc the giu hai vai tro).
   const self = await actor("issuer", "Truong tu cap");
-  const pinS = await call("POST", "/ipfs/pin", { json: { "@context": ["https://www.w3.org/ns/did/v1"], id: self.did }, name: "did" }, self.token);
-  await call("POST", "/did/save", { did: self.did, documentCid: pinS.data.data.cid, documentHash: sha3({ "@context": ["https://www.w3.org/ns/did/v1"], id: self.did }), docJson: { "@context": ["https://www.w3.org/ns/did/v1"], id: self.did }, txHash: fakeTx() }, self.token);
+  const pinS = await call("POST", "/ipfs/pin", { json: didDoc(self.did, self.pub), name: "did" }, self.token);
+  await call("POST", "/did/save", { did: self.did, documentCid: pinS.data.data.cid, documentHash: sha3(didDoc(self.did, self.pub)), docJson: didDoc(self.did, self.pub), txHash: fakeTx() }, self.token);
   const { b: bs, r: rs2 } = await issueBatch(call, API, self, self, 1);
   check("(8b) May chu KHONG con chan issuer tu cap luc cap lo (D4 chuyen sang trinh duyet issuer) => 201", rs2.status === 201, errOf(rs2));
   const flip = sql(`UPDATE entities SET role = 'holder' WHERE address = '${self.address}'`);

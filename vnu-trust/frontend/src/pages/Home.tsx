@@ -8,6 +8,7 @@ import { useTitle } from "../hooks/useTitle";
 import { Alert, Spinner, Mono, StatusBadge, Row, Section, Ledger } from "../components/ui";
 import { IconCheck, IconCross } from "../components/icons";
 import Rosette from "../components/Rosette";
+import DidProfileView from "../components/DidProfileView";
 
 interface LookupResult {
   kind: "did" | "address" | "cid" | "vcId" | "txHash";
@@ -167,6 +168,7 @@ function LookupCard({ data }: { data: LookupResult }) {
         <h2 className="text-lg font-semibold">{KIND_LABEL[data.kind] ?? data.kind}</h2>
       </div>
       {isDid ? (
+        <>
         <dl className="space-y-3">
           <Row label="DID"><Mono value={String(r.did)} truncate={false} /></Row>
           <Row label="Trạng thái"><StatusBadge status={String(r.status)} /></Row>
@@ -185,6 +187,8 @@ function LookupCard({ data }: { data: LookupResult }) {
             )}
           </Row>
         </dl>
+        <DidProfileView document={r.document} did={String(r.did)} />
+        </>
       ) : data.kind === "txHash" ? (
         <dl className="space-y-3">
           <Row label="Mã giao dịch"><Mono value={String(r.hash)} /></Row>

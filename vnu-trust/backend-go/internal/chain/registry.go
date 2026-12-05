@@ -37,6 +37,11 @@ func (c *Client) EntryRegisterDID() string {
 	return c.Module("did_registry") + "::register_did"
 }
 
+// Chủ DID tự cập nhật tài liệu: (new_document_cid, new_document_hash, expected_version).
+func (c *Client) EntryUpdateDID() string {
+	return c.Module("did_registry") + "::update_did_document"
+}
+
 // Gói v2: cấp = neo MỘT gốc Merkle cho lô 1..256 văn bằng; cấp lại là một giao dịch
 // nguyên tử (neo gốc mới + thu hồi chỉ số cũ). Trạng thái theo chỉ số, lô 1..256: issuer /
 // issuer cha / admin dùng chung ba hàm của status_list (người được phép do hợp đồng quyết

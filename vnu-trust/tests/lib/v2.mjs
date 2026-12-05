@@ -6,6 +6,7 @@
 // la/cay/bang chung Merkle (SHA3-256, la = H(0x00||contentHash), nut = H(0x01||min||max)) va phong bi
 // dung cau truc. Cai dat Merkle o day doc lap voi backend (doi chieu vector o frontend/tests/fixtures).
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { base58 } from "@scure/base";
 import { sealInbox } from "./envelope.mjs";
 
 export function canonical(v) {
@@ -14,6 +15,19 @@ export function canonical(v) {
   return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
 }
 export const sha3 = (v) => "0x" + createHash("sha3-256").update(typeof v === "string" ? v : canonical(v)).digest("hex");
+/** Ban sao nong khong co "proof" (contentHash / la Merkle luon tinh tren VC BO proof). */
+export const stripProof = (d) => { const { proof: _p, ...rest } = d; return rest; };
+
+/** W3C Data Integrity eddsa-jcs-2022, cai doc lap voi frontend/backend (crypto/sha256 cua node + base58 @scure/base).
+ *  signBytes(Uint8Array(64)) -> Uint8Array(64). purpose: assertionMethod (VC, ky boi issuer) | authentication (VP, ky boi holder). */
+export function diSign(doc, did, purpose, signBytes, created = new Date().toISOString()) {
+  const unsecured = stripProof(doc);
+  const head = { type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022", created, verificationMethod: `${did}#key-1`, proofPurpose: purpose };
+  const sha = (x) => createHash("sha256").update(canonical(x)).digest();
+  const data = Buffer.concat([sha({ "@context": unsecured["@context"], ...head }), sha(unsecured)]);
+  return { ...unsecured, proof: { ...head, proofValue: "z" + base58.encode(signBytes(new Uint8Array(data))) } };
+}
+
 export const rnd = () => "0x" + randomBytes(32).toString("hex");
 export const fakeTx = rnd;
 
@@ -69,7 +83,7 @@ export function buildBatch(base, who, holder, indices, o = {}) {
     sigs.push(sig);
     return o.afterSign ? o.afterSign(i, d, sig) : d;
   });
-  const contentHashes = docs.map((d) => sha3(d));
+  const contentHashes = docs.map((d) => sha3(stripProof(d)));
   const { root, proofs } = buildTree(contentHashes.map(leafOf));
   const itemExpires = "itemExpiresAt" in o ? o.itemExpiresAt : (o.expiresAt ?? null);
   // GD4 (DESIGN_HOLDER_CUSTODY D1/D2): dac ta doi -- item KHONG con holderDid/holderAddress; phong bi lam mu muc holder

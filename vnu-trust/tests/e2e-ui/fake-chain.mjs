@@ -5,7 +5,7 @@
 // - POST /transactions: dung lai thong diep tu JSON, KIEM CHU KY Ed25519 that, kiem sequence + so du gas,
 //   roi AP DUNG he qua len trang thai theo ma Move trong contracts-v2/sources (port tung ham, cung ma abort).
 // - Ham chua ho tro => success:false, vm_status "MOCK_UNSUPPORTED: <ham>" (khong gia vo thanh cong).
-// - Tuyen dieu khien: POST /v1/__ctl {failViews, hangViews, badEncode, ...}; GET /v1/__txs (nhat ky + unsupported).
+// - Tuyen dieu khien: POST /v1/__ctl {failViews, hangViews, badEncode, roleVersionSkew, ...}; GET /v1/__txs (nhat ky + unsupported).
 //   (v2, 70.8: them vc_anchor, status_list, uy quyen 2 cap, can_delegate, view xac minh, cac co loi chuoi.)
 // 92.2 (dac ta 03/12/2026, goi publish): fullnode theo hop dong MOI - roots luu `indices`; admin_revoke_root va
 //   admin_revoke_did CHI root (1001, kiem root TRUOC); thu hoi goc lat bit moi chi so cua lo va phat RootRevokedEvent
@@ -45,7 +45,7 @@ const freshData = () => ({
 const S = {
   d: freshData(), version: 1000, accounts: new Map(), txs: new Map(), log: [],
   unsupported: new Set(), faucetMints: 0, viewCalls: {}, // viewCalls: ten view -> so lan goi (76.1: kiem ben xac minh khong goi get_status)
-  ctl: { failViews: false, hangViews: false, hangMs: 30000, badEncode: false, failTx: false },
+  ctl: { failViews: false, hangViews: false, hangMs: 30000, badEncode: false, failTx: false, roleVersionSkew: 0 },
 };
 const acct = (a) => { a = full(a); if (!S.accounts.has(a)) S.accounts.set(a, { seq: 0, balance: 0n, exists: false }); return S.accounts.get(a); };
 const now = () => Math.floor(Date.now() / 1000);
@@ -189,6 +189,16 @@ const FN = {
     const id = S.d.didCount++;
     S.d.dids.set(s, { id, owner: s, did_string: did, document_cid: cid, document_hash: hash, status: 1, created_at: now(), updated_at: now(), version: 1, suspended_by: ZERO });
     return [ev("did_registry", "DIDRegisteredEvent", { id: String(id), owner: short(s), did_string: did, document_cid: cid, at: String(now()) })];
+  },
+  // Vong 121: chu DID tu cap nhat tai lieu (did_registry.move:175-202): kiem cid/hash, DID ton tai, dang hoat dong, version == expected; version+1.
+  "did_registry::update_did_document"(s, [cid, hash, expected]) {
+    const cidB = u8(cid); if (cidB.length < 10 || cidB.length > 128) A("did_registry", 2008);
+    if (u8(hash).length !== 32) A("errors", 4001);
+    const x = S.d.dids.get(s); if (!x) A("did_registry", 2006);
+    if (x.status !== 1) A("did_registry", 2003);
+    if (x.version !== Number(expected)) A("did_registry", 2009);
+    Object.assign(x, { document_cid: cid, document_hash: hash, version: x.version + 1, updated_at: now() });
+    return [ev("did_registry", "DIDDocumentUpdatedEvent", { id: String(x.id), owner: short(s), new_document_cid: cid, new_version: String(x.version), at: String(now()) })];
   },
   "did_registry::suspend_own_did"(s) { return setDidStatus(s, 2, s, "0x4f74686572"); },
   "did_registry::reactivate_own_did"(s) {
@@ -366,6 +376,20 @@ const VIEWS = {
   "authority::get_pending_root": () => [short(S.d.pending)],
   "authority::get_delegator": ([a]) => { const id = S.d.parent.get(full(a)); if (id === undefined) return [short(ZERO)]; return [short([...S.d.issuers.values()].flat().find((r) => r.id === id).owner)]; },
   "authority::stats": () => [String(S.d.admins.size), String(S.d.issuers.size)],
+  // Vong 121: struct RoleRecord NGUYEN HINH nhu fullnode that (dich thuc vong 121: u64 la chuoi, status la so, dia chi rut gon, vector<u8> la hex).
+  // Giong get_info: admin con song thi tra ban ghi admin, nguoc lai ban ghi issuer; khong co -> abort 2006.
+  "authority::get_role": ([a]) => {
+    a = full(a); const ad = S.d.admins.get(a), is = S.d.issuers.get(a);
+    if (!ad && !is) {
+      // Quan tri goc co ban ghi vai tro tren chuoi that (doi chieu vong 121: version "1", approved_by = chinh no, khong co CID); khong thi view tra abort 400 ma giao dien (ProfileUpdateBanner) goi cho root.
+      if (a === S.d.root) { const t = String((S.d.rootRoleAt ??= now())); return [{ owner: short(a), version: "1", approved_by: short(a), approved_at: t, vc_type_mask: "0", delegation_vc_cid: "0x", delegation_vc_hash: "0x" + "00".repeat(32), expires_at: "0", status: 1, status_reason: "0x", status_updated_at: t }]; }
+      A("authority", 2006);
+    }
+    const r = (ad && (!is || isLive(S.d.admins, a)) ? ad : is).at(-1);
+    return [{ owner: short(a), version: String(r.version + Number(S.ctl.roleVersionSkew || 0)), // ctl.roleVersionSkew: gia lap quyen doi tren chuoi sau khi ho so da ghi (e2e 5.2g/5.2h)
+       approved_by: short(r.approved_by), approved_at: String(r.approved_at), vc_type_mask: String(r.vc_type_mask),
+      delegation_vc_cid: r.delegation_vc_cid, delegation_vc_hash: r.delegation_vc_hash, expires_at: String(r.expires_at), status: r.status, status_reason: r.status_reason, status_updated_at: String(r.status_updated_at) }];
+  },
   "authority::get_info": ([a]) => {
     a = full(a); const ad = S.d.admins.get(a), is = S.d.issuers.get(a);
     if (!ad && !is) A("authority", 2006);

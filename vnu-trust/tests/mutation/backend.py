@@ -69,7 +69,7 @@ MUTATIONS = [
      "intact[i] = true || (rec != nil && rec.Issuer == vc.IssuerAddress && rec.VCType == vc.VCType)"),
     # Vong 44 (ban sua ra soat v2): moi rao M-1 / M-3 / L-1 phai co ca tx-binding chuyen do khi go rao.
     ("G-m3-signature", "mock-Go", "backend-go/internal/handlers/verify.go",
-     "if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(unsigned), vc.ProofValue) {", "if false {"),
+     "if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(unsigned), vc.ProofValue) {", "if false && !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(unsigned), vc.ProofValue) {"),
     ("G-free-used-bit", "mock-Go", "backend-go/internal/handlers/status.go",
      "\t\t\t\ttaken[i] = true\n\t\t\t\tsetBits++", "\t\t\t\tsetBits++"),
     # Vong 51: P-1 (loi fullnode o phep kiem quyen -> 502, khong 403 nham, khong dem loi; buoc 6 bao khong doc duoc)
@@ -182,8 +182,134 @@ MUTATIONS = [
      'func (a *API) GetApproval(w http.ResponseWriter, r *http.Request) error {\n\tcid := r.PathValue("cid")\n\tvar err error\n'),
     ("G-approval-404-map", "contract-Go", "backend-go/internal/handlers/handlers.go",
      "he.Status >= 400 && he.Status < 500 {\n\t\t\treturn httpx.NotFound(notFound)", "he.Status >= 400 && he.Status < 500 && false {\n\t\t\treturn httpx.NotFound(notFound)"),
+    # Vong 121: POST /did/update (did_update.go, Store.UpdateDID). Moi rao mot dot bien; ca bat: contract.mjs muc "/did/update", tx-binding.mjs khoi "/did/update".
+    ("G-didupd-did-match", "contract-Go", "backend-go/internal/handlers/did_update.go",
+     "\tif did != e.DID {", "\tif false && did != e.DID {"),                       # ca 'DID cua nguoi khac -> DID khong khop'
+    ("G-didupd-key-same", "contract-Go", "backend-go/internal/handlers/did_update.go",
+     "if !okA || !okB || !bytes.Equal(ka, kb) {", "if !okA || !okB || (false && !bytes.Equal(ka, kb)) {"),             # ca 'doi khoa -> khong duoc doi khoa'
+    ("G-didupd-multikey-ctx", "contract-Go", "backend-go/internal/handlers/did_update.go",
+     "if s, _ := c.(string); s == contextMultikey {", 'if s, _ := c.(string); s != "" {'),   # ca 'Multikey nhung thieu multikey/v1'
+    # (Da GO G-didupd-multikey-nohex: tuong duong — Multikey co ca publicKeyHex lan publicKeyMultibase da bi validateNewDIDDoc
+    # (~dong 153) va vmKeyBytes chan truoc; ca contract.mjs:208, :259. Khong con dot bien song sot.)
+    # (Khong dot bien dong `mb["publicKeyMultibase"]; !has`: tuong duong — publicKeyHex da bi chan o tren va vmKeyBytes buoc DUNG MOT trong hai.)
+    ("G-didupd-offline-version", "contract-Go", "backend-go/internal/handlers/did_update.go",
+     "\t\tif int64(existing.Version) != expected {", "\t\tif false {"),   # ca 'expectedVersion lech chi muc -> 409'
+    ("G-didupd-cid-current", "mock-Go", "backend-go/internal/handlers/did_update.go",
+     "if oc.DocumentCID != cid || strings.ToLower(oc.DocumentHash) != hash {", "if false {"),   # ca 'giao dich cu khi chuoi co ban moi hon -> 409'
+    ("G-didupd-version-lt", "mock-Go", "backend-go/internal/services/credential.go",
+     "WHERE did=$1 AND entity_id=$2 AND version < $7 RETURNING", "WHERE did=$1 AND entity_id=$2 RETURNING"),   # ca 'phat lai cung giao dich -> 409'
+    # Vong 121 (Data Integrity eddsa-jcs-2022). Moi rao mot dot bien.
+    ("G-di-merkle-strip", "mock-Go", "backend-go/internal/handlers/verify.go",
+     "merkle.LeafOf(auth.SHA3256Hex(dataintegrity.StripProof(doc)))", "merkle.LeafOf(auth.SHA3256Hex(doc))"),   # tx-binding 'DI VC nhung proof ... xanh' (la Merkle tren VC bo proof)
+    ("G-di-vm-check", "unit-Go", "backend-go/internal/dataintegrity/dataintegrity.go",
+     'controllerDID == "" || vm != controllerDID+"#key-1"', 'false && (controllerDID == "" || vm != controllerDID+"#key-1")'),   # TestVerifyRejects 'verificationMethod khac DID'
+    ("G-di-save-key", "contract-Go", "backend-go/internal/handlers/did_update.go",
+     "|| !bytes.Equal(first, want)", "|| (false && !bytes.Equal(first, want))"),   # contract.mjs '/did/save: khoa VM[0] khac khoa tai khoan'
+    # Vong 123: rao /did/update + /did/save (B1/B2/B3) va tung truong proof Data Integrity; moi rao mot dot bien.
+    ('G-didupd-auth-same', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if !reflect.DeepEqual(existing.DocJSON["authentication"], doc["authentication"]) {',
+     'if false {'),   # contract.mjs 'authentication doi -> khong duoc doi'
+    ('G-didupd-assert-same', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if !reflect.DeepEqual(existing.DocJSON["assertionMethod"], doc["assertionMethod"]) {',
+     'if false {'),   # contract.mjs 'assertionMethod doi'
+    ('G-didupd-allowed-keys', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'docJson.assertionMethod: không được đổi so với bản trước")\n\t}\n\tfor k, v := range doc {\n\t\tif !didDocAllowedKeys[k] {',
+     'docJson.assertionMethod: không được đổi so với bản trước")\n\t}\n\tfor k, v := range doc {\n\t\tif false && !didDocAllowedKeys[k] {'),   # contract.mjs 'khoa cap cao la (service)' o /did/update
+    ('G-didupd-size', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if len(canon) > maxDIDDocBytes {',
+     'if false {'),   # contract.mjs 'tai lieu > 256 KiB'
+    ('G-didupd-profile-name', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if n := utf8.RuneCountInString(name); !ok || n < 1 || n > 120 {',
+     'if n := utf8.RuneCountInString(name); false && (!ok || n < 1 || n > 120) {'),   # contract.mjs 'vnu:profile name rong / 121 ky tu'
+    ('G-didupd-profile-grantedby', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if s, ok := p["grantedBy"].(string); !ok || !reLowerAddr.MatchString(s) {',
+     'if s, ok := p["grantedBy"].(string); !ok || (false && !reLowerAddr.MatchString(s)) {'),   # contract.mjs 'vnu:profile grantedBy chu hoa'
+    ('G-didupd-profile-version', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if _, ok := wholeNumber(p["roleVersion"], 1); !ok {',
+     'if false {'),   # contract.mjs 'vnu:profile roleVersion 0'
+    ('G-didupd-hash-first', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if got := auth.SHA3256String(canon); got != hash {',
+     'if got := auth.SHA3256String(canon); false && got != hash {'),   # contract.mjs 'bam sai' + 'bam sai + id sai'
+    ('G-didupd-args', 'mock-Go', 'backend-go/internal/handlers/did_update.go',
+     'chain.ArgBytes(hash), chain.ArgU64(expected)}); err != nil {',
+     'chain.ArgBytes(hash)}); err != nil {'),   # tx-binding 'expected_version trong giao dich khac -> tham so 3'
+    ('G-didupd-readable', 'mock-Go', 'backend-go/internal/handlers/did_update.go',
+     '\tif oc == nil {\n\t\treturn httpx.BadRequest("Không đọc được DID này trên chuỗi — không thể đối chiếu bản cập nhật")\n\t}',
+     '\tif oc == nil {\n\t\toc = &chain.OnChainDID{Status: "active", Version: int(expected) + 1}\n\t}'),   # tx-binding 'resolve_did loi -> 400 Khong doc duoc DID'
+    ('G-didupd-active', 'mock-Go', 'backend-go/internal/handlers/did_update.go',
+     '\t\tif oc.Status != "active" {',
+     '\t\tif false {'),   # tx-binding 'DID tren chuoi dang suspended'
+    ('G-didupd-offline-active', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if existing.Status != "active" {',
+     'if false {'),   # contract.mjs B3 'DID suspended -> 400'
+    ('G-didsave-mb-len', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     '|| len(mb) > 60 {',
+     '{'),   # contract.mjs B1 'multibase 200.000 ky tu: trung vi < 500 ms' (thong diep trung, chi thoi gian)
+    ('G-didsave-one-vm', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if len(vms) != 1 {',
+     'if false {'),   # contract.mjs B2 'VM 2 phan tu'
+    ('G-didsave-auth-keyid', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if !reflect.DeepEqual(doc[k], []any{keyID}) {',
+     'if false {'),   # contract.mjs B2 'authentication/assertionMethod khac [did#key-1]'
+    ('G-didsave-vm-id', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
+     'if m["id"] != keyID || m["controller"] != did {',
+     'if false {'),   # contract.mjs B2 'VM.id / VM.controller sai'
+    ('G-di-vp-branch', 'mock-Go', 'backend-go/internal/handlers/verify.go',
+     'if vpProof != nil && vpProof["type"] == dataintegrity.ProofType {',
+     'if false && vpProof != nil && vpProof["type"] == dataintegrity.ProofType {'),   # tx-binding 'DI VP nhung proof authentication ... xanh'
+    ('G-di-vp-pv', 'mock-Go', 'backend-go/internal/handlers/verify.go',
+     'if pv, _ := vpProof["proofValue"].(string); pv != vp.ProofValue {',
+     'if pv, _ := vpProof["proofValue"].(string); pv != vp.ProofValue && false {'),   # tx-binding 'DI VP proofValue != CSDL'
+    ('G-di-vp-purpose', 'mock-Go', 'backend-go/internal/handlers/verify.go',
+     'dataintegrity.Verify(vpDoc, pub, "authentication", vp.HolderDID)',
+     'dataintegrity.Verify(vpDoc, pub, "assertionMethod", vp.HolderDID)'),   # tx-binding 'DI VP ... xanh' (purpose authentication bi doi)
+    ('G-di-vc-branch', 'unit-Go', 'backend-go/internal/handlers/verify.go',
+     'if proof != nil && proof["type"] == dataintegrity.ProofType {',
+     'if false && proof != nil && proof["type"] == dataintegrity.ProofType {'),   # TestBindingProblem_DataIntegrity
+    ('G-di-vc-purpose', 'mock-Go', 'backend-go/internal/handlers/verify.go',
+     'dataintegrity.Verify(doc, pub, "assertionMethod", vc.IssuerDID)',
+     'dataintegrity.Verify(doc, pub, "authentication", vc.IssuerDID)'),   # tx-binding 'DI VC ... xanh'
+    ('G-di-type', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
+     'if proof["type"] != ProofType {',
+     'if false {'),   # TestVerifyRejects 'type sai'
+    ('G-di-cryptosuite', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
+     'if proof["cryptosuite"] != Cryptosuite {',
+     'if false {'),   # TestVerifyRejects 'cryptosuite sai'
+    ('G-di-created', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
+     'if _, err := time.Parse(time.RFC3339, created); err != nil {',
+     'if false {'),   # TestVerifyRejects 'created sai dang'
+    ('G-di-purpose', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
+     'if proof["proofPurpose"] != purpose {',
+     'if false {'),   # TestVerifyRejects 'purpose sai'
+    ('G-di-pv-z', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
+     'if !strings.HasPrefix(pv, "z") {',
+     'if false {'),   # TestVerifyRejects "proofValue khong 'z'"
+    ('G-di-sig-len', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
+     'if !ok || len(sig) != ed25519.SignatureSize {',
+     'if !ok {'),   # TestVerifyRejects 'proofValue sai do dai'
+    ('G-di-pv-len', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
+     'if len(pv) > 100 {',
+     'if false {'),   # TestVerifyRejects 'proofValue > 100 ky tu' (B1)
 ]
 
+
+
+def shard(chosen):
+    """MUT_SHARD=i/n (i tu 0): chi chay chosen[i::n]; khong dat hoac n=1 => giu nguyen."""
+    v = os.environ.get("MUT_SHARD", "").strip()
+    if not v:
+        return chosen
+    try:
+        i, n = (int(x) for x in v.split("/"))
+        if n < 1 or not 0 <= i < n:
+            raise ValueError
+    except ValueError:
+        sys.exit(f"MUT_SHARD sai: {v!r} (dung i/n, n >= 1, 0 <= i < n)")
+    return chosen[i::n]
+
+
+def eta(done, total, elapsed_sum):
+    return f"{elapsed_sum / done * (total - done) / 60:.1f}"
 
 
 def sha(path):
@@ -223,6 +349,10 @@ def start(port, strict_mock, extra=None):
     # Vong 110 (tai cai o 116): dich vu doc backend-go/.env (goi local) con fullnode gia theo chain.env;
     # phai truyen CONTRACT_ADDRESS tu chain.env nhu scripts/test.sh, neu khong luot moc mock do 2/14.
     env["CONTRACT_ADDRESS"] = contract_address()
+    # Vong 121: backend-go/.env nay co the mang IPFS_PROVIDER=pinata + PINATA_JWT THAT (nguoi dung chep tu Render);
+    # moi luot dot bien phai dung kho gia, neu khong /ipfs/pin se ghi len Pinata that. Muc "pin-*" ghi de qua `extra`.
+    env["IPFS_PROVIDER"] = "mock"
+    env["PINATA_JWT"] = ""
     if strict_mock:
         env["CHAIN_FULLNODE"] = "http://localhost:4099/v1"
     if extra:
@@ -297,7 +427,12 @@ def run_tests(kind):
 
 
 def main():
-    chosen = [m for m in MUTATIONS if len(sys.argv) < 2 or m[0] in sys.argv[1:]]
+    sys.stdout.reconfigure(line_buffering=True)
+    args = [a for a in sys.argv[1:] if a != "--list"]
+    chosen = shard([m for m in MUTATIONS if not args or m[0] in args])
+    if "--list" in sys.argv[1:]:
+        print("\n".join(m[0] for m in chosen))
+        return 0
     kinds = sorted({m[1] for m in chosen})
     print("== Luot moc (chua sua) ==", flush=True)
     for k in kinds:
@@ -307,13 +442,17 @@ def main():
             print("Moc khong xanh — dung lai, ket qua dot bien se vo nghia.")
             return 2
     bad = 0
+    spent = 0.0
     print("\n== Dot bien ==", flush=True)
     for i, (mid, kind, path, old, new) in enumerate(chosen, 1):
+        t0 = time.time()
         full = os.path.join(ROOT, path)
         before = sha(path)
         src = open(full, encoding="utf-8").read()
         if src.count(old) != 1:
-            print(f"[{i}/{len(chosen)}] {mid:22} KHONG-AP-DUNG (nguyen van xuat hien {src.count(old)} lan)", flush=True)
+            print(f"[{i}/{len(chosen)}] {mid:22} KHONG-AP-DUNG (nguyen van xuat hien {src.count(old)} lan)"
+                  f" {time.time() - t0:.0f}s", flush=True)
+            spent += time.time() - t0
             bad += 1
             continue
         try:
@@ -324,8 +463,10 @@ def main():
         restored = sha(path) == before
         verdict = "KHONG-KHOI-DONG" if ok is None else ("SONG-SOT" if ok else "BI-BAT")
         bad += verdict != "BI-BAT" or not restored
+        dt = time.time() - t0
+        spent += dt
         print(f"[{i}/{len(chosen)}] {mid:22} {verdict:15} sha {before[:12]} {'= khoi phuc' if restored else '!= LOI KHOI PHUC'}"
-              f"  {run_tests.last if ok is not None else ''}", flush=True)
+              f"  {run_tests.last if ok is not None else ''} | {dt:.0f}s — ước còn ~{eta(i, len(chosen), spent)} phút", flush=True)
     psql(f"DROP DATABASE IF EXISTS {DB} WITH (FORCE)")
     print(f"\n{len(chosen) - bad}/{len(chosen)} dot bien bi bat")
     return 1 if bad else 0

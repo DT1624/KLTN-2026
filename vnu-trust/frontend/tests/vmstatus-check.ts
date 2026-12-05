@@ -51,5 +51,23 @@ inputs.forEach((raw, i) => {
   else console.log(`  FAIL  7. bat bien #${i} (${raw.slice(0, 40)}...) -> ${JSON.stringify(out)}`);
 });
 console.log(`  (7. bat bien kiem tren ${inputs.length} dau vao)`);
+
+// 8. Bang nhan nhat ky kiem toan (constants.ts AUDIT_ACTION) doi chieu voi NGUON Go (backend-go/internal/services/audit.go): moi khoa giao dien phai la mot hanh dong
+// ma Go that su ghi (khong khoa go sai chinh ta nhu 'did.updat' => trang Nhat ky hien ten tho), va hanh dong ho so DID co nhan dung (A11, 122).
+// Luong: trang Quan tri / Nhat ky. Nguon doc lap: chuoi hang `Audit* = "..."` trong audit.go. (Hanh dong Go chua co nhan thi giao dien hien chinh ten hanh dong: khong phai loi.)
+{
+  const { readFileSync } = await import("node:fs");
+  const { AUDIT_ACTION } = await import("../src/lib/constants");
+  const goSrc = readFileSync(resolve(here, "../../backend-go/internal/services/audit.go"), "utf8");
+  const goActions = new Set([...goSrc.matchAll(/\bAudit\w+\s*=\s*"([a-z_.]+)"/g)].map((m) => m[1]!));
+  const stale = Object.keys(AUDIT_ACTION).filter((k) => !goActions.has(k));
+  total++; if (stale.length === 0 && goActions.size >= 20) pass++; else console.log(`  FAIL  8a. khoa AUDIT_ACTION khong co o Go: ${stale.join(", ")} (Go co ${goActions.size} hanh dong)`);
+  console.log(`  ${stale.length === 0 ? "PASS" : "FAIL"}  8a. moi khoa AUDIT_ACTION (${Object.keys(AUDIT_ACTION).length}) la hanh dong Go co that (Go: ${goActions.size} hanh dong)`);
+  const du = AUDIT_ACTION["did.update"];
+  total++; const ok8b = goActions.has("did.update") && du?.label === "Cập nhật hồ sơ DID" && du.group === "did"; if (ok8b) pass++;
+  console.log(`  ${ok8b ? "PASS" : "FAIL"}  8b. 'did.update': Go ghi, nhan 'Cập nhật hồ sơ DID', nhom did${ok8b ? "" : "  -> " + JSON.stringify(du)}`);
+  total++; const labels = Object.values(AUDIT_ACTION).map((v) => v.label); const ok8c = labels.every((l) => l.trim() !== "") && new Set(labels).size === labels.length; if (ok8c) pass++;
+  console.log(`  ${ok8c ? "PASS" : "FAIL"}  8c. nhan khong rong va khong trung giua cac hanh dong (${labels.length} nhan)`);
+}
 console.log(`${pass}/${total} PASS`);
 process.exit(pass === total ? 0 : 1);

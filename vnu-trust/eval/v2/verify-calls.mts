@@ -19,7 +19,8 @@ import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../../frontend/src/lib/wallet";
+import { addressFromPublicKeyHex, sha3_256Hex, type UnlockedWallet } from "../../frontend/src/lib/wallet";
+import { createProof } from "../../frontend/src/lib/dataIntegrity";
 import { buildTree, leafOf } from "../../frontend/src/lib/merkle";
 import { verifyPayload, type ChainViews } from "../../frontend/src/lib/verify";
 
@@ -78,10 +79,12 @@ async function run(o: Opts) {
   for (let b = 0; b < o.B; b++) {
     const u = b % o.U; // chia đều vòng tròn: mỗi lô thuộc đúng một đơn vị
     const iss = issuers[u]!;
-    const batch = Array.from({ length: o.k }, (_, i) => buildVc(iss, holder.did, nextIdx[u]! + i));
+    const bare = Array.from({ length: o.k }, (_, i) => buildVc(iss, holder.did, nextIdx[u]! + i));
+    // VC mang proof Data Integrity (như buildCredential); lá Merkle trên VC chưa proof.
+    const batch: any[] = bare.map((v) => createProof(v, { wallet: iss, purpose: "assertionMethod", created: v.validFrom }));
     const indices = batch.map((_, i) => nextIdx[u]! + i);
     nextIdx[u]! += o.k;
-    const { root, proofs } = buildTree(batch.map((v) => leafOf(sha3_256Hex(v))));
+    const { root, proofs } = buildTree(bare.map((v) => leafOf(sha3_256Hex(v))));
     const anchor = o.foreignBatch === b ? other.address : iss.address;
     roots.set(root, { exists: true, issuer: anchor, vcType: 1, revoked: false, indices });
     const set = used.get(iss.address.toLowerCase()) ?? new Set<number>();
@@ -89,11 +92,12 @@ async function run(o: Opts) {
     used.set(iss.address.toLowerCase(), set);
     batch.forEach((v, i) => {
       vcs.push(v);
-      evidence.push({ vcId: v.id, issuerAddress: iss.address, issuerPublicKeyHex: iss.publicKeyHex, vcType: 1, statusIndex: indices[i], merkleRoot: root, merkleProof: proofs[i]!, proofValue: signMessage(iss, canonicalize(v)) });
+      evidence.push({ vcId: v.id, issuerAddress: iss.address, issuerPublicKeyHex: iss.publicKeyHex, vcType: 1, statusIndex: indices[i], merkleRoot: root, merkleProof: proofs[i]!, proofValue: v.proof.proofValue });
     });
   }
-  const vp: any = { "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: vcs, created: iso(NOW) };
-  const payload: any = { v: 2, vp, holderProof: signMessage(holder, canonicalize(vp)), holderPublicKeyHex: holder.publicKeyHex, evidence };
+  const vp: any = createProof({ "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: vcs },
+    { wallet: holder, purpose: "authentication", created: iso(NOW) });
+  const payload: any = { v: 2, vp, holderProof: vp.proof.proofValue, holderPublicKeyHex: holder.publicKeyHex, evidence };
 
   // Chứng thư phê duyệt riêng cho mỗi đơn vị; hash chuỗi = SHA3 thật của chứng thư.
   const info = new Map<string, { approvedBy: string; vcTypeMask: number; cid: string; hash: string; expiresAt: number; status: number }>();

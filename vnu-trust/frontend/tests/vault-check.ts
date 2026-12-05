@@ -127,6 +127,25 @@ check("issuer.list du 3 ban (giai ma bang vai issuer)", li.length === 3 && li.ev
 check("holder khong thay hang cua issuer o side issuer / nguoc lai", (await hv.get("issuer", items[0]!.vcId)) === null && (await hv.list("issuer")).length === 0);
 check("get vcId khong ton tai => null", (await hv.get("holder", uuid())) === null);
 
+console.log("\n=== AAD cua hang ket = id hang (124.3B, b_vault_fixed_aad) ===");
+{
+  // Giai ma DOC LAP bang Web Crypto: khoa = HKDF-SHA256(privateKey, salt=dia chi, info "vnu-trust/vault/v1"); AAD phai = row.id.
+  const { hkdf } = await import("@noble/hashes/hkdf");
+  const { sha256 } = await import("@noble/hashes/sha256");
+  const te = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", hkdf(sha256, holder.keyPair.privateKey, te.encode(holder.address), "vnu-trust/vault/v1", 32), { name: "AES-GCM" }, false, ["decrypt"]);
+  const b64 = (x: string) => new Uint8Array(Buffer.from(x.replace(/-/g, "+").replace(/_/g, "/"), "base64"));
+  const row = (await st.list(holder.address))[0]!;
+  const dec = (aad: string) => crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(row.iv), additionalData: te.encode(aad) }, key, b64(row.ct));
+  let okId = false, okOther = false, okFixed = false;
+  try { await dec(row.id); okId = true; } catch { /* sai AAD */ }
+  try { await dec(row.id + "0"); okOther = true; } catch { /* mong doi */ }
+  try { await dec("x"); okFixed = true; } catch { /* mong doi */ }
+  check("hang ket giai ma duoc khi AAD = row.id", okId);
+  check("AAD khac row.id (them 1 ky tu) => giai ma THAT BAI", !okOther);
+  check("AAD co dinh 'x' => giai ma THAT BAI (AAD khong duoc la hang so)", !okFixed);
+}
+
 console.log("\n=== Hang trong kho chi la ban ma ===");
 {
   const all = await st.list(holder.address);

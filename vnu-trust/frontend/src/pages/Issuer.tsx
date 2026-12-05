@@ -22,6 +22,7 @@ import GasPanel from "../components/GasPanel";
 import Pager from "../components/Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
 import ReviewPanel from "../components/ReviewPanel";
+import { ProfileUpdateBanner } from "../components/DidProfileView";
 import { openRecord, sealCredential } from "../lib/vcStore";
 import { openVault, type VaultRecord } from "../lib/vault";
 import type { VcEnvelope } from "../lib/vcCrypto";
@@ -114,6 +115,8 @@ export default function Issuer() {
           cấp văn bằng sẽ bị sổ đăng ký từ chối.
         </Alert>
       )}
+
+      <ProfileUpdateBanner />
 
       <PendingIndexPanel />
 

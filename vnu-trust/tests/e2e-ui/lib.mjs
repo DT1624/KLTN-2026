@@ -46,9 +46,12 @@ export async function acceptPending(page, ms = 60000) {
   while (Date.now() - t0 < ms) {
     if ((await page.getByText(/^Văn bằng chờ nhận \(\d+\)/).count()) === 0) return true;
     const all = page.getByRole("button", { name: /^Nhận tất cả văn bằng đạt kiểm tra \([1-9]/ });
-    if ((await all.count()) && (await all.isEnabled())) { await all.click(); await sleep(1000); continue; }
+    // 120: moi lan luu phai qua khung xac nhan ("Luu ... vao ket?" + "Xac nhan luu [N van bang]"); bam nut nhan roi bam xac nhan.
+    const confirm = page.getByRole("button", { name: /^Xác nhận lưu( \d+ văn bằng)?$/ });
+    if ((await confirm.count()) && (await confirm.first().isEnabled())) { await confirm.first().click(); await sleep(1000); continue; }
+    if ((await all.count()) && (await all.isEnabled())) { await all.click(); await sleep(500); continue; }
     const one = page.getByRole("button", { name: "Nhận vào két" });
-    if ((await one.count()) && (await one.first().isEnabled())) { await one.first().click(); await sleep(1000); continue; }
+    if ((await one.count()) && (await one.first().isEnabled())) { await one.first().click(); await sleep(500); continue; }
     await sleep(500);
   }
   return false;
@@ -183,13 +186,29 @@ export function createHarness(phase) {
   };
   return H;
 }
-// 117: trang xac minh theo the van bang. Cac phep DAT nam trong <details> "Xem N phep kiem dat" (danh sach chi dung khi mo).
+// 117/120: trang xac minh theo the van bang. Cac phep nam trong <details> "Xem chi tiet phep kiem" (danh sach chi dung khi mo;
+// 120: truoc day la "Xem N phep kiem dat", chi gom phep dat; nay gom MOI phep cua van bang do).
 // openPassed: bam moi summary dong cho toi khi het (khoi con co the xuat hien sau khi mo), tra ve so details da mo.
 export async function openPassed(page) {
   let opened = 0;
   for (let round = 0; round < 6; round++) {
     const n = await page.evaluate(() => {
-      const ss = [...document.querySelectorAll("details:not([open]) > summary")].filter((s) => /^Xem \d+ phép kiểm đạt$/.test(s.textContent.trim()));
+      const ss = [...document.querySelectorAll("details:not([open]) > summary")].filter((s) => /^Xem chi tiết phép kiểm$/.test(s.textContent.trim()));
+      ss.forEach((s) => s.click());
+      return ss.length;
+    });
+    if (!n) break;
+    opened += n; await sleep(250);
+  }
+  return opened;
+}
+// openFacts: bam moi summary "Chi tiết" (dữ kiện của từng phép kiểm: CheckFacts, chỉ dựng khi mở), tra ve so khoi da mo. Goi SAU khi doc xong cac so lieu khac
+// (them chu vao trang). Chi dung de doc fact nhu 'Dạng chữ ký'.
+export async function openFacts(page) {
+  let opened = 0;
+  for (let round = 0; round < 4; round++) {
+    const n = await page.evaluate(() => {
+      const ss = [...document.querySelectorAll("details:not([open]) > summary")].filter((s) => /^Chi tiết$/.test(s.textContent.trim()));
       ss.forEach((s) => s.click());
       return ss.length;
     });
@@ -206,6 +225,26 @@ export function visibleCheckRows(page) {
     const shown = rows.filter((li) => li.offsetParent !== null);
     const passed = shown.filter((li) => /(^|\n)Đạt\s*$/.test(li.innerText.trim()));
     return { visible: shown.length, passedVisible: passed.length };
+  });
+}
+
+// 120: bo cuc moi bo 3 hang h3 "Dung don vi cap / Toan ven du lieu / Hieu luc van bang"; moi the van bang co 3 dong dt/dd
+// "Toan ven" / "Don vi cap" / "Hieu luc" (dd: Dat | Con hieu luc | Khong dat + ly do | Chua kiem duoc). Ham nay gom ve dung
+// khoa cu de cac ca e2e cu doi chieu duoc: gia tri la dd XAU NHAT trong cac the (Khong dat > Chua kiem duoc > Dat);
+// "Con hieu luc" duoc coi la "Đạt" (cung y: nhom Hieu luc xanh). Chi tra du 3 khoa khi trang co the van bang voi du 3 dong.
+export function readGroups(page) {
+  return page.evaluate(() => {
+    const KEY = { "Toàn vẹn": "Toàn vẹn dữ liệu", "Đơn vị cấp": "Đúng đơn vị cấp", "Hiệu lực": "Hiệu lực văn bằng" };
+    const rank = (t) => (/^Không đạt/.test(t) ? 2 : /^Chưa kiểm được/.test(t) ? 1 : 0);
+    const out = {};
+    for (const dt of document.querySelectorAll("dl > div > dt")) {
+      const k = KEY[dt.textContent.trim()];
+      if (!k) continue;
+      let t = (dt.nextElementSibling?.innerText ?? "").trim();
+      if (/^Còn hiệu lực$/.test(t)) t = "Đạt";
+      if (!(k in out) || rank(t) > rank(out[k])) out[k] = t;
+    }
+    return out;
   });
 }
 

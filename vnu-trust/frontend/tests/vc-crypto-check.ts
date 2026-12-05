@@ -146,6 +146,11 @@ const exp = { vcId, contentHash, holderDid: `did:vnu:${holder.address}`, vcIdHas
 check("Văn bằng đúng → không có vấn đề nào", checkCredential(byHolder, exp, env).length === 0);
 const bad = { ...byHolder, credentialSubject: { ...(byHolder.credentialSubject as object), "vnu:gpa": "4.00" } };
 check("Issuer neo hash A nhưng gửi nội dung B → ví báo lệch hash", checkCredential(bad, exp).some((p) => p.includes("Hash")));
+// 121: VC mới mang proof nhúng (Data Integrity); contentHash neo trên chuỗi tính trên VC BỎ proof, nên ví không được báo lệch.
+{
+  const withProof = { ...byHolder, proof: { type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022", proofValue: "zabc" } };
+  check("VC có proof nhúng: hash tính trên VC bỏ proof → không báo lệch hash", !checkCredential(withProof, exp).some((p) => p.includes("Hash")));
+}
 check("Văn bằng cấp cho DID khác → ví báo", checkCredential(byHolder, { ...exp, holderDid: "did:vnu:0x0000000000000000000000000000000000000000000000000000000000000001" }).length > 0);
 
 // Gói v2: chỉ số bit nằm TRONG nội dung đã ký; ví đối chiếu với status_index mà máy chủ trả (statusIndex).

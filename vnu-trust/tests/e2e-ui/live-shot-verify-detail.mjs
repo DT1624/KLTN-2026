@@ -30,14 +30,14 @@ async function open(link, { blockChain = false } = {}) {
   return { ctx, page, verdict: (await page.locator("h2").first().innerText()).trim() };
 }
 const verdictBlock = (page) => page.locator("section.sheet").filter({ has: page.locator("h2") }).first().locator(":scope > div").first();
-// 117: duoi cac h3 nhom khong con danh sach phep; khoi chi tiet nay la MUC (Section) co h2 trung ten.
+// 120: khong con muc "Don vi cap" / "Lo da neo" rieng; anh trang thai don vi cap lay tu muc "Van bang trong ban trinh bay" (dong dt "Don vi cap" cua the).
 const group = (page, title) => page.locator("section.sheet").filter({ has: page.locator(`h2:text-is("${title}")`) }).first();
 async function shot(loc, name) { await loc.scrollIntoViewIfNeeded(); await loc.screenshot({ path: path.join(SHOT, name) }); console.log("anh", name); }
 
 if (okLink) {
   const { ctx, page, verdict } = await open(okLink);
   console.log("hop le:", verdict);
-  await openPassed(page); // phep dat nam trong <details> "Xem N phep kiem dat"
+  await openPassed(page); // moi phep nam trong <details> "Xem chi tiet phep kiem"
   const item = page.locator("li.grid").filter({ has: page.getByText(CHECK, { exact: true }) }).first();
   await item.locator("summary").first().click();
   await page.waitForTimeout(400);
@@ -48,7 +48,7 @@ if (okLink) {
   const d = await open(okLink, { blockChain: true });
   console.log("chan nut day du:", d.verdict);
   await shot(verdictBlock(d.page), "ui-07v-verify-down-verdict.png");
-  await shot(group(d.page, "Đơn vị cấp"), "ui-07g-verify-down-issuer.png");
+  await shot(group(d.page, "Văn bằng trong bản trình bày"), "ui-07g-verify-down-issuer.png");
   await d.ctx.close();
 }
 if (revLink) {

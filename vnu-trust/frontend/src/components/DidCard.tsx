@@ -1,11 +1,16 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, type ResolvedDid } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useChainTx, useMe } from "../hooks/useChain";
-import { ENTRY, bytesArg, hashArg } from "../lib/chain";
+import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg } from "../lib/chain";
 import { sha3_256Hex } from "../lib/wallet";
-import { Alert, Mono, Badge } from "./ui";
+import {
+  buildDidDocument, didUpdateGuards, normAddress, readRoleRecord, type DidProfile,
+} from "../lib/didProfile";
+import { Alert, Mono, Badge, Row, roleLabel } from "./ui";
 import TxProgress, { SignSheet } from "./ChainTx";
+import DidProfileView, { fmtTime, useProfileState, useSelfDid } from "./DidProfileView";
 
 /**
  * Đăng ký danh tính DID — TỰ KÝ, không dán mã giao dịch.
@@ -24,12 +29,13 @@ export default function DidCard() {
   const qc = useQueryClient();
   const tx = useChainTx();
 
-  const existing = useQuery({
-    queryKey: ["did", "self", wallet?.address],
-    queryFn: () => api.get<ResolvedDid>(`/did/by-address/${wallet!.address}`),
-    enabled: Boolean(wallet),
-    retry: false,
-  });
+  const existing = useSelfDid();
+  const st = useProfileState();
+  // Ô tên/mã do người dùng sửa; chưa sửa (undefined) thì dùng giá trị điền sẵn từ chuỗi.
+  const [nameIn, setNameIn] = useState<string | undefined>(undefined);
+  const [codeIn, setCodeIn] = useState<string | undefined>(undefined);
+  const [formErr, setFormErr] = useState("");
+  const [lastOp, setLastOp] = useState<"register" | "update">("register");
 
   if (!wallet) return null;
 
@@ -38,25 +44,8 @@ export default function DidCard() {
 
   async function register() {
     if (!wallet) return;
-    const doc = {
-      "@context": [
-        "https://www.w3.org/ns/did/v1",
-        "https://w3id.org/security/suites/ed25519-2020/v1",
-      ],
-      id: wallet.did,
-      controller: wallet.did,
-      verificationMethod: [
-        {
-          id: `${wallet.did}#key-1`,
-          type: "Ed25519VerificationKey2020",
-          controller: wallet.did,
-          publicKeyHex: wallet.publicKeyHex,
-        },
-      ],
-      authentication: [`${wallet.did}#key-1`],
-      assertionMethod: [`${wallet.did}#key-1`],
-      created: new Date().toISOString(),
-    };
+    setLastOp("register");
+    const doc = buildDidDocument({ did: wallet.did, publicKeyHex: wallet.publicKeyHex });
 
     // Hash phải tính trên chính đối tượng sẽ ghim, bằng đúng phép tuần tự hoá
     // tất định mà backend dùng — lệch một khoảng trắng là hỏng bước toàn vẹn.
@@ -86,6 +75,76 @@ export default function DidCard() {
 
     qc.invalidateQueries({ queryKey: ["did"] });
     qc.invalidateQueries({ queryKey: ["me"] });
+  }
+
+  /**
+   * Ghi hồ sơ (tên, mã, quyền được cấp) vào tài liệu DID: dựng bản mới từ bản hiện hành →
+   * ghim → ví ký update_did_document với version đọc lại từ chuỗi ngay trước khi ký → chỉ mục.
+   */
+  async function updateProfile() {
+    if (!wallet || !st.profile) return;
+    const base = st.profile;
+    const name = (nameIn ?? base.name ?? "").trim();
+    const code = (codeIn ?? base.code ?? "").trim();
+    if (!name) { setFormErr("Hãy nhập tên đơn vị hoặc tên hiển thị."); return; }
+    setFormErr("");
+    setLastOp("update");
+    // Quyền chỉ lấy từ chuỗi; tên/mã là hai trường duy nhất người dùng sửa. Bỏ khoá khi rỗng.
+    const profile: DidProfile = {
+      name,
+      ...(code ? { code } : {}),
+      role: base.role,
+      grantedBy: base.grantedBy,
+      grantedByRole: base.grantedByRole,
+      grantedAt: base.grantedAt,
+      roleVersion: base.roleVersion,
+      ...(base.approvalCid ? { approvalCid: base.approvalCid } : {}),
+    };
+    let doc: Record<string, unknown> = {};
+    let documentHash = "";
+    let cid = "";
+    let version = 0;
+
+    const r = await tx.run({
+      fn: ENTRY.updateDid,
+      args: async () => {
+        // Đọc lại ngay trước khi ký: tài liệu hiện hành, version trên chuỗi, quyền chưa đổi.
+        const fresh = await api.get<ResolvedDid>(`/did/by-address/${wallet.address}`);
+        const rec = await readRoleRecord(wallet.address);
+        const guard = didUpdateGuards(fresh, wallet.publicKeyHex, rec, base);
+        if (guard) throw new Error(guard);
+        const prev = fresh.document as Record<string, unknown>;
+        const own = await view<unknown[]>(VIEW.getDidByOwner, [normAddress(wallet.address)]);
+        const ver = Number((own?.[0] as { version?: unknown } | undefined)?.version);
+        if (!Number.isSafeInteger(ver) || ver < 1) throw new Error("Không đọc được phiên bản DID trên chuỗi.");
+        version = ver;
+
+        doc = buildDidDocument({ did: wallet.did, publicKeyHex: wallet.publicKeyHex, prev, profile });
+        documentHash = sha3_256Hex(doc);
+        const pinned = await api.post<{ cid: string }>("/ipfs/pin", {
+          json: doc,
+          name: `did-${wallet.address.slice(0, 10)}`,
+        });
+        cid = pinned.cid;
+        return [bytesArg(cid), hashArg(documentHash), u64Arg(version)];
+      },
+      index: async (out) =>
+        api.post("/did/update", {
+          did: wallet.did,
+          documentCid: cid,
+          documentHash,
+          docJson: doc,
+          txHash: out.hash,
+          expectedVersion: version,
+        }),
+    });
+
+    if (r !== undefined) {
+      setNameIn(undefined);
+      setCodeIn(undefined);
+      qc.invalidateQueries({ queryKey: ["did"] });
+      qc.invalidateQueries({ queryKey: ["me"] });
+    }
   }
 
   return (
@@ -126,6 +185,47 @@ export default function DidCard() {
           </dl>
         )}
 
+        {existing.data && <DidProfileView document={existing.data.document} did={existing.data.did} />}
+
+        {existing.data && st.live && st.needsUpdate && st.profile && (
+          <div className="rounded-sheet border border-rule p-4 space-y-3">
+            <h3 className="text-base font-semibold">Cập nhật hồ sơ DID</h3>
+            <p className="text-sm text-muted max-w-prose">
+              Bạn vừa được cấp quyền {roleLabel(st.profile.role)} bởi{" "}
+              <span className="hex">{`${st.profile.grantedBy.slice(0, 10)}…${st.profile.grantedBy.slice(-8)}`}</span>{" "}
+              — hồ sơ DID chưa ghi. Ghi lại để người xác minh thấy tên và quyền của bạn.
+            </p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label" htmlFor="did-profile-name">Tên</label>
+                <input id="did-profile-name" className="input" value={nameIn ?? st.profile.name ?? ""}
+                  onChange={(e) => setNameIn(e.target.value)} />
+              </div>
+              <div>
+                <label className="label" htmlFor="did-profile-code">Mã (nếu có)</label>
+                <input id="did-profile-code" className="input" value={codeIn ?? st.profile.code ?? ""}
+                  onChange={(e) => setCodeIn(e.target.value)} />
+              </div>
+            </div>
+            <dl className="space-y-3">
+              <Row label="Vai trò">{roleLabel(st.profile.role)}</Row>
+              <Row label="Được cấp bởi">
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  <Mono value={st.profile.grantedBy} truncate={false} />
+                  <span className="text-sm text-muted">({roleLabel(st.profile.grantedByRole)})</span>
+                </span>
+              </Row>
+              <Row label="Thời điểm cấp">{fmtTime(st.profile.grantedAt)}</Row>
+              {st.profile.approvalCid && <Row label="Chứng thư phê duyệt"><Mono value={st.profile.approvalCid} /></Row>}
+            </dl>
+            {formErr && <Alert tone="bad">{formErr}</Alert>}
+            <button className="btn-primary" type="button" disabled={tx.busy}
+              onClick={() => void updateProfile()}>
+              {tx.busy ? tx.label : "Cập nhật hồ sơ DID"}
+            </button>
+          </div>
+        )}
+
         {!registered && (
           <>
             <Alert tone="info">
@@ -138,7 +238,7 @@ export default function DidCard() {
           </>
         )}
 
-        <TxProgress tx={tx} okTitle="Đã đăng ký DID" />
+        <TxProgress tx={tx} okTitle={lastOp === "update" ? "Đã cập nhật hồ sơ DID" : "Đã đăng ký DID"} />
       </div>
     </SignSheet>
   );

@@ -386,6 +386,61 @@ try {
   await inspect(B, "issuer-trang-chu");
   const bText = await bodyText(B.page);
   rec("5.2", "trang /issuer cua B khong co thong bao 'khong danh cho vai tro'", "khong co", /không dành cho vai trò/.test(bText), !/không dành cho vai trò/.test(bText));
+  // ---- Vong 121: ho so DID khi duoc cap quyen. LUONG: duoc cap quyen -> banner -> tu ky update_did_document -> khoi "Ho so DID" doi chieu chuoi -> nguoi khac tra cuu.
+  // Rao: (1) khong banner/khung khi DID da co hoso khop chuoi; (2) chi 1 giao dich, expected_version = 1; (3) moi truong quyen duoc trinh duyet doi chieu get_role (Khop chuoi), khong tin tai lieu.
+  step = "5-ho-so-DID-B";
+  const BANNER = "Hồ sơ DID chưa ghi quyền được cấp";
+  const bannerB = await visible(B.page.getByText(BANNER), 15000);
+  rec("5.2a", "B vua duoc cap quyen, DID chua co ho so: /issuer hien dai nhac", "co dong 'Ho so DID chua ghi quyen duoc cap'", bannerB, bannerB);
+  await spaGo(B.page, "/account");
+  const frameB = await visible(B.page.getByRole("heading", { name: "Cập nhật hồ sơ DID" }), 15000);
+  const nameB = await B.page.getByLabel("Tên", { exact: true }).inputValue().catch(() => "");
+  rec("5.2b", "/account: khung 'Cap nhat ho so DID' co o Ten dien san (khong rong)", "khung hien + ten khong rong", `khung=${frameB}; ten="${nameB}"`, frameB && nameB.trim().length > 0);
+  await inspect(B, "account-khung-cap-nhat-ho-so");
+  await B.page.getByRole("button", { name: "Cập nhật hồ sơ DID" }).click();
+  const updated = await visible(B.page.getByText("Đã cập nhật hồ sơ DID"), 40000);
+  const nUpd = await txCount("did_registry::update_did_document", addrB);
+  const updTx = (await chainLog()).log.filter((l) => l.fn === "did_registry::update_did_document" && l.sender === addrB && l.success);
+  const resolvedB = await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::did_registry::resolve_did_by_owner`, arguments: [addrB] }) })).json();
+  rec("5.2c", "bam 'Cap nhat ho so DID': UI bao xong, dung 1 update_did_document thanh cong, expected_version=1, chuoi len version 2", "ui + 1 giao dich + expected '1' + version '2'", `ui=${updated}; tx=${nUpd}; expected=${JSON.stringify(updTx.map((l) => l.args?.[2]))}; version=${resolvedB[4]}`, updated && nUpd === 1 && String(updTx[0]?.args?.[2]) === "1" && resolvedB[4] === "2");
+  await sleep(1500);
+  const profText = await bodyText(B.page);
+  const nMatch = (profText.match(/Khớp chuỗi/g) ?? []).length, nBad = (profText.match(/Không khớp chuỗi|Chưa kiểm được/g) ?? []).length;
+  rec("5.2d", "khoi 'Ho so DID' o /account: 4 truong quyen (vai tro, cap boi, thoi diem, phien ban) deu 'Khop chuoi'", "tieu de + 4 nhan Khop chuoi + 0 nhan khac", `tieude=${/Hồ sơ DID\n/.test(profText)}; khop=${nMatch}; khac=${nBad}`, nMatch === 4 && nBad === 0);
+  await inspect(B, "account-ho-so-khop-chuoi");
+  const frameGone = !(await B.page.getByRole("heading", { name: "Cập nhật hồ sơ DID" }).isVisible().catch(() => false));
+  await spaGo(B.page, "/issuer"); await sleep(2500);
+  const bannerGone = !(await B.page.getByText(BANNER).isVisible().catch(() => false));
+  rec("5.2e", "sau cap nhat: khung cap nhat va dai nhac /issuer bien mat (khong nhac lap)", "ca hai het", `khung=${!frameGone ? "con" : "het"}; dai=${!bannerGone ? "con" : "het"}`, frameGone && bannerGone);
+  step = "5-tra-cuu-ho-so";
+  await spaGo(H.page, "/");
+  await H.page.getByPlaceholder("Dán liên kết hoặc mã cần tra").fill(`did:vnu:${addrB}`);
+  await H.page.getByRole("button", { name: "Kiểm tra", exact: true }).click();
+  const lookedUp = await visible(H.page.getByRole("heading", { name: "Hồ sơ DID" }), 20000);
+  await sleep(2000);
+  const lk = await bodyText(H.page);
+  const lkMatch = (lk.match(/Khớp chuỗi/g) ?? []).length;
+  rec("5.2f", "nguoi khac (H) tra cuu DID cua B o trang chu: thay khoi 'Ho so DID' va tu doi chieu chuoi (4 Khop chuoi)", "khoi hien + 4 Khop chuoi", `khoi=${lookedUp}; khop=${lkMatch}`, lookedUp && lkMatch === 4);
+  await inspect(H, "tra-cuu-ho-so-DID");
+  // 123 (p1/p2): quyen tren chuoi doi SAU khi ho so da ghi (get_role tra version + 1). LUONG: nguoi tra cuu thay dung 1 truong "Khong khop chuoi" (phien ban quyen),
+  // 3 truong con lai van "Khop chuoi"; chu DID thay lai dai nhac cap nhat. Rao: DidProfileView doi chieu get_role that (khong luon 'Khop'); needsProfileUpdate/ProfileUpdateBanner.
+  // Cac truy van doi chieu co staleTime 10 s nen cho 11 s truoc khi mo lai. Gia tri doc lap: skew=1 chi doi phien ban => dung 1 nhan lech, 3 nhan khop.
+  const ctl = async (o) => (await fetch(CHAIN + "/v1/__ctl", { method: "POST", body: JSON.stringify(o) })).json();
+  await ctl({ roleVersionSkew: 1 });
+  await sleep(11000);
+  await spaGo(H.page, "/issuer"); await sleep(500); // roi trang chu de khoi 'Ho so DID' go ra roi gan lai: truy van doi chieu (staleTime 10 s) moi duoc hoi lai
+  await spaGo(H.page, "/");
+  await H.page.getByPlaceholder("Dán liên kết hoặc mã cần tra").fill(`did:vnu:${addrB}`);
+  await H.page.getByRole("button", { name: "Kiểm tra", exact: true }).click();
+  const lookedUp2 = await visible(H.page.getByRole("heading", { name: "Hồ sơ DID" }), 20000);
+  await sleep(2500);
+  const lk2 = await bodyText(H.page);
+  const lkBad = (lk2.match(/Không khớp chuỗi/g) ?? []).length; // regex "Khớp chuỗi" (K hoa) không trùng "Không khớp chuỗi"
+  rec("5.2g", "chuoi doi quyen (get_role version+1): tra cuu DID cua B => dung 1 nhan 'Khong khop chuoi' (phien ban quyen), 3 nhan 'Khop chuoi'", "1 Khong khop + 3 Khop", `lech=${lkBad}; khop=${(lk2.match(/Khớp chuỗi/g) ?? []).length}; khoi=${lookedUp2}`, lookedUp2 && lkBad === 1 && (lk2.match(/Khớp chuỗi/g) ?? []).length === 3);
+  await spaGo(B.page, "/account"); await sleep(500); await spaGo(B.page, "/issuer"); await sleep(3000);
+  const bannerAgain = await visible(B.page.getByText(BANNER), 15000);
+  rec("5.2h", "quyen tren chuoi doi sau khi ghi ho so: chu DID thay lai dai nhac /issuer", "dai nhac hien lai", bannerAgain, bannerAgain);
+  await ctl({ roleVersionSkew: 0 });
   step = "5-holder-H";
   await spaGo(H.page, "/issuer");
   const prot = await visible(H.page.getByText("Trang này không dành cho vai trò của bạn"), 8000);

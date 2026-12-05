@@ -151,6 +151,10 @@ func (a *API) SaveDID(w http.ResponseWriter, r *http.Request) error {
 	if got := auth.SHA3256Hex(body.DocJSON); got != hash {
 		return httpx.BadRequest("Hash tài liệu không khớp nội dung (tính được %s, khai %s)", got, hash)
 	}
+	// (1b) Cấu trúc tài liệu + khoá khớp tài khoản — chỉ so sánh trong bộ nhớ.
+	if err := validateNewDIDDoc(body.DocJSON, did, e.PublicKeyHex); err != nil {
+		return err
+	}
 	// (2) Đã ghi rồi thì dừng — một lượt truy vấn CSDL, rẻ hơn gọi fullnode.
 	if existing, err := a.Store.DIDByDID(r.Context(), did); err != nil {
 		return err

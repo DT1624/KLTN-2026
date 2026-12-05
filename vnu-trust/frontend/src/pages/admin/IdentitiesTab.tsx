@@ -10,6 +10,7 @@ import {
 } from "../../components/ui";
 import TxProgress, { SignSheet } from "../../components/ChainTx";
 import Rosette from "../../components/Rosette";
+import DidProfileView from "../../components/DidProfileView";
 
 export interface RoleSnapshot {
   address: string;
@@ -259,6 +260,7 @@ function ResolveDidCard() {
               </Row>
               <Row label="Nguồn">{result.source === "chain" ? "Chuỗi" : "Chỉ mục cơ sở dữ liệu"}</Row>
             </dl>
+            <DidProfileView document={result.document} did={result.did} />
           </div>
         )}
       </div>

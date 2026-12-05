@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/hex"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/vnu-trust/backend-go/internal/auth"
 	"github.com/vnu-trust/backend-go/internal/chain"
+	"github.com/vnu-trust/backend-go/internal/dataintegrity"
 	"github.com/vnu-trust/backend-go/internal/db"
 	"github.com/vnu-trust/backend-go/internal/httpx"
 	"github.com/vnu-trust/backend-go/internal/merkle"
@@ -150,13 +152,9 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 	}
 
 	// Chữ ký issuer trên bản VC KHÔNG có `proof` (giống cách giao diện ký: canonicalize(vc)).
-	unsigned := make(map[string]any, len(doc))
-	for k, v := range doc {
-		if k != "proof" {
-			unsigned[k] = v
-		}
-	}
-	if proof, ok := doc["proof"].(map[string]any); ok {
+	unsigned := dataintegrity.StripProof(doc)
+	proof, _ := doc["proof"].(map[string]any)
+	if proof != nil {
 		if claimed, has := proof["proofValue"]; has {
 			if s, isStr := claimed.(string); !isStr || s != vc.ProofValue {
 				return "proof.proofValue không khớp chữ ký đã ghi"
@@ -166,7 +164,16 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 	if issuer == nil {
 		return "không tìm thấy khoá công khai của đơn vị cấp"
 	}
-	if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(unsigned), vc.ProofValue) {
+	// Có proof dạng Data Integrity thì BẮT BUỘC đi đường này, không rơi về đường cũ.
+	if proof != nil && proof["type"] == dataintegrity.ProofType {
+		pub, err := hex.DecodeString(strings.TrimPrefix(strings.ToLower(issuer.PublicKeyHex), "0x"))
+		if err != nil {
+			return "khoá công khai của đơn vị cấp không hợp lệ"
+		}
+		if err := dataintegrity.Verify(doc, pub, "assertionMethod", vc.IssuerDID); err != nil {
+			return "chữ ký Data Integrity của đơn vị cấp không hợp lệ: " + err.Error()
+		}
+	} else if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(unsigned), vc.ProofValue) {
 		return "chữ ký của đơn vị cấp không khớp nội dung văn bằng"
 	}
 
@@ -283,16 +290,25 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		}
 		ok, detail := false, "Không tìm thấy khoá công khai của holder"
 		if holder != nil {
-			unsigned := make(map[string]any, len(vpDoc))
-			for k, v := range vpDoc {
-				if k != "proof" {
-					unsigned[k] = v
+			vpProof, _ := vpDoc["proof"].(map[string]any)
+			if vpProof != nil && vpProof["type"] == dataintegrity.ProofType {
+				// Data Integrity: proof nhúng, proofValue phải trùng bản đã lưu.
+				pub, herr := hex.DecodeString(strings.TrimPrefix(strings.ToLower(holder.PublicKeyHex), "0x"))
+				if pv, _ := vpProof["proofValue"].(string); pv != vp.ProofValue {
+					detail = "proof.proofValue không khớp chữ ký đã ghi"
+				} else if herr != nil {
+					detail = "Khoá công khai của holder không hợp lệ"
+				} else if verr := dataintegrity.Verify(vpDoc, pub, "authentication", vp.HolderDID); verr != nil {
+					detail = "Chữ ký Data Integrity không hợp lệ: " + verr.Error()
+				} else {
+					ok, detail = true, "Chữ ký hợp lệ"
 				}
-			}
-			ok = auth.VerifySignature(holder.PublicKeyHex, auth.CanonicalJSON(unsigned), vp.ProofValue)
-			detail = "Chữ ký hợp lệ"
-			if !ok {
-				detail = "Chữ ký không khớp khoá công khai của holder"
+			} else {
+				ok = auth.VerifySignature(holder.PublicKeyHex, auth.CanonicalJSON(dataintegrity.StripProof(vpDoc)), vp.ProofValue)
+				detail = "Chữ ký hợp lệ"
+				if !ok {
+					detail = "Chữ ký không khớp khoá công khai của holder"
+				}
 			}
 		}
 		checks = append(checks, newCheck("Chữ ký của người trình bày", ok, detail))
@@ -448,7 +464,7 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 				problems[i] = ids[i] + ": " + p
 				return
 			}
-			leaf, err := merkle.LeafOf(auth.SHA3256Hex(doc))
+			leaf, err := merkle.LeafOf(auth.SHA3256Hex(dataintegrity.StripProof(doc)))
 			if err != nil || !merkle.VerifyProof(leaf, vc.MerkleProof, *vc.MerkleRoot) {
 				return
 			}

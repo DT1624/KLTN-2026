@@ -21,7 +21,8 @@ import (
 // (backend/src/services/audit.service.ts), nếu không lịch sử sẽ vỡ thành hai
 // loại tuỳ theo backend nào xử lý yêu cầu.
 const (
-	AuditDIDSave = "did.save"
+	AuditDIDSave   = "did.save"
+	AuditDIDUpdate = "did.update"
 	// Admin kiểm duyệt DID — cùng tên với backend TypeScript.
 	AuditDIDSuspend    = "did.suspend"
 	AuditDIDReactivate = "did.reactivate"

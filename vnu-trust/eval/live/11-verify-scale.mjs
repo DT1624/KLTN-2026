@@ -65,6 +65,7 @@ if (!flag("--go")) { console.log("Chi in ke hoach. Them --go (chay bang tsx) de 
 // ---- do that: dat khoang nghi view truoc khi nap lib (CFG doc env luc nap). Mac dinh 0; VIEW_GAP_MS ghi de.
 process.env.VIEW_GAP_MS ??= "0";
 const L = await import("./lib.mjs");
+const { presentationPayload } = await import("../../frontend/src/lib/verify"); // lib.mjs khong re-export; chi nap sau --go (can tsx)
 L.CFG.PKG === PKG || (() => { console.error(`CFG.PKG=${L.CFG.PKG} khac CONTRACT_ADDRESS`); process.exit(2); })();
 const views = L.makeViews({ n: 0, waitMs: 0, rtt: [], by: {} });
 
@@ -89,25 +90,28 @@ if (ready.length < maxU) { console.error(`chi ${ready.length}/${maxU} don vi dun
 const HEX64 = "0x" + "00".repeat(32);
 const SIG = "0x" + "00".repeat(64);
 const iso = (ms) => new Date(ms).toISOString();
+// Nguoi giu tam: VP dang moi can chu ky Data Integrity that cua mot vi (khong dang ky, khong ghi chuoi).
+const holderW = L.randomWallet("scale-holder");
 function buildPayload(c) {
   const us = ready.slice(0, c.U), per = c.B / c.U;
-  const holderDid = `did:vnu:${us[0].holder}`;
-  const vcs = [], evidence = [], ks = [];
+  const holderDid = holderW.did;
+  const items = [], issuerKeys = new Map(), ks = [];
   for (let j = 0; j < per; j++) {
     for (const u of us) {
       const lot = u.lots[j];
       const id = `urn:uuid:scale-${u.issuer.slice(2, 10)}-${lot.k}`;
-      vcs.push({
+      const plain = {
         "@context": ["https://www.w3.org/ns/credentials/v2"], id, type: ["VerifiableCredential", "VNUDegreeCredential"], issuer: `did:vnu:${u.issuer}`,
         validFrom: iso(Date.now() - 86_400_000), credentialSubject: { id: holderDid },
         credentialStatus: [{ statusListIndex: String(lot.idx) }],
-      });
-      evidence.push({ vcId: id, issuerAddress: u.issuer, issuerPublicKeyHex: HEX64, vcType: 1, statusIndex: lot.idx, merkleRoot: lot.root, merkleProof: [], proofValue: SIG });
+      };
+      items.push({ vcId: id, plain, meta: { issuerAddress: u.issuer, vcType: 1, statusIndex: lot.idx, merkleRoot: lot.root, merkleProof: [], proofValue: SIG } });
+      issuerKeys.set(u.issuer, HEX64);
       ks.push(lot.k);
     }
   }
-  const vp = { "@context": ["https://www.w3.org/2018/credentials/v1"], type: ["VerifiablePresentation"], holder: holderDid, verifiableCredential: vcs, created: iso(Date.now()) };
-  return { payload: { v: 2, vp, holderProof: SIG, holderPublicKeyHex: HEX64, evidence }, ks };
+  // VP dang moi (credentials/v2 + proof authentication) do CHINH presentationPayload cua giao dien dung, nhu lib.mjs makePayload.
+  return { payload: presentationPayload(holderW, items, issuerKeys), ks };
 }
 
 const combos = COMBOS.map((c) => ({ ...c, predictedViews: predicted(c), units: ready.slice(0, c.U).map((u) => u.round), samples: [] }));

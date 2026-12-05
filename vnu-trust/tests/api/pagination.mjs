@@ -15,6 +15,7 @@ import { seedRole } from "../lib/seed.mjs";
 import { issueBatch, sha3, canonical, fakeTx } from "../lib/v2.mjs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
 import { guardBases } from "../lib/guard.mjs";
+import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE; // bat buoc dat ro (guardBases)
@@ -60,7 +61,7 @@ const holder = await actor("holder", "Sinh vien phan trang");
 const verifier = await actor("holder", "Ben xac minh phan trang");
 const admin = await actor("admin", "Quan tri phan trang");
 for (const a of [issuer, holder]) {
-  const doc = { "@context": ["https://www.w3.org/ns/did/v1"], id: a.did };
+  const doc = didDoc(a.did, a.pub);
   const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did" }, a.token);
   await call("POST", "/did/save", { did: a.did, documentCid: pin.data.data.cid, documentHash: sha3(doc), docJson: doc, txHash: fakeTx() }, a.token);
 }
