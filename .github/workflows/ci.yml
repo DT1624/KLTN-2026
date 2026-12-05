@@ -4,9 +4,10 @@
 # Mỗi push / pull_request (mã trong vnu-trust/):
 #   static       Move (aptos CLI), ABI, Go (gofmt/vet/test + govulncheck), typecheck, các bộ kiểm frontend,
 #                deploy-check (CLI giả) — `test.sh --quick`, không cần CSDL.
-#   integration  Postgres (docker compose) + backend Go thật — `test.sh --integration`, rồi `tests/e2e-ui/run.sh`
-#                (trình duyệt thật, mọi pha). Bỏ bộ "Chế độ nghiêm ngặt" (fullnode testnet thật, dễ dính hạn mức).
-#   deploy       Mọi push lên main / chạy tay, chỉ khi static + integration XANH: gọi RENDER_DEPLOY_HOOK (đúng commit)
+#   integration  Postgres (docker compose) + backend Go thật — `test.sh --integration`.
+#                Bỏ bộ "Chế độ nghiêm ngặt" (fullnode testnet thật, dễ dính hạn mức).
+#   e2e          Trình duyệt thật — `tests/e2e-ui/run.sh`, matrix hai runner song song (pha "1 3 a2" và pha "2").
+#   deploy       Mọi push lên main / chạy tay, chỉ khi static + integration + e2e XANH: gọi RENDER_DEPLOY_HOOK (đúng commit)
 #                rồi VERCEL_DEPLOY_HOOK, luôn cả hai. Đỏ thì không gọi gì, bản đang chạy giữ nguyên.
 #                Deploy KHÔNG đợi đột biến.
 #
@@ -203,7 +204,7 @@ jobs:
           retention-days: 7
 
   integration:
-    name: Tích hợp (Postgres + backend Go + giao diện trình duyệt)
+    name: Tích hợp (Postgres + backend Go)
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.result != 'failure' && (needs.plan.result == 'skipped' || needs.plan.outputs.run == 'true') }}
     runs-on: ubuntu-24.04
@@ -211,6 +212,81 @@ jobs:
     env:
       # Chuỗi thật chỉ khi chạy theo lịch hoặc chạy tay.
       LIVE_CHAIN: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: vnu-trust/backend-go/go.mod
+          cache-dependency-path: vnu-trust/backend-go/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            vnu-trust/tests/package-lock.json
+            vnu-trust/frontend/package-lock.json
+
+      - name: Cài gói npm (frontend + tests/)
+        run: |
+          set -euo pipefail
+          (cd tests && npm ci --no-audit --no-fund)
+          (cd frontend && npm ci --no-audit --no-fund)
+
+      # .env chỉ sống trong runner: mật khẩu CSDL = mặc định của docker-compose.yml (không có vnu-trust/.env),
+      # JWT_SECRET sinh ngẫu nhiên mỗi lượt. Địa chỉ chuỗi lấy từ chain.env.
+      - name: Tạo .env cho môi trường kiểm thử
+        run: |
+          set -euo pipefail
+          cp backend-go/.env.example backend-go/.env
+          sed -i -E "s|^DB_PASSWORD=.*|DB_PASSWORD=vnu_trust|; s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" backend-go/.env
+          cp frontend/.env.example frontend/.env
+          ./scripts/sync-chain-env.sh
+
+      # Push/PR (và phần còn lại của lượt định kỳ): bỏ bộ fullnode thật.
+      - name: test.sh --integration (không gọi fullnode thật)
+        env:
+          SKIP_LIVE_CHAIN: "1"
+        run: ./scripts/test.sh --integration
+
+      # Lượt định kỳ / chạy tay: bước 6 (chain) chạy riêng với fullnode thật, thử lại 1 lần vì hạn mức/429 ngẫu nhiên.
+      - name: test.sh bước chain với fullnode thật (định kỳ)
+        if: env.LIVE_CHAIN == '1'
+        env:
+          SKIP_LIVE_CHAIN: "0"
+        run: |
+          set -uo pipefail
+          for i in 1 2; do
+            echo "::group::chain, lượt $i"
+            ./scripts/test.sh --only chain && { echo "::endgroup::"; exit 0; }
+            echo "::endgroup::"
+            sleep 20
+          done
+          exit 1
+
+      - name: Lưu log khi đỏ
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-logs
+          path: |
+            vnu-trust/.run/test-logs/
+            vnu-trust/.run/*.log
+          retention-days: 7
+
+  # Tách khỏi integration để chạy song song với static và integration. Mỗi phần tử matrix là một runner
+  # riêng (cổng và CSDL của run.sh cố định nhưng không đụng nhau giữa các runner). Pha 2 lớn nhất nên chạy riêng.
+  e2e:
+    name: Giao diện trình duyệt (pha ${{ matrix.phases }})
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.result != 'failure' && (needs.plan.result == 'skipped' || needs.plan.outputs.run == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        phases: ["1 3 a2", "2"]
     steps:
       - uses: actions/checkout@v7
 
@@ -245,8 +321,6 @@ jobs:
         working-directory: vnu-trust/tests/e2e-ui
         run: npx playwright-core install --with-deps chromium-headless-shell
 
-      # .env chỉ sống trong runner: mật khẩu CSDL = mặc định của docker-compose.yml (không có vnu-trust/.env),
-      # JWT_SECRET sinh ngẫu nhiên mỗi lượt. Địa chỉ chuỗi lấy từ chain.env.
       - name: Tạo .env cho môi trường kiểm thử
         run: |
           set -euo pipefail
@@ -255,41 +329,22 @@ jobs:
           cp frontend/.env.example frontend/.env
           ./scripts/sync-chain-env.sh
 
-      # Push/PR (và phần còn lại của lượt định kỳ): bỏ bộ fullnode thật.
-      - name: test.sh --integration (không gọi fullnode thật)
+      # run.sh tự bật Postgres (start_db) và dọn khi xong; PHASES là danh sách cách nhau bằng dấu cách.
+      - name: tests/e2e-ui/run.sh (pha ${{ matrix.phases }})
         env:
-          SKIP_LIVE_CHAIN: "1"
-        run: ./scripts/test.sh --integration
-
-      # Lượt định kỳ / chạy tay: bước 6 (chain) chạy riêng với fullnode thật, thử lại 1 lần vì hạn mức/429 ngẫu nhiên.
-      - name: test.sh bước chain với fullnode thật (định kỳ)
-        if: env.LIVE_CHAIN == '1'
-        env:
-          SKIP_LIVE_CHAIN: "0"
-        run: |
-          set -uo pipefail
-          for i in 1 2; do
-            echo "::group::chain, lượt $i"
-            ./scripts/test.sh --only chain && { echo "::endgroup::"; exit 0; }
-            echo "::endgroup::"
-            sleep 20
-          done
-          exit 1
-
-      # Mặc định PHASES="1 2 3 a2" (mọi pha); thoát khác 0 nếu có ca hỏng.
-      - name: tests/e2e-ui/run.sh
+          PHASES: ${{ matrix.phases }}
         run: ./tests/e2e-ui/run.sh
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: integration-logs
+          name: e2e-logs-${{ strategy.job-index }}
           path: |
-            vnu-trust/.run/test-logs/
             vnu-trust/.run/*.log
             vnu-trust/tests/e2e-ui/out/
           retention-days: 7
+          if-no-files-found: ignore
 
   mut-contracts:
     name: Đột biến hợp đồng (${{ matrix.shard }})
@@ -517,7 +572,7 @@ jobs:
   # deploy/render.yaml. Vercel: Root Directory = vnu-trust/deploy/vercel => vercel.json được đọc mỗi lần build.
   deploy:
     name: Triển khai (Render + Vercel)
-    needs: [static, integration]
+    needs: [static, integration, e2e]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 10

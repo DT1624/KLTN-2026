@@ -20,7 +20,7 @@ const HERE = path.dirname(new URL(import.meta.url).pathname);
 const ROOTDIR = path.resolve(HERE, "..", "..");
 const TSX = path.join(ROOTDIR, "tests/node_modules/.bin/tsx");
 const DB = "vnu_trust_ui";
-const DB_USER = (fs.readFileSync(path.join(ROOTDIR, ".env"), "utf8").match(/^DB_USER=(.*)$/m) ?? [])[1] ?? "vnu_trust";
+const DB_USER = ((fs.existsSync(path.join(ROOTDIR, ".env")) ? fs.readFileSync(path.join(ROOTDIR, ".env"), "utf8") : "").match(/^DB_USER=(.*)$/m) ?? [])[1] ?? "vnu_trust";
 const H = createHarness(3);
 const { rec, inspect, spaGo, visible, body, txAll } = H;
 // P3_SEGS="P3,P6" chi chay cac doan co ten bat dau bang mot trong cac tien to do (S0* va P1-gieo luon chay); de lap nhanh khi go loi.
