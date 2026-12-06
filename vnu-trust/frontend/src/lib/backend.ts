@@ -16,7 +16,7 @@ export interface BackendInfo {
   tech: string;
 }
 
-const goBase = (import.meta.env.VITE_API_GO_URL || "/api-go").replace(/\/$/, "");
+const goBase = (import.meta.env?.VITE_API_GO_URL || "/api-go").replace(/\/$/, "");
 
 const GO: BackendInfo = { id: "go", label: "Go", base: goBase, port: 4001, tech: "net/http + pgx" };
 

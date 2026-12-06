@@ -195,6 +195,13 @@ M = [
  ("a11b_audit_label_wrong", "constants.ts", "vmstatus-check", [('"did.update": { label: "Cập nhật hồ sơ DID"', '"did.update": { label: "Cập nhật DID"')]),
  # 126 (gop phep, dac ta 06/12): mergeParts + code han. g1: bo nhanh false-thang-null (null thang false); g2: dao code expired/not-yet-valid.
  ("g1_merge_null_beats_false", "verify.ts", "verify-view-check", [("  const failed = parts.filter((x) => x.ok === false);\n  if (failed.length > 0)", "  const failed = parts.filter((x) => x.ok === false);\n  if (parts.some((x) => x.ok === null)) return { passed: null, detail: parts.find((x) => x.ok === null)!.unknown ?? parts.find((x) => x.ok === null)!.bad };\n  if (failed.length > 0)")]),
+ # 126 (muoi van bang, 06/12): bo dong sinh muoi trong buildCredential -> vc-salt phai do (khong muoi, do duoc la anh em).
+ ("s1_no_salt", "vcBuild.ts", "vc-salt", [("  vc[SALT_FIELD] = newSalt();\n", "")]),
+# 133.3 (muoi van bang): s2 RNG yeu (khong qua crypto.getRandomValues); s3 muoi ngan 8 byte; s4 muoi dung chung (cache); s5 muoi them SAU khi ky.
+ ("s2_salt_weak_rng", "vcBuild.ts", "vc-salt", [("crypto.getRandomValues(new Uint8Array(SALT_BYTES))", "Uint8Array.from({ length: SALT_BYTES }, () => Math.floor(Math.random() * 256))")]),
+ ("s3_salt_short", "vcBuild.ts", "vc-salt", [("export const SALT_BYTES = 16;", "export const SALT_BYTES = 8;")]),
+ ("s4_salt_cached", "vcBuild.ts", "vc-salt", [("const b = crypto.getRandomValues(new Uint8Array(SALT_BYTES));", "const b = ((globalThis as any).__mutSalt ??= crypto.getRandomValues(new Uint8Array(SALT_BYTES)));")]),
+ ("s5_salt_after_sign", "vcBuild.ts", "vc-salt", [("  vc[SALT_FIELD] = newSalt();\n", ""), ('  const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });\n', '  const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });\n  vc[SALT_FIELD] = newSalt();\n')]),
  ("g2_merge_code_swapped", "verify.ts", "verify-view-check", [('...(!untilOk ? { code: "expired" } : !fromOk ? { code: "not-yet-valid" } : {})', '...(!untilOk ? { code: "not-yet-valid" } : !fromOk ? { code: "expired" } : {})')]),
 ]
 sha = lambda b: hashlib.sha256(b).hexdigest()

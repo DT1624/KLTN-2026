@@ -92,7 +92,10 @@ MUTATIONS = [
      "if (action == ACTION_SUSPEND) return !suspended;", SL),
     ("SL-suspend-twice", S, "if (action == ACTION_SUSPEND) return !revoked && !suspended;",
      "if (action == ACTION_SUSPEND) return !revoked;", SL),
-    ("SL-reinstate-revoked", S, "        suspended && !revoked\n    }", "        suspended\n    }", SL),
+    # SL-reinstate-revoked (can_apply: `suspended && !revoked` -> `suspended`) KHONG khai bao: dot bien TUONG DUONG.
+    # Bat bien revoked => !suspended: suspend chi bat bit khi can_apply(SUSPEND) = !revoked (status_list.move:332);
+    # apply_revoke xoa bit tam ngung (:381); revoke_for_reissue tu choi chi so dang tam ngung (:189).
+    # Rao that do dot bien e2-revoke-keeps-suspended-bit canh.
     ("SL-version", S,
      "        list.version = list.version + 1;\n        list.updated_at = now;\n        event::emit(StatusChangedEvent { issuer, action,",
      "        list.updated_at = now;\n        event::emit(StatusChangedEvent { issuer, action,", SL),

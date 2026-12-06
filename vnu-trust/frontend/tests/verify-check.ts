@@ -10,8 +10,10 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { createProof, stripProof } from "../src/lib/dataIntegrity";
+import { buildCredential, emptyRecipient, SALT_FIELD } from "../src/lib/vcBuild";
 import { presentationPayload, verifyPayload, type ChainViews, type ClientReport, type CheckGroup } from "../src/lib/verify";
 
+(globalThis as any).location ??= { origin: "https://vnu-trust.test" }; // buildCredential dung location.origin
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = "") => {
   if (ok) pass++; else fail++;
@@ -697,4 +699,55 @@ async function diSection() {
   }
 }
 
-main().then(diSection).then(finish).catch((e) => { console.log("LOI  ngoai le:", e?.message ?? e); fail++; finish(); });
+
+// ===== 133.3: van bang that tu buildCredential (co `vnu:salt`) qua bo xac minh trinh duyet, voi chuoi gia co trang thai.
+// Muoi nam trong phan bam va ky: sua muoi => la Merkle va chu ky DI hong; van bang cu khong co muoi van dat (tuong thich nguoc).
+async function saltSection() {
+  const form = { ...emptyRecipient(), fullName: "Nguyen Van A", dateOfBirth: "2004-05-17", studentId: "22028334", major: "CNTT", faculty: "UET", year: "2026", classification: "Gioi" };
+  // salted=true: buildCredential that; salted=false: cung duong dung nhung bo muoi roi ky lai (chua tung co muoi).
+  const mk = (salted: boolean): Scn => {
+    const s = scenario();
+    form.holderAddress = s.holder.address; form.holderDid = s.holder.did;
+    const built = [5, 6].map((i) => buildCredential(s.issuer, 1, form, i, "", null));
+    const vcs = built.map((b) => {
+      if (salted) return b.vc;
+      const raw = { ...stripProof(b.vc) } as Record<string, unknown>; delete raw[SALT_FIELD];
+      return createProof(raw, { wallet: s.issuer, purpose: "assertionMethod", created: iso(NOW - 3_600_000) });
+    });
+    const { root, proofs } = buildTree(vcs.map((v) => leafOf(sha3_256Hex(stripProof(v)))));
+    s.vcs = vcs as any; setRoot(s, root);
+    s.evidence = vcs.map((v: any, i) => ({ vcId: v.id, issuerAddress: s.issuer.address, issuerPublicKeyHex: s.issuer.publicKeyHex, vcType: 1,
+      statusIndex: 5 + i, merkleRoot: root, merkleProof: proofs[i]!, proofValue: v.proof.proofValue }));
+    rebuildVP(s, true);
+    return s;
+  };
+  // buildCredential dat validFrom = gio that luc dung; xac minh o thoi diem sau do (NOW + 60 giay).
+  const named = (r: ClientReport, name: string) => r.checks.filter((c) => c.name === name);
+  {
+    const s = mk(true); const r = await verifyPayload(s.payload, views(s.world), NOW + 60_000);
+    check("muoi: van bang that tu buildCredential co muoi", s.vcs.every((v: any) => typeof v[SALT_FIELD] === "string"));
+    check("muoi: hop le => overallValid=true", r.overallValid === true, JSON.stringify(r.checks.filter((c) => c.passed !== true)));
+    const m = named(r, "Văn bằng khớp gốc Merkle"), g = named(r, "Chữ ký của đơn vị cấp");
+    check("muoi: phep 'khop goc Merkle' dat cho moi VC", m.length === 2 && m.every((c) => c.passed === true), JSON.stringify(m));
+    check("muoi: chu ky DI don vi cap dat cho moi VC", g.length === 2 && g.every((c) => c.passed === true && c.facts?.some((f) => f.value.startsWith("W3C Data Integrity"))), JSON.stringify(g));
+  }
+  {
+    const s = mk(true); (s.vcs[0] as any)[SALT_FIELD] = "AAAAAAAAAAAAAAAAAAAAAA"; rebuildVP(s, true);
+    const r = await verifyPayload(s.payload, views(s.world), NOW + 60_000);
+    const m = named(r, "Văn bằng khớp gốc Merkle").filter((c) => c.vcId === (s.vcs[0] as any).id), g = named(r, "Chữ ký của đơn vị cấp").filter((c) => c.vcId === (s.vcs[0] as any).id);
+    check("muoi: sua muoi => 'khop goc Merkle' khong dat, ly do noi dung bi sua", m.length === 1 && m[0]!.passed === false && m[0]!.detail.includes("nội dung đã bị sửa"), JSON.stringify(m));
+    check("muoi: sua muoi => chu ky DI khong dat", g.length === 1 && g[0]!.passed === false, JSON.stringify(g));
+    check("muoi: sua muoi => overallValid=false", r.overallValid === false);
+    const o = named(r, "Văn bằng khớp gốc Merkle").find((c) => c.vcId === (s.vcs[1] as any).id);
+    check("muoi: VC con lai trong lo van dat Merkle (loi dung cho VC bi sua)", o?.passed === true, JSON.stringify(o));
+  }
+  {
+    const s = mk(false); const r = await verifyPayload(s.payload, views(s.world), NOW + 60_000);
+    check("muoi: VC cu khong co 'vnu:salt' => khong co truong", s.vcs.every((v: any) => !(SALT_FIELD in v)));
+    check("muoi: VC cu khong co muoi van dat (tuong thich nguoc) => overallValid=true", r.overallValid === true, JSON.stringify(r.checks.filter((c) => c.passed !== true)));
+    const m = named(r, "Văn bằng khớp gốc Merkle");
+    check("muoi: VC cu: 'khop goc Merkle' dat", m.length === 2 && m.every((c) => c.passed === true));
+  }
+}
+
+main().then(diSection).then(saltSection).then(finish).catch((e) => { console.log("LOI  ngoai le:", e?.message ?? e); fail++; finish(); });

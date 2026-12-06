@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Dot bien cho pha 3 cua e2e-ui (TASK 90.6): go rao tren ma giao dien, chay doan test tuong ung, ky vong DO, roi KHOI PHUC.
 
-  python3 tests/mutation/ui.py [u1 u2 u3 u4 u5]
+  python3 tests/mutation/ui.py [u1 u2 u3 u4 u5]   (MUT_SHARD=i/n de chia manh cho CI)
 
 Moi dot bien: ghi sha256 truoc, sao luu nguyen ban vao .run/agent/90-6-bak/, thay chuoi (phai khop DUNG 1 cho),
 chay `PHASES=3 P3_SEGS=<doan> ./tests/e2e-ui/run.sh`, doc ca HONG, khoi phuc tu ban sao luu va doi chieu sha256
@@ -185,10 +185,10 @@ def run(name):
         open(path, "w", encoding="utf-8").write(src.replace(m["old"], m["new"], 1))
         mutated = sha(path)
         ph = m.get("phase", "3")
-        # 124.3B: `segs` chon doan cua DUNG pha cua muc nay (P1_SEGS/P2_SEGS/P3_SEGS); doan tien quyet tu keo vao (DEPS trong phase1/2.mjs).
-        # Dat UI_FULL=1 de chay ca pha (bo loc doan) khi nghi ngo.
-        segenv = {} if os.environ.get("UI_FULL") else {f"P{ph}_SEGS": m["segs"]}
-        env = dict(os.environ, PHASES=ph, P1_SEGS="", P2_SEGS="", P3_SEGS="", **segenv)
+        # Chi phase3.mjs co bo loc doan (P3_SEGS). phase1.mjs/phase2.mjs CHUA doc P1_SEGS/P2_SEGS nen muc pha 1/2 chay ca pha.
+        # Dat UI_FULL=1 de chay ca pha 3 (bo loc doan) khi nghi ngo.
+        segenv = {"P3_SEGS": m["segs"]} if ph == "3" and not os.environ.get("UI_FULL") else {}
+        env = {**os.environ, "PHASES": ph, "P1_SEGS": "", "P2_SEGS": "", "P3_SEGS": "", **segenv}
         p = subprocess.run(["./tests/e2e-ui/run.sh"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
         out = p.stdout + p.stderr
         open(log, "w").write(out)
@@ -201,8 +201,26 @@ def run(name):
     for l in hong: print("   ", l)
     return red and after == before
 
+def shard(names):
+    """MUT_SHARD=i/n (i tu 0): sap theo pha (on dinh), lay names[i::n]; khong dat => giu nguyen."""
+    v = os.environ.get("MUT_SHARD", "").strip()
+    if not v:
+        return names
+    mt = re.fullmatch(r"(\d+)/(\d+)", v)
+    if not mt or int(mt.group(2)) < 1 or int(mt.group(1)) >= int(mt.group(2)):
+        sys.exit(f"MUT_SHARD sai: {v!r} (dung i/n, n >= 1, 0 <= i < n)")
+    i, n = int(mt.group(1)), int(mt.group(2))
+    ordered = sorted(names, key=lambda k: MUT[k].get("phase", "3"))
+    return ordered[i::n]
+
 if __name__ == "__main__":
-    names = sys.argv[1:] or list(MUT)
+    allnames = sys.argv[1:] or list(MUT)
+    names = shard(allnames)
+    print(f"manh {os.environ.get('MUT_SHARD') or '-'}: {len(names)}/{len(allnames)} muc: {' '.join(names)}")
+    if not names:
+        shard_set = bool(os.environ.get("MUT_SHARD", "").strip())
+        print("manh rong: khong co muc nao de chay" + (" (MUT_SHARD dat nhung manh khong co muc: sai n hoac ten khong ton tai -> that bai, khong coi la dat)" if shard_set else ""))
+        sys.exit(1 if shard_set else 0)
     res = {}; T0 = time.time()
     for i, n in enumerate(names, 1):
         t = time.time(); res[n] = run(n); el = time.time() - t

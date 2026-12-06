@@ -497,13 +497,16 @@ jobs:
           if-no-files-found: ignore
 
   mut-ui:
-    name: Đột biến giao diện trình duyệt (ui.py)
+    name: Đột biến giao diện trình duyệt (${{ matrix.shard }})
     needs: [plan]
-    # TẠM TẮT (06/12/2026): ui.py chạy cả pha e2e cho mỗi mục (~6 phút × ~30 mục) vượt timeout.
-    # Bật lại (khôi phục điều kiện cũ: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.mutation == 'true' }}) khi phase1/phase2.mjs hỗ trợ P1_SEGS/P2_SEGS.
-    if: false
+    # Mục pha 1/2 chạy cả pha (~5-6 phút/mục; phase1/2.mjs chưa lọc đoạn) => chia 6 mảnh, ui.py sắp theo pha rồi lấy [i::n].
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.mutation == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["0/6", "1/6", "2/6", "3/6", "4/6", "5/6"]
     steps:
       - uses: actions/checkout@v7
 
@@ -537,27 +540,25 @@ jobs:
         working-directory: vnu-trust/tests/e2e-ui
         run: npx playwright-core install --with-deps chromium-headless-shell
 
-      - name: Tạo .env và bật Postgres
+      # Giống job e2e: run.sh tự bật Postgres và dọn khi xong.
+      - name: Tạo .env cho môi trường kiểm thử
         run: |
           set -euo pipefail
           cp backend-go/.env.example backend-go/.env
           sed -i -E "s|^DB_PASSWORD=.*|DB_PASSWORD=vnu_trust|; s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" backend-go/.env
           cp frontend/.env.example frontend/.env
-          docker compose up -d
-          for i in $(seq 1 60); do
-            docker exec vnu_trust_postgres pg_isready -U vnu_trust >/dev/null 2>&1 && break
-            sleep 2
-          done
-          docker exec vnu_trust_postgres pg_isready -U vnu_trust
+          ./scripts/sync-chain-env.sh
 
-      - name: ui.py
+      - name: ui.py (MUT_SHARD=${{ matrix.shard }})
+        env:
+          MUT_SHARD: ${{ matrix.shard }}
         run: python3 tests/mutation/ui.py
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: mut-ui-logs
+          name: mut-ui-${{ strategy.job-index }}-logs
           path: |
             vnu-trust/.run/*.log
             vnu-trust/.run/agent/*mut*.log

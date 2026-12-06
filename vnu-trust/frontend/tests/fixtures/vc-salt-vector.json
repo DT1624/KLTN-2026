@@ -1,0 +1,75 @@
+{
+ "note": "Sinh boi gen-vc-salt-vector.py (hashlib). signed = doc + proof gia; contentHash/leaf tinh tren doc bo proof.",
+ "salt": "AAECAwQFBgcICQoLDA0ODw",
+ "doc": {
+  "@context": [
+   "https://www.w3.org/ns/credentials/v2",
+   {
+    "vnu": "https://vnu.edu.vn/credentials/v2#"
+   }
+  ],
+  "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+  "type": [
+   "VerifiableCredential",
+   "VNUDegreeCredential"
+  ],
+  "name": "Bang Cu nhan",
+  "description": "Van bang mau",
+  "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+  "validFrom": "2026-12-06T00:00:00.000Z",
+  "credentialSubject": {
+   "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+   "vnu:fullName": "Nguyễn Văn A",
+   "vnu:classification": "Gioi"
+  },
+  "credentialStatus": [
+   {
+    "id": "https://x.test/s#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://x.test/s"
+   }
+  ],
+  "vnu:salt": "AAECAwQFBgcICQoLDA0ODw"
+ },
+ "signed": {
+  "@context": [
+   "https://www.w3.org/ns/credentials/v2",
+   {
+    "vnu": "https://vnu.edu.vn/credentials/v2#"
+   }
+  ],
+  "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+  "type": [
+   "VerifiableCredential",
+   "VNUDegreeCredential"
+  ],
+  "name": "Bang Cu nhan",
+  "description": "Van bang mau",
+  "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+  "validFrom": "2026-12-06T00:00:00.000Z",
+  "credentialSubject": {
+   "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+   "vnu:fullName": "Nguyễn Văn A",
+   "vnu:classification": "Gioi"
+  },
+  "credentialStatus": [
+   {
+    "id": "https://x.test/s#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://x.test/s"
+   }
+  ],
+  "vnu:salt": "AAECAwQFBgcICQoLDA0ODw",
+  "proof": {
+   "type": "DataIntegrityProof",
+   "cryptosuite": "eddsa-jcs-2022",
+   "proofValue": "zIgnoredByStrip"
+  }
+ },
+ "contentHash": "0x7b225e6fe7578373577770fef8d012e86566261fc6dbe4de920e77a71d46775c",
+ "leaf": "0x597a014c4a4525d152388a161095597348118379697de2beb607b1205f5731ff"
+}

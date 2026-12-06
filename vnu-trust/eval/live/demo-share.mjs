@@ -28,7 +28,7 @@ const TTL = 7 * 86_400; // 7 ngay, bang lua chon dai nhat cua giao dien
 const ISSUER_NAME = "Đơn vị cấp thử nghiệm VNU-Trust (demo)";
 const MOVE = (x) => BigInt(Math.round(x * 1e8));
 const DAY = new Date().toISOString().slice(0, 10);
-const OUTDIR = `${REPO}.run/demo-${DAY}`;
+const OUTDIR = process.env.DEMO_DIR ?? `${REPO}.run/demo-${DAY}`; // DEMO_DIR: tranh ghi de thu muc cu cung ngay UTC
 const req = createRequire(new URL("../../frontend/package.json", import.meta.url));
 const QRCode = req("qrcode");
 
@@ -36,7 +36,7 @@ if (CFG.PKG !== PROD_PKG) throw new Error(`CONTRACT_ADDRESS phai la goi producti
 
 const PLAN = [
   "bank -> issuer 0,5 MOVE; bank -> holder 0,05 MOVE (aptos_account::transfer)",
-  "POST /entities/register issuer, holder; register_did issuer, holder (CID gia dung hinh dang)",
+  "POST /entities/register issuer, holder; ghim DID Document that (POST /ipfs/pin) roi register_did issuer, holder bang CID do",
   "admin: ghim chung thu phe duyet CO TEN \"Đơn vị cấp thử nghiệm VNU-Trust (demo)\" (POST /ipfs/pin), authority::approve_issuer(issuer, mask 25 = cu nhan|bang diem|chung chi, cid, bam) + POST /admin/authority/issuers",
   "issuer: 3 x vc_anchor::anchor_batch (cu nhan 1 VC, bang diem 1 VC, chung chi 2 VC) + POST /issuer/credentials",
   "holder: quet hop thu mu, giai ma, kiem, ack",
@@ -73,7 +73,11 @@ for (const [w, amt] of [[issuer, 0.5], [holder, 0.05]]) {
 for (const [w, label] of [[issuer, "Đơn vị cấp thử nghiệm (demo)"], [holder, "Người học thử nghiệm (demo)"]]) {
   const r = await call("POST", "/entities/register", { address: w.address, publicKeyHex: w.publicKeyHex, did: w.did, label });
   ensure(r.status === 201, `register ${w.name}: ${r.status} ${L.errText(r)}`);
-  const d = await L.registerDidFast(w);
+  // Ghim DID Document THAT len kho tai lieu (IPFS) roi dang ky bang dung CID do; khong dung CID gia.
+  await L.login(call, w);
+  const pinDoc = await call("POST", "/ipfs/pin", { json: L.didDocOf(w), name: "did-doc" }, w.token);
+  ensure(pinDoc.status === 200 || pinDoc.status === 201, `ghim DID doc ${w.name}: ${pinDoc.status} ${L.errText(pinDoc)}`);
+  const d = await L.registerDidFast(w, { cid: pinDoc.d.cid });
   ensure(d.tx.ok, `register_did ${w.name}: ${d.tx.vm}`);
   console.log(`  DID ${w.name}: ${d.tx.hash}`);
 }

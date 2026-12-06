@@ -142,7 +142,13 @@ func TestBindingProblem_Mismatches(t *testing.T) {
 			d["credentialStatus"] = []any{statusEntry("revocation", "5"), e}
 		}, nil, "statusListCredential của mục suspension không trỏ tới danh sách của đơn vị cấp"},
 		{"proofValue trong proof khac ban ghi", nil, func(f *bpFixture) {
-			f.doc["proof"].(map[string]any)["proofValue"] = "00" + f.vc.ProofValue[2:]
+			// LUÔN khác bản ghi: đổi ký tự hex đầu (chữ ký ngẫu nhiên có thể bắt đầu bằng "00" nên không dùng tiền tố cố định).
+			pv := f.vc.ProofValue
+			first := "0"
+			if pv[0] == '0' {
+				first = "1"
+			}
+			f.doc["proof"].(map[string]any)["proofValue"] = first + pv[1:]
 		}, "proof.proofValue không khớp chữ ký đã ghi"},
 		{"noi dung bi sua sau khi ky", nil, func(f *bpFixture) {
 			f.doc["credentialSubject"].(map[string]any)["degree"] = "Tien si"

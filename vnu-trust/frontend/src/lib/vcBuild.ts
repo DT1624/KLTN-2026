@@ -142,6 +142,17 @@ export interface BuiltCredential {
   proofValue: string;
 }
 
+/** Trường muối của văn bằng và độ dài (byte) — Mục 3.5.4 khoá luận. */
+export const SALT_FIELD = "vnu:salt";
+export const SALT_BYTES = 16;
+/** 16 byte ngẫu nhiên an toàn mật mã, mã base64url không đệm (22 ký tự). */
+export function newSalt(): string {
+  const b = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
+  let bin = "";
+  for (const x of b) bin += String.fromCharCode(x);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 /**
  * Dựng nội dung văn bằng và các giá trị gửi backend. Dùng chung cho cấp theo lô và cấp
  * lại; văn bằng cấp lại mang thêm `vnu:replaces` trỏ về văn bằng cũ.
@@ -183,6 +194,10 @@ export function buildCredential(
   };
   if (expiresIso) vc.validUntil = expiresIso;
   if (replaces) vc["vnu:replaces"] = replaces;
+  // Muối riêng của từng văn bằng (128 bit, base64url), nằm trong phần băm và ký, không hiển thị trên giao diện.
+  // Chặn tấn công dò trên giá trị băm: kẻ không cầm văn bằng không biết muối, kể cả bạn cùng lô giữ lá anh em
+  // trong bằng chứng Merkle, và cả lô một văn bằng (gốc = lá). Cấp lại luôn sinh muối mới.
+  vc[SALT_FIELD] = newSalt();
 
   // contentHash tính trên VC CHƯA proof (lá Merkle không đổi); proof Data Integrity nhúng vào bản niêm phong.
   const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });
