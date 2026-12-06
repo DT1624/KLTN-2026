@@ -1,0 +1,2740 @@
+{
+ "meta": {
+  "startedAt": "2026-12-06T01:09:11.059Z",
+  "api": "https://vnu-trust-go.onrender.com/api",
+  "pkg": "0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630",
+  "root": "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3",
+  "node": "v24.15.0",
+  "script": "01-round",
+  "round": 18,
+  "ks": [
+   1,
+   4,
+   16,
+   64,
+   256
+  ],
+  "bigHolder": "rotate",
+  "finishedAt": "2026-12-06T01:12:48.235Z",
+  "n429": 0,
+  "failed": 0
+ },
+ "steps": [
+  {
+   "name": "T0 preflight: /health go + verifyOnChain=true + get_root_admin == ROOT",
+   "ok": true,
+   "ms": 327,
+   "status": 200,
+   "msg": "",
+   "cold": false
+  },
+  {
+   "name": "T2 POST /entities/register issuer",
+   "ok": true,
+   "ms": 287,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"ecb5eee1-4ade-478c-b750-f4a49d3d84d3\",\"address\":\"0x8f6ea517cbee1193c2a64f8b0e359fc0753c19dcd29cd981cdad90e88dc41676\",\"public_key_hex\":\"0xd56d4554f58f60d5c1aa929d4c242d3642fcb11d16a137d6b5c7c"
+  },
+  {
+   "name": "T2 POST /entities/register holder1",
+   "ok": true,
+   "ms": 94,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"ac1d9a52-ef77-4ab0-9fec-db184b6435b3\",\"address\":\"0xdbedd5258fcd3a87c1977c0ed956f81d3b125ef3a686bbb60847ec613eaddae4\",\"public_key_hex\":\"0x19394a339ec5aefa7ae0106d6df135f063cdc4512c98faa6f8a2d"
+  },
+  {
+   "name": "T2 POST /entities/register holder2",
+   "ok": true,
+   "ms": 143,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"0abb90d4-0ba0-4102-bc1c-008443a90b7c\",\"address\":\"0x5e773681c8a27b1bcd348fddd35ada4ebfdaa719a55cf529bf2d0cdd1f9eb713\",\"public_key_hex\":\"0xb598697e65682eafd5d2e875c2553a0f935672cccb710187c833b"
+  },
+  {
+   "name": "T2 POST /entities/register holder3",
+   "ok": true,
+   "ms": 99,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"bb54c7c4-4845-4fd6-bf21-1e003bce9282\",\"address\":\"0x541eb73c6910a621d748b96d7950030045da225d168558758ebb8fbe381244d8\",\"public_key_hex\":\"0xa1833197b55f85d6ffab84e03c150b9eea64099a7c9dd6eb321b7"
+  },
+  {
+   "name": "T2 POST /entities/register verifier",
+   "ok": true,
+   "ms": 91,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"9d6ab729-3a6d-4108-9406-8c5023c59353\",\"address\":\"0x084036d88d945132d38f11717b557b77954501bc6e6da628593ff60230e056b4\",\"public_key_hex\":\"0x41bae7bab0fdccb90b516ce9443cf7f94d48e14c1950e03853bb9"
+  },
+  {
+   "name": "T2 neg: dang ky co truong role -> 400 nhac role",
+   "ok": true,
+   "ms": 90,
+   "status": 400,
+   "msg": "\"Thân yêu cầu không đọc được: json: unknown field \\\"role\\\"\""
+  },
+  {
+   "name": "T2 dang nhap admin (challenge + verify, khong tinh cho nhip)",
+   "ok": true,
+   "ms": 626,
+   "status": 200,
+   "msg": "vai tro trong JWT: admin; cho nhip 0 ms"
+  },
+  {
+   "name": "T2 dang nhap issuer (challenge + verify, khong tinh cho nhip)",
+   "ok": true,
+   "ms": 1055,
+   "status": 200,
+   "msg": "vai tro trong JWT: holder; cho nhip 5836 ms"
+  },
+  {
+   "name": "T2 dang nhap holder1 (challenge + verify, khong tinh cho nhip)",
+   "ok": true,
+   "ms": 1012,
+   "status": 200,
+   "msg": "vai tro trong JWT: holder; cho nhip 5444 ms"
+  },
+  {
+   "name": "T2 dang nhap holder2 (challenge + verify, khong tinh cho nhip)",
+   "ok": true,
+   "ms": 1159,
+   "status": 200,
+   "msg": "vai tro trong JWT: holder; cho nhip 5486 ms"
+  },
+  {
+   "name": "T2 dang nhap holder3 (challenge + verify, khong tinh cho nhip)",
+   "ok": true,
+   "ms": 1044,
+   "status": 200,
+   "msg": "vai tro trong JWT: holder; cho nhip 5339 ms"
+  },
+  {
+   "name": "T2 dang nhap verifier (challenge + verify, khong tinh cho nhip)",
+   "ok": true,
+   "ms": 1019,
+   "status": 200,
+   "msg": "vai tro trong JWT: holder; cho nhip 5454 ms"
+  },
+  {
+   "name": "T2 GET /auth/me holder -> role holder, chua co DID tren chuoi",
+   "ok": true,
+   "ms": 977,
+   "status": 200,
+   "msg": "{\"role\":\"holder\",\"onChain\":{\"canDelegate\":false,\"hasActiveDid\":false,\"isActiveAdmin\":false,\"isActiveIssuer\":false}}"
+  },
+  {
+   "name": "T2 GET /auth/me admin -> role admin (resolveRole theo chuoi)",
+   "ok": true,
+   "ms": 763,
+   "status": 200,
+   "msg": ""
+  },
+  {
+   "name": "T3 POST /ipfs/pin issuer (Pinata that)",
+   "ok": true,
+   "ms": 1522,
+   "status": 201,
+   "msg": "bafkreiakq7pvg3uun7kswlpx5lic5snzpgyfb2rgg2slwcxu23an654x4q"
+  },
+  {
+   "name": "T3 POST /did/save issuer",
+   "ok": true,
+   "ms": 513,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"11440efe-08d9-4e3f-a3c8-27bd3c774790\",\"entity_id\":\"ecb5eee1-4ade-478c-b750-f4a49d3d84d3\",\"did\":\"did:vnu:0x8f6ea517cbee1193c2a64f8b0e359fc0753c19dcd29cd981cdad90e88dc41676\",\"document_cid\":\"ba"
+  },
+  {
+   "name": "T3 GET /did/resolve issuer: active + integrityOk + nguon chain",
+   "ok": true,
+   "ms": 304,
+   "status": 200,
+   "msg": "active true chain"
+  },
+  {
+   "name": "T3 POST /ipfs/pin holder1 (Pinata that)",
+   "ok": true,
+   "ms": 680,
+   "status": 201,
+   "msg": "bafkreihjrkpeeyef6hac2qles4coed7edgwy6v2sdjl2eaawdijvuwgxni"
+  },
+  {
+   "name": "T3 POST /did/save holder1",
+   "ok": true,
+   "ms": 526,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"376d53d5-f1af-4fd4-9c68-f3f25a3356b5\",\"entity_id\":\"ac1d9a52-ef77-4ab0-9fec-db184b6435b3\",\"did\":\"did:vnu:0xdbedd5258fcd3a87c1977c0ed956f81d3b125ef3a686bbb60847ec613eaddae4\",\"document_cid\":\"ba"
+  },
+  {
+   "name": "T3 GET /did/resolve holder1: active + integrityOk + nguon chain",
+   "ok": true,
+   "ms": 299,
+   "status": 200,
+   "msg": "active true chain"
+  },
+  {
+   "name": "T3 POST /ipfs/pin holder2 (Pinata that)",
+   "ok": true,
+   "ms": 724,
+   "status": 201,
+   "msg": "bafkreiet67sizgviscfy4sst373fcxlxv4pobngc37gpiblwgwdiehwpeq"
+  },
+  {
+   "name": "T3 POST /did/save holder2",
+   "ok": true,
+   "ms": 520,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"1e07578e-f975-48f9-a9b3-4a2e04933528\",\"entity_id\":\"0abb90d4-0ba0-4102-bc1c-008443a90b7c\",\"did\":\"did:vnu:0x5e773681c8a27b1bcd348fddd35ada4ebfdaa719a55cf529bf2d0cdd1f9eb713\",\"document_cid\":\"ba"
+  },
+  {
+   "name": "T3 GET /did/resolve holder2: active + integrityOk + nguon chain",
+   "ok": true,
+   "ms": 298,
+   "status": 200,
+   "msg": "active true chain"
+  },
+  {
+   "name": "T3 POST /ipfs/pin holder3 (Pinata that)",
+   "ok": true,
+   "ms": 730,
+   "status": 201,
+   "msg": "bafkreicgruevoy3xls23jw57lbkipznejshdvlr3nq645ucfvshealxybm"
+  },
+  {
+   "name": "T3 POST /did/save holder3",
+   "ok": true,
+   "ms": 520,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"047770f0-e732-4203-9522-499b20ccf508\",\"entity_id\":\"bb54c7c4-4845-4fd6-bf21-1e003bce9282\",\"did\":\"did:vnu:0x541eb73c6910a621d748b96d7950030045da225d168558758ebb8fbe381244d8\",\"document_cid\":\"ba"
+  },
+  {
+   "name": "T3 GET /did/resolve holder3: active + integrityOk + nguon chain",
+   "ok": true,
+   "ms": 301,
+   "status": 200,
+   "msg": "active true chain"
+  },
+  {
+   "name": "T3 gateway Pinata cong khai thay CID cua issuer (tu luc ghim xong)",
+   "ok": true,
+   "ms": 4286,
+   "status": 200,
+   "msg": "1 lan thu, 429: 0",
+   "cid": "bafkreiakq7pvg3uun7kswlpx5lic5snzpgyfb2rgg2slwcxu23an654x4q",
+   "seen": true,
+   "tries": 1,
+   "gatewayN429": 0
+  },
+  {
+   "name": "T3 gateway Pinata cong khai thay CID cua holder1 (tu luc ghim xong)",
+   "ok": true,
+   "ms": 7450,
+   "status": 200,
+   "msg": "1 lan thu, 429: 0",
+   "cid": "bafkreihjrkpeeyef6hac2qles4coed7edgwy6v2sdjl2eaawdijvuwgxni",
+   "seen": true,
+   "tries": 1,
+   "gatewayN429": 0
+  },
+  {
+   "name": "T3 gateway Pinata cong khai thay CID cua holder2 (tu luc ghim xong)",
+   "ok": true,
+   "ms": 4909,
+   "status": 200,
+   "msg": "1 lan thu, 429: 0",
+   "cid": "bafkreiet67sizgviscfy4sst373fcxlxv4pobngc37gpiblwgwdiehwpeq",
+   "seen": true,
+   "tries": 1,
+   "gatewayN429": 0
+  },
+  {
+   "name": "T3 gateway Pinata cong khai thay CID cua holder3 (tu luc ghim xong)",
+   "ok": true,
+   "ms": 4436,
+   "status": 200,
+   "msg": "1 lan thu, 429: 0",
+   "cid": "bafkreicgruevoy3xls23jw57lbkipznejshdvlr3nq645ucfvshealxybm",
+   "seen": true,
+   "tries": 1,
+   "gatewayN429": 0
+  },
+  {
+   "name": "T2 vai tro holder->issuer: ms tu tx xac nhan toi /auth/me=issuer",
+   "ok": true,
+   "ms": 994,
+   "status": 200,
+   "msg": "1 lan hoi",
+   "polls": 1
+  },
+  {
+   "name": "T4 POST /admin/authority/issuers (token admin)",
+   "ok": true,
+   "ms": 755,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"address\":\"0x8f6ea517cbee1193c2a64f8b0e359fc0753c19dcd29cd981cdad90e88dc41676\",\"txHash\":\"0x3c43617ca0f974692062056daf71b8133b20dd5bbef4a37ce08f226deed612a0\",\"appRole\":\"issuer\",\"notRegisteredInApp\""
+  },
+  {
+   "name": "T4 dang nhap lai issuer -> vai tro issuer",
+   "ok": true,
+   "ms": 832,
+   "status": 200,
+   "msg": "role=issuer"
+  },
+  {
+   "name": "T4 neg: holder GET /admin/overview -> 403",
+   "ok": true,
+   "ms": 83,
+   "status": 403,
+   "msg": "\"Yêu cầu vai trò: admin hoặc root\""
+  },
+  {
+   "name": "T4 neg: issuer GET /admin/overview -> 403",
+   "ok": true,
+   "ms": 86,
+   "status": 403,
+   "msg": "\"Yêu cầu vai trò: admin hoặc root\""
+  },
+  {
+   "name": "T4 neg: issuer POST /admin/authority/issuers -> 403",
+   "ok": true,
+   "ms": 83,
+   "status": 403,
+   "msg": "\"Yêu cầu vai trò: admin hoặc root\""
+  },
+  {
+   "name": "T5 GET /issuer/status-list/free?count=1",
+   "ok": true,
+   "ms": 306,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"capacity\":131072,\"indices\":[64743],\"source\":\"chain\",\"used\":0},\"error\":null,\"timestamp\":\"2026-12-06T01:10:18.411019782Z\"}",
+   "k": 1
+  },
+  {
+   "name": "T5 dung lo k=1 (ky tung VC, bam, cay Merkle, niem phong ma hoa)",
+   "ok": true,
+   "ms": 14,
+   "status": null,
+   "msg": "",
+   "k": 1
+  },
+  {
+   "name": "T5 POST /issuer/credentials/check k=1",
+   "ok": true,
+   "ms": 305,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"ok\":true,\"problems\":[]},\"error\":null,\"timestamp\":\"2026-12-06T01:10:18.741070188Z\"}",
+   "k": 1,
+   "bytes": 3556
+  },
+  {
+   "name": "T5 su kien VCBatchAnchoredEvent dung goc k=1",
+   "ok": true,
+   "ms": null,
+   "status": null,
+   "msg": "",
+   "k": 1
+  },
+  {
+   "name": "T5 POST /issuer/credentials k=1",
+   "ok": true,
+   "ms": 558,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"count\":1,\"root\":\"0xe0e838f4d1248f999cab0a9dfebc6fe8e0feb018b7feb78b6ca016241d56e5fb\",\"vcIds\":[\"urn:uuid:34847215-f584-4b80-8a9e-ff12241003df\"]},\"error\":null,\"timestamp\":\"2026-12-06T01:10:21.32659",
+   "k": 1,
+   "bytes": 3556
+  },
+  {
+   "name": "T6 k=1 h1: hop thu thay muc dau (ms tu luc cap)",
+   "ok": true,
+   "ms": 99,
+   "status": null,
+   "msg": "thay 1/1, xu ly 1; ",
+   "k": 1,
+   "allSeenMs": 99,
+   "msGetP50": 85,
+   "msDecryptP50": 3.57,
+   "msAckP50": 87
+  },
+  {
+   "name": "T5 GET /issuer/status-list/free?count=4",
+   "ok": true,
+   "ms": 311,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"capacity\":131072,\"indices\":[7900,42951,59945,103252],\"source\":\"chain\",\"used\":1},\"error\":null,\"timestamp\":\"2026-12-06T01:10:21.932016564Z\"}",
+   "k": 4
+  },
+  {
+   "name": "T5 dung lo k=4 (ky tung VC, bam, cay Merkle, niem phong ma hoa)",
+   "ok": true,
+   "ms": 29,
+   "status": null,
+   "msg": "",
+   "k": 4
+  },
+  {
+   "name": "T5 POST /issuer/credentials/check k=4",
+   "ok": true,
+   "ms": 119,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"ok\":true,\"problems\":[]},\"error\":null,\"timestamp\":\"2026-12-06T01:10:22.085491721Z\"}",
+   "k": 4,
+   "bytes": 14235
+  },
+  {
+   "name": "T5 su kien VCBatchAnchoredEvent dung goc k=4",
+   "ok": true,
+   "ms": null,
+   "status": null,
+   "msg": "",
+   "k": 4
+  },
+  {
+   "name": "T5 POST /issuer/credentials k=4",
+   "ok": true,
+   "ms": 816,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"count\":4,\"root\":\"0x3448b2af4b80666afd0b2aec79dc945a1eb6540a895f30f7716df42332f2a618\",\"vcIds\":[\"urn:uuid:ee20ba9d-883a-4b17-ac0e-745a6c94fb7e\",\"urn:uuid:dd78431d-4b1c-4075-b854-27d8a1695275\",\"urn:",
+   "k": 4,
+   "bytes": 14235
+  },
+  {
+   "name": "T6 k=4 h1: hop thu thay muc dau (ms tu luc cap)",
+   "ok": true,
+   "ms": 81,
+   "status": null,
+   "msg": "thay 4/4, xu ly 4; ",
+   "k": 4,
+   "allSeenMs": 85,
+   "msGetP50": 108,
+   "msDecryptP50": 2.65,
+   "msAckP50": 93
+  },
+  {
+   "name": "T5 GET /issuer/status-list/free?count=16",
+   "ok": true,
+   "ms": 308,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"capacity\":131072,\"indices\":[7155,20870,24507,27246,36041,50873,55147,55909,60736,68486,72754,78739,86753,93043,118170,123862],\"source\":\"chain\",\"used\":5},\"error\":null,\"timestamp\":\"2026-12-06T01:10",
+   "k": 16
+  },
+  {
+   "name": "T5 dung lo k=16 (ky tung VC, bam, cay Merkle, niem phong ma hoa)",
+   "ok": true,
+   "ms": 94,
+   "status": null,
+   "msg": "",
+   "k": 16
+  },
+  {
+   "name": "T5 POST /issuer/credentials/check k=16",
+   "ok": true,
+   "ms": 165,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"ok\":true,\"problems\":[]},\"error\":null,\"timestamp\":\"2026-12-06T01:10:25.709589108Z\"}",
+   "k": 16,
+   "bytes": 58651
+  },
+  {
+   "name": "T5 su kien VCBatchAnchoredEvent dung goc k=16",
+   "ok": true,
+   "ms": null,
+   "status": null,
+   "msg": "",
+   "k": 16
+  },
+  {
+   "name": "T5 POST /issuer/credentials k=16",
+   "ok": true,
+   "ms": 706,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"count\":16,\"root\":\"0x24afe28a79eee2ce49107ce2e2cb5d3cf4e6badea9b049b57451b7d360a7707b\",\"vcIds\":[\"urn:uuid:31c8e67f-d7ff-4d53-adaf-3dc110777102\",\"urn:uuid:7a7f0f81-8729-4ea3-a79e-05ff94901a8e\",\"urn",
+   "k": 16,
+   "bytes": 58651
+  },
+  {
+   "name": "T6 k=16 h1: hop thu thay muc dau (ms tu luc cap)",
+   "ok": true,
+   "ms": 82,
+   "status": null,
+   "msg": "thay 16/16, xu ly 16; ",
+   "k": 16,
+   "allSeenMs": 97,
+   "msGetP50": 222,
+   "msDecryptP50": 2.3,
+   "msAckP50": 123
+  },
+  {
+   "name": "T5 GET /issuer/status-list/free?count=64",
+   "ok": true,
+   "ms": 310,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"capacity\":131072,\"indices\":[268,2783,9274,9866,10253,22718,25336,26666,26925,29928,32286,35184,37554,38479,39345,40639,42757,43263,44397,44988,45118,46672,50046,53120,54226,58763,63604,64921,6930",
+   "k": 64
+  },
+  {
+   "name": "T5 dung lo k=64 (ky tung VC, bam, cay Merkle, niem phong ma hoa)",
+   "ok": true,
+   "ms": 348,
+   "status": null,
+   "msg": "",
+   "k": 64
+  },
+  {
+   "name": "T5 POST /issuer/credentials/check k=64",
+   "ok": true,
+   "ms": 591,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"ok\":true,\"problems\":[]},\"error\":null,\"timestamp\":\"2026-12-06T01:10:30.005817201Z\"}",
+   "k": 64,
+   "bytes": 242930
+  },
+  {
+   "name": "T5 su kien VCBatchAnchoredEvent dung goc k=64",
+   "ok": true,
+   "ms": null,
+   "status": null,
+   "msg": "",
+   "k": 64
+  },
+  {
+   "name": "T5 POST /issuer/credentials k=64",
+   "ok": true,
+   "ms": 1363,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"count\":64,\"root\":\"0xd7bfe1fc9352b651d50ddbb43fe967fac8d8997e294fd6ad34bf6cb990b7450d\",\"vcIds\":[\"urn:uuid:fe1e51db-2ccc-4f66-90fc-e690021ef56f\",\"urn:uuid:c640be27-7b56-4f5d-b095-9f9d0b771fbc\",\"urn",
+   "k": 64,
+   "bytes": 242930
+  },
+  {
+   "name": "T6 k=64 h1: hop thu thay muc dau (ms tu luc cap)",
+   "ok": true,
+   "ms": 87,
+   "status": null,
+   "msg": "thay 22/22, xu ly 3; ",
+   "k": 64,
+   "allSeenMs": 150,
+   "msGetP50": 102,
+   "msDecryptP50": 2.29,
+   "msAckP50": 84
+  },
+  {
+   "name": "T6 k=64 h2: hop thu thay muc dau (ms tu luc cap)",
+   "ok": true,
+   "ms": 460,
+   "status": null,
+   "msg": "thay 21/21, xu ly 3; ",
+   "k": 64,
+   "allSeenMs": 517,
+   "msGetP50": 95,
+   "msDecryptP50": 2.78,
+   "msAckP50": 86
+  },
+  {
+   "name": "T6 k=64 h3: hop thu thay muc dau (ms tu luc cap)",
+   "ok": true,
+   "ms": 826,
+   "status": null,
+   "msg": "thay 21/21, xu ly 3; ",
+   "k": 64,
+   "allSeenMs": 881,
+   "msGetP50": 94,
+   "msDecryptP50": 3.15,
+   "msAckP50": 86
+  },
+  {
+   "name": "T5 GET /issuer/status-list/free?count=256",
+   "ok": true,
+   "ms": 315,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"capacity\":131072,\"indices\":[344,1417,1812,2413,2492,2778,3101,3917,5150,5241,5747,6016,7131,7233,7340,7348,7440,7627,8755,9684,9864,9917,10037,10212,10258,10299,10336,11094,11140,11406,11456,1159",
+   "k": 256
+  },
+  {
+   "name": "T5 dung lo k=256 (ky tung VC, bam, cay Merkle, niem phong ma hoa)",
+   "ok": true,
+   "ms": 1310,
+   "status": null,
+   "msg": "",
+   "k": 256
+  },
+  {
+   "name": "T5 POST /issuer/credentials/check k=256",
+   "ok": true,
+   "ms": 1857,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"ok\":true,\"problems\":[]},\"error\":null,\"timestamp\":\"2026-12-06T01:10:37.89599189Z\"}",
+   "k": 256,
+   "bytes": 1006437
+  },
+  {
+   "name": "T5 su kien VCBatchAnchoredEvent dung goc k=256",
+   "ok": true,
+   "ms": null,
+   "status": null,
+   "msg": "",
+   "k": 256
+  },
+  {
+   "name": "T5 POST /issuer/credentials k=256",
+   "ok": true,
+   "ms": 3757,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"count\":256,\"root\":\"0xa4adcaa32d251475fd30fa22a45e74f0e9fec2d7a68d8b87f2c2fdb73e017f22\",\"vcIds\":[\"urn:uuid:54770965-f092-4728-98c2-6a4b8742ab48\",\"urn:uuid:817185a7-f51c-4edc-88a0-01fca835c39d\",\"ur",
+   "k": 256,
+   "bytes": 1006437
+  },
+  {
+   "name": "T6 k=256 h1: hop thu thay muc dau (ms tu luc cap)",
+   "ok": true,
+   "ms": 110,
+   "status": null,
+   "msg": "thay 86/86, xu ly 3; ",
+   "k": 256,
+   "allSeenMs": 343,
+   "msGetP50": 94,
+   "msDecryptP50": 2.22,
+   "msAckP50": 84
+  },
+  {
+   "name": "T6 k=256 h2: hop thu thay muc dau (ms tu luc cap)",
+   "ok": true,
+   "ms": 648,
+   "status": null,
+   "msg": "thay 85/85, xu ly 3; ",
+   "k": 256,
+   "allSeenMs": 888,
+   "msGetP50": 102,
+   "msDecryptP50": 2.07,
+   "msAckP50": 86
+  },
+  {
+   "name": "T6 k=256 h3: hop thu thay muc dau (ms tu luc cap)",
+   "ok": true,
+   "ms": 1199,
+   "status": null,
+   "msg": "thay 85/85, xu ly 3; ",
+   "k": 256,
+   "allSeenMs": 1428,
+   "msGetP50": 96,
+   "msDecryptP50": 2.15,
+   "msAckP50": 85
+  },
+  {
+   "name": "T8 POST /holder/presentations k=1",
+   "ok": true,
+   "ms": 91,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"share\":{\"expiresAt\":\"2026-12-06T02:10:46.17143Z\",\"token\":\"bPG66N3zpsrfn8iRrh1KT1RJKG7suJOv\"},\"vp\":{\"id\":\"c346f701-d628-4263-a1b2-629db67d61b6\",\"vp_id\":\"urn:uuid:5ea943e2-7b9f-4f08-b83b-776b30c81e",
+   "k": 1,
+   "viaShare": true,
+   "payloadBytes": 2940
+  },
+  {
+   "name": "T8 GET /verify/share/:token + giai ma khop ban goc k=1",
+   "ok": true,
+   "ms": 86,
+   "status": 200,
+   "msg": ""
+  },
+  {
+   "name": "T8 verifyPayload k=1: ba nhom xanh (9 view; get_status_list=3, get_status=0)",
+   "ok": true,
+   "ms": 4702,
+   "status": null,
+   "msg": "net 2707 ms (tru 1995 ms nghi giua view); ",
+   "k": 1,
+   "nVc": 1,
+   "views": 9,
+   "viewsByName": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_info": 1,
+    "get_status_list": 3,
+    "get_root_indices": 1
+   },
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   }
+  },
+  {
+   "name": "T8 POST /verify/share/:token (may chu) k=1: cung ket luan voi trinh duyet",
+   "ok": true,
+   "ms": 1418,
+   "status": 200,
+   "msg": "server=true client=true",
+   "k": 1
+  },
+  {
+   "name": "T8 POST /verify/share/:token/record (verifier dang nhap)",
+   "ok": true,
+   "ms": 1215,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"vpId\":\"urn:uuid:5ea943e2-7b9f-4f08-b83b-776b30c81ee3\",\"holderDid\":\"did:vnu:0xdbedd5258fcd3a87c1977c0ed956f81d3b125ef3a686bbb60847ec613eaddae4\",\"overallValid\":true,\"checks\":[{\"name\":\"Tải VP từ IPF"
+  },
+  {
+   "name": "T8 POST /holder/presentations k=4",
+   "ok": true,
+   "ms": 122,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"share\":{\"expiresAt\":\"2026-12-06T02:10:53.989977Z\",\"token\":\"xBW1loBeiEb8m_QqF_hSObEjahMNggHL\"},\"vp\":{\"id\":\"712e3041-d689-490e-a5d7-97e62f066fe1\",\"vp_id\":\"urn:uuid:3e97d738-47d2-4d34-b343-50e1d76f2",
+   "k": 4,
+   "viaShare": true,
+   "payloadBytes": 10013
+  },
+  {
+   "name": "T8 GET /verify/share/:token + giai ma khop ban goc k=4",
+   "ok": true,
+   "ms": 79,
+   "status": 200,
+   "msg": ""
+  },
+  {
+   "name": "T8 verifyPayload k=4: ba nhom xanh (9 view; get_status_list=3, get_status=0)",
+   "ok": true,
+   "ms": 4373,
+   "status": null,
+   "msg": "net 2376 ms (tru 1997 ms nghi giua view); ",
+   "k": 4,
+   "nVc": 4,
+   "views": 9,
+   "viewsByName": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_info": 1,
+    "get_status_list": 3,
+    "get_root_indices": 1
+   },
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   }
+  },
+  {
+   "name": "T8 POST /verify/share/:token (may chu) k=4: cung ket luan voi trinh duyet",
+   "ok": true,
+   "ms": 1430,
+   "status": 200,
+   "msg": "server=true client=true",
+   "k": 4
+  },
+  {
+   "name": "T8 POST /holder/presentations k=16",
+   "ok": true,
+   "ms": 173,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"share\":{\"expiresAt\":\"2026-12-06T02:11:00.300593Z\",\"token\":\"K8qCVs4k4is9cnQ6TrkFSslvwwDO8Rjt\"},\"vp\":{\"id\":\"ecb34a4b-ea13-4ee5-bbc9-2bdd057173d0\",\"vp_id\":\"urn:uuid:ab27aa3f-521d-471a-8174-d36b86f44",
+   "k": 16,
+   "viaShare": true,
+   "payloadBytes": 39968
+  },
+  {
+   "name": "T8 GET /verify/share/:token + giai ma khop ban goc k=16",
+   "ok": true,
+   "ms": 125,
+   "status": 200,
+   "msg": ""
+  },
+  {
+   "name": "T8 verifyPayload k=16: ba nhom xanh (9 view; get_status_list=3, get_status=0)",
+   "ok": true,
+   "ms": 4078,
+   "status": null,
+   "msg": "net 2081 ms (tru 1997 ms nghi giua view); ",
+   "k": 16,
+   "nVc": 16,
+   "views": 9,
+   "viewsByName": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_info": 1,
+    "get_status_list": 3,
+    "get_root_indices": 1
+   },
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   }
+  },
+  {
+   "name": "T8 POST /verify/share/:token (may chu) k=16: cung ket luan voi trinh duyet",
+   "ok": true,
+   "ms": 1428,
+   "status": 200,
+   "msg": "server=true client=true",
+   "k": 16
+  },
+  {
+   "name": "T8 POST /holder/presentations k=64",
+   "ok": true,
+   "ms": 204,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"share\":{\"expiresAt\":\"2026-12-06T02:11:06.394488Z\",\"token\":\"8jC2jQSHbshMt2WCnejzHJLehuoLLtiO\"},\"vp\":{\"id\":\"03639b78-eb50-419a-8228-79380baff88d\",\"vp_id\":\"urn:uuid:e26a48a6-edeb-49fb-ab35-1197642ef",
+   "k": 64,
+   "viaShare": true,
+   "payloadBytes": 57714
+  },
+  {
+   "name": "T8 GET /verify/share/:token + giai ma khop ban goc k=64",
+   "ok": true,
+   "ms": 124,
+   "status": 200,
+   "msg": ""
+  },
+  {
+   "name": "T8 verifyPayload k=64: ba nhom xanh (9 view; get_status_list=3, get_status=0)",
+   "ok": true,
+   "ms": 4317,
+   "status": null,
+   "msg": "net 2320 ms (tru 1997 ms nghi giua view); ",
+   "k": 64,
+   "nVc": 22,
+   "views": 9,
+   "viewsByName": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_info": 1,
+    "get_status_list": 3,
+    "get_root_indices": 1
+   },
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   }
+  },
+  {
+   "name": "T8 POST /holder/presentations k=256",
+   "ok": true,
+   "ms": 542,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"share\":{\"expiresAt\":\"2026-12-06T02:11:11.704212Z\",\"token\":\"e8yZXG4fxiYhngE7C7Vn9fI61l_QKXn-\"},\"vp\":{\"id\":\"0353db4e-52e9-4297-a7d2-4a5a0047ad87\",\"vp_id\":\"urn:uuid:4601238c-9748-4c0e-968b-6bc00cfd0",
+   "k": 256,
+   "viaShare": true,
+   "payloadBytes": 235219
+  },
+  {
+   "name": "T8 GET /verify/share/:token + giai ma khop ban goc k=256",
+   "ok": true,
+   "ms": 178,
+   "status": 200,
+   "msg": ""
+  },
+  {
+   "name": "T8 verifyPayload k=256: ba nhom xanh (9 view; get_status_list=3, get_status=0)",
+   "ok": true,
+   "ms": 4284,
+   "status": null,
+   "msg": "net 2287 ms (tru 1998 ms nghi giua view); ",
+   "k": 256,
+   "nVc": 86,
+   "views": 9,
+   "viewsByName": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_info": 1,
+    "get_status_list": 3,
+    "get_root_indices": 1
+   },
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   }
+  },
+  {
+   "name": "T10 tao lien ket TTL 60 s",
+   "ok": true,
+   "ms": 354,
+   "status": 201,
+   "msg": "{\"success\":true,\"data\":{\"share\":{\"expiresAt\":\"2026-12-06T01:12:16.6723Z\",\"token\":\"SSa9heAIvCdgcShlEvMT4LDaoS2AAxKo\"},\"vp\":{\"id\":\"8d2577b2-d694-4742-a72d-1505915ed5c5\",\"vp_id\":\"urn:uuid:5ab36c1e-bd79-4d87-8bad-38b0987e308"
+  },
+  {
+   "name": "T10 mo lien ket con han -> 200",
+   "ok": true,
+   "ms": 116,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"blob\":{\"alg\":\"A256GCM\",\"ct\":\"t9Fkv+KTtY5+f6bYdqVJpbMibeSCHyLtSBRU+MZRwVJOALC99Ox5TK/PBmAPFmHbEmzoiZoZQVloVBz0cEV//fhGqciJof1O0DD1hm/wkDVmmfIfVDXpXr7occdqoAERZfn590KeaFFz6MfvRQbnhnqWuscYo52vECNYn7"
+  },
+  {
+   "name": "T9 POST issuer tam ngung VC (k=1) -> suspended",
+   "ok": true,
+   "ms": 547,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"e7658b2e-afc0-42b0-afa6-2af58fab36d4\",\"vc_id\":\"urn:uuid:34847215-f584-4b80-8a9e-ff12241003df\",\"issuer_did\":\"did:vnu:0x8f6ea517cbee1193c2a64f8b0e359fc0753c19dcd29cd981cdad90e88dc41676\",\"issue"
+  },
+  {
+   "name": "T9 issuer tam ngung VC (k=1): ms tu tx xac nhan toi /status thay bit suspension=1",
+   "ok": true,
+   "ms": 1105,
+   "status": null,
+   "msg": "1 lan hoi",
+   "polls": 1
+  },
+  {
+   "name": "T9 verifyPayload khi tam ngung -> nhom hieu luc do",
+   "ok": true,
+   "ms": 3750,
+   "status": null,
+   "msg": "validity:Văn bằng không bị tạm ngưng",
+   "views": 9
+  },
+  {
+   "name": "T9 POST admin kich hoat lai VC (k=1) -> active",
+   "ok": true,
+   "ms": 878,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"e7658b2e-afc0-42b0-afa6-2af58fab36d4\",\"vc_id\":\"urn:uuid:34847215-f584-4b80-8a9e-ff12241003df\",\"issuer_did\":\"did:vnu:0x8f6ea517cbee1193c2a64f8b0e359fc0753c19dcd29cd981cdad90e88dc41676\",\"issue"
+  },
+  {
+   "name": "T9 admin kich hoat lai VC (k=1): ms tu tx xac nhan toi /status thay bit suspension=0",
+   "ok": true,
+   "ms": 1411,
+   "status": null,
+   "msg": "1 lan hoi",
+   "polls": 1
+  },
+  {
+   "name": "T9 POST issuer thu hoi VC (k=1) -> revoked",
+   "ok": true,
+   "ms": 520,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"id\":\"e7658b2e-afc0-42b0-afa6-2af58fab36d4\",\"vc_id\":\"urn:uuid:34847215-f584-4b80-8a9e-ff12241003df\",\"issuer_did\":\"did:vnu:0x8f6ea517cbee1193c2a64f8b0e359fc0753c19dcd29cd981cdad90e88dc41676\",\"issue"
+  },
+  {
+   "name": "T9 issuer thu hoi VC (k=1): ms tu tx xac nhan toi /status thay bit revocation=1",
+   "ok": true,
+   "ms": 1048,
+   "status": null,
+   "msg": "1 lan hoi",
+   "polls": 1
+  },
+  {
+   "name": "T9 verifyPayload sau thu hoi -> nhom hieu luc do",
+   "ok": true,
+   "ms": 3991,
+   "status": null,
+   "msg": "validity:Văn bằng chưa bị thu hồi",
+   "views": 9
+  },
+  {
+   "name": "T9 revoke(16): /status thay bit",
+   "ok": true,
+   "ms": 698,
+   "status": null,
+   "msg": "1 lan hoi"
+  },
+  {
+   "name": "T9 POST /admin/credentials/batch (revoke 64 VC)",
+   "ok": true,
+   "ms": 1062,
+   "status": 200,
+   "msg": "changed=64 stale=0",
+   "k": 64
+  },
+  {
+   "name": "T9 revoke(64): /status thay bit",
+   "ok": true,
+   "ms": 3748,
+   "status": null,
+   "msg": "3 lan hoi"
+  },
+  {
+   "name": "T10 neg: mo lien ket het han -> 410",
+   "ok": true,
+   "ms": 232,
+   "status": 410,
+   "msg": "\"Liên kết đã hết hạn\""
+  },
+  {
+   "name": "T10 neg: xac minh qua lien ket het han -> 410",
+   "ok": true,
+   "ms": 84,
+   "status": 410,
+   "msg": "\"Liên kết đã hết hạn\""
+  },
+  {
+   "name": "T10 DELETE /holder/shares/:token (holder thu hoi)",
+   "ok": true,
+   "ms": 90,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"revoked\":true},\"error\":null,\"timestamp\":\"2026-12-06T01:12:24.089171004Z\"}"
+  },
+  {
+   "name": "T10 neg: mo lien ket da thu hoi -> loi",
+   "ok": true,
+   "ms": 174,
+   "status": 410,
+   "msg": "\"Liên kết đã bị chủ sở hữu thu hồi\""
+  },
+  {
+   "name": "T11 neg: VP sua noi dung -> nhom toan ven do",
+   "ok": true,
+   "ms": 4503,
+   "status": null,
+   "msg": "integrity:Chữ ký người trình bày | integrity:Văn bằng khớp gốc Merkle | issuer:Chữ ký của đơn vị cấp",
+   "groups": {
+    "integrity": "red",
+    "issuer": "red",
+    "validity": "green"
+   },
+   "views": 9
+  },
+  {
+   "name": "T11 neg: may chu: VP sua -> overallValid=false",
+   "ok": true,
+   "ms": 1405,
+   "status": 200,
+   "msg": "[\"Toàn vẹn nội dung VP\",\"Chữ ký của người trình bày\",\"Nội dung văn bằng khớp bản neo trên chuỗi\"]"
+  },
+  {
+   "name": "T11 neg: txHash bia -> 400",
+   "ok": true,
+   "ms": 515,
+   "status": 400,
+   "msg": "\"Không tìm thấy giao dịch này trên chuỗi\""
+  },
+  {
+   "name": "T11 neg: txHash that cua lo KHAC -> 400/409",
+   "ok": true,
+   "ms": 298,
+   "status": 400,
+   "msg": "\"Tham số thứ 1 của giao dịch không khớp dữ liệu đang ghi\""
+  },
+  {
+   "name": "T11 neg: phat lai chinh lo da cap -> 409",
+   "ok": true,
+   "ms": 88,
+   "status": 409,
+   "msg": "\"VC này đã được ghi nhận: urn:uuid:34847215-f584-4b80-8a9e-ff12241003df\""
+  },
+  {
+   "name": "T11 POST /admin/authority/issuers/:addr/status (revoked)",
+   "ok": true,
+   "ms": 736,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"address\":\"0x8f6ea517cbee1193c2a64f8b0e359fc0753c19dcd29cd981cdad90e88dc41676\",\"txHash\":\"0x95021a1e0ad08aba1e3ca05ab27743d9b888850f3e53ce125f2b5e79efe06656\",\"appRole\":\"holder\",\"notRegisteredInApp\""
+  },
+  {
+   "name": "T11 sau revoke_issuer: nhom don vi cap do (canh bao 'con duoc tin cay')",
+   "ok": true,
+   "ms": 3954,
+   "status": null,
+   "msg": "overallValid=true; canh bao do: Đơn vị cấp còn được tin cậy | Tên đơn vị cấp đã được phê duyệt | Đơn vị cấp còn được tin cậy | Tên đơn vị cấp đã được phê duyệt | Đơn vị cấp còn được tin cậy | Tên đơn vị cấp đã được phê duyệt | Đơn vị cấp còn được tin cậy | Tên đơn vị cấp đã được phê duyệt",
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   },
+   "overallValid": true,
+   "views": 9
+  },
+  {
+   "name": "T11 POST /admin/batches/:root/revoke (admin thuong -> 403 root_admin)",
+   "ok": true,
+   "ms": 719,
+   "status": 403,
+   "msg": "\"Chỉ root_admin trên chuỗi mới thực hiện được thao tác này\""
+  },
+  {
+   "name": "T11 sau admin_revoke_root: nhom hieu luc do ('goc Merkle chua bi thu hoi')",
+   "ok": true,
+   "ms": 3785,
+   "status": null,
+   "msg": "validity:Gốc Merkle chưa bị thu hồi | validity:Văn bằng chưa bị thu hồi | validity:Gốc Merkle chưa bị thu hồi | validity:Văn bằng chưa bị thu hồi | validity:Gốc Merkle chưa bị thu hồi | validity:Văn bằng chưa bị thu hồi | validity:Gốc Merkle chưa bị thu hồi | validity:Văn bằng chưa bị thu hồi",
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "red"
+   },
+   "views": 9
+  },
+  {
+   "name": "T11 may chu: goc bi thu hoi -> overallValid=false",
+   "ok": true,
+   "ms": 1224,
+   "status": 200,
+   "msg": "overall=false"
+  }
+ ],
+ "tx": [
+  {
+   "name": "bank_transfer(issuer)",
+   "ok": true,
+   "gas": 1204,
+   "ms": 951,
+   "msPost": 479,
+   "hash": "0x49744efa2822dfd6133e847205e29ff35d5aff408e55e343c1fb17d921741493",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "bank_transfer(h1)",
+   "ok": true,
+   "gas": 1204,
+   "ms": 967,
+   "msPost": 484,
+   "hash": "0x1ce598f4c5ae88bc7e0c4d70d276a62d0b2b75040791bad3cfeefb21fdc5c99c",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "bank_transfer(h2)",
+   "ok": true,
+   "gas": 1204,
+   "ms": 961,
+   "msPost": 491,
+   "hash": "0x9fd3e2d94fd44018b7d56afed67269428d3ae552a2444012a58bb939545872fa",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "bank_transfer(h3)",
+   "ok": true,
+   "gas": 1204,
+   "ms": 951,
+   "msPost": 479,
+   "hash": "0xed5e765411dca097f7439e2cdc19a822324179f557128e8e42e34e5341a082dc",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "bank_transfer(verifier)",
+   "ok": true,
+   "gas": 1204,
+   "ms": 957,
+   "msPost": 487,
+   "hash": "0x92e753deadbf37672ac5d9639c056ea2445ece82b2dd13e72c0f4b119227b0e0",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "register_did",
+   "ok": true,
+   "gas": 461,
+   "ms": 943,
+   "msPost": 480,
+   "hash": "0xe1154f8e880f9b7ec36609fc2628fa6dcb9a2d610630e40cb01fb53322c98990",
+   "vm": "Executed successfully",
+   "who": "issuer"
+  },
+  {
+   "name": "register_did",
+   "ok": true,
+   "gas": 963,
+   "ms": 974,
+   "msPost": 473,
+   "hash": "0x6885b6e60672a7ffbefa7a2070f595d348546129709638189882c1ea173240b7",
+   "vm": "Executed successfully",
+   "who": "holder1"
+  },
+  {
+   "name": "register_did",
+   "ok": true,
+   "gas": 278,
+   "ms": 938,
+   "msPost": 473,
+   "hash": "0x0b92ae095a4bdd6a168bfd5863ce98c8eaa5abbef30017ae155ce5a8a084493b",
+   "vm": "Executed successfully",
+   "who": "holder2"
+  },
+  {
+   "name": "register_did",
+   "ok": true,
+   "gas": 1207,
+   "ms": 984,
+   "msPost": 491,
+   "hash": "0x0d283101347943e6a3e0b9cc0692fc9b39c39416bb4fdd53cfcd36c1e72a1c1f",
+   "vm": "Executed successfully",
+   "who": "holder3"
+  },
+  {
+   "name": "approve_issuer",
+   "ok": true,
+   "gas": 1292,
+   "ms": 931,
+   "msPost": 474,
+   "hash": "0x3c43617ca0f974692062056daf71b8133b20dd5bbef4a37ce08f226deed612a0",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "anchor_batch(1)",
+   "ok": true,
+   "gas": 3737,
+   "ms": 956,
+   "msPost": 480,
+   "hash": "0xd8741abd2703c032d6b5a14807058b64fce680f49d7eeefb0fa0ee767e1c01f0",
+   "vm": "Executed successfully",
+   "k": 1,
+   "overFrontendCap": false
+  },
+  {
+   "name": "anchor_batch(4)",
+   "ok": true,
+   "gas": 2135,
+   "ms": 1606,
+   "msPost": 1136,
+   "hash": "0x39c82c28ab60c2bc8caffc0913d128a20f56965485070d770dc57469b8f2bb19",
+   "vm": "Executed successfully",
+   "k": 4,
+   "overFrontendCap": false
+  },
+  {
+   "name": "anchor_batch(16)",
+   "ok": true,
+   "gas": 5491,
+   "ms": 1481,
+   "msPost": 1012,
+   "hash": "0x8e1c884c70298f43f5e9dc504c24f16f981ed6887d5aee060719a8119c541506",
+   "vm": "Executed successfully",
+   "k": 16,
+   "overFrontendCap": false
+  },
+  {
+   "name": "anchor_batch(64)",
+   "ok": true,
+   "gas": 13269,
+   "ms": 1528,
+   "msPost": 1059,
+   "hash": "0x972dbe48ae15bb088a2eff5d3af82537aadabc97c1eb968fca7241796e219866",
+   "vm": "Executed successfully",
+   "k": 64,
+   "overFrontendCap": false
+  },
+  {
+   "name": "anchor_batch(256)",
+   "ok": true,
+   "gas": 9996,
+   "ms": 1493,
+   "msPost": 1010,
+   "hash": "0x3972f98d19d3baa0cab97adcc7792c95f1db1bdd5feef19a6b2a126c38e5a003",
+   "vm": "Executed successfully",
+   "k": 256,
+   "overFrontendCap": false
+  },
+  {
+   "name": "status_list::suspend",
+   "ok": true,
+   "gas": 534,
+   "ms": 934,
+   "msPost": 473,
+   "hash": "0xd55f9ca6fc7467655a5bf07050d85bffe834df92b766dd3210bd64e73d6658eb",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "status_list::reinstate",
+   "ok": true,
+   "gas": 382,
+   "ms": 937,
+   "msPost": 459,
+   "hash": "0x9cac9f984b2ab07c3da763285f255497dbd34f562d45a37436c77e9eae4d3b83",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "status_list::revoke",
+   "ok": true,
+   "gas": 537,
+   "ms": 987,
+   "msPost": 536,
+   "hash": "0xde9ab8949de3195e9bbf19367ede40ed2896e7fd1430ebbdeb16a06a25f29c72",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "status_list::revoke(16) issuer",
+   "ok": true,
+   "gas": 5921,
+   "ms": 951,
+   "msPost": 486,
+   "hash": "0x8d982b8f825cda0a30328f6d6f53e716938cd61d2695a4c952f2231376d36ba0",
+   "vm": "Executed successfully",
+   "k": 16
+  },
+  {
+   "name": "status_list::revoke(64) admin",
+   "ok": true,
+   "gas": 14760,
+   "ms": 1478,
+   "msPost": 1002,
+   "hash": "0xa3c2863970ed00fde6a092fe1b80ad37eec8afd6b534981a19931c57c3ec499d",
+   "vm": "Executed successfully",
+   "k": 64,
+   "overFrontendCap": false
+  },
+  {
+   "name": "revoke_issuer",
+   "ok": true,
+   "gas": 319,
+   "ms": 1474,
+   "msPost": 1010,
+   "hash": "0x95021a1e0ad08aba1e3ca05ab27743d9b888850f3e53ce125f2b5e79efe06656",
+   "vm": "Executed successfully"
+  },
+  {
+   "name": "admin_revoke_root",
+   "ok": true,
+   "gas": 517,
+   "ms": 3779,
+   "msPost": 3779,
+   "hash": "0xa5e99ad52a081982eef775d6d72f762ad803e18bdf821048d9a230f1e4e2bb06",
+   "vm": "Executed successfully",
+   "k": 4,
+   "signer": "root"
+  }
+ ],
+ "calls": [
+  {
+   "name": "preflight GET /health",
+   "method": "GET",
+   "status": 200,
+   "ms": 326.8,
+   "bytes": 134,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /entities/register",
+   "method": "POST",
+   "status": 201,
+   "ms": 286.7,
+   "bytes": 516,
+   "reqBytes": 273,
+   "n429": 0
+  },
+  {
+   "name": "POST /entities/register",
+   "method": "POST",
+   "status": 201,
+   "ms": 94,
+   "bytes": 518,
+   "reqBytes": 274,
+   "n429": 0
+  },
+  {
+   "name": "POST /entities/register",
+   "method": "POST",
+   "status": 201,
+   "ms": 142.6,
+   "bytes": 518,
+   "reqBytes": 274,
+   "n429": 0
+  },
+  {
+   "name": "POST /entities/register",
+   "method": "POST",
+   "status": 201,
+   "ms": 98.7,
+   "bytes": 516,
+   "reqBytes": 274,
+   "n429": 0
+  },
+  {
+   "name": "POST /entities/register",
+   "method": "POST",
+   "status": 201,
+   "ms": 90.6,
+   "bytes": 519,
+   "reqBytes": 275,
+   "n429": 0
+  },
+  {
+   "name": "neg: POST /entities/register (role)",
+   "method": "POST",
+   "status": 400,
+   "ms": 90.1,
+   "bytes": 155,
+   "reqBytes": 289,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 91.2,
+   "bytes": 404,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 534.3,
+   "bytes": 678,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 294.8,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 759.8,
+   "bytes": 675,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 265.7,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 746.2,
+   "bytes": 675,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 316.7,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 842.6,
+   "bytes": 676,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 292,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 752,
+   "bytes": 676,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 273,
+   "bytes": 403,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 745.6,
+   "bytes": 677,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me",
+   "method": "GET",
+   "status": 200,
+   "ms": 977.2,
+   "bytes": 646,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me",
+   "method": "GET",
+   "status": 200,
+   "ms": 763.3,
+   "bytes": 644,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /ipfs/pin (DID doc)",
+   "method": "POST",
+   "status": 201,
+   "ms": 1522,
+   "bytes": 265,
+   "reqBytes": 781,
+   "n429": 0
+  },
+  {
+   "name": "POST /did/save",
+   "method": "POST",
+   "status": 201,
+   "ms": 513.2,
+   "bytes": 1386,
+   "reqBytes": 1088,
+   "n429": 0
+  },
+  {
+   "name": "GET /did/resolve",
+   "method": "GET",
+   "status": 200,
+   "ms": 304.1,
+   "bytes": 1160,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /ipfs/pin (DID doc)",
+   "method": "POST",
+   "status": 201,
+   "ms": 679.7,
+   "bytes": 264,
+   "reqBytes": 781,
+   "n429": 0
+  },
+  {
+   "name": "POST /did/save",
+   "method": "POST",
+   "status": 201,
+   "ms": 526.4,
+   "bytes": 1386,
+   "reqBytes": 1088,
+   "n429": 0
+  },
+  {
+   "name": "GET /did/resolve",
+   "method": "GET",
+   "status": 200,
+   "ms": 299.3,
+   "bytes": 1160,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /ipfs/pin (DID doc)",
+   "method": "POST",
+   "status": 201,
+   "ms": 723.6,
+   "bytes": 265,
+   "reqBytes": 781,
+   "n429": 0
+  },
+  {
+   "name": "POST /did/save",
+   "method": "POST",
+   "status": 201,
+   "ms": 519.7,
+   "bytes": 1386,
+   "reqBytes": 1088,
+   "n429": 0
+  },
+  {
+   "name": "GET /did/resolve",
+   "method": "GET",
+   "status": 200,
+   "ms": 297.9,
+   "bytes": 1160,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /ipfs/pin (DID doc)",
+   "method": "POST",
+   "status": 201,
+   "ms": 730.3,
+   "bytes": 265,
+   "reqBytes": 781,
+   "n429": 0
+  },
+  {
+   "name": "POST /did/save",
+   "method": "POST",
+   "status": 201,
+   "ms": 519.8,
+   "bytes": 1386,
+   "reqBytes": 1088,
+   "n429": 0
+  },
+  {
+   "name": "GET /did/resolve",
+   "method": "GET",
+   "status": 200,
+   "ms": 301.3,
+   "bytes": 1159,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me (poll vai tro)",
+   "method": "GET",
+   "status": 200,
+   "ms": 993.5,
+   "bytes": 642,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers",
+   "method": "POST",
+   "status": 201,
+   "ms": 754.9,
+   "bytes": 287,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 79.6,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 751.9,
+   "bytes": 675,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "neg: GET /admin/overview (holder)",
+   "method": "GET",
+   "status": 403,
+   "ms": 83.2,
+   "bytes": 122,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "neg: GET /admin/overview (issuer)",
+   "method": "GET",
+   "status": 403,
+   "ms": 86,
+   "bytes": 123,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "neg: POST /admin/authority/issuers (issuer)",
+   "method": "POST",
+   "status": 403,
+   "ms": 82.8,
+   "bytes": 124,
+   "reqBytes": 187,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 128.8,
+   "bytes": 53997,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 94.9,
+   "bytes": 54107,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 94.2,
+   "bytes": 54606,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 183.1,
+   "bytes": 54606,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 90.1,
+   "bytes": 54605,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 184.1,
+   "bytes": 54606,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 179.1,
+   "bytes": 54606,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 148.2,
+   "bytes": 54606,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 450.2,
+   "bytes": 54606,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 208.8,
+   "bytes": 54606,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 187.4,
+   "bytes": 54606,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan (cursor)",
+   "method": "GET",
+   "status": 200,
+   "ms": 125.2,
+   "bytes": 35749,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 306.4,
+   "bytes": 146,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials/check",
+   "method": "POST",
+   "status": 200,
+   "ms": 304.6,
+   "bytes": 108,
+   "reqBytes": 3478,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 201,
+   "ms": 558.3,
+   "bytes": 228,
+   "reqBytes": 3556,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan",
+   "method": "GET",
+   "status": 200,
+   "ms": 97.1,
+   "bytes": 215,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/open-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 85.4,
+   "bytes": 3764,
+   "reqBytes": 137,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/ack-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 86.6,
+   "bytes": 240,
+   "reqBytes": 150,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 310.5,
+   "bytes": 164,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials/check",
+   "method": "POST",
+   "status": 200,
+   "ms": 119.3,
+   "bytes": 108,
+   "reqBytes": 14157,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 201,
+   "ms": 816.3,
+   "bytes": 372,
+   "reqBytes": 14235,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan",
+   "method": "GET",
+   "status": 200,
+   "ms": 79,
+   "bytes": 542,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/open-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 108.5,
+   "bytes": 15313,
+   "reqBytes": 515,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/ack-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 93,
+   "bytes": 678,
+   "reqBytes": 567,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 307.7,
+   "bytes": 237,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials/check",
+   "method": "POST",
+   "status": 200,
+   "ms": 165.5,
+   "bytes": 108,
+   "reqBytes": 58573,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 201,
+   "ms": 705.9,
+   "bytes": 949,
+   "reqBytes": 58651,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan",
+   "method": "GET",
+   "status": 200,
+   "ms": 80.4,
+   "bytes": 1850,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/open-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 221.9,
+   "bytes": 63208,
+   "reqBytes": 2027,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/ack-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 123.4,
+   "bytes": 2420,
+   "reqBytes": 2235,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 309.8,
+   "bytes": 536,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials/check",
+   "method": "POST",
+   "status": 200,
+   "ms": 591.5,
+   "bytes": 108,
+   "reqBytes": 242852,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 201,
+   "ms": 1362.8,
+   "bytes": 3253,
+   "reqBytes": 242930,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan",
+   "method": "GET",
+   "status": 200,
+   "ms": 85.4,
+   "bytes": 7082,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/open-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 102.4,
+   "bytes": 12320,
+   "reqBytes": 389,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/ack-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 83.8,
+   "bytes": 532,
+   "reqBytes": 428,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan",
+   "method": "GET",
+   "status": 200,
+   "ms": 88.2,
+   "bytes": 9371,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/open-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 94.8,
+   "bytes": 12334,
+   "reqBytes": 389,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/ack-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 85.7,
+   "bytes": 532,
+   "reqBytes": 428,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan",
+   "method": "GET",
+   "status": 200,
+   "ms": 88.2,
+   "bytes": 9370,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/open-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 94.1,
+   "bytes": 12328,
+   "reqBytes": 389,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/ack-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 85.9,
+   "bytes": 532,
+   "reqBytes": 428,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 314.8,
+   "bytes": 1711,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials/check",
+   "method": "POST",
+   "status": 200,
+   "ms": 1856.9,
+   "bytes": 107,
+   "reqBytes": 1006359,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 201,
+   "ms": 3756.6,
+   "bytes": 12470,
+   "reqBytes": 1006437,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan",
+   "method": "GET",
+   "status": 200,
+   "ms": 108.9,
+   "bytes": 28010,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/open-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 93.8,
+   "bytes": 12724,
+   "reqBytes": 389,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/ack-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 84.3,
+   "bytes": 530,
+   "reqBytes": 428,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan",
+   "method": "GET",
+   "status": 200,
+   "ms": 109.6,
+   "bytes": 28010,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/open-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 102.4,
+   "bytes": 12727,
+   "reqBytes": 389,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/ack-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 85.5,
+   "bytes": 530,
+   "reqBytes": 428,
+   "n429": 0
+  },
+  {
+   "name": "GET /inbox/scan",
+   "method": "GET",
+   "status": 200,
+   "ms": 107,
+   "bytes": 28010,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/open-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 95.5,
+   "bytes": 12730,
+   "reqBytes": 389,
+   "n429": 0
+  },
+  {
+   "name": "POST /inbox/ack-batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 85.5,
+   "bytes": 532,
+   "reqBytes": 428,
+   "n429": 0
+  },
+  {
+   "name": "GET /entities/by-address/:hex",
+   "method": "GET",
+   "status": 200,
+   "ms": 79.7,
+   "bytes": 504,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /holder/presentations",
+   "method": "POST",
+   "status": 201,
+   "ms": 91,
+   "bytes": 655,
+   "reqBytes": 4299,
+   "n429": 0
+  },
+  {
+   "name": "GET /verify/share/:token",
+   "method": "GET",
+   "status": 200,
+   "ms": 85.6,
+   "bytes": 4290,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /verify/share/:token",
+   "method": "POST",
+   "status": 200,
+   "ms": 1417.9,
+   "bytes": 1396,
+   "reqBytes": 2259,
+   "n429": 0
+  },
+  {
+   "name": "POST /verify/share/:token/record",
+   "method": "POST",
+   "status": 200,
+   "ms": 1214.5,
+   "bytes": 1396,
+   "reqBytes": 2259,
+   "n429": 0
+  },
+  {
+   "name": "GET /entities/by-address/:hex",
+   "method": "GET",
+   "status": 200,
+   "ms": 75.2,
+   "bytes": 504,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /holder/presentations",
+   "method": "POST",
+   "status": 201,
+   "ms": 122.2,
+   "bytes": 657,
+   "reqBytes": 13728,
+   "n429": 0
+  },
+  {
+   "name": "GET /verify/share/:token",
+   "method": "GET",
+   "status": 200,
+   "ms": 79.2,
+   "bytes": 13719,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /verify/share/:token",
+   "method": "POST",
+   "status": 200,
+   "ms": 1430.3,
+   "bytes": 2038,
+   "reqBytes": 7383,
+   "n429": 0
+  },
+  {
+   "name": "GET /entities/by-address/:hex",
+   "method": "GET",
+   "status": 200,
+   "ms": 78.6,
+   "bytes": 504,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /holder/presentations",
+   "method": "POST",
+   "status": 201,
+   "ms": 172.7,
+   "bytes": 657,
+   "reqBytes": 53668,
+   "n429": 0
+  },
+  {
+   "name": "GET /verify/share/:token",
+   "method": "GET",
+   "status": 200,
+   "ms": 124.6,
+   "bytes": 53659,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /verify/share/:token",
+   "method": "POST",
+   "status": 200,
+   "ms": 1427.7,
+   "bytes": 4610,
+   "reqBytes": 27882,
+   "n429": 0
+  },
+  {
+   "name": "GET /entities/by-address/:hex",
+   "method": "GET",
+   "status": 200,
+   "ms": 76.6,
+   "bytes": 504,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /holder/presentations",
+   "method": "POST",
+   "status": 201,
+   "ms": 203.7,
+   "bytes": 656,
+   "reqBytes": 77332,
+   "n429": 0
+  },
+  {
+   "name": "GET /verify/share/:token",
+   "method": "GET",
+   "status": 200,
+   "ms": 124,
+   "bytes": 77323,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /entities/by-address/:hex",
+   "method": "GET",
+   "status": 200,
+   "ms": 254.3,
+   "bytes": 504,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /holder/presentations",
+   "method": "POST",
+   "status": 201,
+   "ms": 542,
+   "bytes": 656,
+   "reqBytes": 314003,
+   "n429": 0
+  },
+  {
+   "name": "GET /verify/share/:token",
+   "method": "GET",
+   "status": 200,
+   "ms": 178.4,
+   "bytes": 313994,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /holder/presentations (TTL 60)",
+   "method": "POST",
+   "status": 201,
+   "ms": 353.8,
+   "bytes": 653,
+   "reqBytes": 4297,
+   "n429": 0
+  },
+  {
+   "name": "GET /verify/share/:token",
+   "method": "GET",
+   "status": 200,
+   "ms": 115.6,
+   "bytes": 4289,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials/:vcId/suspend",
+   "method": "POST",
+   "status": 200,
+   "ms": 546.9,
+   "bytes": 1182,
+   "reqBytes": 108,
+   "n429": 0
+  },
+  {
+   "name": "GET /status/:hex/suspension",
+   "method": "GET",
+   "status": 200,
+   "ms": 555.7,
+   "bytes": 850,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/credentials/:vcId/reinstate",
+   "method": "POST",
+   "status": 200,
+   "ms": 878.4,
+   "bytes": 1183,
+   "reqBytes": 112,
+   "n429": 0
+  },
+  {
+   "name": "GET /status/:hex/suspension",
+   "method": "GET",
+   "status": 200,
+   "ms": 531.3,
+   "bytes": 842,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials/:vcId/revoke",
+   "method": "POST",
+   "status": 200,
+   "ms": 519.5,
+   "bytes": 1178,
+   "reqBytes": 106,
+   "n429": 0
+  },
+  {
+   "name": "GET /status/:hex/revocation",
+   "method": "GET",
+   "status": 200,
+   "ms": 527.1,
+   "bytes": 850,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /status/:hex/revocation",
+   "method": "GET",
+   "status": 200,
+   "ms": 697.2,
+   "bytes": 985,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/credentials/batch",
+   "method": "POST",
+   "status": 200,
+   "ms": 1061.8,
+   "bytes": 3192,
+   "reqBytes": 3215,
+   "n429": 0
+  },
+  {
+   "name": "GET /status/:hex/revocation",
+   "method": "GET",
+   "status": 200,
+   "ms": 78.2,
+   "bytes": 985,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /status/:hex/revocation",
+   "method": "GET",
+   "status": 200,
+   "ms": 78,
+   "bytes": 985,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /status/:hex/revocation",
+   "method": "GET",
+   "status": 200,
+   "ms": 527,
+   "bytes": 1179,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "neg: GET /verify/share/:token (het han)",
+   "method": "GET",
+   "status": 410,
+   "ms": 232.1,
+   "bytes": 114,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "neg: POST /verify/share/:token (het han)",
+   "method": "POST",
+   "status": 410,
+   "ms": 83.5,
+   "bytes": 114,
+   "reqBytes": 2259,
+   "n429": 0
+  },
+  {
+   "name": "POST /holder/presentations (de thu hoi)",
+   "method": "POST",
+   "status": 201,
+   "ms": 102.9,
+   "bytes": 655,
+   "reqBytes": 4298,
+   "n429": 0
+  },
+  {
+   "name": "GET /verify/share/:token",
+   "method": "GET",
+   "status": 200,
+   "ms": 109.6,
+   "bytes": 4290,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "DELETE /holder/shares/:token",
+   "method": "DELETE",
+   "status": 200,
+   "ms": 89.7,
+   "bytes": 99,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "neg: GET /verify/share/:token (da thu hoi)",
+   "method": "GET",
+   "status": 410,
+   "ms": 174.5,
+   "bytes": 134,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "neg: POST /verify/share/:token (VP sua)",
+   "method": "POST",
+   "status": 200,
+   "ms": 1405.5,
+   "bytes": 2407,
+   "reqBytes": 7375,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 312.3,
+   "bytes": 147,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "neg: POST /issuer/credentials (txHash bia)",
+   "method": "POST",
+   "status": 400,
+   "ms": 514.6,
+   "bytes": 135,
+   "reqBytes": 3556,
+   "n429": 0
+  },
+  {
+   "name": "neg: POST /issuer/credentials (tx cua lo khac)",
+   "method": "POST",
+   "status": 400,
+   "ms": 297.9,
+   "bytes": 157,
+   "reqBytes": 3556,
+   "n429": 0
+  },
+  {
+   "name": "neg: POST /issuer/credentials (phat lai)",
+   "method": "POST",
+   "status": 409,
+   "ms": 88.3,
+   "bytes": 165,
+   "reqBytes": 3556,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/status",
+   "method": "POST",
+   "status": 200,
+   "ms": 736.2,
+   "bytes": 287,
+   "reqBytes": 136,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/batches/:hex/revoke",
+   "method": "POST",
+   "status": 403,
+   "ms": 718.7,
+   "bytes": 160,
+   "reqBytes": 112,
+   "n429": 0
+  },
+  {
+   "name": "neg: POST /verify/share/:token (goc bi thu hoi)",
+   "method": "POST",
+   "status": 200,
+   "ms": 1223.9,
+   "bytes": 2105,
+   "reqBytes": 7383,
+   "n429": 0
+  }
+ ],
+ "verify": [
+  {
+   "k": 1,
+   "nVc": 1,
+   "ms": 4702,
+   "netMs": 2707,
+   "waitMs": 1995,
+   "views": 9,
+   "viewsByName": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_info": 1,
+    "get_status_list": 3,
+    "get_root_indices": 1
+   },
+   "viewP50": 253,
+   "overallValid": true,
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   },
+   "viaShare": true,
+   "serverMs": 1418,
+   "serverOverall": true,
+   "agree": true,
+   "file": "raw/round-18.json"
+  },
+  {
+   "k": 4,
+   "nVc": 4,
+   "ms": 4373,
+   "netMs": 2376,
+   "waitMs": 1997,
+   "views": 9,
+   "viewsByName": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_info": 1,
+    "get_status_list": 3,
+    "get_root_indices": 1
+   },
+   "viewP50": 250,
+   "overallValid": true,
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   },
+   "viaShare": true,
+   "serverMs": 1430,
+   "serverOverall": true,
+   "agree": true,
+   "file": "raw/round-18.json"
+  },
+  {
+   "k": 16,
+   "nVc": 16,
+   "ms": 4078,
+   "netMs": 2081,
+   "waitMs": 1997,
+   "views": 9,
+   "viewsByName": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_info": 1,
+    "get_status_list": 3,
+    "get_root_indices": 1
+   },
+   "viewP50": 252,
+   "overallValid": true,
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   },
+   "viaShare": true,
+   "serverMs": 1428,
+   "serverOverall": true,
+   "agree": true,
+   "file": "raw/round-18.json"
+  },
+  {
+   "k": 64,
+   "nVc": 22,
+   "ms": 4317,
+   "netMs": 2320,
+   "waitMs": 1997,
+   "views": 9,
+   "viewsByName": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_info": 1,
+    "get_status_list": 3,
+    "get_root_indices": 1
+   },
+   "viewP50": 256,
+   "overallValid": true,
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   },
+   "viaShare": true,
+   "serverMs": null,
+   "serverOverall": null,
+   "agree": null,
+   "file": "raw/round-18.json"
+  },
+  {
+   "k": 256,
+   "nVc": 86,
+   "ms": 4284,
+   "netMs": 2287,
+   "waitMs": 1998,
+   "views": 9,
+   "viewsByName": {
+    "has_active_did": 2,
+    "get_root": 1,
+    "is_active_issuer": 1,
+    "get_info": 1,
+    "get_status_list": 3,
+    "get_root_indices": 1
+   },
+   "viewP50": 251,
+   "overallValid": true,
+   "groups": {
+    "integrity": "green",
+    "issuer": "red",
+    "validity": "green"
+   },
+   "viaShare": true,
+   "serverMs": null,
+   "serverOverall": null,
+   "agree": null,
+   "file": "raw/round-18.json"
+  }
+ ],
+ "refs": {
+  "bank": "0x216e0960115fa239f64ef8e0b60816accf346224a0ef13b75ace0f74cd19c3e2",
+  "admin": "0x633bf30e3715a79036c3911956d61f93f3a2cb9bd686fc81695cf97d3b0dd360",
+  "issuer": "0x8f6ea517cbee1193c2a64f8b0e359fc0753c19dcd29cd981cdad90e88dc41676",
+  "issuerDid": "did:vnu:0x8f6ea517cbee1193c2a64f8b0e359fc0753c19dcd29cd981cdad90e88dc41676",
+  "holders": [
+   "0xdbedd5258fcd3a87c1977c0ed956f81d3b125ef3a686bbb60847ec613eaddae4",
+   "0x5e773681c8a27b1bcd348fddd35ada4ebfdaa719a55cf529bf2d0cdd1f9eb713",
+   "0x541eb73c6910a621d748b96d7950030045da225d168558758ebb8fbe381244d8"
+  ],
+  "verifier": "0x084036d88d945132d38f11717b557b77954501bc6e6da628593ff60230e056b4",
+  "bankBefore": "825455000",
+  "adminBefore": "49825800",
+  "issuerCid": "bafkreiakq7pvg3uun7kswlpx5lic5snzpgyfb2rgg2slwcxu23an654x4q",
+  "inboxCursorStart": 5827,
+  "lots": {
+   "1": {
+    "root": "0xe0e838f4d1248f999cab0a9dfebc6fe8e0feb018b7feb78b6ca016241d56e5fb",
+    "txHash": "0xd8741abd2703c032d6b5a14807058b64fce680f49d7eeefb0fa0ee767e1c01f0",
+    "n": 1
+   },
+   "4": {
+    "root": "0x3448b2af4b80666afd0b2aec79dc945a1eb6540a895f30f7716df42332f2a618",
+    "txHash": "0x39c82c28ab60c2bc8caffc0913d128a20f56965485070d770dc57469b8f2bb19",
+    "n": 4
+   },
+   "16": {
+    "root": "0x24afe28a79eee2ce49107ce2e2cb5d3cf4e6badea9b049b57451b7d360a7707b",
+    "txHash": "0x8e1c884c70298f43f5e9dc504c24f16f981ed6887d5aee060719a8119c541506",
+    "n": 16
+   },
+   "64": {
+    "root": "0xd7bfe1fc9352b651d50ddbb43fe967fac8d8997e294fd6ad34bf6cb990b7450d",
+    "txHash": "0x972dbe48ae15bb088a2eff5d3af82537aadabc97c1eb968fca7241796e219866",
+    "n": 64
+   },
+   "256": {
+    "root": "0xa4adcaa32d251475fd30fa22a45e74f0e9fec2d7a68d8b87f2c2fdb73e017f22",
+    "txHash": "0x3972f98d19d3baa0cab97adcc7792c95f1db1bdd5feef19a6b2a126c38e5a003",
+    "n": 256
+   }
+  },
+  "shareToken": "K8qCVs4k4is9cnQ6TrkFSslvwwDO8Rjt",
+  "bankAfter": "709853000",
+  "adminAfter": "48150500",
+  "issuerAfter": "75791900",
+  "nodeStats": {
+   "n429": 0,
+   "retries": 0
+  }
+ },
+ "errors": [],
+ "cases": []
+}

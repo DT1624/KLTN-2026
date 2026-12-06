@@ -1,0 +1,25 @@
+% SINH TỰ ĐỘNG bởi tools/plot_salt.py — đừng sửa tay.
+% Nguồn: data/eval-v2/salt/salt-r*.json (200 lượt)
+\begin{table}[!htbp]
+\centering
+\caption[Tấn công dò trên bốn phương án neo]{Tấn công dò trên bốn phương án neo: số lượt khôi phục đúng trên 200 lượt (trung vị thời gian tới khi khớp)}
+\label{tab:v3-salt}
+\renewcommand{\arraystretch}{1.08}
+\small
+\begin{tabular}{|p{4.6cm}|p{4.6cm}|p{4.9cm}|}
+\hline
+\textbf{Phương án neo} & \textbf{Kẻ chỉ đọc chuỗi} & \textbf{Bên giữ bằng chứng của văn bằng đứng cạnh} \\ \hline
+\multicolumn{3}{|l|}{\textit{Văn bằng không muối}} \\ \hline
+Neo từng văn bằng & 200/200 (0{,}72\,s) & 200/200 (0{,}72\,s) \\ \hline
+Merkle theo lô, $N = 1$ & 200/200 (0{,}76\,s) & không có lá anh em \\ \hline
+Merkle theo lô, $N = 2$ & 0/200 & 200/200 (0{,}68\,s) \\ \hline
+Merkle theo lô, $N = 16$ & 0/200 & 200/200 (0{,}71\,s) \\ \hline
+Merkle theo lô, $N = 256$ & 0/200 & 200/200 (0{,}75\,s) \\ \hline
+\multicolumn{3}{|l|}{\textit{Văn bằng có muối}} \\ \hline
+Neo từng văn bằng & 0/200 & 0/200 \\ \hline
+Merkle theo lô, $N = 1$ & 0/200 & không có lá anh em \\ \hline
+Merkle theo lô, $N = 2$ & 0/200 & 0/200 \\ \hline
+Merkle theo lô, $N = 16$ & 0/200 & 0/200 \\ \hline
+Merkle theo lô, $N = 256$ & 0/200 & 0/200 \\ \hline
+\end{tabular}
+\end{table}

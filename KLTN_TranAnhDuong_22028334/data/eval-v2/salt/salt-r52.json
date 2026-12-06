@@ -1,0 +1,227 @@
+{
+ "run": 52,
+ "at": "2026-12-06T03:25:29.351Z",
+ "node": "v24.15.0",
+ "space": 17644,
+ "saltBits": 128,
+ "cells": [
+  {
+   "scheme": "per-vc",
+   "salt": false,
+   "attacker": "chain",
+   "n": null,
+   "found": true,
+   "correct": true,
+   "tries": 14950,
+   "ms": 1286.39433
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "chain",
+   "n": 1,
+   "found": true,
+   "correct": true,
+   "tries": 10391,
+   "ms": 928.770172
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "chain",
+   "n": 2,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1631.717381
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "proof-sibling",
+   "n": 2,
+   "found": true,
+   "correct": true,
+   "tries": 2766,
+   "ms": 243.729832
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "chain",
+   "n": 16,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1543.9453389999999
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "proof-sibling",
+   "n": 16,
+   "found": true,
+   "correct": true,
+   "tries": 14102,
+   "ms": 1249.6603990000003
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "proof-nonsibling",
+   "n": 16,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1553.054599
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "proof-sibling-noid",
+   "n": 16,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1594.0320470000006
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "chain",
+   "n": 256,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1614.1069470000002
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "proof-sibling",
+   "n": 256,
+   "found": true,
+   "correct": true,
+   "tries": 10004,
+   "ms": 907.3350360000004
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "proof-nonsibling",
+   "n": 256,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1578.67821
+  },
+  {
+   "scheme": "merkle",
+   "salt": false,
+   "attacker": "proof-sibling-noid",
+   "n": 256,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1699.892801
+  },
+  {
+   "scheme": "per-vc",
+   "salt": true,
+   "attacker": "chain",
+   "n": null,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1401.4048549999989
+  },
+  {
+   "scheme": "merkle",
+   "salt": true,
+   "attacker": "chain",
+   "n": 1,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1567.8266909999984
+  },
+  {
+   "scheme": "merkle",
+   "salt": true,
+   "attacker": "chain",
+   "n": 2,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1593.2222939999992
+  },
+  {
+   "scheme": "merkle",
+   "salt": true,
+   "attacker": "proof-sibling",
+   "n": 2,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1849.476068
+  },
+  {
+   "scheme": "merkle",
+   "salt": true,
+   "attacker": "chain",
+   "n": 16,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1871.4332209999993
+  },
+  {
+   "scheme": "merkle",
+   "salt": true,
+   "attacker": "proof-sibling",
+   "n": 16,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1706.2491069999996
+  },
+  {
+   "scheme": "merkle",
+   "salt": true,
+   "attacker": "chain",
+   "n": 256,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1827.7890579999985
+  },
+  {
+   "scheme": "merkle",
+   "salt": true,
+   "attacker": "proof-sibling",
+   "n": 256,
+   "found": false,
+   "correct": false,
+   "tries": 17644,
+   "ms": 1710.4592919999996
+  }
+ ],
+ "cost": {
+  "noSalt": {
+   "n": 3000,
+   "p50": 0.07904599999892525,
+   "p95": 0.09888999999748194
+  },
+  "salt": {
+   "n": 3000,
+   "p50": 0.08778799999709008,
+   "p95": 0.10645699999804492
+  },
+  "bytesNoSalt": 1323,
+  "bytesSalt": 1366,
+  "bytesSame": {
+   "noSalt": 1328,
+   "salt": 1364
+  }
+ }
+}

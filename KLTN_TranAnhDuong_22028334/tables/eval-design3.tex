@@ -1,17 +1,20 @@
 \begin{table}[!htbp]
 \centering
-\caption{Các thí nghiệm đánh giá và câu hỏi mỗi thí nghiệm trả lời}
+\caption{Các đánh giá và câu hỏi tương ứng}
 \label{tab:v3-eval-design}
-\renewcommand{\arraystretch}{1.18}
+\renewcommand{\arraystretch}{1.08}
 \small
-\begin{tabular}{|c|p{3.74cm}|p{9.76cm}|}
+\begin{tabular}{|p{2.2cm}|c|p{2.6cm}|p{1.5cm}|p{6.3cm}|}
 \hline
-\textbf{TN} & \textbf{Đối tượng đo} & \textbf{Câu hỏi} \\ \hline
-A & Mật mã phía máy khách & Ví, niêm phong, két có đủ nhanh trên máy tính phổ thông (N7)? Quét hộp thư tốn bao nhiêu khi hệ thống lớn? \\ \hline
-B & Bộ xác minh trên chuỗi thật & Thời gian xác minh có tăng theo kích thước lô và số văn bằng không; giao diện công khai phản ứng thế nào khi chuỗi không trả lời? \\ \hline
-C & Dữ liệu trên chuỗi & Kẻ chỉ đọc chuỗi khôi phục được gì (N2), theo cách neo và kích thước lô? \\ \hline
-D & Cây Merkle, dải bit & Lô lớn tốn bao nhiêu phía máy khách; dải bit nặng bao nhiêu khi tải về? \\ \hline
-E & Chi phí trên chuỗi & Gas neo lô gồm những thành phần nào, phụ thuộc gì (N9); chi phí mỗi văn bằng; thời gian xác nhận \\ \hline
-F, G & Dịch vụ cục bộ & p95 khi đồng thời tăng 1$\to$64 (N8); khi chỉ mục tăng tới $10^5$ văn bằng \\ \hline
+\textbf{Đánh giá} & \textbf{Trả lời} & \textbf{Đối tượng} & \textbf{Môi trường} & \textbf{Câu hỏi} \\ \hline
+Kiểm thử, đột biến & CH2 & Rào chắn của hợp đồng, dịch vụ, giao diện & Cục bộ & Mỗi quy tắc có phép kiểm làm nó thất bại khi bị gỡ không (N1)? \\ \hline
+Kịch bản quản trị & CH2 & Khung quản trị & Thật & Các tình huống ngoài luồng cấp được xử lý ra sao, phần nào cần con người (Mục~\ref{sec:dg-quan-tri})? \\ \hline
+Ma trận giả mạo & CH3 & Bộ xác minh & Cục bộ, thật & Mọi lớp giả mạo có bị từ chối đúng nhóm nguyên nhân, kể cả khi dịch vụ bị chiếm (N3, N5, N6)? \\ \hline
+A & MT3 & Mật mã phía máy khách & Cục bộ & Ví, niêm phong, két có đủ nhanh trên máy tính phổ thông (N7)? Quét hộp thư tốn bao nhiêu khi hệ thống lớn? \\ \hline
+B & CH3 & Bộ xác minh & Thật & Thời gian xác minh có tăng theo số văn bằng, số lô, số đơn vị cấp không? \\ \hline
+C & CH1 & Dữ liệu trên chuỗi & Cục bộ & Kẻ đọc chuỗi hay giữ bằng chứng khôi phục được gì (N2), theo cách neo, kích thước lô và muối? \\ \hline
+D & CH1 & Cây Merkle, dải bit & Cục bộ & Lô lớn tốn bao nhiêu phía máy khách; dải bit nặng bao nhiêu khi tải về? \\ \hline
+E & CH1 & Chi phí trên chuỗi & Thật & Gas neo lô gồm những thành phần nào, phụ thuộc gì (N9); chi phí mỗi văn bằng; thời gian xác nhận \\ \hline
+F, G & MT3 & Dịch vụ dưới tải & Cục bộ & p95 khi số yêu cầu đồng thời tăng 1$\to$64 (N8); khi chỉ mục tăng tới $10^5$ văn bằng \\ \hline
 \end{tabular}
 \end{table}

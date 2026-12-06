@@ -61,8 +61,8 @@ if C:
     # ---- A: bảng chi phí mật mã
     rows = [
         ("pbkdf2_600k", "Mở ví: PBKDF2-SHA256, 600.000 vòng (WebCrypto)", 2),
-        ("ed25519_sign", "Ký Ed25519 một văn bằng", 3),
-        ("ed25519_verify", "Kiểm chữ ký Ed25519", 3),
+        ("ed25519_sign", "Ký một văn bằng (Data Integrity, eddsa-jcs-2022)", 3),
+        ("ed25519_verify", "Kiểm chữ ký Data Integrity của văn bằng", 3),
         ("sha3_canonical", "Tuần tự hóa tất định + SHA3-256 một văn bằng", 3),
         ("envelope_seal", "Niêm phong phong bì (2 người nhận, thẻ hộp thư)", 2),
         ("envelope_open", "Mở phong bì phía người học", 2),
@@ -79,9 +79,9 @@ if C:
     n_each = C[0]["A"]["ed25519_sign"]["n"]
     write("tab-crypto.tex", f"client-r*.json ({R} lượt)", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Chi phí các thao tác mật mã phía máy khách]{{Chi phí các thao tác mật mã phía máy khách (ms), chạy chính mã của giao diện trên Node.js {C[0]['node']}; trung vị của {R} lượt độc lập, mỗi lượt 10--300 mẫu tùy thao tác; CV là hệ số biến thiên của p50 giữa các lượt}}
+\\caption[Chi phí các thao tác mật mã phía máy khách]{{Chi phí các thao tác mật mã phía máy khách (ms, trung vị của {R} lượt)}}
 \\label{{tab:v3-crypto}}
-\\renewcommand{{\\arraystretch}}{{1.15}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
 \\small
 \\begin{{tabular}}{{|p{{8.82cm}}|r|c|r|r|}}
 \\hline
@@ -166,9 +166,9 @@ if C:
     summary["H"] = (totc, totv, len(Hs))
     write("tab-tamper.tex", f"client-r*.json ({R} lượt)", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Ma trận giả mạo trên bộ xác minh trong trình duyệt]{{Ma trận giả mạo trên bộ xác minh trong trình duyệt: {len(Hs)} lớp, mỗi lớp {Hs[0]['reps']*R} biến thể ngẫu nhiên ({R} lượt); dấu \\checkmark{{}} nghĩa là nhóm đó có phép không đạt ở mọi biến thể; cột ``Đe dọa'' trỏ tới hành vi tương ứng ở Bảng~\\ref{{tab:v3-threat}}; cột cuối là phép cảnh báo}}
+\\caption[Ma trận giả mạo trên bộ xác minh trong trình duyệt]{{Ma trận giả mạo trên bộ xác minh trong trình duyệt ({len(Hs)} lớp, mỗi lớp {Hs[0]['reps']*R} biến thể; \\checkmark{{}}: nhóm đó từ chối ở mọi biến thể)}}
 \\label{{tab:v3-tamper}}
-\\renewcommand{{\\arraystretch}}{{1.12}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
 \\footnotesize
 \\setlength{{\\tabcolsep}}{{4pt}}
 \\begin{{tabular}}{{|c|c|p{{3.48cm}}|c|c|c|c|c|c|}}
@@ -195,7 +195,7 @@ if C:
 \\centering
 \\caption[Dò thuộc tính văn bằng từ dữ liệu trên chuỗi]{{Dò xếp loại, năm tốt nghiệp và điểm của một văn bằng khi kẻ tấn công biết mẫu và định danh văn bằng; không gian dò {vn(C[0]['B']['space'],0)} tổ hợp; thời gian là trung vị của {R} lần đo}}
 \\label{{tab:v3-oracle}}
-\\renewcommand{{\\arraystretch}}{{1.15}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
 \\small
 \\begin{{tabular}}{{|p{{7.29cm}}|c|r|r|}}
 \\hline
@@ -305,7 +305,7 @@ if os.path.exists(L):
 \\centering
 \\caption[Gas và thời gian xác nhận của giao dịch thật trên Movement testnet]{{Gas và thời gian của toàn bộ đường ghi phía ví (lấy số thứ tự, nhờ nút đầy đủ tuần tự hóa, ký, gửi, thăm dò mỗi 600\\,ms tới khi được xác nhận) cho các giao dịch thật trên gói thử, qua {len(live['runs'])} lượt chạy trọn vòng đời; cột ``mMOVE'' là phí ở giá gas 100 octa (1 MOVE $= 10^8$ octa)}}
 \\label{{tab:v3-live}}
-\\renewcommand{{\\arraystretch}}{{1.15}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
 \\small
 \\begin{{tabular}}{{|p{{5.2cm}}|c|r|r|r|c|}}
 \\hline
@@ -433,9 +433,9 @@ if os.path.exists(_ip):
     R_ = INB["results"][0]["rounds"]
     write("tab-inbox.tex", f"inbox-scan.json ({R_} lượt mỗi mức)", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Chi phí quét hộp thư mù phía ví]{{Chi phí quét hộp thư mù phía ví khi khôi phục trên thiết bị mới: ví quét toàn bộ $N$ phong bì của hệ thống, không phong bì nào thuộc ví ({R_} lượt mỗi mức; thời gian tính toán, chưa gồm mạng)}}
+\\caption[Chi phí quét hộp thư mù phía ví]{{Chi phí quét hộp thư mù phía ví theo số phong bì $N$ ({R_} lượt mỗi mức, chưa gồm mạng)}}
 \\label{{tab:v3-inbox}}
-\\renewcommand{{\\arraystretch}}{{1.15}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
 \\small
 \\setlength{{\\tabcolsep}}{{4pt}}
 \\begin{{tabular}}{{|r|r|r|r|r|r|r|}}

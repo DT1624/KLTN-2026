@@ -1,0 +1,19 @@
+% SINH TỰ ĐỘNG bởi tools/plot_live.py — đừng sửa tay.
+% Nguồn: eval/results/{2026-12-06-ui,2026-12-06-ui-b}/runs (24 lượt)
+\begin{table}[!htbp]
+\centering
+\caption{Xác minh qua giao diện công khai trên hệ thống đang vận hành, theo tình huống (24 lượt; thời gian tính bằng giây)}
+\label{tab:live-ui-scenarios}
+\renewcommand{\arraystretch}{1.08}
+\small
+\begin{tabular}{|p{4.6cm}|p{3.1cm}|c|c|r|c|}
+\hline
+\textbf{Tình huống} & \textbf{Kết luận đúng} & \textbf{Lượt} & \textbf{Đúng} & \textbf{Trung vị} & \textbf{Min--max} \\ \hline
+Liên kết hợp lệ, lần mở đầu & Văn bằng thật & 24 & 24 & 4{,}36 & 3{,}86--4{,}87 \\ \hline
+Liên kết hợp lệ, mở lại & Văn bằng thật & 24 & 24 & 4{,}01 & 3{,}35--4{,}61 \\ \hline
+Chặn kết nối tới nút đầy đủ & Chưa xác minh được & 24 & 24 & 3{,}35 & 2{,}84--3{,}57 \\ \hline
+Có văn bằng đã bị thu hồi & Không xác minh được & 12 & 12 & 3{,}86 & 3{,}34--4{,}35 \\ \hline
+Văn bằng bị sửa sau khi cấp & Không xác minh được & 12 & 12 & 4{,}17 & 3{,}85--4{,}40 \\ \hline
+Văn bằng do khóa lạ tự ký & Không xác minh được & 12 & 12 & 4{,}36 & 4{,}34--5{,}07 \\ \hline
+\end{tabular}
+\end{table}

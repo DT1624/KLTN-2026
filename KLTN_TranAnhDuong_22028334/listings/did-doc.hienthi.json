@@ -1,0 +1,33 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/did/v1",
+    "https://w3id.org/security/multikey/v1",
+    {"vnu": "https://vnu.edu.vn/ns/did#"}
+  ],
+  "id": "did:vnu:0xa9c2e26e09a252257f69e3cfb17c48bb964d8859e7f450fcb02e75a0e073c0f5",
+  "controller": "did:vnu:0xa9c2e26e09a252257f69e3cfb17c48bb964d8859e7f450fcb02e75a0e073c0f5",
+  "verificationMethod": [
+    {
+      "id": "did:vnu:0xa9c2e26e09a252257f69e3cfb17c48bb964d8859e7f450fcb02e75a0e073c0f5#key-1",
+      "type": "Multikey",
+      "controller": "did:vnu:0xa9c2e26e09a252257f69e3cfb17c48bb964d8859e7f450fcb02e75a0e073c0f5",
+      "publicKeyMultibase": "z6MkvGSDwKyQPYoumi9tApaEAFVAH2ew5CQhag89nwT6Fcic"
+    }
+  ],
+  "authentication": [
+    "did:vnu:0xa9c2e26e09a252257f69e3cfb17c48bb964d8859e7f450fcb02e75a0e073c0f5#key-1"
+  ],
+  "assertionMethod": [
+    "did:vnu:0xa9c2e26e09a252257f69e3cfb17c48bb964d8859e7f450fcb02e75a0e073c0f5#key-1"
+  ],
+  "vnu:profile": {
+    "name": "(*@\textcolor{json_value}{Đơn vị cấp thử nghiệm VNU-Trust (demo)}@*)",
+    "code": "DEMO-01",
+    "role": "issuer",
+    "grantedBy": "0x633bf30e3715a79036c3911956d61f93f3a2cb9bd686fc81695cf97d3b0dd360",
+    "grantedByRole": "admin",
+    "grantedAt": 1796514245,
+    "roleVersion": 1,
+    "approvalCid": "bafkreicq2lkw745sjcco72bvfiijxjk3uqqv3zrebl6faz5g4tk3uortey"
+  }
+}

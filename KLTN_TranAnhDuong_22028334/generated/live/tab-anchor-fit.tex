@@ -1,24 +1,24 @@
 % SINH TỰ ĐỘNG bởi tools/plot_live.py — đừng sửa tay.
-% Nguồn: fee-breakdown.json (50 giao dịch) + extra/anchor-small.json (21 giao dịch); mô hình gas ~ 1 + k + c + f
+% Nguồn: fee-breakdown.json (100 giao dịch) + extra/anchor-small.json (21 giao dịch); mô hình gas ~ 1 + k + c + f
 \begin{table}[!htbp]
 \centering
-\caption[Gas của giao dịch neo lô: số đo so với mô hình]{Gas của giao dịch neo lô theo nhóm $(k, c, f)$: số đo so với mô hình $\text{gas} \approx 577 + 19{,}6\,k + 345\,c + 2.863\,f$ (71 giao dịch). Nguồn ``vòng đời'': 10 lượt, mỗi lượt một đơn vị mới; ``bù'': 21 giao dịch nối tiếp trên một đơn vị mới. Cột mô hình và phần dư là trung vị theo từng giao dịch trong nhóm; số đo gồm cả các giao dịch có phí lưu trữ tăng đột biến. Khoảng tin cậy 95\,\% của các hệ số (67 bậc tự do): hệ số chặn 405--749, $k$ 18{,}2--21{,}1, $c$ 333--357, $f$ 2.534--3.192}
+\caption[Gas của giao dịch neo lô: số đo so với mô hình]{Gas của giao dịch neo lô theo nhóm $(k, c, f)$: số đo so với mô hình $\text{gas} \approx 479 + 19{,}6\,k + 351\,c + 2.992\,f$ (121 giao dịch). Khoảng tin cậy 95\,\% của hệ số: chặn 339--618, $k$ 18{,}7--20{,}6, $c$ 342--360, $f$ 2.759--3.225}
 \label{tab:live-anchor-fit}
-\renewcommand{\arraystretch}{1.12}
+\renewcommand{\arraystretch}{1.08}
 \small
 \setlength{\tabcolsep}{6.95pt}
 \begin{tabular}{|c|c|c|l|c|r|r|r|r|}
 \hline
 \textbf{$k$} & \textbf{$c$} & \textbf{$f$} & \textbf{Nguồn} & \textbf{$n$} & \textbf{Đo (trung vị)} & \textbf{Min--max} & \textbf{Mô hình} & \textbf{Phần dư} \\ \hline
-1 & 0 & 0 & bù, 1 lượt & 10 & 485 & 451--1.984 & 597 & $-$112 \\ \hline
-2 & 0 & 0 & bù, 1 lượt & 3 & 471 & 467--1.217 & 617 & $-$146 \\ \hline
-4 & 0 & 0 & bù, 1 lượt & 3 & 558 & 497--559 & 656 & $-$98 \\ \hline
-8 & 0 & 0 & bù, 1 lượt & 2 & 1.022 & 634--1.409 & 734 & $+$287 \\ \hline
-1 & 1 & 0 & bù, 1 lượt & 2 & 655 & 654--656 & 942 & $-$287 \\ \hline
-1 & 1 & 1 & cả hai & 11 & 3.346 & 3.139--4.907 & 3.805 & $-$459 \\ \hline
-4 & 3--4 & 0 & vòng đời & 10 & 1.582 & 907--3.334 & 2.035 & $-$453 \\ \hline
-16 & 12--15 & 0 & vòng đời & 10 & 5.452 & 5.130--6.158 & 5.547 & $+$20 \\ \hline
-64 & 26--35 & 0 & vòng đời & 10 & 12.185 & 10.771--13.965 & 12.181 & $-$65 \\ \hline
-256 & 11--20 & 0 & vòng đời & 10 & 10.790 & 9.513--12.544 & 10.949 & $+$49 \\ \hline
+1 & 0 & 0 & bù, 1 lượt & 10 & 485 & 451--1.984 & 498 & $-$13 \\ \hline
+2 & 0 & 0 & bù, 1 lượt & 3 & 471 & 467--1.217 & 518 & $-$47 \\ \hline
+4 & 0 & 0 & bù, 1 lượt & 3 & 558 & 497--559 & 557 & $+$1 \\ \hline
+8 & 0 & 0 & bù, 1 lượt & 2 & 1.022 & 634--1.409 & 636 & $+$386 \\ \hline
+1 & 1 & 0 & bù, 1 lượt & 2 & 655 & 654--656 & 849 & $-$194 \\ \hline
+1 & 1 & 1 & cả hai & 21 & 3.796 & 3.139--4.907 & 3.841 & $-$45 \\ \hline
+4 & 3--4 & 0 & vòng đời & 20 & 1.604 & 907--3.334 & 1.962 & $-$358 \\ \hline
+16 & 12--15 & 0 & vòng đời & 20 & 5.452 & 4.633--6.158 & 5.708 & $-$153 \\ \hline
+64 & 24--35 & 0 & vòng đời & 20 & 11.854 & 10.275--13.965 & 11.742 & $+$107 \\ \hline
+256 & 11--23 & 0 & vòng đời & 20 & 11.492 & 9.513--13.078 & 11.125 & $+$41 \\ \hline
 \end{tabular}
 \end{table}

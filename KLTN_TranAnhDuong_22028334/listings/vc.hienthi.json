@@ -1,0 +1,47 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    {"vnu": "https://vnu.edu.vn/credentials/v2#"}
+  ],
+  "id": "urn:uuid:070e1eca-d913-4a31-8c50-f3dc7f5ab213",
+  "type": ["VerifiableCredential", "VNUDegreeCredential"],
+  "name": "(*@\textcolor{json_value}{Bằng cử nhân — Khoa học máy tính}@*)",
+  "description": "(*@\textcolor{json_value}{Bằng cử nhân — Khoa học máy tính cấp cho Nguyễn Văn A.}@*)",
+  "issuer": "did:vnu:0x2d84d473ad1c017ecc89f323eadb8a6b0de2c154a8ce04336ddd49b41fb80809",
+  "validFrom": "2026-12-06T07:27:25.611Z",
+  "credentialSubject": {
+    "id": "did:vnu:0x84683e5aabec15c9217f1904aad6fa66e3df9779f030557a2a04d437efa0cf11",
+    "vnu:fullName": "(*@\textcolor{json_value}{Nguyễn Văn A}@*)",
+    "vnu:dateOfBirth": "2004-03-15",
+    "vnu:studentId": "22020101",
+    "vnu:major": "(*@\textcolor{json_value}{Khoa học máy tính}@*)",
+    "vnu:faculty": "(*@\textcolor{json_value}{Trường Đại học Công nghệ}@*)",
+    "vnu:graduationYear": "2026",
+    "vnu:classification": "(*@\textcolor{json_value}{Giỏi}@*)"
+  },
+  "credentialStatus": [
+    {
+      "id": "https://vnu-trust-go.onrender.com/api/status/0x2d84d473ad1c017ecc89f323eadb8a6b0de2c154a8ce04336ddd49b41fb80809/revocation#4097",
+      "type": "BitstringStatusListEntry",
+      "statusPurpose": "revocation",
+      "statusListIndex": "4097",
+      "statusListCredential": "https://vnu-trust-go.onrender.com/api/status/0x2d84d473ad1c017ecc89f323eadb8a6b0de2c154a8ce04336ddd49b41fb80809/revocation"
+    },
+    {
+      "id": "https://vnu-trust-go.onrender.com/api/status/0x2d84d473ad1c017ecc89f323eadb8a6b0de2c154a8ce04336ddd49b41fb80809/suspension#4097",
+      "type": "BitstringStatusListEntry",
+      "statusPurpose": "suspension",
+      "statusListIndex": "4097",
+      "statusListCredential": "https://vnu-trust-go.onrender.com/api/status/0x2d84d473ad1c017ecc89f323eadb8a6b0de2c154a8ce04336ddd49b41fb80809/suspension"
+    }
+  ],
+  "vnu:salt": "notd6pFlhzbS8GdHyJdENQ",
+  "proof": {
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-12-06T07:27:25.611Z",
+    "verificationMethod": "did:vnu:0x2d84d473ad1c017ecc89f323eadb8a6b0de2c154a8ce04336ddd49b41fb80809#key-1",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z5JHAmpatTQZLfgxAvb8896voce1CcHmbgXpyqvUrC1hxZqjrTzJUevUrczWu3kuFNPeShK7tsSTrESw8Hkxkd5Th"
+  }
+}

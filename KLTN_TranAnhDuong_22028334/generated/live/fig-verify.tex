@@ -6,11 +6,11 @@
 \begin{tikzpicture}
 \begin{semilogxaxis}[width=0.86\textwidth, height=6cm, grid=major, grid style={gray!18}, label style={font=\small}, tick label style={font=\footnotesize}, legend style={font=\scriptsize, fill=white, fill opacity=0.92, text opacity=1, draw=gray!40}, legend cell align=left, log basis x=2, xmin=0.75, xmax=340, ymin=0, xtick={1,4,16,64,256}, xticklabels={1,4,16,64 (22),256 (86)},
     xlabel={Kích thước lô $k$ (số văn bằng trong bản trình bày)}, ylabel={Thời gian xác minh (s)}, y tick label style={/pgf/number format/.cd, use comma}, legend pos=south west]
-  \addplot[color=lvexec, thick, mark=*, mark size=2.2pt, error bars/.cd, y dir=both, y explicit] coordinates {(1,4.090) -= (0,0.038) += (0,0.042) (4,3.410) -= (0,0.021) += (0,0.006) (16,3.494) -= (0,0.083) += (0,0.070) (64,3.429) -= (0,0.098) += (0,0.060) (256,2.891) -= (0,0.007) += (0,0.097)}; \addlegendentry{gồm khoảng nghỉ của bộ đo (8 lời gọi, 10 lượt)}
-  \addplot[color=lvexec, only marks, mark=-, mark size=3pt, forget plot] coordinates {(1,4.284) (4,3.538) (16,3.670) (64,3.735) (256,3.063)};
-  \addplot[color=lvexec, dashed, mark=o, mark size=1.8pt] coordinates {(1,2.344) (4,1.663) (16,1.748) (64,1.682) (256,1.143)}; \addlegendentry{đã trừ khoảng nghỉ (cận dưới)}
+  \addplot[color=lvexec, thick, mark=*, mark size=2.2pt, error bars/.cd, y dir=both, y explicit] coordinates {(1,4.736) -= (0,0.103) += (0,0.063) (4,4.022) -= (0,0.064) += (0,0.021) (16,3.953) -= (0,0.092) += (0,0.121) (64,4.075) -= (0,0.034) += (0,0.194) (256,4.093) -= (0,0.131) += (0,0.157)}; \addlegendentry{gồm khoảng nghỉ của bộ đo (10 lượt)}
+  \addplot[color=lvexec, only marks, mark=-, mark size=3pt, forget plot] coordinates {(1,5.018) (4,4.373) (16,4.287) (64,4.659) (256,4.643)};
+  \addplot[color=lvexec, dashed, mark=o, mark size=1.8pt] coordinates {(1,2.741) (4,2.027) (16,1.956) (64,2.079) (256,2.096)}; \addlegendentry{đã trừ khoảng nghỉ (cận dưới)}
 \end{semilogxaxis}
 \end{tikzpicture}
-\caption{Thời gian xác minh ba nhóm theo kích thước lô trên Movement testnet}
+\caption[Thời gian xác minh theo kích thước lô trên Movement testnet]{Thời gian xác minh ba nhóm theo kích thước lô trên Movement testnet (10 lượt; điểm là trung vị, thanh là khoảng tứ phân vị)}
 \label{fig:live-verify}
 \end{figure}

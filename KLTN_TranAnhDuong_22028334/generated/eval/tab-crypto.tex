@@ -2,22 +2,22 @@
 % Nguồn: client-r*.json (20 lượt)
 \begin{table}[!htbp]
 \centering
-\caption[Chi phí các thao tác mật mã phía máy khách]{Chi phí các thao tác mật mã phía máy khách (ms), chạy chính mã của giao diện trên Node.js v24.15.0; trung vị của 20 lượt độc lập, mỗi lượt 10--300 mẫu tùy thao tác; CV là hệ số biến thiên của p50 giữa các lượt}
+\caption[Chi phí các thao tác mật mã phía máy khách]{Chi phí các thao tác mật mã phía máy khách (ms, trung vị của 20 lượt)}
 \label{tab:v3-crypto}
-\renewcommand{\arraystretch}{1.15}
+\renewcommand{\arraystretch}{1.08}
 \small
 \begin{tabular}{|p{8.82cm}|r|c|r|r|}
 \hline
 \textbf{Thao tác} & \textbf{p50} & \textbf{p50 min--max} & \textbf{p95} & \textbf{CV} \\ \hline
-Mở ví: PBKDF2-SHA256, 600.000 vòng (WebCrypto) & 82{,}50 & 79{,}74--98{,}03 & 87{,}07 & 5\,\% \\ \hline
-Ký Ed25519 một văn bằng & 0{,}405 & 0{,}379--0{,}504 & 0{,}777 & 7\,\% \\ \hline
-Kiểm chữ ký Ed25519 & 1{,}481 & 1{,}425--1{,}702 & 1{,}846 & 5\,\% \\ \hline
-Tuần tự hóa tất định + SHA3-256 một văn bằng & 0{,}080 & 0{,}077--0{,}128 & 0{,}146 & 13\,\% \\ \hline
-Niêm phong phong bì (2 người nhận, thẻ hộp thư) & 4{,}61 & 4{,}43--8{,}21 & 5{,}74 & 16\,\% \\ \hline
-Mở phong bì phía người học & 2{,}14 & 2{,}06--5{,}62 & 2{,}66 & 32\,\% \\ \hline
-Cất vào két (giải mã, tự kiểm, mã hóa lại) & 2{,}53 & 2{,}36--3{,}74 & 3{,}18 & 14\,\% \\ \hline
-Đọc một bản ghi két & 0{,}121 & 0{,}107--0{,}174 & 0{,}208 & 12\,\% \\ \hline
-Mã hóa gói chia sẻ (1 văn bằng) & 0{,}154 & 0{,}137--0{,}257 & 0{,}251 & 20\,\% \\ \hline
-Giải mã gói chia sẻ & 0{,}098 & 0{,}083--0{,}206 & 0{,}178 & 24\,\% \\ \hline
+Mở ví: PBKDF2-SHA256, 600.000 vòng (WebCrypto) & 81{,}79 & 78{,}45--93{,}37 & 87{,}73 & 5\,\% \\ \hline
+Ký một văn bằng (Data Integrity, eddsa-jcs-2022) & 0{,}424 & 0{,}395--0{,}487 & 0{,}728 & 6\,\% \\ \hline
+Kiểm chữ ký Data Integrity của văn bằng & 1{,}496 & 1{,}406--1{,}748 & 1{,}983 & 6\,\% \\ \hline
+Tuần tự hóa tất định + SHA3-256 một văn bằng & 0{,}082 & 0{,}078--0{,}131 & 0{,}148 & 15\,\% \\ \hline
+Niêm phong phong bì (2 người nhận, thẻ hộp thư) & 4{,}59 & 4{,}45--6{,}39 & 5{,}51 & 12\,\% \\ \hline
+Mở phong bì phía người học & 2{,}11 & 2{,}05--2{,}88 & 2{,}56 & 10\,\% \\ \hline
+Cất vào két (giải mã, tự kiểm, mã hóa lại) & 2{,}57 & 2{,}44--3{,}32 & 3{,}09 & 9\,\% \\ \hline
+Đọc một bản ghi két & 0{,}143 & 0{,}113--0{,}185 & 0{,}204 & 12\,\% \\ \hline
+Mã hóa gói chia sẻ (1 văn bằng) & 0{,}189 & 0{,}165--0{,}265 & 0{,}270 & 10\,\% \\ \hline
+Giải mã gói chia sẻ & 0{,}124 & 0{,}103--0{,}162 & 0{,}179 & 13\,\% \\ \hline
 \end{tabular}
 \end{table}

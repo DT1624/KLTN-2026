@@ -1,0 +1,103 @@
+{
+ "meta": {
+  "startedAt": "2026-12-04T04:33:20.911Z",
+  "api": "https://vnu-trust-go.onrender.com/api",
+  "pkg": "0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630",
+  "root": "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3",
+  "node": "v24.15.0",
+  "script": "00-prepare",
+  "mode": "check-admin",
+  "finishedAt": "2026-12-04T04:33:24.751Z",
+  "n429": 0,
+  "failed": 0
+ },
+ "steps": [
+  {
+   "name": "preflight: /health go + verifyOnChain=true + get_root_admin == ROOT",
+   "ok": true,
+   "ms": null,
+   "status": 200,
+   "msg": ""
+  },
+  {
+   "name": "view is_active_admin(admin)",
+   "ok": true,
+   "ms": null,
+   "status": null,
+   "msg": "[true]"
+  },
+  {
+   "name": "admin: dang nhap",
+   "ok": true,
+   "ms": 641,
+   "status": 200,
+   "msg": "vai tro trong JWT: admin"
+  },
+  {
+   "name": "/auth/me admin: role admin (resolveRole theo chuoi)",
+   "ok": true,
+   "ms": 773,
+   "status": 200,
+   "msg": "role=admin onChain.isActiveAdmin=true"
+  },
+  {
+   "name": "GET /admin/overview voi token admin",
+   "ok": true,
+   "ms": 765,
+   "status": 200,
+   "msg": "{\"success\":true,\"data\":{\"inApp\":{\"admin\":1},\"issuerDrift\":0,\"onChain\":{\"admins\":1,\"issuers\":0,\"rootAdmin\":\"0xede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3\"}},\"error\":null,\"timestamp\":\"2026-12-04T04:33:2"
+  }
+ ],
+ "tx": [],
+ "calls": [
+  {
+   "name": "preflight GET /health",
+   "method": "GET",
+   "status": 200,
+   "ms": 189.8,
+   "bytes": 134,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 98.5,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 542.6,
+   "bytes": 678,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "GET /auth/me",
+   "method": "GET",
+   "status": 200,
+   "ms": 772.9,
+   "bytes": 644,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /admin/overview",
+   "method": "GET",
+   "status": 200,
+   "ms": 764.7,
+   "bytes": 235,
+   "reqBytes": 0,
+   "n429": 0
+  }
+ ],
+ "verify": [],
+ "refs": {},
+ "errors": [],
+ "cases": []
+}

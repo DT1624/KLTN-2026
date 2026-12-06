@@ -1,0 +1,17 @@
+% Ai thấy gì: gom các nhận định về quyền riêng tư nằm rải ở Mục 3.6.2, 3.10, Bảng B.1 và Mục 5.2 (vòng 126, theo nhận xét V1, V3).
+\begin{table}[!htbp]
+\centering
+\caption{Dữ liệu mà từng vị trí quan sát thấy được và điều suy ra được}
+\label{tab:quan-sat}
+\renewcommand{\arraystretch}{1.08}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|p{2.9cm}|p{4.3cm}|p{4.35cm}|p{3.25cm}|}
+\hline
+\textbf{Vị trí quan sát} & \textbf{Thấy được} & \textbf{Suy ra được} & \textbf{Căn cứ} \\ \hline
+Kẻ chỉ đọc chuỗi & Gốc Merkle, loại và chỉ số của từng lô; dải bit trạng thái; sổ thẩm quyền; DID và giá trị băm tài liệu DID & Số văn bằng theo đơn vị cấp, theo lô và thời điểm cấp, thu hồi; không có người nhận; không dò được nội dung (văn bằng có muối) & Liệt kê dữ liệu trên chuỗi (Hình~\ref{fig:v3-neo-lo}); thí nghiệm C \\ \hline
+Bên đọc được cơ sở dữ liệu của dịch vụ & Phong bì đã mã hóa kèm thẻ và băm bí mật nhận; chỉ mục có định danh và giá trị băm từng văn bằng; nhật ký truy cập & Không dò được nội dung, vì muối nằm trong nội dung đã mã hóa; biết nhịp nhận và địa chỉ IP; dữ liệu lưu không có ánh xạ người nhận và văn bằng, nhưng lúc cấp, loạt khóa công khai được hỏi sát thời điểm neo ghép được người nhận với lô & Kiểm thử hộp thư (phong bì ghi địa chỉ bị từ chối); hành vi D11; Mục~\ref{sec:hop-thu} \\ \hline
+Nhà vận hành nút đầy đủ & Lời gọi đọc của bộ xác minh: DID người trình bày, gốc lô, dải bit, bản ghi đơn vị cấp; lúc cấp, loạt DID người nhận được hỏi trước khi neo; địa chỉ IP & Lô và đơn vị cấp nào đang được kiểm, lúc nào, không tới văn bằng nào trong lô; lúc cấp, ghép được người nhận với lô & Đếm lời gọi theo hàm ở thí nghiệm B và trên giao diện thật; Mục~\ref{sec:hop-thu} \\ \hline
+Bên giữ bằng chứng Merkle: bạn cùng lô, bên nhận bản trình bày & Nội dung văn bằng được chia sẻ; lá và các nút anh em trong bằng chứng & Kiểm được một dự đoán về văn bằng đứng cạnh nếu biết định danh của nó; có muối thì không & Thí nghiệm C mở rộng (Bảng~\ref{tab:v3-salt}) \\ \hline
+\end{tabular}
+\end{table}

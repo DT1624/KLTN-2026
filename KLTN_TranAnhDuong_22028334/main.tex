@@ -381,9 +381,15 @@
 \include{chapters/c4_danh_gia}
 \include{chapters/ket_luan}
 
-% ================= BACK =================
-\bibliographystyle{IEEEtranN}
-\begingroup\raggedright % IEEE; căn trái để URL dài không làm giãn chữ
+% ================= TÀI LIỆU THAM KHẢO =================
+% Quy định trình bày, Phụ lục 04: xếp riêng theo ngôn ngữ (Việt trước, Anh sau), trong mỗi nhóm theo ABC:
+% tác giả nước ngoài theo họ, tác giả Việt theo tên, tài liệu không tác giả theo tên cơ quan (trường sortkey).
+% IEEEtranSN-vn.bst = IEEEtranSN + nhóm theo trường language + sortkey.
+\makeatletter
+\newcommand{\vnbibgroup}[1]{}% không in tiêu đề nhóm: danh mục đánh số liên tục (người dùng 06/12)
+\makeatother
+\bibliographystyle{IEEEtranSN-vn}
+\begingroup\raggedright % căn trái để URL dài không làm giãn chữ
 \bibliography{references}
 \endgroup
 
@@ -391,6 +397,7 @@
 \appendix
 \titleformat{\chapter}[block]{\bfseries\fsize{16}}{PHỤ LỤC \thechapter.\ }{0pt}{\MakeUppercase}
 \include{chapters/phu_luc}
+
 % \printbibliography
 
 \end{document}

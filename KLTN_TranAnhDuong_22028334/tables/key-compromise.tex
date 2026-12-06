@@ -1,0 +1,16 @@
+% Xử lý khi khóa đơn vị cấp bị lộ, theo nhóm lô (vòng 126, theo nhận xét V2). Mọi thao tác đều là thao tác đã có của hệ thống.
+\begin{table}[!htbp]
+\centering
+\caption{Xử lý khi khóa đơn vị cấp bị lộ, theo thời điểm neo của lô}
+\label{tab:lo-khoa}
+\renewcommand{\arraystretch}{1.08}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|p{3.15cm}|p{3.6cm}|p{4.35cm}|p{3.7cm}|}
+\hline
+\textbf{Lô được neo} & \textbf{Xử lý} & \textbf{Thao tác trên chuỗi} & \textbf{Bên xác minh thấy} \\ \hline
+Trước thời điểm khóa có thể đã lộ & Giữ hiệu lực & Không thao tác trên lô; quyền cấp bị chặn bằng tạm ngưng vai trò & Hợp lệ, kèm lưu ý ``Đơn vị cấp còn được tin cậy'' không đạt \\ \hline
+Trong khoảng nghi vấn, tới lúc vai trò bị tạm ngưng & Đình chỉ tới khi quản trị viên đối chiếu sổ gốc của đơn vị; văn bằng thật được kích hoạt lại, lô giả bị thu hồi & Tạm ngưng theo lô, tối đa 256 chỉ số mỗi giao dịch; kích hoạt lại chỉ quản trị viên làm; thu hồi cả lô chỉ thực thể gốc làm & Lúc chờ: Từ chối ở nhóm hiệu lực; sau quyết định: Hợp lệ kèm lưu ý, hoặc Từ chối \\ \hline
+Sau khi vai trò bị tạm ngưng & Không xảy ra & Hợp đồng từ chối giao dịch neo & Văn bằng ký bằng khóa lộ không có neo: Từ chối \\ \hline
+\end{tabular}
+\end{table}

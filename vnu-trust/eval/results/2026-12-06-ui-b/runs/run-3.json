@@ -1,0 +1,59 @@
+{
+ "rows": [
+  {
+   "id": "2.verify",
+   "ok": true,
+   "ms": 4360,
+   "note": "3 văn bằng đều thật"
+  },
+  {
+   "id": "2.verify-warm",
+   "ok": true,
+   "ms": 3353,
+   "note": "tai lai + xac minh"
+  },
+  {
+   "id": "4.chain-down",
+   "ok": true,
+   "ms": 2847,
+   "note": "Chưa xác minh được đầy đủ với chuỗi"
+  },
+  {
+   "id": "5.revoked",
+   "ok": true,
+   "ms": 3344,
+   "note": "Không xác minh được"
+  },
+  {
+   "id": "6.tampered",
+   "ok": true,
+   "ms": 3873,
+   "note": "Không xác minh được"
+  },
+  {
+   "id": "7.forged",
+   "ok": true,
+   "ms": 4355,
+   "note": "Không xác minh được"
+  }
+ ],
+ "issues": [],
+ "viewsAll": {
+  "has_active_did": 4,
+  "get_root": 6,
+  "is_active_issuer": 2,
+  "get_info": 2,
+  "get_status_list": 6,
+  "get_root_indices": 6
+ },
+ "viewsCold": {
+  "has_active_did": 2,
+  "get_root": 3,
+  "is_active_issuer": 1,
+  "get_info": 1,
+  "get_status_list": 3,
+  "get_root_indices": 3
+ },
+ "s429": 0,
+ "tx": 0
+}

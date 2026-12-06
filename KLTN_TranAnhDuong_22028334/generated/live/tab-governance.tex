@@ -1,0 +1,21 @@
+% SINH TỰ ĐỘNG bởi tools/plot_live.py — đừng sửa tay.
+% Nguồn: raw/flows-*.json (ca kiểm của luồng nghiệp vụ trên chuỗi thật)
+\begin{table}[!htbp]
+\centering
+\caption[Khung quản trị theo kịch bản trên chuỗi thật]{Khung quản trị theo kịch bản trên chuỗi thật}
+\label{tab:vong-doi}
+\renewcommand{\arraystretch}{1.08}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|p{2.5cm}|p{5.3cm}|p{3.0cm}|r|p{2.5cm}|}
+\hline
+\textbf{Kịch bản} & \textbf{Thao tác trên chuỗi} & \textbf{Bên xác minh thấy (thiết kế)} & \textbf{Ca đạt} & \textbf{Con người quyết định} \\ \hline
+Cấp sai nội dung, cần đính chính & Cấp lại nguyên tử: chỉ số cũ bị thu hồi với lý do thay thế, văn bằng mới mang \texttt{vnu:replaces}; hợp đồng từ chối cấp lại văn bằng đang tạm ngưng hay đã thu hồi & Văn bằng cũ: Từ chối; văn bằng mới: Hợp lệ & 12/12 & Đơn vị quyết định đính chính theo quy chế \\ \hline
+Cấp nhầm người, gian lận & Thu hồi chỉ số, không đảo ngược; nghi vấn thì tạm ngưng trước, kích hoạt lại chỉ quản trị viên; thu hồi cả lô chỉ thực thể gốc; đơn vị khác không đổi được trạng thái & Từ chối ở nhóm hiệu lực$^\dagger$ & 13/13 & Xác định văn bằng nào sai \\ \hline
+Đơn vị cấp nghi bị lộ khóa & Tạm ngưng vai trò: hợp đồng chặn neo lô mới và chặn đơn vị tự đổi trạng thái; chỉ quản trị viên kích hoạt lại (Bảng~\ref{tab:lo-khoa}) & Lô ký sau khi tạm ngưng không có neo: Từ chối & 6/6 & Chọn điểm tin cậy cuối, đối soát lô trong khoảng nghi vấn \\ \hline
+Đơn vị bị thu hồi thẩm quyền, đổi cơ cấu & Thu hồi vai trò vĩnh viễn, không kích hoạt lại được; đơn vị mới hay tài khoản mới được phê duyệt thành bản ghi mới & Văn bằng đã cấp: Hợp lệ kèm lưu ý$^\dagger$; lưu ý chưa phân biệt đổi cơ cấu với mất tin cậy & 8/8 & Quyết định tổ chức; văn bằng có vấn đề thì thu hồi riêng \\ \hline
+Thẩm quyền hết hạn & Hợp đồng chặn neo sau hạn; đơn vị vẫn tự thu hồi được văn bằng của mình & Văn bằng đã cấp giữ hiệu lực & 5/5 & Gia hạn hay không \\ \hline
+Đơn vị cha bị tạm ngưng, thu hồi & Cấp dưới mất quyền neo theo cha; cha được phê duyệt lại không hồi sinh cấp dưới; cha thu hồi và cấp lại văn bằng của cấp dưới; cấp dưới không ủy quyền tiếp & Như hai dòng trên, theo trạng thái của cả chuỗi ủy quyền & 27/27 & Như dòng đơn vị bị thu hồi \\ \hline
+Người học mất khóa & Người học tự khóa định danh cũ; quản trị viên ghi chuyển ví; đơn vị cấp đọc lại phong bì cũ và cấp lại cho ví mới & Văn bằng cũ: Từ chối; văn bằng mới: Hợp lệ & 8/8 & Xác nhận người học qua hệ thống đào tạo \\ \hline
+\end{tabular}
+\end{table}

@@ -22,13 +22,18 @@ mọi cận, ước lượng in ra đều suy từ mô hình này (assert bằng
 Ước lượng "dải bit còn trống": chỉ số ngẫu nhiên trong 131.072 vị trí = 64 khối 2.048 bit;
 số khối mới kỳ vọng của một lô k chỉ số khi chưa khối nào tồn tại = 64·(1 − (63/64)^k).
 """
-import glob, json, os, statistics as st
+import glob, json, os, re, statistics as st
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 LIVE = os.path.normpath(os.path.join(ROOT, "..", "vnu-trust", "eval", "results"))
 EVAL = os.environ.get("EVAL_LIVE", "2026-12-04")
 EV = os.path.join(LIVE, EVAL)
+# Thời gian phụ thuộc mã ứng dụng (xác minh theo k, chặng phát hành, hộp thư, kích thước bản trình bày, tuyến công khai) chỉ lấy
+# từ các lượt chạy trên bản mã đang mô tả (EVAL_LIVE_APP, mặc định = EVAL_LIVE). Gas, phí và thời gian xác nhận giao dịch
+# (hợp đồng và đường gửi giao dịch không đổi) lấy từ mọi lượt trong EVAL_LIVE.
+EVAL_APP = os.environ.get("EVAL_LIVE_APP", EVAL)
+EVA = os.path.join(LIVE, EVAL_APP)
 OUT = os.path.join(ROOT, "generated", "live")
 os.makedirs(OUT, exist_ok=True)
 
@@ -263,6 +268,8 @@ derive("LvSinglePred", lambda b: pred(1, 0, 0, b), 0)
 put("LvSingleGap", vn(single["p50"] - pred(1, 0, 0), 0))
 # tỉ lệ đo / đo: neo lẻ trên đơn vị đã có dải bit so với lô 256
 put("LvRatioMeas", vn(single["p50"] / (AG[256]["tot"]["p50"] / 256), 1))
+# bản tiếng Anh (Abstract): thập phân bằng dấu chấm
+put("LvRatioMeasEn", f'{single["p50"] / (AG[256]["tot"]["p50"] / 256):.1f}')
 # đột biến phí lưu trữ (f = 0): giữ trong trung vị, báo phần dư
 SPK = [r for r in S if r["f"] == 0 and r["storage_octas"] > 50000]
 NSP = [r for r in S if r["f"] == 0 and r["storage_octas"] <= 50000]
@@ -285,7 +292,7 @@ lots = [256] * (COHORT // 256) + ([COHORT % 256] if COHORT % 256 else [])
 assert sum(lots) == COHORT and max(lots) <= 256
 assert exp_chunks(COHORT) > 63.99
 cohort_batch = lambda b: sum(b[0] + b[1] * kk for kk in lots) + b[2] * CHUNKS + b[3]
-put("LvCohort", vn(COHORT, 0)); put("LvCohortBatches", str(len(lots)))
+put("LvCohort", vn(COHORT, 0)); put("LvCohortBatches", str(len(lots))); put("LvCohortEn", f"{COHORT:,}")   # tóm tắt tiếng Anh
 derive("LvCohortBatchGas", cohort_batch, 0)
 _cbm = derive("LvCohortBatchMove", lambda b: cohort_batch(b) * PRICE / OCTA_PER_MOVE, 2)
 # Văn bản viết "không quá khoảng ... MOVE" (cận trên) nên làm tròn LÊN, không làm tròn gần nhất.
@@ -317,9 +324,9 @@ put("LvFitFourRes", vn(abs([r[5] for r in FIT if r[0] == 4 and r[1] is None][0])
 put("LvFitBigRes", vn(abs([r[5] for r in FIT if r[0] == 256][0]), 0))
 write("tab-anchor-fit.tex", f"fee-breakdown.json ({len(A)} giao dịch) + extra/anchor-small.json ({len(S)} giao dịch); mô hình gas ~ 1 + k + c + f", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Gas của giao dịch neo lô: số đo so với mô hình]{{Gas của giao dịch neo lô theo nhóm $(k, c, f)$: số đo so với mô hình $\\text{{gas}} \\approx {vn(c_disp[0])} + {vn(c_disp[1], 1)}\\,k + {vn(c_disp[2])}\\,c + {vn(c_disp[3])}\\,f$ ({len(P)} giao dịch). Nguồn ``vòng đời'': {len(rounds_all)} lượt, mỗi lượt một đơn vị mới; ``bù'': {len(S)} giao dịch nối tiếp trên một đơn vị mới. Cột mô hình và phần dư là trung vị theo từng giao dịch trong nhóm; số đo gồm cả các giao dịch có phí lưu trữ tăng đột biến. Khoảng tin cậy 95\\,\\% của các hệ số ({dfm} bậc tự do): hệ số chặn {vn(ci_disp[0][0])}--{vn(ci_disp[0][1])}, $k$ {vn(ci_disp[1][0], 1)}--{vn(ci_disp[1][1], 1)}, $c$ {vn(ci_disp[2][0])}--{vn(ci_disp[2][1])}, $f$ {vn(ci_disp[3][0])}--{vn(ci_disp[3][1])}}}
+\\caption[Gas của giao dịch neo lô: số đo so với mô hình]{{Gas của giao dịch neo lô theo nhóm $(k, c, f)$: số đo so với mô hình $\\text{{gas}} \\approx {vn(c_disp[0])} + {vn(c_disp[1], 1)}\\,k + {vn(c_disp[2])}\\,c + {vn(c_disp[3])}\\,f$ ({len(P)} giao dịch). Khoảng tin cậy 95\\,\\% của hệ số: chặn {vn(ci_disp[0][0])}--{vn(ci_disp[0][1])}, $k$ {vn(ci_disp[1][0], 1)}--{vn(ci_disp[1][1], 1)}, $c$ {vn(ci_disp[2][0])}--{vn(ci_disp[2][1])}, $f$ {vn(ci_disp[3][0])}--{vn(ci_disp[3][1])}}}
 \\label{{tab:live-anchor-fit}}
-\\renewcommand{{\\arraystretch}}{{1.12}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
 \\small
 \\setlength{{\\tabcolsep}}{{6.95pt}}
 \\begin{{tabular}}{{|c|c|c|l|c|r|r|r|r|}}
@@ -412,7 +419,8 @@ write("fig-storage.tex", f"fee-breakdown.json ({len(A)} anchor_batch, {len(R)} r
 """)
 
 # ---------------------------------------------------------------- xác minh trong trình duyệt
-S1 = json.load(open(os.path.join(EV, "summary.json"), encoding="utf8"))
+S1 = json.load(open(os.path.join(EVA, "summary.json"), encoding="utf8"))
+put("LvRoundsApp", str(len(glob.glob(os.path.join(EVA, "raw", "round-*.json")))))
 V1 = {v["k"]: v for v in S1["verify"].values()}
 for v in V1.values():
     assert v["viewsByName"].get("get_status", 0) == 0 and v["viewsByName"]["get_status_list"] == 3, v
@@ -430,12 +438,12 @@ write("fig-verify.tex", f"summary.json ({V1[1]['n']} lượt, đọc cả dải 
 \\begin{{tikzpicture}}
 \\begin{{semilogxaxis}}[width=0.86\\textwidth, height=6cm, {AX}, log basis x=2, xmin=0.75, xmax=340, ymin=0, xtick={{1,4,16,64,256}}, xticklabels={{{xtl}}},
     xlabel={{Kích thước lô $k$ (số văn bằng trong bản trình bày)}}, ylabel={{Thời gian xác minh (s)}}, y tick label style={{/pgf/number format/.cd, use comma}}, legend pos=south west]
-  \\addplot[color=lvexec, thick, mark=*, mark size=2.2pt, error bars/.cd, y dir=both, y explicit] coordinates {{{ebar(V1, 'ms', k1)}}}; \\addlegendentry{{gồm khoảng nghỉ của bộ đo ({V1[1]['views']} lời gọi, {V1[1]['n']} lượt)}}
+  \\addplot[color=lvexec, thick, mark=*, mark size=2.2pt, error bars/.cd, y dir=both, y explicit] coordinates {{{ebar(V1, 'ms', k1)}}}; \\addlegendentry{{gồm khoảng nghỉ của bộ đo ({V1[1]['n']} lượt)}}
   \\addplot[color=lvexec, only marks, mark=-, mark size=3pt, forget plot] coordinates {{{mm(V1, 'ms', k1, 'max')}}};
   \\addplot[color=lvexec, dashed, mark=o, mark size=1.8pt] coordinates {{{mm(V1, 'netMs', k1, 'p50')}}}; \\addlegendentry{{đã trừ khoảng nghỉ (cận dưới)}}
 \\end{{semilogxaxis}}
 \\end{{tikzpicture}}
-\\caption{{Thời gian xác minh ba nhóm theo kích thước lô trên Movement testnet}}
+\\caption[Thời gian xác minh theo kích thước lô trên Movement testnet]{{Thời gian xác minh ba nhóm theo kích thước lô trên Movement testnet ({V1[1]['n']} lượt; điểm là trung vị, thanh là khoảng tứ phân vị)}}
 \\label{{fig:live-verify}}
 \\end{{figure}}
 """)
@@ -444,6 +452,7 @@ for k, nm in zip(KS, "abcde"):
     put(f"LvVerIqr{nm}", vn(V1[k]["ms"]["iqr"], 0)); put(f"LvVerVc{nm}", str(V1[k]["nVc"]))
 put("LvVerViews", str(V1[1]["views"])); put("LvVerRounds", str(V1[1]["n"]))
 put("LvVerMinAll", vn(min(V1[k]["ms"]["p50"] for k in KS) / 1000, 1)); put("LvVerMaxAll", vn(max(V1[k]["ms"]["p50"] for k in KS) / 1000, 1))
+put("LvVerMinAllEn", f'{min(V1[k]["ms"]["p50"] for k in KS) / 1000:.1f}'); put("LvVerMaxAllEn", f'{max(V1[k]["ms"]["p50"] for k in KS) / 1000:.1f}')   # tóm tắt tiếng Anh: dấu chấm thập phân
 put("LvVerNetMinAll", vn(min(V1[k]["netMs"]["p50"] for k in KS) / 1000, 2)); put("LvVerNetMaxAll", vn(max(V1[k]["netMs"]["p50"] for k in KS) / 1000, 2))
 put("LvVerIqrMax", vn(max(V1[k]["ms"]["iqr"] for k in KS) / 1000, 2))
 put("LvVerRtt", vn(st.median([V1[k]["viewRttP50"] for k in KS]), 0))
@@ -454,44 +463,82 @@ put("LvAgree", str(sum(V1[k]["agree"] for k in KS)))
 put("LvAgreeN", str(sum(V1[k]["nCompared"] for k in KS)))
 assert M["LvAgree"] == M["LvAgreeN"]
 
-# xác minh qua giao diện công khai thật (12 lượt, trình duyệt tự động, không gửi giao dịch)
-UIR = [json.load(open(p_, encoding="utf8")) for p_ in sorted(glob.glob(os.path.join(EV, "ui", "runs", "run-*.json")))]
 def uirow(run, rid):
     xs = [r for r in run["rows"] if r["id"] == rid]
     return xs[0] if xs else None
-def uistat(rid):
-    rs = [uirow(r, rid) for r in UIR]; rs = [r for r in rs if r is not None]
-    return [r for r in rs if r["ok"]], [r for r in rs if not r["ok"]]
-okv, badv = uistat("2.verify"); okw, _ = uistat("2.verify-warm"); okd, badd = uistat("4.chain-down")
-assert len(okv) + len(badv) == len(UIR) and len(okd) + len(badd) == len(UIR)
-UIV = []
-for r in UIR:
-    vw = json.loads(uirow(r, "2.views")["note"])
-    assert vw.get("get_status", 0) == 0 and vw.get("get_root_indices", 0) >= 1, vw   # không có lời gọi đọc từng chỉ số
-    UIV.append(sum(vw.values()))
-assert st.median(UIV) == V1[1]["views"], UIV      # một lượt có thêm một lời gọi do thử lại
-put("LvUiViewsMax", str(max(UIV)))
-vms = [r["ms"] for r in okv]; wms = [r["ms"] for r in okw]; dms = [r["ms"] for r in okd]
-put("LvUiRuns", str(len(UIR))); put("LvUiN", str(len(okv))); put("LvUiBad", str(len(badv)))
-put("LvUiVer", vn(q(vms, .5) / 1000, 2)); put("LvUiIqr", vn((q(vms, .75) - q(vms, .25)) / 1000, 2))
-put("LvUiMax", vn(max(vms) / 1000, 1)); put("LvUiMin", vn(min(vms) / 1000, 2))
-put("LvUiWarm", vn(q(wms, .5) / 1000, 2)); put("LvUiWarmN", str(len(okw)))
-put("LvUiDown", vn(q(dms, .5) / 1000, 2)); put("LvUiDownN", str(len(okd))); put("LvUiDownMax", vn(max(dms) / 1000, 1))
-put("LvUiViews", str(int(st.median(UIV))))
+
+# Các phiên đo giao diện trên bản mã cuối (EVAL_UI: danh sách thư mục, phân tách bằng dấu phẩy): liên kết 3 văn bằng ở 3 lô
+# của 1 đơn vị (U=1, B=3, kỳ vọng 1 + 2B + 6U lời gọi view). Phiên có thêm tình huống thu hồi / bị sửa / giả mạo thì đếm riêng.
+UI_DIRS = [d.strip() for d in os.environ.get("EVAL_UI", "2026-12-05-ui").split(",") if d.strip()]
+UIR2 = []
+for d_ in UI_DIRS:
+    UIE = os.path.join(LIVE, d_, "runs")
+    UIR2 += [json.load(open(p_, encoding="utf8")) for p_ in sorted(glob.glob(os.path.join(UIE, "run-*.json")), key=lambda s: int(re.search(r"run-(\d+)", s).group(1)))]
+if UIR2:
+    def ui2(rid, need_ok=True):
+        rs = [uirow(r, rid) for r in UIR2]
+        return [r for r in rs if r is not None and (r["ok"] or not need_ok)]
+    c2, w2, d2 = ui2("2.verify"), ui2("2.verify-warm"), ui2("4.chain-down")
+    assert len(c2) == len(w2) == len(d2) == len(UIR2), (len(c2), len(w2), len(d2))
+    assert all(r["s429"] == 0 and r["tx"] == 0 for r in UIR2)
+    V2 = []
+    for r in UIR2:
+        vw = r["viewsCold"]
+        assert vw.get("get_status", 0) == 0, vw
+        V2.append(sum(vw.values()))
+    n_vc, n_b, n_u = 3, 3, 1
+    assert set(V2) == {1 + 2 * n_b + 6 * n_u}, V2
+    m2 = [r["ms"] for r in c2]; w2m = [r["ms"] for r in w2]; d2m = [r["ms"] for r in d2]
+    put("LvUiNFin", str(len(UIR2))); put("LvUiSess", str(len(UI_DIRS)))
+    put("LvUiViewsFin", str(int(st.median(V2))))
+    put("LvUiColdP", vn(q(m2, .5) / 1000, 2)); put("LvUiColdPf", vn(q(m2, .95) / 1000, 2))
+    put("LvUiColdPr", vn(q(m2, .5) / 1000, 1)); put("LvUiColdPEn", f"{q(m2, .5) / 1000:.1f}")   # tóm tắt Việt / Anh
+    put("LvUiColdIqr", vn((q(m2, .75) - q(m2, .25)) / 1000, 2))
+    put("LvUiWarmP", vn(q(w2m, .5) / 1000, 2)); put("LvUiDownP", vn(q(d2m, .5) / 1000, 2))
+    put("LvUiVcs", str(n_vc)); put("LvUiBatches", str(n_b))
+    put("LvUiRateLim", str(sum(r["s429"] for r in UIR2)))
+    # ba tình huống không đạt (chỉ các phiên có đo): số lượt cho kết luận đúng / số lượt
+    for rid, nm in [("5.revoked", "Rev"), ("6.tampered", "Tam"), ("7.forged", "Forg")]:
+        allr = ui2(rid, need_ok=False)
+        put(f"LvUi{nm}N", str(len(allr))); put(f"LvUi{nm}Ok", str(sum(1 for r in allr if r["ok"])))
+        if allr: put(f"LvUi{nm}P", vn(q([r["ms"] for r in allr], .5) / 1000, 2))
+    # Bảng phụ lục: mọi tình huống, mọi phiên (số lượt, số lượt kết luận đúng, trung vị và min--max thời gian tới kết luận)
+    rows_ = []
+    for rid, label in [("2.verify", "Liên kết hợp lệ, lần mở đầu"), ("2.verify-warm", "Liên kết hợp lệ, mở lại"),
+                       ("4.chain-down", "Chặn kết nối tới nút đầy đủ"), ("5.revoked", "Có văn bằng đã bị thu hồi"),
+                       ("6.tampered", "Văn bằng bị sửa sau khi cấp"), ("7.forged", "Văn bằng do khóa lạ tự ký")]:
+        allr = ui2(rid, need_ok=False)
+        if not allr: continue
+        ms_ = [r["ms"] / 1000 for r in allr]
+        verdict_ = {"2.verify": "Văn bằng thật", "2.verify-warm": "Văn bằng thật", "4.chain-down": "Chưa xác minh được"}.get(rid, "Không xác minh được")
+        rows_.append(f"{label} & {verdict_} & {len(allr)} & {sum(1 for r in allr if r['ok'])} & {vn(q(ms_, .5), 2)} & {vn(min(ms_), 2)}--{vn(max(ms_), 2)} \\\\ \\hline")
+    write("tab-ui-scenarios.tex", f"eval/results/{{{','.join(UI_DIRS)}}}/runs ({len(UIR2)} lượt)", f"""\\begin{{table}}[!htbp]
+\\centering
+\\caption{{Xác minh qua giao diện công khai trên hệ thống đang vận hành, theo tình huống ({len(UIR2)} lượt; thời gian tính bằng giây)}}
+\\label{{tab:live-ui-scenarios}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
+\\small
+\\begin{{tabular}}{{|p{{4.6cm}}|p{{3.1cm}}|c|c|r|c|}}
+\\hline
+\\textbf{{Tình huống}} & \\textbf{{Kết luận đúng}} & \\textbf{{Lượt}} & \\textbf{{Đúng}} & \\textbf{{Trung vị}} & \\textbf{{Min--max}} \\\\ \\hline
+""" + "\n".join(rows_) + """
+\\end{tabular}
+\\end{table}
+""")
 
 # kích thước bản trình bày theo k (mọi lượt)
 pb = {}
-for p_ in sorted(glob.glob(os.path.join(EV, "raw", "round-*.json"))):
+for p_ in sorted(glob.glob(os.path.join(EVA, "raw", "round-*.json"))):
     for s_ in json.load(open(p_, encoding="utf8"))["steps"]:
         if "presentations k=" in s_["name"] and s_.get("payloadBytes"):
             pb.setdefault(s_["k"], []).append(s_["payloadBytes"])
 for k, nm in zip(KS, "abcde"):
     put(f"LvPay{nm}", vn(st.median(pb[k]) / 1024, 0))
-assert all(v["viaShare"] for p_ in glob.glob(os.path.join(EV, "raw", "round-*.json")) for v in json.load(open(p_, encoding="utf8"))["verify"])
+assert all(v["viaShare"] for p_ in glob.glob(os.path.join(EVA, "raw", "round-*.json")) for v in json.load(open(p_, encoding="utf8"))["verify"])
 
 # phát hành đầu-cuối (dựng lô + giao dịch neo + ghi chỉ mục) và hộp thư mù theo k
 E2E = {k: [] for k in KS}
-for p_ in sorted(glob.glob(os.path.join(EV, "raw", "round-*.json"))):
+for p_ in sorted(glob.glob(os.path.join(EVA, "raw", "round-*.json"))):
     R_ = json.load(open(p_, encoding="utf8"))
     for k in KS:
         b_ = next((s_["ms"] for s_ in R_["steps"] if s_["name"].startswith(f"T5 dung lo k={k} ")), None)
@@ -511,7 +558,7 @@ write("tab-e2e.tex", "raw/round-*.json (bước T5 và giao dịch anchor_batch)
 \\centering
 \\caption[Phát hành đầu-cuối và nhận qua hộp thư mù trên hệ thống thật]{{Phát hành đầu-cuối và nhận qua hộp thư mù trên hệ thống thật theo kích thước lô (ms, trung vị; cột cuối là khoảng tứ phân vị của thời gian nhận)}}
 \\label{{tab:live-e2e}}
-\\renewcommand{{\\arraystretch}}{{1.12}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
 \\small
 \\setlength{{\\tabcolsep}}{{12pt}}
 \\begin{{tabular}}{{|c|r|r|r|r|r|r|}}
@@ -529,11 +576,24 @@ for key, nm in (("GET /health", "Health"), ("GET /ipfs/:cid", "Ipfs"), ("GET /st
                 ("GET /verify/share/:token", "Share"), ("GET /did/resolve", "Did")):
     put(f"LvRt{nm}", vn(PR[key]["ms"]["p50"], 0)); put(f"LvRt{nm}P", vn(PR[key]["ms"]["p95"], 0))
 put("LvRtN", str(PR["GET /health"]["n"]))
+# Các phiên đo tuyến công khai (raw/api-*.json): số phiên, và các mẫu vượt ngưỡng 500 ms của tuyến đọc trạng thái
+# (ở mọi phiên là mẫu đầu và mẫu đầu sau mỗi lần bộ đệm 5 giây của dịch vụ hết hạn, khi dịch vụ đọc lại dải bit từ nút đầy đủ).
+APIF = sorted(glob.glob(os.path.join(EVA, "raw", "api-*.json")))
+put("LvRtSess", str(len(APIF)))
+slow_ = []
+for p_ in APIF:
+    d_ = json.load(open(p_, encoding="utf8"))
+    slow_ += [x["ms"] for x in (d_.get("data") or d_)["routes"]["GET /status/:issuer/revocation"]["samples"] if x["ms"] > 500]
+put("LvRtStatusSlowN", str(len(slow_)))
+if slow_:
+    put("LvRtStatusSlowLo", vn(min(slow_) / 1000, 2)); put("LvRtStatusSlowHi", vn(max(slow_) / 1000, 2))
 put("LvGw", vn(S1["gateway"]["ms"]["p50"] / 1000, 1)); put("LvGwN", str(S1["gateway"]["n"]))
 
 # quy mô của cả đợt đo
-GT = json.load(open(os.path.join(EV, "gas-total.json"), encoding="utf8"))
-put("LvAllTx", vn(GT["n"], 0)); put("LvAllFail", str(GT["failed"])); put("LvAllMove", vn(GT["gasMOVE"], 2))
+# gas-total.json (09-txtable.mjs) chỉ có ở thư mục một đợt; thư mục gộp nhiều đợt không có tệp này. Ba macro dưới không dùng trong khóa luận.
+if os.path.exists(os.path.join(EV, "gas-total.json")):
+    GT = json.load(open(os.path.join(EV, "gas-total.json"), encoding="utf8"))
+    put("LvAllTx", vn(GT["n"], 0)); put("LvAllFail", str(GT["failed"])); put("LvAllMove", vn(GT["gasMOVE"], 2))
 
 # ---------------------------------------------------------------- thời gian xác nhận giao dịch (gộp 11 lượt)
 NAMES = [("register_did", "Đăng ký định danh"), ("approve_issuer", "Phê duyệt đơn vị cấp"), ("revoke_issuer", "Thu hồi đơn vị cấp"),
@@ -606,9 +666,9 @@ for kk in (1, 4, 16, 64):
     put("LvSus" + "abcd"[[1, 4, 16, 64].index(kk)], vn(st.median([r["gas"] for r in XT if r["name"] == f"status_list::suspend({kk})"]), 0))
 write("tab-tx-gas.tex", "fee-breakdown.json", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Gas của các giao dịch quản trị và trạng thái trên chuỗi thật]{{Gas của các giao dịch quản trị và trạng thái, đo trên chuỗi thật ({len(rounds_all)} lượt vòng đời; ba dòng cuối từ hai lần chạy lặp riêng, mỗi lần 12 giao dịch mỗi loại, không có bảng kê phí lưu trữ). Ở giá gas {PRICE} octa, 1.000 gas tương ứng 0,001 MOVE}}
+\\caption[Gas của các giao dịch quản trị và trạng thái trên chuỗi thật]{{Gas của các giao dịch quản trị và trạng thái trên chuỗi thật ({len(rounds_all)} lượt vòng đời; ba dòng cuối từ hai lần chạy lặp riêng)}}
 \\label{{tab:live-tx-gas}}
-\\renewcommand{{\\arraystretch}}{{1.15}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
 \\small
 \\begin{{tabular}}{{|p{{7.14cm}}|c|r|c|r|}}
 \\hline
@@ -629,9 +689,9 @@ for k in (16, 64, 256):
 crow.append("Cơ sở dữ liệu tập trung & -- & 0 & 0 & Không phí chuỗi nhưng có chi phí vận hành; bên xác minh phụ thuộc sự sẵn sàng và tính trung thực của nơi trả lời \\\\ \\hline")
 write("tab-cost.tex", "fee-breakdown.json + extra/anchor-small.json; ước lượng từ mô hình gas ~ 1 + k + c + f", f"""\\begin{{table}}[!htbp]
 \\centering
-\\caption[Chi phí neo trên chuỗi cho mỗi văn bằng theo cách neo]{{Chi phí neo trên chuỗi cho mỗi văn bằng theo cách neo. Dòng ``ước lượng'' tính từ mô hình ở Mục \\ref{{sec:tn-chain}}, không phải số đo; không gồm phí khởi tạo dải trạng thái một lần của mỗi đơn vị cấp (khoảng {vn(cm[3])} gas theo mô hình), trừ dòng đo đầu tiên. Bảng chỉ so phí chuỗi; chi phí vận hành máy chủ, cơ sở dữ liệu và nút không được tính ở dòng nào}}
+\\caption[Chi phí neo trên chuỗi cho mỗi văn bằng theo cách neo]{{Chi phí neo trên chuỗi cho mỗi văn bằng theo cách neo; dòng ``ước lượng'' tính từ mô hình ở Mục \\ref{{sec:tn-chain}}}}
 \\label{{tab:live-cost}}
-\\renewcommand{{\\arraystretch}}{{1.15}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
 \\small
 \\begin{{tabular}}{{|>{{\\raggedright\\arraybackslash}}p{{3.58cm}}|>{{\\raggedright\\arraybackslash}}p{{2.05cm}}|>{{\\raggedleft\\arraybackslash}}p{{1.64cm}}|>{{\\raggedleft\\arraybackslash}}p{{2.97cm}}|>{{\\raggedright\\arraybackslash}}p{{3.58cm}}|}}
 \\hline
@@ -646,7 +706,8 @@ FLC = []
 for f_ in sorted(glob.glob(os.path.join(EV, "raw", "flows-*.json"))):
     d_ = json.load(open(f_, encoding="utf8"))
     if "cases" in d_:
-        FLC += d_["cases"]
+        ph_ = os.path.basename(f_)[6]          # flows-A.json -> A (id F4.x trùng giữa pha A và B)
+        FLC += [dict(c, phase=ph_) for c in d_["cases"]]
 chk = [c for c in FLC if c["kind"] == "check"]; obs = [c for c in FLC if c["kind"] == "observe"]
 assert len(chk) + len(obs) == len(FLC)
 put("LvFlowPass", str(sum(1 for c in chk if c["ok"]))); put("LvFlowFail", str(sum(1 for c in chk if not c["ok"])))
@@ -658,6 +719,61 @@ nchk = [c for c in NA if c["kind"] == "check"]
 put("LvNewPass", str(sum(1 for c in nchk if c["ok"]))); put("LvNewN", str(len(nchk)))
 assert M["LvNewPass"] == M["LvNewN"] and M["LvFlowFail"] == "0"
 
+# ---------------------------------------------------------------- khung quản trị theo kịch bản (Mục 4.2.4)
+def fnum(cid):
+    m = re.match(r"F(\d+)b?\.(\d+)", cid); return (int(m.group(1)), int(m.group(2))) if m else None
+def pick(group, lo, hi, phase=None, extra=()):
+    out = []
+    for c in chk:
+        if c["group"] != group or (phase and c["phase"] != phase): continue
+        n = fnum(c["id"])
+        if (n and lo <= n[1] <= hi) or c["id"] in extra: out.append(c)
+    return out
+GOV = [
+    ("Cấp sai nội dung, cần đính chính", "Cấp lại nguyên tử: chỉ số cũ bị thu hồi với lý do thay thế, văn bằng mới mang \\texttt{vnu:replaces}; hợp đồng từ chối cấp lại văn bằng đang tạm ngưng hay đã thu hồi",
+     "Văn bằng cũ: Từ chối; văn bằng mới: Hợp lệ", pick("F4", 0, 6, "A") + pick("F4", 7, 9, "B") + pick("F7", 8, 9), "Đơn vị quyết định đính chính theo quy chế"),
+    ("Cấp nhầm người, gian lận", "Thu hồi chỉ số, không đảo ngược; nghi vấn thì tạm ngưng trước, kích hoạt lại chỉ quản trị viên; thu hồi cả lô chỉ thực thể gốc; đơn vị khác không đổi được trạng thái",
+     "Từ chối ở nhóm hiệu lực$^\\dagger$", pick("F5", 13, 17) + pick("F3", 15, 18), "Xác định văn bằng nào sai"),
+    ("Đơn vị cấp nghi bị lộ khóa", "Tạm ngưng vai trò: hợp đồng chặn neo lô mới và chặn đơn vị tự đổi trạng thái; chỉ quản trị viên kích hoạt lại (Bảng~\\ref{tab:lo-khoa})",
+     "Lô ký sau khi tạm ngưng không có neo: Từ chối", pick("F3", 1, 6), "Chọn điểm tin cậy cuối, đối soát lô trong khoảng nghi vấn"),
+    ("Đơn vị bị thu hồi thẩm quyền, đổi cơ cấu", "Thu hồi vai trò vĩnh viễn, không kích hoạt lại được; đơn vị mới hay tài khoản mới được phê duyệt thành bản ghi mới",
+     "Văn bằng đã cấp: Hợp lệ kèm lưu ý$^\\dagger$; lưu ý chưa phân biệt đổi cơ cấu với mất tin cậy", pick("F3", 7, 14), "Quyết định tổ chức; văn bằng có vấn đề thì thu hồi riêng"),
+    ("Thẩm quyền hết hạn", "Hợp đồng chặn neo sau hạn; đơn vị vẫn tự thu hồi được văn bằng của mình", "Văn bằng đã cấp giữ hiệu lực", pick("F3", 20, 24), "Gia hạn hay không"),
+    ("Đơn vị cha bị tạm ngưng, thu hồi", "Cấp dưới mất quyền neo theo cha; cha được phê duyệt lại không hồi sinh cấp dưới; cha thu hồi và cấp lại văn bằng của cấp dưới; cấp dưới không ủy quyền tiếp",
+     "Như hai dòng trên, theo trạng thái của cả chuỗi ủy quyền", pick("F4", 1, 5, "B") + pick("F4", 10, 31, "B"), "Như dòng đơn vị bị thu hồi"),
+    ("Người học mất khóa", "Người học tự khóa định danh cũ; quản trị viên ghi chuyển ví; đơn vị cấp đọc lại phong bì cũ và cấp lại cho ví mới", "Văn bằng cũ: Từ chối; văn bằng mới: Hợp lệ", pick("F7", 1, 7) + pick("F7", 10, 10), "Xác nhận người học qua hệ thống đào tạo"),
+]
+ids_ = [id(c) for _, _, _, cs, _ in GOV for c in cs]
+assert len(ids_) == len(set(ids_)), "ca bị đếm hai lần"
+assert all(cs and all(c["ok"] for c in cs) for _, _, _, cs, _ in GOV)
+put("LvGovCases", str(len(ids_)))
+# Cột "Bên xác minh thấy": ô có dấu † được bộ xác minh kiểm thật ở mọi lượt vòng đời (T9 tạm ngưng/thu hồi văn bằng,
+# T11 thu hồi đơn vị cấp -> hợp lệ kèm lưu ý, T11 thu hồi cả lô); ô khác là kết quả theo thiết kế.
+GV = []
+for f_ in sorted(glob.glob(os.path.join(EVA, "raw", "round-*.json"))):
+    for st_ in json.load(open(f_, encoding="utf8")).get("steps", []):
+        nm_ = st_.get("name", "")
+        if nm_.startswith(("T9 verifyPayload", "T11 sau revoke_issuer", "T11 sau admin_revoke_root")):
+            GV.append(st_)
+assert GV and all(x["ok"] for x in GV)
+assert all(x.get("overallValid") is True or "overallValid=true" in str(x.get("msg")) for x in GV if x["name"].startswith("T11 sau revoke_issuer"))
+put("LvGovVerN", str(len(GV)))
+grow = "\n".join(f"{a} & {b} & {v} & {len(cs)}/{len(cs)} & {h} \\\\ \\hline" for a, b, v, cs, h in GOV)
+write("tab-governance.tex", "raw/flows-*.json (ca kiểm của luồng nghiệp vụ trên chuỗi thật)", f"""\\begin{{table}}[!htbp]
+\\centering
+\\caption[Khung quản trị theo kịch bản trên chuỗi thật]{{Khung quản trị theo kịch bản trên chuỗi thật}}
+\\label{{tab:vong-doi}}
+\\renewcommand{{\\arraystretch}}{{1.08}}
+\\footnotesize
+\\setlength{{\\tabcolsep}}{{3pt}}
+\\begin{{tabular}}{{|p{{2.5cm}}|p{{5.3cm}}|p{{3.0cm}}|r|p{{2.5cm}}|}}
+\\hline
+\\textbf{{Kịch bản}} & \\textbf{{Thao tác trên chuỗi}} & \\textbf{{Bên xác minh thấy (thiết kế)}} & \\textbf{{Ca đạt}} & \\textbf{{Con người quyết định}} \\\\ \\hline
+{grow}
+\\end{{tabular}}
+\\end{{table}}
+""")
+
 # ---------------------------------------------------------------- macro
 with open(os.path.join(OUT, "numbers-live.tex"), "w", encoding="utf8") as f:
     f.write("% SINH TỰ ĐỘNG bởi tools/plot_live.py — số liệu đo trên hệ thống thật (vnu-trust/eval/results), dùng trong văn bản.\n")
@@ -667,5 +783,5 @@ print("  -> numbers-live.tex (", len(M), "macro )")
 for nm_, full, disp in DERIVED:
     print(f"     [suy từ mô hình] {nm_} = {M[nm_]} (hệ số đầy đủ {full:.4f}, hệ số hiển thị {disp:.4f})")
 for k in ("LvTotA", "LvTotK", "LvTotC", "LvTotF", "LvTotRsq", "LvRegS", "LvWce", "LvWcPere", "LvBcPere", "LvPere", "LvSingle", "LvSinglePred", "LvRatioMeas",
-          "LvCohortBatchMove", "LvCohortSingleMove", "LvCohortRatio", "LvUiVer", "LvUiIqr", "LvUiMax", "LvUiDown", "LvVera", "LvVere", "LvLatP", "LvLatPost", "LvStShareMin", "LvStShareMax", "LvAgree", "LvAgreeN"):
+          "LvCohortBatchMove", "LvCohortSingleMove", "LvCohortRatio", "LvUiColdP", "LvUiColdIqr", "LvUiWarmP", "LvUiDownP", "LvVera", "LvVere", "LvLatP", "LvLatPost", "LvStShareMin", "LvStShareMax", "LvAgree", "LvAgreeN"):
     print(f"     {k} = {M[k]}")

@@ -5,9 +5,9 @@
 \begin{tikzpicture}
 \begin{axis}[width=0.62\textwidth, height=5.8cm, xmode=log, ymode=log, log basis x=2, xtick={2,8,32,128,512,2048}, xticklabels={2,8,32,128,512,2048},
     xmin=1.5, xmax=6000, ymin=0.005, ymax=200, xlabel={Số văn bằng trong lô $N$}, ylabel={Thời gian (ms)}, grid=both, grid style={gray!18}, label style={font=\small}, tick label style={font=\footnotesize}, legend style={font=\scriptsize, fill=white, fill opacity=0.9, text opacity=1, draw=gray!40}, legend cell align=left, legend pos=north west]
-    \addplot[color=blue!70!black, mark=*, mark size=1.5pt, thick, error bars/.cd, y dir=both, y explicit] coordinates {(2,0.0123) -= (0,0.0005) += (0,0.0095) (4,0.0337) -= (0,0.0012) += (0,0.0413) (8,0.0734) -= (0,0.0027) += (0,0.0191) (16,0.1600) -= (0,0.0129) += (0,0.0213) (32,0.3310) -= (0,0.0060) += (0,0.0953) (64,0.7069) -= (0,0.0389) += (0,0.3934) (128,1.4506) -= (0,0.0985) += (0,1.3306) (256,2.9950) -= (0,0.2139) += (0,3.4932) (1024,11.8446) -= (0,0.7328) += (0,10.7552) (4096,53.5853) -= (0,5.2612) += (0,67.8877)};
+    \addplot[color=blue!70!black, mark=*, mark size=1.5pt, thick, error bars/.cd, y dir=both, y explicit] coordinates {(2,0.0126) -= (0,0.0007) += (0,0.0101) (4,0.0343) -= (0,0.0020) += (0,0.0264) (8,0.0766) -= (0,0.0047) += (0,0.0422) (16,0.1614) -= (0,0.0093) += (0,0.0187) (32,0.3452) -= (0,0.0224) += (0,0.0926) (64,0.6905) -= (0,0.0322) += (0,0.1219) (128,1.5293) -= (0,0.1324) += (0,0.6884) (256,2.8355) -= (0,0.1176) += (0,0.8582) (1024,11.7586) -= (0,0.5877) += (0,17.6395) (4096,53.3564) -= (0,4.5363) += (0,44.6881)};
     \addlegendentry{dựng cây (trung vị, min--max giữa 20 lượt)}
-    \addplot[color=green!45!black, mark=square*, mark size=1.4pt, thick] coordinates {(2,0.01186) (4,0.02101) (8,0.02973) (16,0.03937) (32,0.04865) (64,0.05719) (128,0.06436) (256,0.07279) (1024,0.09085) (4096,0.11151)};
+    \addplot[color=green!45!black, mark=square*, mark size=1.4pt, thick] coordinates {(2,0.01205) (4,0.02157) (8,0.03020) (16,0.03887) (32,0.04713) (64,0.05503) (128,0.06655) (256,0.07163) (1024,0.09129) (4096,0.10840)};
     \addlegendentry{kiểm một bằng chứng}
     \addplot[black!40, dashed, domain=2:4096, samples=2] {0.0118*x};
     \addlegendentry{tham chiếu tuyến tính}

@@ -1,9 +1,9 @@
 % Gộp hai bảng cũ: các hướng liên quan tới Việt Nam và khảo sát theo ba tầng niềm tin.
 \begin{table}[!htbp]
 \centering
-\caption[So sánh các giải pháp liên quan với mô hình đề xuất]{So sánh các giải pháp liên quan với mô hình đề xuất; hàng Open Badges 3.0, Trust over IP và EduCTX là nhận định của khóa luận}
+\caption[So sánh các giải pháp liên quan với mô hình đề xuất]{So sánh các giải pháp liên quan với mô hình đề xuất}
 \label{tab:v3-related}
-\renewcommand{\arraystretch}{1.15}
+\renewcommand{\arraystretch}{1.08}
 \small
 \begin{tabular}{|p{3.14cm}|p{3.56cm}|p{3.77cm}|p{3.77cm}|}
 \hline
@@ -11,17 +11,18 @@
 \multicolumn{4}{|l|}{\textit{Việt Nam}} \\ \hline
 Cổng tra cứu của trường, của Cục QLCL & Không (mô hình tra cứu); tin vào nơi trả lời & Ngầm định theo nơi vận hành & Mỗi lần tra cứu qua máy chủ \\ \hline
 CSDL văn bằng quốc gia, VNeID & Không (mô hình tra cứu); tin vào hệ thống & Chưa công bố thành quy tắc kiểm được độc lập & Tra cứu qua hệ thống trung tâm \\ \hline
-Tra cứu VBCC trên TomoChain (2021) & Nguồn công khai không mô tả & Do Bộ quản lý, ngoài chuỗi & Tra cứu qua hệ thống của Bộ \\ \hline
-DNC-Chain (Đà Nẵng) & Đối chiếu bằng chứng trên chuỗi & Thuộc cơ quan có thẩm quyền, ngoài chuỗi & Chưa công bố \\ \hline
+Tra cứu VBCC trên TomoChain (2021) & Nguồn công khai không mô tả & Chưa công bố (do Bộ quản lý) & Tra cứu qua hệ thống của Bộ \\ \hline
+DNC-Chain (Đà Nẵng) & Đối chiếu bằng chứng trên chuỗi & Thuộc cơ quan có thẩm quyền (theo bài viết) & Chưa công bố \\ \hline
 NDAChain, NDADID & Nền tảng chung; ứng dụng văn bằng chưa công bố & Chưa công bố & Chỉ lưu giá trị băm (theo mô tả) \\ \hline
 Bằng sáng chế US11886557 (ĐHQG-HCM) & Có: gốc Merkle của lô trên Ethereum & Chứng thư X.509; không có phạm vi theo loại & Danh sách thu hồi trên chuỗi \\ \hline
 \multicolumn{4}{|l|}{\textit{Quốc tế}} \\ \hline
 Blockcerts & Có & Không có sổ đăng ký trong đặc tả; đã bị khai thác \cite{Baldi2019} & Đơn vị cấp tự giữ danh sách thu hồi \\ \hline
-EDC/EBSI & Có & Tổ chức kiểm định công nhận bên phát hành & Đầy đủ theo mô tả công khai, gắn với hạ tầng Liên minh châu Âu \\ \hline
+EDC/EBSI & Có & Chuỗi công nhận nhiều cấp; sổ đăng ký ghi loại chứng thực được cấp; kiểm khi xác minh & Đầy đủ theo mô tả công khai, gắn với hạ tầng Liên minh châu Âu \\ \hline
+PKI X.509, OpenID Federation & Có, theo chuỗi chứng thư hay chuỗi tin cậy & Giới hạn độ sâu và không gian tên; kiểm khi xác minh & Do bên giữ gốc tin cậy quản trị, ngoài sổ công khai \\ \hline
 Hyperledger Indy, Sovrin & Có & Quyền ghi sổ theo vai; thẩm quyền theo loại nằm ngoài sổ & Khung quản trị Sovrin, ngoài chuỗi \\ \hline
 Ví định danh số châu Âu (EUDI) & Có, khóa lấy từ danh sách tin cậy & Danh sách tin cậy cấp quốc gia & Danh sách có ký, do cơ quan duy trì \\ \hline
 Open Badges 3.0 & Có & Dựa vào uy tín xã hội & Chuẩn không quy định khung quản trị chung \\ \hline
-Trust over IP & Mức tham chiếu & Mô tả khái niệm & Mô tả đầy đủ nhất; chưa thấy triển khai cho giáo dục \\ \hline
+Trust over IP & Mức tham chiếu & Mô tả khái niệm & Mô tả khung quản trị chi tiết nhất; chưa thấy triển khai cho giáo dục \\ \hline
 EduCTX & Có, cho tín chỉ & Không thuộc phạm vi & Không thuộc phạm vi \\ \hline
 \textbf{Mô hình đề xuất} & Có, ngay trong trình duyệt & Mặt nạ bit, thời hạn, ủy quyền, thi hành lúc neo & Công khai trên chuỗi; nút đầy đủ chỉ biết lô \\ \hline
 \end{tabular}

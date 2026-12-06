@@ -1,121 +1,147 @@
-% Phụ lục A: Giao diện hệ thống. Ảnh chụp bằng Playwright trên hệ thống thật (bản giao diện phân trang 12 mục)
-% (giao diện công khai nối Movement testnet), lưu ở figures/screenshots/. Chỉ cắt khung, không chỉnh nội dung.
+% Phụ lục A: Giao diện hệ thống. Ảnh chụp trên hệ thống đang vận hành (giao diện công khai, dịch vụ Go, hợp đồng trên
+% Movement testnet) bằng tài khoản thật, sau một vòng nghiệp vụ trọn vẹn (vnu-trust/.run/agent/126-prod-ui*.mjs).
+% Chỉ cắt khung, che liên kết chia sẻ và mã QR; nội dung giữ nguyên.
 \chapter{GIAO DIỆN HỆ THỐNG}
 \label{chap:phu-luc-gd}
 
 \providecommand{\uishot}[2]{\IfFileExists{figures/screenshots/#1.png}{\includegraphics[#2]{figures/screenshots/#1.png}}{\fbox{\parbox[c][4cm][c]{0.8\textwidth}{\centering\small Ảnh giao diện \texttt{#1} chưa có}}}}
 
-Phụ lục này trình bày các màn hình chính của VNU-Trust theo từng vai trò; Mục~\ref{sec:hien-thuc} dẫn tới két của người học (Hình~\ref{fig:v3-ui-holder}) và báo cáo xác minh (Hình~\ref{fig:v3-ui-verify}) như hai đầu của đường đi văn bằng. Mọi ảnh được chụp tự động bằng Playwright trên hệ thống đang vận hành (giao diện công khai, dịch vụ Go trên máy chủ đám mây, hợp đồng trên Movement testnet); ảnh chỉ được cắt khung, nội dung giữ nguyên. Tên đơn vị cấp và văn bằng trong ảnh là dữ liệu của các lượt kiểm thử luồng nghiệp vụ ở Mục~\ref{sec:dg-luong-that}.
+Các màn hình dưới đây chụp trên hệ thống đang vận hành, bằng tài khoản thật, sau một vòng nghiệp vụ trọn vẹn: quản trị viên phê duyệt đơn vị cấp, đơn vị cấp phát hành và thu hồi văn bằng, người học nhận và chia sẻ, bên xác minh kiểm. Liên kết chia sẻ và mã QR được che vì chứa khóa giải mã.
 
-\section{Trang công khai và ví}
+\section{Trang công khai, ví và định danh}
 
-Trang chủ (Hình~\ref{fig:v2-ui-home}) và trang xác minh dùng được không cần ví. Ví được tạo, mở hoặc khôi phục ngay trong trình duyệt (Hình~\ref{fig:pl-ui-wallet}); khóa riêng được mã hóa trên thiết bị và không rời khỏi máy.
+Trang chủ và trang xác minh dùng được không cần ví (Hình~\ref{fig:pl-ui-home}); tra cứu một định danh cho thấy trạng thái, phiên bản, toàn vẹn tài liệu và hồ sơ của chủ định danh (Hình~\ref{fig:pl-ui-lookup}). Ví được tạo hoặc khôi phục ngay trong trình duyệt (Hình~\ref{fig:pl-ui-wallet}). Hồ sơ DID của đơn vị cấp được đối chiếu từng trường với sổ thẩm quyền trên chuỗi (Hình~\ref{fig:pl-ui-did}).
 
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-01-home}{width=0.86\textwidth, trim=40 796 40 70, clip}
-\caption{Trang chủ công khai của hệ thống, nối với Movement testnet}
-\label{fig:v2-ui-home}
+\uishot{ui-01-home}{width=0.86\textwidth, trim=0 700 0 0, clip}
+\caption{Trang chủ: tra cứu định danh và xác minh không cần ví}
+\label{fig:pl-ui-home}
 \end{figure}
 
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-02-wallet}{width=0.80\textwidth, trim=30 628 704 60, clip}
-\caption{Màn hình tạo, mở và khôi phục ví trong trình duyệt}
+\uishot{ui-13-did-lookup}{width=0.86\textwidth}
+\caption{Kết quả tra cứu định danh của đơn vị cấp: trạng thái, phiên bản, toàn vẹn tài liệu và hồ sơ}
+\label{fig:pl-ui-lookup}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-02-wallet}{width=0.62\textwidth, trim=0 520 1250 0, clip}
+\caption{Tạo, mở và khôi phục ví trong trình duyệt}
 \label{fig:pl-ui-wallet}
 \end{figure}
 
-\section{Người học}
-
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-03-vault}{width=0.80\textwidth, trim=50 1400 54 40, clip}
-\caption{Két văn bằng của người học}
-\label{fig:v3-ui-holder}
-\end{figure}
-
-Người học chọn văn bằng trong két để tạo liên kết chia sẻ có hạn, sao chép liên kết hoặc tải mã QR (Hình~\ref{fig:pl-ui-present}); văn bằng đã bị thu hồi, tạm ngưng hoặc hết hạn không chọn được. Khi đơn vị cấp thu hồi một văn bằng, nhãn trạng thái trong két đổi theo chuỗi mà không cần dịch vụ thông báo (Hình~\ref{fig:pl-ui-vault-revoked}).
-
-\begin{figure}[!htbp]
-\centering
-\uishot{ui-04-present}{width=0.80\textwidth, trim=45 880 50 40, clip}
-\caption{Tạo liên kết chia sẻ có hạn (liên kết và mã QR đã được che)}
-\label{fig:pl-ui-present}
-\end{figure}
-
-\begin{figure}[!htbp]
-\centering
-\uishot{ui-06a-vault-revoked}{width=0.80\textwidth, trim=50 1400 54 40, clip}
-\caption{Két văn bằng sau khi đơn vị cấp thu hồi các văn bằng trên chuỗi}
-\label{fig:pl-ui-vault-revoked}
+\uishot{ui-12-did-profile}{width=0.62\textwidth}
+\caption{Hồ sơ DID của đơn vị cấp: tài liệu khớp giá trị băm trên chuỗi, từng trường khớp sổ thẩm quyền}
+\label{fig:pl-ui-did}
 \end{figure}
 
 \section{Đơn vị cấp và quản trị viên}
 
-Biểu mẫu cấp lô (Hình~\ref{fig:v3-ui-issuer}) dùng một loại văn bằng cho cả lô, mỗi người nhận một khối thông tin, tối đa 256 người nhận, và một lần ký cho cả lô. Khi cấp lô, các dòng người nhận lỗi được đánh dấu từng dòng; đơn vị cấp bỏ các dòng lỗi ra rồi ký cấp lại cho những dòng hợp lệ còn lại. Bảng đơn vị cấp của quản trị viên (Hình~\ref{fig:v3-ui-admin}) có cột ``Trên chuỗi'' đọc trực tiếp từ hợp đồng chứ không từ vai trò ghi trong ứng dụng. Tab ``Nhật ký và truy vết'' (Hình~\ref{fig:pl-ui-audit}) liệt kê các thao tác làm thay đổi trạng thái tin cậy, lọc theo nhóm thao tác, kèm thao tác kiểm tính liền mạch của chuỗi băm nhật ký và đối soát với chuỗi.
+Đơn vị cấp điền biểu mẫu (Hình~\ref{fig:v3-ui-issuer}) rồi ký và neo cả lô bằng một giao dịch, sau đó theo dõi trạng thái các văn bằng đã cấp (Hình~\ref{fig:pl-ui-issuer-stats}). Quản trị viên xem trạng thái đơn vị cấp đọc thẳng từ hợp đồng (Hình~\ref{fig:v3-ui-admin}) và nhật ký kiểm toán dạng chuỗi băm (Hình~\ref{fig:pl-ui-audit}).
 
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-08-issuer-batch}{width=0.86\textwidth, trim=55 0 54 1600, clip}
-\caption{Biểu mẫu cấp lô của đơn vị cấp}
+\uishot{ui-08-issuer-batch}{height=0.77\textheight, keepaspectratio}
+\caption{Biểu mẫu cấp một lô hai bằng cử nhân, trước khi ký}
 \label{fig:v3-ui-issuer}
 \end{figure}
 
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-09-admin-issuers}{width=0.86\textwidth, trim=50 2524 54 140, clip}\\[-1pt]
-\uishot{ui-09-admin-issuers}{width=0.86\textwidth, trim=50 0 54 2312, clip}
-\caption{Trang quản trị và bảng đơn vị cấp}
+\uishot{ui-08b-issuer-done}{width=0.95\textwidth, trim=0 420 0 0, clip}
+\caption{Thống kê của đơn vị cấp sau khi cấp, theo trạng thái, loại và tháng}
+\label{fig:pl-ui-issuer-stats}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-09-admin-issuers}{width=0.95\textwidth}
+\caption{Bảng đơn vị cấp của quản trị viên; cột ``Trên chuỗi'' đọc trực tiếp từ hợp đồng}
 \label{fig:v3-ui-admin}
 \end{figure}
 
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-10-history}{width=0.80\textwidth, trim=50 50 50 240, clip}
-\caption{Nhật ký kiểm toán dạng chuỗi băm của quản trị viên}
+\uishot{ui-10-history}{height=0.75\textheight, keepaspectratio}
+\caption{Nhật ký kiểm toán dạng chuỗi băm}
 \label{fig:pl-ui-audit}
+\end{figure}
+
+\section{Người học}
+
+Văn bằng mới về hộp thư được giải mã và kiểm trước khi người học nhận vào két (Hình~\ref{fig:pl-ui-pending}). Két hiện trạng thái đọc từ chuỗi; văn bằng đã thu hồi không chọn được để chia sẻ (Hình~\ref{fig:v3-ui-holder}).
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-03b-holder-pending}{width=0.92\textwidth, trim=0 1880 0 0, clip}
+\caption{Văn bằng chờ nhận: nội dung đã giải mã và kiểm, chờ người học nhận vào két}
+\label{fig:pl-ui-pending}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-04-present}{width=0.92\textwidth, trim=0 980 0 0, clip}
+\caption{Két văn bằng và liên kết chia sẻ vừa tạo; văn bằng đã thu hồi không chọn được (liên kết, mã QR đã che)}
+\label{fig:v3-ui-holder}
 \end{figure}
 
 \section{Bên xác minh}
 
+Trình duyệt của bên xác minh tự kiểm rồi nêu kết luận chung và một thẻ cho mỗi văn bằng (Hình~\ref{fig:v3-ui-verify}); mục chi tiết liệt kê mười phép chính và hai phép tham khảo ở mức từng văn bằng của Bảng~\ref{tab:v3-checks} (Hình~\ref{fig:pl-ui-verify-detail}), còn mục người trình bày cho biết ai đã ký bản trình bày (Hình~\ref{fig:pl-ui-presenter}). Hình~\ref{fig:v3-ui-verify-bad} và~\ref{fig:v3-ui-verify-forged} là bốn trường hợp không được kết luận hợp lệ; Hình~\ref{fig:pl-ui-verifier-history} là lịch sử xác minh của bên xác minh đã đăng nhập.
+
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-05-verify-ok}{height=0.66\textheight, keepaspectratio, trim=50 0 454 723, clip}
-\caption{Báo cáo xác minh trong trình duyệt của bên xác minh}
+\uishot{ui-05-verify-ok}{width=0.95\textwidth, trim=0 900 0 0, clip}
+\caption{Trang xác minh một bản trình bày ba văn bằng ở ba lô: kết luận chung và thẻ văn bằng đầu tiên}
 \label{fig:v3-ui-verify}
 \end{figure}
 
-Mỗi phép kiểm có mục ``Chi tiết'' thu gọn, mở ra thì hiện các dữ kiện mà phép đó dựa vào; bên dưới các nhóm, phần ``Văn bằng trong bản trình bày'' hiện nội dung văn bằng khi nhóm toàn vẹn và nhóm đơn vị cấp đều đạt, cùng họ tên người trình bày lấy từ văn bằng đã được đơn vị cấp ký (Hình~\ref{fig:v3-ui-verify-detail}).
-
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-05b-verify-detail}{width=0.80\textwidth}\\[2pt]
-{\small (a) Chi tiết của phép ``Văn bằng nằm trong gốc Merkle'': giá trị băm nội dung, gốc Merkle, số tầng bằng chứng}\\[8pt]
-\uishot{ui-05c-verify-content}{width=0.80\textwidth}\\[2pt]
-{\small (b) Nội dung văn bằng đã xác thực và họ tên người trình bày}
-\caption{Chi tiết phép kiểm và nội dung văn bằng trên trang xác minh}
-\label{fig:v3-ui-verify-detail}
+\uishot{ui-05b-verify-detail}{height=0.78\textheight, keepaspectratio}
+\caption{Thẻ một văn bằng với mười phép chính và hai phép tham khảo ở mức từng văn bằng (ba phép chính còn lại ở mức bản trình bày)}
+\label{fig:pl-ui-verify-detail}
 \end{figure}
 
-Với văn bằng đã bị thu hồi, kết luận nêu đúng phép hỏng (``Văn bằng chưa bị thu hồi''): trong nhóm hiệu lực chỉ phép đó không đạt, các phép khác vẫn đạt. Khi nút đầy đủ không trả lời, các phép cần chuỗi mang nhãn ``Không kiểm được'' trong khi các phép chữ ký cục bộ vẫn đạt, và kết luận là chưa xác minh được, không phải hợp lệ (Hình~\ref{fig:v3-ui-verify-bad}).
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-05f-verify-presenter}{width=0.92\textwidth}
+\caption{Mục người trình bày: định danh, trạng thái định danh và chữ ký của người trình bày}
+\label{fig:pl-ui-presenter}
+\end{figure}
 
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-06v-verify-revoked-verdict}{width=0.80\textwidth}\\[1pt]
-\uishot{ui-06g-verify-revoked-validity}{width=0.80\textwidth}\\[2pt]
-{\small (a) Văn bằng đã bị thu hồi: kết luận và nhóm hiệu lực}\\[8pt]
-\uishot{ui-07v-verify-down-verdict}{width=0.80\textwidth}\\[1pt]
-\uishot{ui-07g-verify-down-issuer}{width=0.80\textwidth}\\[2pt]
-{\small (b) Nút đầy đủ không trả lời: phần kết luận và nhóm đơn vị cấp}
-\caption{Hai kết luận không đạt của bộ xác minh}
+\uishot{ui-06-verdict}{width=0.94\textwidth}\\[1pt]
+\uishot{ui-06-card}{width=0.94\textwidth}\\[2pt]
+{\small (a) Văn bằng đã bị thu hồi: chỉ nhóm hiệu lực không đạt, nội dung vẫn hiện}\\[8pt]
+\uishot{ui-07v-verify-down-verdict}{width=0.94\textwidth}\\[1pt]
+\uishot{ui-07-card}{width=0.94\textwidth}\\[2pt]
+{\small (b) Nút đầy đủ không trả lời: các phép cần chuỗi ``Chưa kiểm được'', nội dung chưa hiện}
+\caption{Văn bằng đã bị thu hồi và nút đầy đủ không trả lời: không được kết luận hợp lệ}
 \label{fig:v3-ui-verify-bad}
 \end{figure}
 
-Bên xác minh đã đăng nhập xem lại các lần mình đã xác minh (Hình~\ref{fig:pl-ui-verifier-history}).
+\begin{figure}[!htbp]
+\centering
+\uishot{ui-06x-verdict}{width=0.94\textwidth}\\[1pt]
+\uishot{ui-06x-card}{width=0.94\textwidth}\\[2pt]
+{\small (a) Bảng điểm bị sửa điểm trung bình sau khi cấp: hỏng ở nhóm toàn vẹn và nhóm đơn vị cấp}\\[8pt]
+\uishot{ui-06y-verdict}{width=0.94\textwidth}\\[1pt]
+\uishot{ui-06y-card}{width=0.94\textwidth}\\[2pt]
+{\small (b) Văn bằng do khóa không phải đơn vị cấp tự ký: gốc chưa từng được neo}
+\caption{Văn bằng bị sửa và văn bằng giả mạo; nội dung không được hiện như đã xác thực}
+\label{fig:v3-ui-verify-forged}
+\end{figure}
 
 \begin{figure}[!htbp]
 \centering
-\uishot{ui-11-verifier-history}{width=0.78\textwidth, trim=50 50 50 20, clip}
+\uishot{ui-11-verifier-history}{width=0.90\textwidth}
 \caption{Lịch sử xác minh của bên xác minh}
 \label{fig:pl-ui-verifier-history}
 \end{figure}
@@ -130,69 +156,43 @@ Phụ lục này gom hai bảng chi tiết được dẫn từ Chương~\ref{cha
 
 \input{tables/barriers}
 
-% Phụ lục C: số đo bổ sung (hình F, G sinh bởi tools/plot_v3.py; bảng gas sinh bởi tools/plot_live.py).
+% Phụ lục C: số đo bổ sung (bảng gas, bảng xác minh theo tình huống sinh bởi tools/plot_live.py; hình F, G bởi tools/plot_v3.py).
 \chapter{SỐ ĐO BỔ SUNG}
 \label{chap:phu-luc-do}
 
-Phụ lục này giữ các số đo chi tiết mà Chương~\ref{chap:danh-gia} chỉ dùng kết luận. Bảng~\ref{tab:live-anchor-fit} đối chiếu gas đo được của từng nhóm giao dịch neo với mô hình hồi quy ở Mục~\ref{sec:tn-chain}; Bảng~\ref{tab:live-tx-gas} cho gas của các giao dịch quản trị và trạng thái. Hình~\ref{fig:v3-sweep} và Hình~\ref{fig:v3-scale} là số liệu của thí nghiệm F và G (Mục~\ref{sec:tn-load}): p95 và thông lượng theo số yêu cầu đồng thời, và trung vị thời gian phục vụ khi chỉ mục tăng tới $10^5$ văn bằng.
+Phụ lục này giữ các số đo chi tiết làm căn cứ cho những nhận định ở Chương~\ref{chap:danh-gia}; mỗi bảng, hình dưới đây gắn với đúng một nhận định.
+
+\begin{itemize}
+    \item \textit{Mô hình gas khớp số đo} (Mục~\ref{sec:tn-chain}). Bảng~\ref{tab:live-anchor-fit} đặt gas đo được của từng nhóm giao dịch neo cạnh giá trị của phương trình~(\ref{eq:gas}). Nhóm ``vòng đời'' là các lô neo trên đơn vị mới ở mỗi lượt; nhóm ``bù'' là các lô nhỏ neo nối tiếp trên một đơn vị đã có dải bit. Phần dư nhỏ ở lô lớn và lệch vài trăm gas ở lô nhỏ, nên chi phí lô nhỏ trong chương lấy từ số đo, không từ mô hình.
+    \item \textit{Mọi thao tác khác đều rẻ} (Mục~\ref{sec:tn-chain}). Bảng~\ref{tab:live-tx-gas} cho gas của từng loại giao dịch quản trị và trạng thái; thao tác trên một văn bằng hay một đơn vị cấp đều có gas trung vị dưới 600, còn thu hồi theo lô tuân theo cùng quy luật khối mới như neo lô.
+    \item \textit{Thời gian xác minh không tăng theo kích thước lô} (Mục~\ref{sec:tn-verify}). Hình~\ref{fig:live-verify} cho thời gian xác minh ở các lượt vòng đời, lô 1 tới 256 văn bằng.
+    \item \textit{Bộ xác minh luôn kết luận đúng trên hệ thống thật} (Mục~\ref{sec:dg-luong-that}, \ref{sec:tn-verify}). Bảng~\ref{tab:live-ui-scenarios} tổng hợp mọi lượt mở liên kết trên giao diện công khai theo tình huống.
+    \item \textit{Dịch vụ đáp ứng N8 ở phép đo cục bộ khi tải và dữ liệu tăng} (Mục~\ref{sec:tn-load}). Hình~\ref{fig:v3-sweep} và~\ref{fig:v3-scale} là số liệu chi tiết của thí nghiệm F và G.
+\end{itemize}
+
+\input{generated/live/fig-verify}
 
 \input{generated/live/tab-anchor-fit}
 
 \input{generated/live/tab-tx-gas}
 
+\input{generated/live/tab-ui-scenarios}
+
 \input{generated/eval/fig-sweep}
 
 \input{generated/eval/fig-scale}
 
-% Phụ lục D: tái lập kết quả (nguồn: vnu-trust/docs/TAI-LAP.md).
-\chapter{TÁI LẬP KẾT QUẢ}
-\label{chap:phu-luc-tai-lap}
+\chapter{ĐẶC TẢ KỸ THUẬT}
+\label{chap:phu-luc-dac-ta}
 
-Phụ lục này nêu phiên bản mã, mạng và gói hợp đồng dùng cho số đo, cùng các lệnh sinh số liệu và nơi đặt dữ liệu thô. Các lệnh chạy từ thư mục \texttt{vnu-trust/}; số đo hệ thống thật cần ví có gas riêng và quyền quản trị trên chuỗi nên không dựng lại được nếu thiếu hai thứ đó.
+Phụ lục này giữ các chi tiết ở mức byte mà hai bản cài đặt (giao diện và dịch vụ) phải khớp nhau; Chương~\ref{chap:giai-phap} chỉ giữ quyết định thiết kế và lý do.
 
-\begin{table}[!htbp]
-\centering
-\caption{Phiên bản mã, mạng và gói hợp đồng dùng cho số đo}
-\label{tab:tai-lap-moi-truong}
-\footnotesize
-\begin{tabular}{|p{0.27\textwidth}|p{0.66\textwidth}|}
-\hline
-\textbf{Mục} & \textbf{Giá trị} \\ \hline
-Phiên bản mã (commit) & \texttt{fd9bdef} % CHỜ: cập nhật commit sau vòng 117; CHỜ: đo lại trên bản mã cuối
-\\ \hline
-Phiên bản mã của số đo hệ thống thật & \texttt{a84795a} (cây làm việc có thay đổi chưa commit) \\ \hline
-Mạng & Movement testnet, chain id 250 \\ \hline
-Gói production (số đo hệ thống thật) & \texttt{0x9ef94ab376feef23\allowbreak 3ee9cec61cfe2edb\allowbreak f6d338e0f7459021\allowbreak e45d5f57a93bb630} \\ \hline
-Gói thử (số đo Chương~\ref{chap:danh-gia} ở \texttt{data/eval-v2}) & \texttt{0x1fce8a069d49911a\allowbreak 3421d882eff46da7\allowbreak 4be5c83d08072dc1\allowbreak 4b96b61cddd4779c} \\ \hline
-Môi trường chạy & Go 1.25, Node 22 trở lên, Postgres 16, Docker; máy ảo bốn luồng, khoảng 3,8\,GB bộ nhớ; dịch vụ và CSDL ghim lõi 0,1, bộ sinh tải lõi 2,3 \\ \hline
-\end{tabular}
-\end{table}
+\textit{Định danh và chứng thư phê duyệt.} Hợp đồng nhận định danh dài không quá 128 byte, bắt đầu bằng \texttt{did:vnu:} và kết thúc bằng địa chỉ của người ký. Chứng thư phê duyệt \texttt{VNUDelegationCredential} mang tên đơn vị dài 1--120 ký tự và mã cơ sở đào tạo tùy chọn, tối đa 40 ký tự. Đoạn mã~\ref{lst:v3-diddoc} là DID Document của một đơn vị cấp trên hệ thống đang vận hành.
 
-Các lệnh sinh số liệu, chạy tuần tự, mỗi lúc một phiên đo vì nút công khai giới hạn tần suất:
-\begin{itemize}
-    \item \texttt{./scripts/test.sh}: toàn bộ kiểm thử; dòng cuối phải là \texttt{TẤT CẢ ĐẠT}. Đột biến chạy bằng \texttt{python3 tests/mutation/contracts.py} và \texttt{backend.py}.
-    \item \texttt{./eval/v2/run-go.sh} với biến \texttt{OUT\_DIR}, \texttt{ROUNDS=10}, \texttt{N=1000}: tải và quy mô dữ liệu của dịch vụ Go (thí nghiệm F, G); script gọi \texttt{tests/\allowbreak tools/\allowbreak eval-load-go.mjs}.
-    \item \texttt{node eval/v2/chain-sim.mjs} với biến \texttt{CONTRACT\_ADDRESS} (địa chỉ gói), \texttt{ISSUER} (địa chỉ đơn vị cấp), \texttt{ISSUER\_PUB} (khóa công khai): độ trễ view và gas mô phỏng, chỉ đọc và mô phỏng, không gửi giao dịch.
-    \item \texttt{tools/eval-client.mts} (biến \texttt{OUT\_DIR}, \texttt{ROUND}) và \texttt{tools/eval-inbox.mts} (biến \texttt{OUT\_DIR}, \texttt{ROUNDS=10}, \texttt{SIZES=1000,10000,100000}), chạy bằng \texttt{../tests/\allowbreak node\_modules/\allowbreak .bin/tsx} từ \texttt{frontend/}: chi phí mật mã, Merkle, giả mạo, máy xác nhận, dải bit và quét hộp thư; \texttt{eval-client.mts} chạy lặp với 20 lượt, mỗi lượt một giá trị \texttt{ROUND}.
-    \item \texttt{../tests/node\_modules/.bin/tsx ../eval/v2/verify-calls.mts} (từ \texttt{frontend/}): đếm lời gọi chuỗi của bộ xác minh theo $U \times B$, kiểm công thức $1 + 2B + 6U$.
-    \item \texttt{eval/live/01-round.mjs} và các bước kế tiếp trong \texttt{eval/live/}: số đo hệ thống thật trên gói production; mỗi giao dịch thật là công khai và không lùi được.
-\end{itemize}
+\lstinputlisting[language=json, float=!htbp, basicstyle=\ttfamily\scriptsize, escapeinside={(*@}{@*)}, caption={DID Document của một đơn vị cấp trên hệ thống đang vận hành, sau khi cập nhật hồ sơ}, label={lst:v3-diddoc}]{listings/did-doc.hienthi.json}
 
-Từ thư mục khóa luận, \texttt{python3 tools/plot\_v3.py} đọc \texttt{data/eval-v2/} và \texttt{python3 tools/plot\_live.py} đọc \texttt{vnu-trust/eval/results/}, cùng ghi bảng, hình và macro vào \texttt{generated/}; \texttt{./build.sh} dựng \texttt{main.tex} thành PDF. Thư mục \texttt{generated/} chỉ sinh bằng công cụ, không sửa tay. Chi tiết đầy đủ nằm trong \texttt{docs/TAI-LAP.md} của mã nguồn.
+\textit{Tuần tự hóa và cây Merkle.} JCS theo RFC~8785 \cite{RFC8785} sắp khóa của mọi đối tượng theo đơn vị mã UTF-16 và không chèn khoảng trắng; số và chuỗi viết theo quy tắc của JavaScript. Khi một tầng có số nút lẻ, nút cuối được đưa thẳng lên tầng trên, không ghép với chính nó: cây ba lá có gốc $n(n(\ell_1,\ell_2),\ell_3)$, cây năm lá có gốc $n\big(n(n(\ell_1,\ell_2),n(\ell_3,\ell_4)),\ell_5\big)$, và bằng chứng của lá được đưa lên không có nút anh em ở tầng đó. Quy tắc được kiểm bằng một cài đặt tham chiếu tách khỏi mã sản phẩm với cây 1, 2, 3, 5, 8 và 256 lá, và bằng véc-tơ tính riêng với thư viện SHA3 của Python cho cây ba và năm lá.
 
-\begin{table}[!htbp]
-\centering
-\caption{Vị trí dữ liệu thô và công cụ sinh}
-\label{tab:tai-lap-du-lieu}
-\footnotesize
-\begin{tabular}{|p{0.40\textwidth}|p{0.53\textwidth}|}
-\hline
-\textbf{Dữ liệu} & \textbf{Nguồn sinh} \\ \hline
-\texttt{data/eval-v2/client-r*.json} & \texttt{frontend/tools/eval-client.mts} \\ \hline
-\texttt{data/eval-v2/chain-sim-r*.json} & \texttt{eval/v2/chain-sim.mjs} \\ \hline
-\texttt{data/eval-v2/sweep-go.json}, \texttt{scale-go.json} & \texttt{eval/v2/run-go.sh} (gọi \texttt{tests/tools/eval-load-go.mjs}) \\ \hline
-\texttt{data/eval-v2/inbox-scan.json} & \texttt{frontend/tools/eval-inbox.mts} \\ \hline
-\texttt{data/eval-v2/verify-calls.json} & \texttt{eval/v2/verify-calls.mts} \\ \hline
-\texttt{vnu-trust/\allowbreak eval/\allowbreak results/\allowbreak <đợt>/raw/}, \texttt{extra/}, \texttt{ui/runs/} & \texttt{eval/live/} (hệ thống thật) \\ \hline
-\end{tabular}
-\end{table}
+\textit{Dải bit.} Chỉ số $i$ ứng với bit thứ $i \bmod 8$ tính từ bit cao nhất của byte $\lfloor i/8 \rfloor$, tức chỉ số 0 là bit trái nhất như đặc tả quy định. Hàm đọc trả 16.384 byte thô; nút đầy đủ trả về dưới dạng chuỗi thập lục phân; bản nén GZIP, mã hóa base64url với tiền tố \texttt{u} chỉ có trong tài liệu \texttt{BitstringStatusListCredential} do dịch vụ phục vụ.
+
+\textit{Phong bì và hộp thư.} Khóa X25519 suy từ khóa Ed25519: khóa riêng là vô hướng Ed25519 đã kẹp bit, khóa công khai là $u = (1+y)/(1-y)$. Chuỗi info đầy đủ của HKDF là \texttt{vnu-trust/vc-key-wrap/v1:} cho khóa bọc ở~\eqref{eq:pb-kek}, \texttt{vnu-trust/inbox-tag/v1} và \texttt{vnu-trust/inbox-ack/v1} cho thẻ và bí mật nhận ở~\eqref{eq:the}, \eqref{eq:bimat}, và \texttt{vnu-trust/vault/v1} cho khóa của két.

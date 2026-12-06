@@ -1,0 +1,151 @@
+{
+ "rows": [
+  {
+   "id": "1.Trang chu",
+   "desc": "Trang chu tai duoc",
+   "ok": true,
+   "ms": 2794,
+   "note": "http 200"
+  },
+  {
+   "id": "1./verify",
+   "desc": "/verify tai duoc",
+   "ok": true,
+   "ms": 820,
+   "note": "http 200"
+  },
+  {
+   "id": "1./wallet",
+   "desc": "/wallet tai duoc",
+   "ok": true,
+   "ms": 817,
+   "note": "http 200"
+  },
+  {
+   "id": "2.login",
+   "desc": "nhap vi holder (khoa rieng) + dang nhap ky nonce",
+   "ok": true,
+   "ms": 3159,
+   "note": ""
+  },
+  {
+   "id": "2.vault",
+   "desc": "ket van bang hien thi van bang",
+   "ok": true,
+   "ms": 11910,
+   "note": "16 văn bằng trên thiết bị này, 9 còn hiệu lực trong trang đang xem."
+  },
+  {
+   "id": "2.present",
+   "desc": "tao ban trinh bay (lien ket chia se)",
+   "ok": true,
+   "ms": 1348,
+   "note": ""
+  },
+  {
+   "id": "2.verify",
+   "desc": "xac minh: ba nhom xanh",
+   "ok": true,
+   "ms": 4046,
+   "note": "Văn bằng thật {\"Đúng đơn vị cấp\":\"Đạt\",\"Toàn vẹn dữ liệu\":\"Đạt\",\"Hiệu lực văn bằng\":\"Đạt\"}"
+  },
+  {
+   "id": "2.idx",
+   "desc": "co phep 'Chi so thuoc dung lo da neo' (nhom hieu luc) va dat; chuoi duoc hoi get_root_indices",
+   "ok": true,
+   "ms": 0,
+   "note": "get_root_indices=1"
+  },
+  {
+   "id": "2.views",
+   "desc": "chuoi: goi get_status_list, KHONG goi get_status",
+   "ok": true,
+   "ms": 0,
+   "note": "{\"has_active_did\":2,\"get_root\":1,\"is_active_issuer\":1,\"get_status_list\":3,\"get_root_indices\":1}"
+  },
+  {
+   "id": "2.verify-warm",
+   "desc": "xac minh lan nong (tai lai trang, cung ngu canh)",
+   "ok": true,
+   "ms": 2915,
+   "note": "Văn bằng thật"
+  },
+  {
+   "id": "4.chain-down",
+   "desc": "chuoi khong tra loi => KHONG dat + thong bao <= 10 s",
+   "ok": true,
+   "ms": 3373,
+   "note": "Chưa xác minh được đầy đủ với chuỗi; thongBao=true"
+  },
+  {
+   "id": "3.vault-revoked",
+   "desc": "ket hien huy hieu 'Da thu hoi' (doc live get_status_list)",
+   "ok": true,
+   "ms": 0,
+   "note": "5 van bang"
+  },
+  {
+   "id": "3.vault",
+   "desc": "ket cua 20261204051211-h1: van bang bi thu hoi hien dung",
+   "ok": true,
+   "ms": 0,
+   "note": "129 văn bằng trên thiết bị này, 0 còn hiệu lực trong trang đang xem.; 20 huy hieu Da thu hoi"
+  },
+  {
+   "id": "3.present",
+   "desc": "tao lien ket cho VC da thu hoi (go disabled o kiem thu)",
+   "ok": true,
+   "ms": 0,
+   "note": ""
+  },
+  {
+   "id": "3.verify",
+   "desc": "xac minh VC da thu hoi => bao bi thu hoi",
+   "ok": true,
+   "ms": 3286,
+   "note": "Không xác minh được"
+  },
+  {
+   "id": "5.issuer",
+   "desc": "issuer (i1): trang cap lo hien thi (khong gui)",
+   "ok": true,
+   "ms": 5642,
+   "note": "nut ky ton tai=true (khong bam)"
+  },
+  {
+   "id": "5.admin",
+   "desc": "admin: danh sach don vi cap bang hien thi",
+   "ok": true,
+   "ms": 16462,
+   "note": "6 dong"
+  },
+  {
+   "id": "5.audit",
+   "desc": "admin: tab Nhat ky va truy vet hien thi",
+   "ok": true,
+   "ms": 0,
+   "note": ""
+  }
+ ],
+ "issues": [],
+ "shots": [
+  "ui-01-home.png",
+  "ui-02-wallet.png",
+  "ui-03-vault.png",
+  "ui-04-present.png",
+  "ui-05-verify-ok.png",
+  "ui-07-verify-chain-down.png",
+  "ui-06a-vault-revoked.png",
+  "ui-06-verify-revoked.png",
+  "ui-08-issuer-batch.png",
+  "ui-09-admin-issuers.png",
+  "ui-10-history.png"
+ ],
+ "chainViews": {
+  "has_active_did": 11,
+  "get_root": 7,
+  "is_active_issuer": 4,
+  "get_status_list": 15,
+  "get_root_indices": 4
+ }
+}

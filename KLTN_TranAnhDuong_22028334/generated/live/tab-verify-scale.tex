@@ -1,0 +1,19 @@
+% SINH TỰ ĐỘNG bởi tools/plot_verify_scale.py — đừng sửa tay.
+% Nguồn: data/eval-v2/verify-calls.json + eval/results/2026-12-05-a3-gap250 + 2026-12-05-a3-gap250-b + 2026-12-06-a3-gap250/raw/verify-scale.json
+\begin{table}[!htbp]
+\centering
+\caption[Số lời gọi và thời gian xác minh theo số đơn vị cấp và số lô]{Số lời gọi và thời gian xác minh trong trình duyệt theo số đơn vị cấp ($U$) và số lô ($B$) trên hệ thống thật (3 phiên đo)}
+\label{tab:verify-scale}
+\renewcommand{\arraystretch}{1.08}
+\small
+\setlength{\tabcolsep}{9pt}
+\begin{tabular}{|c|c|r|r|r|c|r|r|}
+\hline
+\textbf{$U$} & \textbf{$B$} & \textbf{Lời gọi view} & \textbf{Yêu cầu HTTP} & \textbf{p50 (s)} & \textbf{p50 từng phiên} & \textbf{p95 (s)} & \textbf{$n$} \\ \hline
+1 & 1 & 9 & 1 & 2{,}4 & 2{,}0--3{,}6 & 5{,}5 & 27 \\ \hline
+1 & 4 & 15 & 1 & 3{,}4 & 2{,}8--5{,}1 & 6{,}5 & 27 \\ \hline
+2 & 4 & 21 & 2 & 5{,}1 & 4{,}0--6{,}2 & 8{,}3 & 27 \\ \hline
+2 & 8 & 29 & 2 & 7{,}3 & 5{,}3--8{,}8 & 11{,}9 & 27 \\ \hline
+4 & 4 & 33 & 4 & 8{,}1 & 5{,}0--12{,}3 & 17{,}3 & 27 \\ \hline
+\end{tabular}
+\end{table}

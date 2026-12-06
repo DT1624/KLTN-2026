@@ -64,7 +64,7 @@ Kiểm thử độc lập thêm: véc-tơ Merkle 3/5 lá tính bằng Python, v�
 | PB-4.8 | "Không chậm khi thêm văn bằng" chỉ đúng trong một lô | Đã sửa |
 | PB-4.9 | "Một tới hai giây" cho mọi thao tác ghi | Đã sửa: xác nhận giao dịch ~1–1,5 s; đường phát hành lô 256 tách riêng |
 | PB-4.10/4.11/4.12 | Kết quả dò là hệ quả cấu trúc; "cận" gas là kỳ vọng; thí nghiệm B không đổi kích thước dải | Đã sửa |
-| PB-4.13 | Lệnh phụ lục tái lập không chạy được (thiếu biến môi trường, `tsx`) | Đã sửa |
+| PB-4.13 | Lệnh phụ lục tái lập không chạy được (thiếu biến môi trường, `tsx`) | Phụ lục tái lập đã gỡ (người dùng thấy thừa); lệnh đầy đủ ở `vnu-trust/docs/TAI-LAP.md`. Trả lời miệng nếu được hỏi |
 | PB-4.14–4.20 | Mô tả máy đo lệch; CV; quy mô phong bì; M3; nhóm "ngắn hạn"; đệm lô chưa đo | Đã sửa / trả lời miệng (M3 = 15 lớp ma trận; D17, D18, D21, D22 chưa chặn) |
 
 ## 4. Câu hỏi bảo vệ dự kiến
@@ -106,9 +106,33 @@ Kiểm thử độc lập thêm: véc-tơ Merkle 3/5 lá tính bằng Python, v�
 17. **Số đo cục bộ có đúng bản mã nộp?** (sau khi đo lại) Có, đo lại trên bản cuối; nếu chưa: các bất biến mật mã và phép
     kiểm giả mạo không đổi, bộ kiểm xác minh chạy lại trên bản cuối đều đạt.
 
+18. **Bên xác minh có kiểm đơn vị cấp được ai ủy quyền, có truy về gốc không?** Không đi lại từng bước, vì hợp đồng
+    đã thi hành: chỉ neo được khi đơn vị còn quyền đúng loại văn bằng, chưa hết hạn, và (nếu được ủy quyền) đơn vị cha
+    còn hợp lệ; quản trị viên chỉ do gốc tạo. Gốc neo bởi đúng địa chỉ + loại khớp ⇒ tại thời điểm neo đơn vị có quyền và
+    chuỗi thẩm quyền nối về gốc của gói. Gốc tin cậy là địa chỉ gói (điểm phải tin về khoá gốc). Người phê duyệt hiện
+    trong chi tiết phép tên đơn vị; hiển thị cả chuỗi thẩm quyền là hướng phát triển (thêm vài lời gọi view).
+
 ## 5. Còn mở
 
 - PB-4.1: đo lại số liệu cục bộ trên bản mã cuối (sau vòng 117) — chờ người dùng duyệt thời điểm.
 - PB-1.6: thay link Thông tư 65/2026 sang nguồn chính thức; mở lại các nguồn 2026 (arXiv, báo) trước khi nộp.
 - Bảng U×B thời gian xác minh, `LvVerViews` 8→9, số ca kiểm thử mới, ảnh sau vòng 117, mã commit phụ lục.
 - Ngày cam đoan (đang ghi 06/12/2026).
+
+## 6. Nhận xét bản 12 (05/12/2026, 107 trang)
+
+| # | Nội dung | Xử lý |
+|---|---|---|
+| I.1 | Khôi phục Phụ lục D | **Không làm** (người dùng: giữ gỡ). Trả lời miệng: commit, gói, lệnh ở `vnu-trust/docs/TAI-LAP.md` |
+| I.2 | Phép tên đơn vị vào Bảng 3.7; kết quả khi không khớp; có so `vnu:faculty`? | Bảng 3.7 thêm dòng; Mục 3.7.2 thêm đoạn (nguồn tên, 4 bước kiểm, không đạt ⇒ "Cần lưu ý", không hiện tên, kết luận không đổi; KHÔNG so `vnu:faculty`). Ca mới `verify-check` 152→162 (khai trường khác; chứng thư sửa mã), đột biến đỏ. Ảnh màn hình chứng thư bị sửa: chưa có |
+| I.3 | Từ vựng kết luận hai mức | Bảng 3.8 thay bằng bảng từ vựng (Hợp lệ / kèm lưu ý / Từ chối / Chưa xác minh được × văn bằng / bản trình bày, kèm chữ giao diện); Phụ lục A sửa câu thu hồi |
+| I.4 | Điều kiện "3–4 giây" | Tóm tắt/Abstract ghi U=1, B=1 + U=4,B=4 (10 s/21 s); Ch4 thêm đoạn điều kiện + gộp lời gọi view; Ch5 hướng phát triển "gộp lời gọi đọc" |
+| I.5 | "điều phải tin chỉ còn là khóa gốc" | Sửa "về thẩm quyền, …" + dẫn hai điểm còn lại |
+| II | Ch1 CH thứ tự; ngưỡng hiệu năng; Hình 3.6; M=11/43; hạn 2026/2028; `vnu:faculty`; muối; điện thoại; Ch5 theo CH + bốn việc rẻ; tóm tắt ~500 chữ; "11.5 times"; "1–1,5 s"; TLTK Báo Lào Cai; dấu cách; "chứ không" 31→9; tách ~10 câu dài | Đã sửa (lỗi báo cáo máy chủ và bốn việc rẻ: chỉ ghi rõ là chưa làm) |
+
+## 7. Nhận xét bổ sung sau bản 12 (người dùng: chỉ sửa nội dung chưa chính xác)
+- Sửa: chú thích Hình 3.6 "không biết người nhận" → "không lưu định danh người nhận"; 3.2.2 "chỉ có bản mã" → "bản mã và siêu dữ liệu chỉ mục".
+- Thêm (3.6.2 + 5.2): lúc cấp, trình duyệt đơn vị cấp hỏi nút (has_active_did, get_did_by_owner — Issuer.tsx recipientChainProblem) và dịch vụ (/entities/by-address — vcStore.ts sealCredential) cho từng người nhận ngay trước khi neo ⇒ nút và dịch vụ ghép được người nhận với lô. Giảm nhẹ: nút riêng, tải danh bạ theo đợt, kiểm sau.
+- Bỏ Bảng 3.5 (chính sách theo thời gian, cột tên hàm test) → một đoạn văn. Hình 3.1 "Cơ quan quản trị" → "Thực thể gốc".
+- Không làm (người dùng): URL/ngày truy cập TLTK, [47] thiếu năm, nguồn gốc pháp lý, cỡ chữ hình, mục B (NFC, Move Prover, validFrom, phiên bản gói, khả dụng), số đo.
+- Trả lời miệng Ed25519/X25519 dùng chung khoá: an toàn khi X25519 chỉ dùng trong KEM kiểu ECIES và khoá không dùng cho giao thức khác (Thormarker, ePrint 2021/509 — kiểm lại trước khi dẫn).

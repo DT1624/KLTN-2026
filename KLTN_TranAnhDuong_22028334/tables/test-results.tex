@@ -1,18 +1,16 @@
-% Số liệu: review/trang-thai-ma-0412.md mục 3 (test.sh trên CSDL và cổng cách ly); số ca Move đếm trong contracts-v2/tests;
-% hệ thống thật từ tools/plot_live.py (vnu-trust/eval/results, đợt đo trên gói đang triển khai).
-% Bảng gộp theo lớp; số từng bộ kiểm giữ ở testnums.tex và nguồn ở trên.
-\begin{table}[H]
+% Số liệu: tables/testnums.tex (lần chạy kiểm thử trên mã cuối; số ca Move đếm trong contracts-v2/tests).
+\begin{table}[!htbp]
 \centering
-\caption{Kết quả kiểm thử chức năng theo lớp; mọi phép kiểm đều đạt}
+\caption{Kết quả kiểm thử tự động theo lớp: số ca ở lần chạy trên phiên bản mã cuối, đột biến theo lần chạy gần nhất của từng mẫu}
 \label{tab:v3-tests}
-\renewcommand{\arraystretch}{1.2}
+\renewcommand{\arraystretch}{1.08}
 \small
-\begin{tabular}{|p{2.27cm}|p{6.81cm}|p{2.68cm}|p{2.48cm}|}
+\begin{tabular}{|p{2.3cm}|p{7.1cm}|p{2.0cm}|p{2.6cm}|}
 \hline
-\textbf{Lớp} & \textbf{Phạm vi kiểm} & \textbf{Số phép kiểm} & \textbf{Đột biến bị bắt} \\ \hline
-Hợp đồng & Mọi hành vi vi phạm đã dựng ở bốn mô-đun, với cả trình biên dịch Aptos và Movement; đối chiếu tên hàm, tham số với dịch vụ và giao diện & \MOVEN{}; thêm \ABICHECKN{} phép đối chiếu tên hàm & \MUTMOVE{} (1 mẫu tương đương) \\ \hline
-Dịch vụ Go & Luồng nghiệp vụ, đầu cuối, hộp thư mù, chia sẻ có hạn, phân trang, nhật ký kiểm toán, bảo mật, hợp đồng API; đối chiếu giao dịch với nút đầy đủ giả có trạng thái & \GOTOTAL & \MUTGO \\ \hline
-Giao diện & Két, bộ xác minh, Merkle, dải bit, hộp thư, chia sẻ bằng mã QR, giới hạn thời gian; đầu cuối trong trình duyệt Chromium & \UITOTAL & \MUTUI{} (1 mẫu tương đương) \\ \hline
-Hệ thống thật & Luồng theo vai trò bằng giao dịch thật; quản trị theo lô; giao diện công khai & \LvFlowBiz{} ca, \LvNewN{} ca, \LvUiRuns{} lượt & -- \\ \hline
+\textbf{Lớp} & \textbf{Kiểm gì} & \textbf{Số ca} & \textbf{Đột biến bị bắt} \\ \hline
+Hợp đồng & Mọi quy tắc phân quyền của bốn mô-đun, với cả trình biên dịch Aptos và Movement; tên hàm, tham số khớp giữa hợp đồng, dịch vụ và giao diện & \MOVEN{} & \MUTMOVE{} \\ \hline
+Dịch vụ Go & Đối chiếu giao dịch, hộp thư mù, chia sẻ có hạn, phân trang, nhật ký kiểm toán, bảo mật, hợp đồng giao diện lập trình & \GOTOTAL{} & \MUTGO{} \\ \hline
+Thư viện giao diện & Ví, két, bộ xác minh, Data Integrity, hồ sơ DID, Merkle, dải bit, hộp thư, mã QR & \UITOTAL{} & \MUTUI{} \\ \hline
+Giao diện & Trọn thao tác của từng vai trò trên giao diện, như người dùng thật & \EETOTAL{} bước & -- \\ \hline
 \end{tabular}
 \end{table}

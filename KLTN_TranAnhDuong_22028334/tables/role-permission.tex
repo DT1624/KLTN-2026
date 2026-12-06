@@ -2,7 +2,7 @@
 \centering
 \caption{Phân tách thẩm quyền theo thao tác}
 \label{tab:v3-role}
-\renewcommand{\arraystretch}{1.2}
+\renewcommand{\arraystretch}{1.08}
 \small
 \begin{tabular}{|p{4.71cm}|p{4.16cm}|p{5.80cm}|}
 \hline
@@ -15,7 +15,7 @@ Neo lô văn bằng & Đơn vị cấp còn hiệu lực; loại là một bit t
 Thu hồi, tạm ngưng theo chỉ số & Đơn vị sở hữu dải bit; đơn vị cha hiện hành; quản trị viên & Không xét thời hạn ủy quyền; vai trò đang bị tạm ngưng thì không tự thao tác được (Mục~\ref{sec:bat-doi-xung}) \\ \hline
 Kích hoạt lại & Gốc, quản trị viên & Tự ngưng rồi tự bật thì việc ngưng mất giá trị kiểm toán \\ \hline
 Thu hồi cả lô; thu hồi vĩnh viễn định danh & Chỉ gốc & Không lùi được; một giao dịch lật bit mọi chỉ số của lô \\ \hline
-Tạm ngưng cả lô; tạm ngưng, mở lại định danh & Gốc, quản trị viên & Phản ứng nhanh khi nghi lộ khóa, còn đảo được \\ \hline
+Tạm ngưng các chỉ số của một lô (tối đa 256 mỗi giao dịch); tạm ngưng, mở lại định danh & Gốc, quản trị viên & Phản ứng nhanh khi nghi lộ khóa, còn đảo được \\ \hline
 Gia hạn đơn vị cấp & Gốc, quản trị viên; đơn vị cha với cấp dưới & Hạn mới của cấp dưới không vượt hạn của cha \\ \hline
 Cấp lại nguyên tử & Đơn vị đã cấp văn bằng cũ; đơn vị cha hiện hành chỉ thực hiện giao dịch & Dựng văn bằng thay thế cần nội dung cũ, mà phong bì chỉ mã hóa cho người học và đơn vị cấp \\ \hline
 Tự tạm ngưng, tự mở định danh & Chủ định danh & Ghi người đặt trạng thái để phân biệt với bị quản trị viên tạm ngưng \\ \hline

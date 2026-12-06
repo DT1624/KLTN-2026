@@ -1,0 +1,496 @@
+{
+ "meta": {
+  "startedAt": "2026-12-04T05:39:25.265Z",
+  "api": "https://vnu-trust-go.onrender.com/api",
+  "pkg": "0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630",
+  "root": "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3",
+  "node": "v24.15.0",
+  "script": "06-newapi",
+  "finishedAt": "2026-12-04T05:40:09.583Z",
+  "n429": 0,
+  "failed": 0
+ },
+ "steps": [],
+ "tx": [
+  {
+   "name": "anchor_batch(3) N1",
+   "ok": true,
+   "gas": 2118,
+   "ms": 1434,
+   "msPost": 988,
+   "hash": "0x8a9742e4b9c34b3ee43301fb20357725dc2b21d4391dcaf2dfd87f132913f5bd",
+   "vm": "Executed successfully",
+   "who": "fl-20261204053003-i1"
+  },
+  {
+   "name": "authority::renew_issuer I4 (admin A1)",
+   "ok": true,
+   "gas": 332,
+   "ms": 914,
+   "msPost": 461,
+   "hash": "0x9ed4b2ecfa0184c4a0dcfbbb5298574342de5217b0e1ac38d47f24beef0106cc",
+   "vm": "Executed successfully",
+   "who": "admin"
+  },
+  {
+   "name": "status_list::suspend ca lo N1 (admin A1)",
+   "ok": true,
+   "gas": 1372,
+   "ms": 948,
+   "msPost": 494,
+   "hash": "0xa2bb82e7c4a2199e77ee16952ba4f75c76b4adc164adcf852f0067d6053befab",
+   "vm": "Executed successfully",
+   "who": "admin"
+  },
+  {
+   "name": "status_list::reinstate ca lo N1 (admin A1)",
+   "ok": true,
+   "gas": 512,
+   "ms": 896,
+   "msPost": 454,
+   "hash": "0x8509a3d8d7af6b24b1e24b7e12918aaa40d2b630683d2a1816271d8974cf2544",
+   "vm": "Executed successfully",
+   "who": "admin"
+  }
+ ],
+ "calls": [
+  {
+   "name": "preflight GET /health",
+   "method": "GET",
+   "status": 200,
+   "ms": 178.9,
+   "bytes": 134,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 88.6,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 529.7,
+   "bytes": 678,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 158.9,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 748.1,
+   "bytes": 668,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 139.1,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 751.2,
+   "bytes": 667,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/challenge",
+   "method": "POST",
+   "status": 200,
+   "ms": 248.9,
+   "bytes": 405,
+   "reqBytes": 80,
+   "n429": 0
+  },
+  {
+   "name": "POST /auth/verify",
+   "method": "POST",
+   "status": 200,
+   "ms": 749.2,
+   "bytes": 668,
+   "reqBytes": 305,
+   "n429": 0
+  },
+  {
+   "name": "GET /issuer/status-list/free",
+   "method": "GET",
+   "status": 200,
+   "ms": 306.4,
+   "bytes": 160,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /issuer/credentials",
+   "method": "POST",
+   "status": 201,
+   "ms": 781.1,
+   "bytes": 324,
+   "reqBytes": 9390,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/renew",
+   "method": "POST",
+   "status": 400,
+   "ms": 299.8,
+   "bytes": 135,
+   "reqBytes": 102,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/renew",
+   "method": "POST",
+   "status": 400,
+   "ms": 84.9,
+   "bytes": 211,
+   "reqBytes": 97,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/renew",
+   "method": "POST",
+   "status": 403,
+   "ms": 75.6,
+   "bytes": 124,
+   "reqBytes": 102,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/renew",
+   "method": "POST",
+   "status": 400,
+   "ms": 291.9,
+   "bytes": 307,
+   "reqBytes": 102,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/renew",
+   "method": "POST",
+   "status": 400,
+   "ms": 286.8,
+   "bytes": 157,
+   "reqBytes": 102,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/authority/issuers/:hex/renew",
+   "method": "POST",
+   "status": 200,
+   "ms": 535.1,
+   "bytes": 287,
+   "reqBytes": 102,
+   "n429": 0
+  },
+  {
+   "name": "GET /admin/audit",
+   "method": "GET",
+   "status": 200,
+   "ms": 89,
+   "bytes": 7664,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "GET /entities/by-address/:hex",
+   "method": "GET",
+   "status": 200,
+   "ms": 74.6,
+   "bytes": 504,
+   "reqBytes": 0,
+   "n429": 0
+  },
+  {
+   "name": "POST /admin/dids/:hex/status",
+   "method": "POST",
+   "status": 403,
+   "ms": 820.7,
+   "bytes": 160,
+   "reqBytes": 116,
+   "n429": 0
+  }
+ ],
+ "verify": [],
+ "refs": {
+  "n1": {
+   "root": "0x705244126007208b4992f9526115af7d1ce67aa07c5c00ad3f54e3d2b6744dd2",
+   "indices": [
+    1127,
+    119461,
+    128366
+   ],
+   "vc": [
+    "urn:uuid:9119d23e-b0fa-457e-9a4b-638b36914660",
+    "urn:uuid:4c89e45d-633c-48f2-9021-0ff18d2090d1",
+    "urn:uuid:86b38a61-2071-482a-86f5-3823219d24aa"
+   ],
+   "vcType": 1
+  },
+  "n2": {
+   "newExp": 1796366393,
+   "txHash": "0x9ed4b2ecfa0184c4a0dcfbbb5298574342de5217b0e1ac38d47f24beef0106cc"
+  }
+ },
+ "errors": [],
+ "cases": [
+  {
+   "id": "N1.1",
+   "group": "NEW",
+   "desc": "anchor 3 chi so + POST /issuer/credentials",
+   "kind": "check",
+   "expect": "tx ok, 201",
+   "actual": "tx=true POST=201",
+   "ok": true
+  },
+  {
+   "id": "N1.2",
+   "group": "NEW",
+   "desc": "get_root_indices(lo vua neo) == tap chi so da cap (dung thu tu)",
+   "kind": "check",
+   "expect": "[1127,119461,128366]",
+   "actual": "[1127,119461,128366]",
+   "ok": true
+  },
+  {
+   "id": "N1.3",
+   "group": "NEW",
+   "desc": "get_root_indices(goc chua neo) == []",
+   "kind": "check",
+   "expect": "[[]]",
+   "actual": "[[]]",
+   "ok": true
+  },
+  {
+   "id": "N1.4",
+   "group": "NEW",
+   "desc": "get_root_indices(lo LR cua pha A3, da bi root thu hoi) == chi so da cap",
+   "kind": "check",
+   "expect": "[54914]",
+   "actual": "[54914]",
+   "ok": true
+  },
+  {
+   "id": "N2.0",
+   "group": "NEW",
+   "desc": "I4 truoc khi gia han (get_info: expires_at, status)",
+   "kind": "observe",
+   "expect": "",
+   "actual": "expires_at=1796362463 status=1 active=false",
+   "ok": null
+  },
+  {
+   "id": "N2.1",
+   "group": "NEW",
+   "desc": "expiresAt qua khu -> 400 'tuong lai'",
+   "kind": "check",
+   "expect": "HTTP 400 + tuong lai",
+   "actual": "HTTP 400 \"Thời điểm hết hạn phải ở tương lai\"",
+   "ok": true
+  },
+  {
+   "id": "N2.2",
+   "group": "NEW",
+   "desc": "expiresAt khong phai so -> 400",
+   "kind": "check",
+   "expect": "HTTP 400",
+   "actual": "HTTP 400 \"Thân yêu cầu không đọc được: json: cannot unmarshal string into Go struct field renewBody.expiresAt of type int64\"",
+   "ok": true
+  },
+  {
+   "id": "N2.3",
+   "group": "NEW",
+   "desc": "issuer (khong phai admin) goi tuyen admin -> 403",
+   "kind": "check",
+   "expect": "HTTP 403",
+   "actual": "HTTP 403 \"Yêu cầu vai trò: admin hoặc root\"",
+   "ok": true
+  },
+  {
+   "id": "N2.4",
+   "group": "NEW",
+   "desc": "A1 renew_issuer(I4, now+1h) thanh cong tren chuoi",
+   "kind": "check",
+   "expect": "success",
+   "actual": "tx=true vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "N2.5",
+   "group": "NEW",
+   "desc": "view get_info: han doi sang newExp, status van active(1)",
+   "kind": "check",
+   "expect": "expires_at=1796366393",
+   "actual": "expires_at=1796366393 status=1",
+   "ok": true
+  },
+  {
+   "id": "N2.6",
+   "group": "NEW",
+   "desc": "is_active_issuer(I4) = true sau gia han",
+   "kind": "check",
+   "expect": "true",
+   "actual": "true",
+   "ok": true
+  },
+  {
+   "id": "N2.7",
+   "group": "NEW",
+   "desc": "txHash cua ham khac (anchor_batch) -> 400",
+   "kind": "check",
+   "expect": "HTTP 400",
+   "actual": "HTTP 400 \"Giao dịch gọi hàm \\\"0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630::vc_anchor::anchor_batch\\\", cần \\\"0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630::authority::renew_issuer\\\"\"",
+   "ok": true
+  },
+  {
+   "id": "N2.8",
+   "group": "NEW",
+   "desc": "txHash dung nhung expiresAt khac tham so tren chuoi -> 400",
+   "kind": "check",
+   "expect": "HTTP 400",
+   "actual": "HTTP 400 \"Tham số thứ 2 của giao dịch không khớp dữ liệu đang ghi\"",
+   "ok": true
+  },
+  {
+   "id": "N2.9",
+   "group": "NEW",
+   "desc": "POST /renew dung -> 200",
+   "kind": "check",
+   "expect": "HTTP 200",
+   "actual": "HTTP 200 {\"success\":true,\"data\":{\"address\":\"0x0fca5d3d4f234ee8cb2fa7821788886116eaacf35d0357e1d2c2cdcda90eb38f\",\"txHash\":\"0x9ed4b2ecfa0184c4a0dcfbbb5298574342de5217b0e1ac38d47f24beef0106cc\",\"appRole\":\"holder\",\"notRegisteredInApp\"",
+   "ok": true
+  },
+  {
+   "id": "N2.10",
+   "group": "NEW",
+   "desc": "audit ghi issuer.renew cho I4",
+   "kind": "check",
+   "expect": "co hang action=issuer.renew",
+   "actual": "HTTP 200 co",
+   "ok": true
+  },
+  {
+   "id": "N3.1",
+   "group": "NEW",
+   "desc": "get_root(LR).revoked = true",
+   "kind": "check",
+   "expect": "exists, revoked",
+   "actual": "[true,\"0x81d7c51805a88537cdf197c8bf50f0af3d9f95371b67092cf50ab6b241774eb5\",\"1\",\"1\",\"1796362325\",true,\"1796362510\"]",
+   "ok": true
+  },
+  {
+   "id": "N3.2",
+   "group": "NEW",
+   "desc": "moi chi so cua LR: (used, revoked, suspended) = (true, true, false)",
+   "kind": "check",
+   "expect": "[[true,true,false],...]",
+   "actual": "[[true,true,false]]",
+   "ok": true
+  },
+  {
+   "id": "N4.0",
+   "group": "NEW",
+   "desc": "chi so lay tu chuoi khop lo",
+   "kind": "check",
+   "expect": "[1127,119461,128366]",
+   "actual": "[1127,119461,128366]",
+   "ok": true
+  },
+  {
+   "id": "N4.1",
+   "group": "NEW",
+   "desc": "admin A1 suspend moi chi so cua lo thanh cong",
+   "kind": "check",
+   "expect": "success",
+   "actual": "tx=true vm=Executed successfully",
+   "ok": true
+  },
+  {
+   "id": "N4.2",
+   "group": "NEW",
+   "desc": "moi chi so: (used, revoked, suspended) = (true, false, true)",
+   "kind": "check",
+   "expect": "[[true,false,true],...]",
+   "actual": "[[true,false,true],[true,false,true],[true,false,true]]",
+   "ok": true
+  },
+  {
+   "id": "N4.3",
+   "group": "NEW",
+   "desc": "verify trinh duyet cua VC trong lo dang tam ngung",
+   "kind": "observe",
+   "expect": "",
+   "actual": "groups={\"integrity\":\"green\",\"issuer\":\"green\",\"validity\":\"red\"} fails=validity:Văn bằng không bị tạm ngưng",
+   "ok": null
+  },
+  {
+   "id": "N4.4",
+   "group": "NEW",
+   "desc": "tam ngung KHONG lam goc bi thu hoi (get_root.revoked=false)",
+   "kind": "check",
+   "expect": "revoked=false",
+   "actual": "[true,\"0x81d7c51805a88537cdf197c8bf50f0af3d9f95371b67092cf50ab6b241774eb5\",\"1\",\"3\",\"1796362789\",false,\"0\"]",
+   "ok": true
+  },
+  {
+   "id": "N4.5",
+   "group": "NEW",
+   "desc": "admin reinstate: (true,false,false) moi chi so",
+   "kind": "check",
+   "expect": "[[true,false,false],...]",
+   "actual": "tx=true [[true,false,false],[true,false,false],[true,false,false]]",
+   "ok": true
+  },
+  {
+   "id": "N5.1",
+   "group": "NEW",
+   "desc": "backend: admin thu hoi DID -> 403 root_admin",
+   "kind": "check",
+   "expect": "HTTP 403",
+   "actual": "HTTP 403 \"Chỉ root_admin trên chuỗi mới thực hiện được thao tác này\"",
+   "ok": true
+  },
+  {
+   "id": "N5.2",
+   "group": "NEW",
+   "desc": "chuoi: admin gui thang admin_revoke_did -> abort 0x3e9 NOT_ROOT_ADMIN",
+   "kind": "check",
+   "expect": "abort 0x3e9",
+   "actual": "0x3e9 NOT_ROOT_ADMIN",
+   "ok": true
+  },
+  {
+   "id": "N5.3",
+   "group": "NEW",
+   "desc": "root da thu hoi DID d4 (has_active_did=false)",
+   "kind": "check",
+   "expect": "false",
+   "actual": "false",
+   "ok": true
+  }
+ ]
+}

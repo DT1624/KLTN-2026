@@ -1,19 +1,21 @@
 % Tuần tự cấp một lô văn bằng và giao tới ví người học qua hộp thư mù.
-% Vẽ lại 05/12/2026: đường đời cách đều, nhãn dài tách dòng, ô bước không vắt qua đường đời khác.
+% Vẽ lại 06/12/2026 (lần 3: đúng thứ tự mã — khóa công khai + chỉ số, ký/niêm phong/dựng cây, rồi kiểm khô). Lần 2: luồng hộp thư mới — mở phong bì bằng bí mật nhận, mục chờ nhận, tự kiểm khi nhận vào két): đường đời cách đều, nhãn dài tách dòng, ô bước không vắt qua đường đời khác.
 \begin{figure}[!htbp]
 \centering
-\begin{tikzpicture}[x=1cm, y=0.95cm]
+\begin{tikzpicture}[x=1cm, y=0.845cm]
   \seqhead{i}{0}{Đơn vị cấp\\[-1pt]{\footnotesize\mdseries trình duyệt}}
   \seqhead{c}{4.3}{Nút đầy đủ\\[-1pt]{\footnotesize\mdseries hợp đồng}}
   \seqhead{s}{8.6}{Dịch vụ Go\\[-1pt]{\footnotesize\mdseries chỉ mục, hộp thư}}
   \seqhead{h}{12.9}{Người học\\[-1pt]{\footnotesize\mdseries trình duyệt}}
-  \foreach \x in {0,4.3,8.6,12.9} {\seqline{\x}{-18.0}}
+  \foreach \x in {0,4.3,8.6,12.9} {\seqline{\x}{-24.5}}
 
-  \seqphase{-1.45}{14.35}{-0.55}{Chuẩn bị (trước khi ký)}
-  \seqmsg{0}{4.3}{-1.75}{\texttt{has\_active\_did}\\ cho từng người nhận}
-  \seqmsg{0}{8.6}{-2.45}{lấy $N$ chỉ số trống ngẫu nhiên; kiểm khô cả lô}
-  \seqmsg[tra]{8.6}{0}{-3.1}{chỉ số $s_1..s_N$; lỗi báo theo từng dòng}
-  \seqact[west]{-1.3}{-4.55}{ký từng VC$_i$ (trỏ tới chỉ số $s_i$);\\ dựng cây: lá $\ell_i$, gốc $R$,\\ bằng chứng $\pi_i$; niêm phong phong bì\\ cho người học (thẻ mù) và đơn vị cấp}
+  \seqphase{-1.45}{14.35}{-0.55}{Chuẩn bị (chưa gửi giao dịch nào)}
+  \seqmsg{0}{4.3}{-1.45}{\texttt{has\_active\_did} cho từng người nhận}
+  \seqmsg{0}{8.6}{-2.15}{khóa công khai người nhận; $N$ chỉ số trống}
+  \seqmsg[tra]{8.6}{0}{-2.8}{$pk_j$; $s_1..s_N$ chọn ngẫu nhiên}
+  \seqact[west]{-1.3}{-3.95}{kiểm địa chỉ dẫn từ $pk_j$; ký từng VC$_i$\\ (Data Integrity, trỏ tới $s_i$); niêm phong\\ phong bì; dựng cây: $\ell_i$, $R$, $\pi_i$}
+  \seqmsg{0}{8.6}{-5.05}{kiểm khô cả lô (mọi dòng)}
+  \seqmsg[tra]{8.6}{0}{-5.65}{lỗi theo từng dòng, nếu có}
 
   \seqphase{-1.45}{14.35}{-6.2}{Neo trên chuỗi}
   \seqmsg{0}{4.3}{-6.95}{\texttt{anchor\_batch}$(R, \text{loại}, [s_i])$}
@@ -21,21 +23,31 @@
   \seqmsg[tra]{4.3}{0}{-8.75}{mã giao dịch, sự kiện neo}
 
   \seqphase{-1.45}{14.35}{-9.45}{Ghi chỉ mục}
-  \seqmsg{0}{8.6}{-10.2}{mã giao dịch, $R$; mỗi mục: $s_i$, $H(\mathrm{VC}_i)$, $\pi_i$, phong bì, thẻ}
+  \seqmsg{0}{8.6}{-10.2}{mã giao dịch, $R$; mỗi mục: $s_i$, $H(\mathrm{VC}_i)$, $\pi_i$, phong bì, thẻ, $H(\text{bí mật nhận})$}
   \seqmsg{8.6}{4.3}{-10.85}{đọc lại giao dịch}
   \seqmsg{8.6}{4.3}{-11.5}{\texttt{get\_root}$(R)$}
   \seqact{8.6}{-12.35}{kiểm $\ell_i + \pi_i \to R$ và phong bì;\\ ghi chỉ mục, hộp thư}
 
-  \seqphase{-1.45}{14.35}{-13.2}{Giao văn bằng}
-  \seqmsg{12.9}{8.6}{-14.25}{quét hộp thư từ con trỏ\\ (không đăng nhập)}
+  \seqphase{-1.45}{14.35}{-13.2}{Giao phong bì (ví tự quét, không đăng nhập)}
+  \seqmsg{12.9}{8.6}{-14.25}{quét hộp thư từ con trỏ}
   \seqmsg[tra]{8.6}{12.9}{-14.9}{các cặp (khóa tạm, thẻ)}
-  \seqact[east]{14.3}{-15.85}{tự tính thẻ, so cục bộ;\\ mở phong bì khớp, giải mã,\\ tự kiểm, cất vào két}
-  \seqmsg{12.9}{8.6}{-17.05}{xác nhận bằng bí mật nhận}
-  \seqact{8.6}{-17.65}{đặt hạn xóa phong bì (30 ngày)}
+  \seqact[east]{14.3}{-15.75}{tự tính thẻ, so cục bộ;\\ tính bí mật nhận}
+  \seqmsg{12.9}{8.6}{-16.95}{mở phong bì: thẻ, bí mật nhận}
+  \seqmsg[tra]{8.6}{12.9}{-17.6}{phong bì (bản mã) nếu băm khớp}
+  \seqact[east]{14.3}{-18.35}{cất vào mục \emph{chờ nhận}\\ (chưa giải mã)}
+  \seqmsg{12.9}{8.6}{-19.4}{xác nhận: thẻ, bí mật nhận}
+  \seqact{8.6}{-19.95}{đặt hạn xóa phong bì (30 ngày)}
 
-  \node[ghichu, anchor=north west, text width=15.4cm] at (-1.45,-18.25)
-    {Trên chuỗi chỉ có $R$, đơn vị cấp, loại văn bằng, $N$ và các chỉ số. Dịch vụ không biết người nhận,
-     vì mục người học trong phong bì là thẻ mù mà chỉ người học tính lại được.};
+  \seqphase{-1.45}{14.35}{-20.6}{Nhận vào két (khi người học mở mục chờ nhận)}
+  \seqact[east]{14.3}{-21.35}{giải mã, xem trước}
+  \seqmsg{12.9}{4.3}{-22.25}{bộ xác minh: \texttt{get\_root}$(R)$, dải bit, \dots}
+  \seqmsg[tra]{4.3}{12.9}{-22.9}{trạng thái trên chuỗi}
+  \seqact[east]{14.3}{-23.85}{toàn vẹn và đơn vị cấp đạt\\ $\Rightarrow$ cất vào két; sai $\Rightarrow$ chỉ xóa được}
+
+  \node[ghichu, anchor=north west, text width=15.4cm] at (-1.45,-24.75)
+    {Trên chuỗi chỉ có $R$, đơn vị cấp, loại văn bằng, $N$ và các chỉ số. Dịch vụ không lưu định danh người nhận,
+     vì mục người học trong phong bì là thẻ mù mà chỉ người học tính lại được; phong bì chỉ được trả
+     cho ai đưa được bí mật nhận khớp.};
 \end{tikzpicture}
 \caption{Sơ đồ tuần tự cấp một lô văn bằng và giao tới ví người học}
 \label{fig:v3-cap-lo}
