@@ -5,7 +5,7 @@
 
 Moi dot bien: ghi sha256 truoc, sao luu nguyen ban vao .run/agent/mut-guard/ui/ (_guard.py: danh dau + khoi phuc khi bi giet), thay chuoi (phai khop DUNG 1 cho),
 chay `PHASES=3 P3_SEGS=<doan> ./tests/e2e-ui/run.sh`, doc ca HONG, khoi phuc tu ban sao luu va doi chieu sha256
-(khong dung git). Chay TUAN TU; run.sh dung cong co dinh 4180/4181/4182/4189.
+(khong dung git). Bo loc doan: phase3.mjs tu keo theo doan tien quyet (bang DEPS) va in "P3_SEGS: ... thuc chay=[...]"; moi gia tri segs duoc kiem 0 HONG tren ma goc (TASK 136.5). Chay TUAN TU; run.sh dung cong co dinh 4180/4181/4182/4189.
 """
 import hashlib, os, re, shutil, subprocess, sys, time
 import _guard

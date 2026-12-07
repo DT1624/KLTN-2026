@@ -24,7 +24,13 @@ const DB_USER = ((fs.existsSync(path.join(ROOTDIR, ".env")) ? fs.readFileSync(pa
 const H = createHarness(3);
 const { rec, inspect, spaGo, visible, body, txAll } = H;
 // P3_SEGS="P3,P6" chi chay cac doan co ten bat dau bang mot trong cac tien to do (S0* va P1-gieo luon chay); de lap nhanh khi go loi.
-const ONLY = (process.env.P3_SEGS ?? "").split(",").filter(Boolean);
+const ONLY0 = (process.env.P3_SEGS ?? "").split(",").filter(Boolean);
+// TASK 136.5: DEPS = {tien to doan -> cac tien to doan tien quyet}; khi co bo loc, tu keo theo (de quy) va in danh sach doan thuc chay.
+// Hien chua doan nao can doan khac (kiem bang quet moi gia tri segs cua ui.py, 0 HONG tren ma goc); them dong vao day khi co.
+const DEPS = {};
+const closure = (xs) => { const out = new Set(xs), todo = [...xs]; while (todo.length) { for (const k of Object.keys(DEPS)) if (todo[0].startsWith(k) || k.startsWith(todo[0])) for (const d of DEPS[k]) if (!out.has(d)) { out.add(d); todo.push(d); } todo.shift(); } return [...out]; };
+const ONLY = closure(ONLY0);
+if (ONLY.length) console.log(`P3_SEGS: yeu cau=[${ONLY0}]; thuc chay (kem tien quyet, S0* va P1-gieo luon chay)=[${ONLY}]`);
 const seg = async (name, fn) => {
   H.step = name;
   if (ONLY.length && !/^(S0|P1-gieo)/.test(name) && !ONLY.some((o) => name.startsWith(o))) return;
@@ -458,6 +464,10 @@ try {
     // Dac ta 101 muc 10: bang quan tri vien o Tong quan goi ?limit=12&offset=, co Pager; sang trang thi offset=12.
     const page = A.AD.page, urls = [], re = /\/api\/admin\/admins\?/;
     await mockList(page, re, mkNamed("Muc qtv", 30), urls, 100);
+    // TASK 136.5: trang AD dang o /admin (Tong quan, du lieu react-query da co). Neu chi pushState sang ?tab=tong-quan thi
+    // khong co request moi khi truoc do da chay doan dai (P1-ket/P2...) => url=[] (loc doan cho ket qua khac loc ca pha 3).
+    // Roi sang tab khac roi tro lai de Tong quan gan lai va goi /api/admin/admins qua mock.
+    await spaGo(page, "/admin?tab=danh-tinh"); await sleep(1500);
     await spaGo(page, "/admin?tab=tong-quan"); await sleep(2500);
     const tbl = page.locator("table").filter({ hasText: "Muc qtv" });
     const r1 = await tbl.locator("tbody tr").count(); const pg1 = await pagerTxt(page);
