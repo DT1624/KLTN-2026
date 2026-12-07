@@ -146,7 +146,7 @@ step_deploy_build() {
 # ───────────────────────── Môi trường tích hợp (cho bước 5, 6) ─────────────────────────
 cleanup() {
   for s in t-go t-go-strict t-go-mock t-go-pin; do stop_svc "$s" 2>/dev/null; done
-  if docker exec "$PG_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1; then
+  if docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USER" >/dev/null 2>&1; then
     psql_c -d postgres -c "DROP DATABASE IF EXISTS $TEST_DB WITH (FORCE)" >/dev/null 2>&1 && ok "đã xoá CSDL $TEST_DB"
     [ "${DB_WAS_UP:-1}" = 0 ] && (cd "$ROOT" && docker compose stop >/dev/null 2>&1) && ok "đã tắt lại Postgres"
   fi
@@ -154,7 +154,7 @@ cleanup() {
 }
 setup_db() {
   echo; echo "── Dựng môi trường kiểm thử cách ly"
-  docker exec "$PG_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1 && DB_WAS_UP=1 || DB_WAS_UP=0
+  docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USER" >/dev/null 2>&1 && DB_WAS_UP=1 || DB_WAS_UP=0
   trap cleanup EXIT
   start_db || exit 1
   psql_c -d postgres -c "DROP DATABASE IF EXISTS $TEST_DB WITH (FORCE)" -c "CREATE DATABASE $TEST_DB" >/dev/null || exit 1

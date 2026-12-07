@@ -446,7 +446,7 @@ def main():
 
 
 def pg_ready():
-    r = subprocess.run(["docker", "exec", "vnu_trust_postgres", "pg_isready", "-U", "vnu_trust"], capture_output=True)
+    r = subprocess.run(["docker", "exec", "vnu_trust_postgres", "pg_isready", "-h", "127.0.0.1", "-U", "vnu_trust"], capture_output=True)
     return r.returncode == 0
 
 

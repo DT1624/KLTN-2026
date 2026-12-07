@@ -9,7 +9,7 @@ OUT="${OUT_DIR:?cần OUT_DIR}"; mkdir -p "$OUT"
 GO=http://localhost:4021/api
 SVC_CPUS=0,1; LOAD_CPUS=2,3
 WHAT=${1:-all}
-DB_WAS_UP=0; docker exec "$PG_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1 && DB_WAS_UP=1
+DB_WAS_UP=0; docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USER" >/dev/null 2>&1 && DB_WAS_UP=1
 CPUSET_BEFORE=""
 cleanup() {
   echo "── Dọn dẹp"

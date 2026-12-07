@@ -425,11 +425,12 @@ jobs:
           cp backend-go/.env.example backend-go/.env
           sed -i -E "s|^DB_PASSWORD=.*|DB_PASSWORD=vnu_trust|; s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" backend-go/.env
           docker compose up -d
+          # Dùng TCP (-h 127.0.0.1) vì máy chủ tạm lúc init chỉ nghe unix socket.
           for i in $(seq 1 60); do
-            docker exec vnu_trust_postgres pg_isready -U vnu_trust >/dev/null 2>&1 && break
+            docker exec vnu_trust_postgres pg_isready -h 127.0.0.1 -U vnu_trust >/dev/null 2>&1 && break
             sleep 2
           done
-          docker exec vnu_trust_postgres pg_isready -U vnu_trust
+          docker exec vnu_trust_postgres pg_isready -h 127.0.0.1 -U vnu_trust
 
       - name: backend.py (MUT_SHARD=${{ matrix.shard }})
         env:

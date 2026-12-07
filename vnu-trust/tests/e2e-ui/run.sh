@@ -14,12 +14,12 @@ PORTS_ALL="4180 4181 4182 4183 4184 4185 4186 4187 4188 4189"
 for p in 4180 4181 4189; do
   [ -z "$(port_pid $p)" ] || { echo "cong $p dang bi chiem, dung lai"; exit 2; }
 done
-DB_WAS_UP=1; docker exec "$PG_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1 || DB_WAS_UP=0
+DB_WAS_UP=1; docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USER" >/dev/null 2>&1 || DB_WAS_UP=0
 
 cleanup() {
   set +e
   for s in ui-chrome ui-vite ui-go2 ui-go ui-chain; do stop_svc "$s" 2>/dev/null; done
-  if docker exec "$PG_CONTAINER" pg_isready -U "$DB_USER" >/dev/null 2>&1; then
+  if docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USER" >/dev/null 2>&1; then
     [ "$UI_DB" = vnu_trust_ui ] && psql_c -d postgres -c "DROP DATABASE IF EXISTS $UI_DB WITH (FORCE)" >/dev/null 2>&1 && ok "da xoa CSDL $UI_DB"
     [ "$DB_WAS_UP" = 0 ] && (cd "$ROOT" && docker compose stop >/dev/null 2>&1) && ok "da tat lai Postgres"
   fi
