@@ -115,7 +115,22 @@ export interface BatchSnapshot {
   held: boolean; heldBy: string; heldAt: number; heldReason: number;
 }
 
+/** Gói gọn cho bên xác minh (verifier_view::get_verify_bundle): thay snapshot đơn vị + snapshot lô + hasActiveDid(người giữ) + issuerValidAt + getSuccessor. */
+export interface VerifyBundle {
+  issuer: IssuerSnapshot;
+  batch: BatchSnapshot;
+  holderDidActive: boolean;
+  /** Cửa sổ bất tín nhiệm tại thời điểm neo: true = KHÔNG nằm trong cửa sổ; gốc chưa neo ⇒ true (không dùng). */
+  validAtAnchor: boolean;
+  /** u64 dạng chuỗi (gốc chưa neo hoặc không khớp: 18446744073709551615). */
+  windowIndex: string;
+  /** Đơn vị kế nhiệm bước đầu; "" nếu không có. */
+  successor: string;
+}
+
 export interface ChainViews {
+  /** Gói gọn theo (đơn vị cấp khai trong bằng chứng, người giữ, gốc); { missing } ⇒ gói chưa có, dùng đường cũ; null ⇒ không đọc được. Tuỳ chọn. */
+  getVerifyBundle?(issuer: string, holder: string, root: string): Promise<VerifyBundle | ChainMissing | null>;
   /** Ảnh chụp đơn vị cấp; { missing } ⇒ gói chưa có, dùng các phép lẻ; null ⇒ không đọc được. Tuỳ chọn. */
   getIssuerSnapshot?(issuer: string): Promise<IssuerSnapshot | ChainMissing | null>;
   /** Ảnh chụp lô theo gốc Merkle; { missing } ⇒ dùng getRoot + getRootIndices; null ⇒ không đọc được. Tuỳ chọn. */
@@ -433,6 +448,8 @@ export async function verifyPayload(
   };
   const successorCache = new Map<string, Promise<string[] | null>>();
   // Theo chuỗi kế nhiệm tối đa 5 bước, dừng khi lặp hoặc hết; lỗi ở bước đầu ⇒ null, lỗi giữa chừng ⇒ phần đã biết.
+  // Bước kế nhiệm đầu tiên lấy từ gói gọn (nếu có): null = gói không đọc được ⇒ coi như lỗi ở bước đầu.
+  const firstSucc = new Map<string, string | null>();
   const getSuccessors = (a: string) => {
     let v = successorCache.get(a);
     if (!v) {
@@ -441,7 +458,7 @@ export async function verifyPayload(
         const seen = new Set<string>([normAddr(a)]);
         let cur = a;
         for (let i = 0; i < 5; i++) {
-          const r = await views.getSuccessor!(cur).catch(() => null);
+          const r = i === 0 && firstSucc.has(a) ? (firstSucc.get(a) ?? null) : await views.getSuccessor!(cur).catch(() => null);
           if (r === null) return out.length > 0 ? out : null;
           if (isMissing(r) || r === "") break;
           const n = normAddr(r);
@@ -531,6 +548,39 @@ export async function verifyPayload(
   const holderAddr = didAddress(holderDid);
   const vcs: unknown[] = Array.isArray(vp.verifiableCredential) ? vp.verifiableCredential : [];
   const evs: unknown[] = Array.isArray(p?.evidence) ? p.evidence : [];
+
+  // Gói gọn (nếu ChainViews có): 1 lời gọi/(đơn vị, người giữ, gốc), kết quả được GIEO vào các đệm lẻ ở trên
+  // (ảnh chụp đơn vị, ảnh chụp lô, DID người giữ, cửa sổ, kế nhiệm bước đầu) nên không gọi lại view lẻ.
+  // Thiếu hàm / gói chưa có / đối số không dùng được ⇒ không gieo gì, đường snapshot → cũ chạy như trước.
+  // null (không đọc được) ⇒ gieo null: mọi giá trị suy ra là null, không bao giờ đạt. Chỉ gieo khi đệm chưa có.
+  const ADDR_RE = /^0x[0-9a-f]{64}$/;
+  const ROOT_RE = /^(0x)?[0-9a-fA-F]{64}$/;
+  const bundleCache = new Map<string, Promise<VerifyBundle | null | "legacy">>();
+  const seed = <T,>(m: Map<string, Promise<T>>, k: string, val: T) => { if (!m.has(k)) m.set(k, Promise.resolve(val)); };
+  const primeBundle = async (issuer: string, root: unknown): Promise<void> => {
+    if (typeof views.getVerifyBundle !== "function" || typeof root !== "string"
+      || !ADDR_RE.test(issuer) || !ADDR_RE.test(holderAddr) || !ROOT_RE.test(root)) return;
+    const k = `${issuer}|${holderAddr}|${root.toLowerCase()}`;
+    let v = bundleCache.get(k);
+    if (!v) {
+      bundleCache.set(k, (v = (async () => {
+        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root));
+        if (r === null) return null;
+        return isMissing(r) ? ("legacy" as const) : r;
+      })()));
+    }
+    const b = await v;
+    if (b === "legacy") return;
+    seed(issuerSnapCache, issuer, b === null ? null : b.issuer);
+    seed(batchSnapCache, root.toLowerCase(), b === null ? null : b.batch);
+    seed(didCache, holderAddr, b === null ? null : b.holderDidActive);
+    if (!firstSucc.has(issuer)) firstSucc.set(issuer, b === null ? null : b.successor);
+    // Cửa sổ chỉ xét khi gốc tồn tại và có thời điểm neo (khớp điều kiện ở phép kiểm bên dưới).
+    if (b !== null && b.batch.exists && b.batch.anchoredAt > 0) seed(validAtCache, `${issuer}|${b.batch.anchoredAt}`, b.validAtAnchor);
+  };
+  // Lần đầu gọi trước phép kiểm DID người trình bày (gói gọn trả luôn DID người giữ).
+  const ev0 = evs[0];
+  if (isObj(ev0)) await primeBundle(normAddr(ev0.issuerAddress), ev0.merkleRoot);
 
   // ---------- người giữ văn bằng ----------
   // VP có "proof" ⇒ BẮT BUỘC đường Data Integrity (không rơi về đường cũ); không có ⇒ chữ ký tách rời cũ.
@@ -684,6 +734,7 @@ export async function verifyPayload(
         ...hex("Địa chỉ trong DID đơn vị cấp", vcIssuerAddr),
       ] });
 
+    await primeBundle(issuerAddr, e.merkleRoot);
     const root = await getRoot(e.merkleRoot);
     let anchoredByIssuer = false;
     if (root === null) {
@@ -913,7 +964,7 @@ export function chainViews(): ChainViews {
   // `onMissing`: gọi khi fullnode báo gói chưa có hàm/module này (không phải lỗi mạng: nút vẫn trả lời, không bật cầu dao).
   const call = async (
     pick: "getRoot" | "getStatusList" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices" | "getInfo"
-      | "getIssuerSnapshot" | "getBatchSnapshot" | "issuerValidAt" | "getSuccessor",
+      | "getIssuerSnapshot" | "getBatchSnapshot" | "issuerValidAt" | "getSuccessor" | "getVerifyBundle",
     args: unknown[],
     onMissing?: () => void,
   ): Promise<unknown[] | null> => {
@@ -983,6 +1034,7 @@ export function chainViews(): ChainViews {
     if (missing) { missingPicks.add(pick); return { missing: true }; }
     return r;
   };
+  const bundleMemo = new Map<string, Promise<VerifyBundle | ChainMissing | null>>();
   const issuerSnapMemo = new Map<string, Promise<IssuerSnapshot | ChainMissing | null>>();
   const batchSnapMemo = new Map<string, Promise<BatchSnapshot | ChainMissing | null>>();
   const validAtMemo = new Map<string, Promise<boolean | ChainMissing | null>>();
@@ -995,6 +1047,41 @@ export function chainViews(): ChainViews {
     const out = new Uint8Array(16384);
     for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
     return out;
+  };
+  // Phân tích ảnh chụp, dùng chung cho get_issuer_snapshot / get_batch_snapshot và hai trường lồng trong gói gọn.
+  const parseIssuerSnap = (s: unknown): IssuerSnapshot | null => {
+    // Sai dạng ⇒ null (không đạt), không đoán.
+    if (!isObj(s) || typeof s.did_active !== "boolean" || typeof s.role_exists !== "boolean" || typeof s.active !== "boolean") return null;
+    let info: IssuerSnapshot["info"] = null;
+    if (s.role_exists) {
+      try {
+        const cid = new TextDecoder("utf-8", { fatal: true }).decode(hexToBytes(String(s.delegation_vc_cid)));
+        const h = String(s.delegation_vc_hash).toLowerCase();
+        info = {
+          approvedBy: normAddr(String(s.approved_by)), vcTypeMask: toU(s.vc_type_mask), cid, hash: h === "0x" ? "" : h,
+          expiresAt: toU(s.expires_at), status: toU(s.status),
+        };
+      } catch {
+        info = null;
+      }
+    }
+    return {
+      didActive: s.did_active, roleExists: s.role_exists, active: s.active, info,
+      used: bitsFromHex(s.used), revoked: bitsFromHex(s.revoked), suspended: bitsFromHex(s.suspended),
+    };
+  };
+  const parseBatchSnap = (b: unknown): BatchSnapshot | null => {
+    if (!isObj(b) || typeof b.exists !== "boolean" || typeof b.revoked !== "boolean" || typeof b.held !== "boolean") return null;
+    // vector<u64> = mảng chuỗi số nguyên không âm; sai dạng ⇒ indices null (như getRootIndices).
+    let indices: number[] | null = null;
+    if (Array.isArray(b.indices) && (b.indices as unknown[]).every((x) => (typeof x === "string" || typeof x === "number") && /^\d+$/.test(String(x)))) {
+      indices = (b.indices as unknown[]).map((x) => Number(x));
+    }
+    return {
+      exists: b.exists, issuer: String(b.issuer), vcType: toU(b.vc_type), count: toU(b.count), anchoredAt: toU(b.anchored_at),
+      revoked: b.revoked, revokedAt: toU(b.revoked_at), indices,
+      held: b.held, heldBy: String(b.held_by), heldAt: toU(b.held_at), heldReason: toU(b.held_reason),
+    };
   };
   const memo = <T,>(m: Map<string, Promise<T | null>>, k: string, make: () => Promise<T | null>): Promise<T | null> => {
     let v = m.get(k);
@@ -1130,26 +1217,7 @@ export function chainViews(): ChainViews {
       return memo(issuerSnapMemo, issuer.toLowerCase(), async () => {
         const r = await callM("getIssuerSnapshot", [issuer]);
         if (r === null || isMissing(r)) return r;
-        const s = r[0];
-        // Sai dạng ⇒ null (không đạt), không đoán.
-        if (!isObj(s) || typeof s.did_active !== "boolean" || typeof s.role_exists !== "boolean" || typeof s.active !== "boolean") return null;
-        let info: IssuerSnapshot["info"] = null;
-        if (s.role_exists) {
-          try {
-            const cid = new TextDecoder("utf-8", { fatal: true }).decode(hexToBytes(String(s.delegation_vc_cid)));
-            const h = String(s.delegation_vc_hash).toLowerCase();
-            info = {
-              approvedBy: normAddr(String(s.approved_by)), vcTypeMask: toU(s.vc_type_mask), cid, hash: h === "0x" ? "" : h,
-              expiresAt: toU(s.expires_at), status: toU(s.status),
-            };
-          } catch {
-            info = null;
-          }
-        }
-        return {
-          didActive: s.did_active, roleExists: s.role_exists, active: s.active, info,
-          used: bitsFromHex(s.used), revoked: bitsFromHex(s.revoked), suspended: bitsFromHex(s.suspended),
-        };
+        return parseIssuerSnap(r[0]);
       });
     },
     getBatchSnapshot(root) {
@@ -1162,17 +1230,31 @@ export function chainViews(): ChainViews {
         }
         const r = await callM("getBatchSnapshot", [arg]);
         if (r === null || isMissing(r)) return r;
-        const b = r[0];
-        if (!isObj(b) || typeof b.exists !== "boolean" || typeof b.revoked !== "boolean" || typeof b.held !== "boolean") return null;
-        // vector<u64> = mảng chuỗi số nguyên không âm; sai dạng ⇒ indices null (như getRootIndices).
-        let indices: number[] | null = null;
-        if (Array.isArray(b.indices) && (b.indices as unknown[]).every((x) => (typeof x === "string" || typeof x === "number") && /^\d+$/.test(String(x)))) {
-          indices = (b.indices as unknown[]).map((x) => Number(x));
+        return parseBatchSnap(r[0]);
+      });
+    },
+    getVerifyBundle(issuer, holder, root) {
+      return memo(bundleMemo, `${issuer.toLowerCase()}|${holder.toLowerCase()}|${root.toLowerCase()}`, async () => {
+        let arg: string;
+        try {
+          arg = await hashArgOf(root);
+        } catch {
+          return null;
         }
+        const r = await callM("getVerifyBundle", [issuer, holder, arg]);
+        if (r === null || isMissing(r)) return r;
+        const b = r[0];
+        // Sai dạng bất kỳ phần nào ⇒ null (không đạt), không đoán.
+        if (!isObj(b) || typeof b.holder_did_active !== "boolean" || typeof b.valid_at_anchor !== "boolean"
+          || (typeof b.window_index !== "string" && typeof b.window_index !== "number") || !/^\d+$/.test(String(b.window_index))
+          || typeof b.successor !== "string") return null;
+        const issuerSnap = parseIssuerSnap(b.issuer);
+        const batch = parseBatchSnap(b.batch);
+        if (issuerSnap === null || batch === null) return null;
+        const succ = normAddr(b.successor);
         return {
-          exists: b.exists, issuer: String(b.issuer), vcType: toU(b.vc_type), count: toU(b.count), anchoredAt: toU(b.anchored_at),
-          revoked: b.revoked, revokedAt: toU(b.revoked_at), indices,
-          held: b.held, heldBy: String(b.held_by), heldAt: toU(b.held_at), heldReason: toU(b.held_reason),
+          issuer: issuerSnap, batch, holderDidActive: b.holder_did_active, validAtAnchor: b.valid_at_anchor,
+          windowIndex: String(b.window_index), successor: /^0x0*$/.test(succ) ? "" : succ,
         };
       });
     },

@@ -285,6 +285,19 @@ MUTATIONS = [
     ("VV-info-admin-first", VV, "authority::get_issuer_info(issuer);", "authority::get_info(issuer);", VT),
     ("VV-role-guard", VV, "        if (role_exists) {", "        if (true) {", VT),
     ("VV-suspended-list", VV, "            revoked,\n            suspended,\n        }", "            revoked,\n            suspended: revoked,\n        }", VT),
+    # --- verifier_view: get_verify_bundle (TASK 139.5) ---
+    ("VV-bundle-valid-at-zero", VV, "issuer_valid_at(issuer, batch.anchored_at)\n", "issuer_valid_at(issuer, 0)\n", VT),
+    ("VV-bundle-valid-at-held", VV, "issuer_valid_at(issuer, batch.anchored_at)\n", "issuer_valid_at(issuer, batch.held_at)\n", VT),
+    ("VV-bundle-no-unanchored-branch", VV, "if (batch.exists) {", "if (true) {", VT),
+    ("VV-bundle-default-false", VV, "(true, 18446744073709551615)", "(false, 18446744073709551615)", VT),
+    ("VV-bundle-index-default-zero", VV, "(true, 18446744073709551615)", "(true, 0)", VT),
+    ("VV-bundle-holder-is-issuer", VV, "holder_did_active: did_registry::has_active_did(holder),", "holder_did_active: did_registry::has_active_did(issuer),", VT),
+    ("VV-bundle-snapshot-of-holder", VV, "issuer: get_issuer_snapshot(issuer),", "issuer: get_issuer_snapshot(holder),", VT),
+    ("VV-bundle-successor-of-holder", VV, "successor: trust_window::get_successor(issuer),", "successor: trust_window::get_successor(holder),", VT),
+    ("VV-bundle-successor-zero", VV, "successor: trust_window::get_successor(issuer),", "successor: @0x0,", VT),
+    ("VV-bundle-valid-at-batch-issuer", VV, "issuer_valid_at(issuer, batch.anchored_at)\n", "issuer_valid_at(batch.issuer, batch.anchored_at)\n", VT),
+    ("VV-bundle-snapshot-batch-issuer", VV, "issuer: get_issuer_snapshot(issuer),", "issuer: get_issuer_snapshot(batch.issuer),", VT),
+    ("VV-bundle-successor-batch-issuer", VV, "successor: trust_window::get_successor(issuer),", "successor: trust_window::get_successor(batch.issuer),", VT),
 ]
 
 

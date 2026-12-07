@@ -80,9 +80,10 @@ const root = L.mkWallet(Uint8Array.from(Buffer.from(k, "hex")), "root-local"); k
 if (L.normAddr(root.address) !== L.normAddr(CFG.ROOT)) die("khoa goc khong khop ROOT_ADDRESS");
 const admin = L.walletNamed("dev-admin", { create: false });
 const issuer = L.walletNamed("dev-issuer", { create: false });
+const issuer2 = L.walletNamed("dev-issuer-2", { create: false });
 const holder = L.walletNamed("dev-holder", { create: false });
-if (!admin || !issuer || !holder) die("thieu vi thu trong ~/.vnu-trust-dev/wallets.json (chay make dev-chain-seed GO=1)");
-const WALLETS = { root, admin, issuer, holder };
+if (!admin || !issuer || !holder || !issuer2) die("thieu vi thu trong ~/.vnu-trust-dev/wallets.json (chay make dev-chain-seed GO=1)");
+const WALLETS = { root, admin, issuer, holder, issuer2 };
 
 // ---- ghi ket qua
 const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
@@ -162,10 +163,12 @@ const until = async (what, fn, maxMs = 40_000) => {
 };
 
 // ---- xac minh bang verify.ts that
-async function verifyRun(payload, { legacy = false } = {}) {
+// mode: "bundle" (mac dinh, du ca ba ham), "snapshot" (bo getVerifyBundle), "legacy" (bo ca getVerifyBundle, getIssuerSnapshot, getBatchSnapshot)
+async function verifyRun(payload, { mode = "bundle" } = {}) {
   const views = V.chainViews();
   const v = { ...views };
-  if (legacy) { delete v.getIssuerSnapshot; delete v.getBatchSnapshot; }
+  if (mode !== "bundle") delete v.getVerifyBundle;
+  if (mode === "legacy") { delete v.getIssuerSnapshot; delete v.getBatchSnapshot; }
   viewLog.length = 0; counting = true;
   const t0 = performance.now();
   let report;
@@ -202,14 +205,15 @@ await step("A0", "Rao: dich vu Go that, VERIFY_ONCHAIN=true, get_root_admin = vi
 await step("A1", "Vai tro tren chuoi: admin, don vi cap, DID ca bon vi", async () => {
   ensure(await viewB(`${MOD.auth}::is_active_admin`, [admin.address]) === true, "admin chua active");
   ensure(await viewB(`${MOD.auth}::is_active_issuer`, [issuer.address]) === true, "don vi cap chua active");
+  ensure(await viewB(`${MOD.auth}::is_active_issuer`, [issuer2.address]) === true, "don vi cap 2 chua active");
   for (const w of Object.values(WALLETS)) ensure(await viewB(`${MOD.did}::has_active_did`, [w.address]) === true, `${w.name} chua co DID`);
-  return { note: "admin, issuer active; 4 DID active" };
+  return { note: "admin, 2 issuer active; 5 DID active" };
 });
 await step("A2", "Dang ky thuc the o dich vu (giong giao dien) + dang nhap ky nonce", async () => {
   const have = {};
   for (const [n, w] of Object.entries(WALLETS)) have[n] = (await call("GET", `/entities/by-address/${w.address}`)).status === 200;
   if (!GO && Object.values(have).some((x) => !x)) return { skip: true, note: `dry: chua dang ky ${Object.entries(have).filter(([, x]) => !x).map(([n]) => n)}; --go se dang ky` };
-  const labels = { root: "Goc dev", admin: "Quan tri vien dev", issuer: "Don vi cap dev", holder: "Nguoi hoc dev" };
+  const labels = { root: "Goc dev", admin: "Quan tri vien dev", issuer: "Don vi cap dev", holder: "Nguoi hoc dev", issuer2: "Don vi cap thu 2 dev" };
   for (const [n, w] of Object.entries(WALLETS)) {
     if (!have[n]) {
       const r = await call("POST", "/entities/register", { address: w.address, publicKeyHex: w.publicKeyHex, did: w.did, label: labels[n] });
@@ -218,7 +222,7 @@ await step("A2", "Dang ky thuc the o dich vu (giong giao dien) + dang nhap ky no
     await L.login(call, w);
   }
   const roles = Object.fromEntries(Object.entries(WALLETS).map(([n, w]) => [n, w.role]));
-  ensure(roles.root === "root" && roles.admin === "admin" && roles.issuer === "issuer" && roles.holder === "holder", "vai tro dich vu: " + JSON.stringify(roles));
+  ensure(roles.root === "root" && roles.admin === "admin" && roles.issuer === "issuer" && roles.holder === "holder" && roles.issuer2 === "issuer", "vai tro dich vu: " + JSON.stringify(roles));
   return { note: "vai tro theo chuoi: " + JSON.stringify(roles), metrics: { roles } };
 });
 // Chung thu uy quyen: CID tren chuoi do seed dat la CID gia (khong ghim IPFS) nen phep "Ten don vi cap da duoc phe duyet"
@@ -288,28 +292,33 @@ if (GO) {
     ensure(g.integrity === "green" && g.issuer === "green" && g.validity === "green", "nhom: " + JSON.stringify(g));
     return { note: `overallValid=true; nhom ${JSON.stringify(g)}; phep tham khao khong dat: ${adv.join("; ") || "khong"}`, metrics: { groups: g, advisoryNotPassed: adv } };
   });
-  await step("C2", `Dem loi goi view + thoi gian: duong snapshot vs duong cu (${N_RUNS} luot moi duong, so le)`, async () => {
+  await step("C2", `Dem loi goi view + thoi gian: ba duong bundle / snapshot / cu (${N_RUNS} luot moi duong, xen ke)`, async () => {
     const payload = await payloadOf([0, 1, 2]);
-    const snap = [], old = [];
+    const MODES = ["bundle", "snapshot", "legacy"];
+    const res = { bundle: [], snapshot: [], legacy: [] };
     for (let i = 0; i < N_RUNS; i++) {
-      const a = await verifyRun(payload, { legacy: false });
-      ensure(a.report.overallValid === true, "snapshot luot " + i + ": " + L.failedChecks(a.report).join(" | "));
-      snap.push(a); await sleep(700);
-      const b = await verifyRun(payload, { legacy: true });
-      ensure(b.report.overallValid === true, "cu luot " + i + ": " + L.failedChecks(b.report).join(" | "));
-      old.push(b); await sleep(700);
+      for (const m of MODES) {
+        const a = await verifyRun(payload, { mode: m });
+        ensure(a.report.overallValid === true, `${m} luot ${i}: ` + L.failedChecks(a.report).join(" | "));
+        res[m].push(a); await sleep(700);
+      }
     }
     const sum = (rs) => ({
       calls: rs.map((r) => r.calls), callsP50: quantile(rs.map((r) => r.calls), 0.5), msP50: Math.round(quantile(rs.map((r) => r.ms), 0.5)),
       msMin: Math.round(Math.min(...rs.map((r) => r.ms))), msMax: Math.round(Math.max(...rs.map((r) => r.ms))),
       viewMsP50: Math.round(quantile(rs.flatMap((r) => r.viewMs), 0.5)), by: rs[0].by,
     });
-    const S = sum(snap), O = sum(old);
-    // so sanh ket luan hai duong: cung overallValid va cung trang thai nhom
-    ensure(JSON.stringify(groups(snap[0].report)) === JSON.stringify(groups(old[0].report)), "hai duong cho nhom khac nhau");
-    const m = { snapshot: S, legacy: O, callsSaved: O.callsP50 - S.callsP50, callsSavedPct: Math.round((1 - S.callsP50 / O.callsP50) * 100), msSavedP50: O.msP50 - S.msP50 };
+    const B = sum(res.bundle), S = sum(res.snapshot), O = sum(res.legacy);
+    // bundle: dung 1 loi goi get_verify_bundle, khong view le nao; so lan goi giam dan bundle < snapshot < cu
+    ensure(B.by.get_verify_bundle === 1, "bundle: get_verify_bundle phai 1 lan: " + JSON.stringify(B.by));
+    ensure(!S.by.get_verify_bundle && !O.by.get_verify_bundle && !O.by.get_issuer_snapshot && !O.by.get_batch_snapshot, "duong thap bi lan ham cao: " + JSON.stringify([S.by, O.by]));
+    ensure(B.callsP50 < S.callsP50 && S.callsP50 < O.callsP50, `so loi goi khong giam dan: ${B.callsP50} / ${S.callsP50} / ${O.callsP50}`);
+    // cung ket luan: cung nhom, cung overallValid
+    const g0 = JSON.stringify(groups(res.bundle[0].report));
+    ensure(g0 === JSON.stringify(groups(res.snapshot[0].report)) && g0 === JSON.stringify(groups(res.legacy[0].report)), "ba duong cho nhom khac nhau");
+    const m = { bundle: B, snapshot: S, legacy: O, callsSavedVsLegacy: O.callsP50 - B.callsP50, callsSavedVsSnapshot: S.callsP50 - B.callsP50, msSavedVsLegacyP50: O.msP50 - B.msP50 };
     R.metrics.verifyViews = m;
-    return { note: `view: snapshot ${S.callsP50} vs cu ${O.callsP50} (giam ${m.callsSaved}, ${m.callsSavedPct}%); p50 ${S.msP50} ms vs ${O.msP50} ms`, metrics: m };
+    return { note: `view p50: bundle ${B.callsP50} / snapshot ${S.callsP50} / cu ${O.callsP50}; ms p50 ${B.msP50} (${B.msMin}-${B.msMax}) / ${S.msP50} (${S.msMin}-${S.msMax}) / ${O.msP50} (${O.msMin}-${O.msMax}); by bundle ${JSON.stringify(B.by)}`, metrics: m };
   });
 }
 
@@ -366,6 +375,16 @@ if (GO) {
     ensure(cc.code === "root-held", "code: " + cc.code);
     return { note: `phep=false (code ${cc.code}); trang thai "${st.label}"; overallValid=${r.x.report.overallValid}`, metrics: { label: st.label, overall: r.x.report.overallValid, groups: groups(r.x.report) } };
   });
+  await step("E2b", '(b) Van bang DA THU HOI (D1) trong lo dang bi tam ngung: trang thai "Da bi thu hoi" (thu hoi uu tien hon "Lo dang tam ngung")', async () => {
+    const r = await until("van bang thu hoi + lo tam ngung", async () => {
+      const x = await verifyRun(await payloadOf([0]));
+      const st = vcState(x.report, state.revokedVc);
+      const held = checkOf(x.report, "Gốc Merkle không bị tạm ngưng").some((c) => c.passed === false && c.code === "root-held");
+      return { ok: held && st?.state === "revoked", x, st, why: { st, held } };
+    });
+    ensure(r.st.label === "Đã bị thu hồi", "nhan: " + JSON.stringify(r.st));
+    return { note: `lo dang tam ngung (root-held) va van bang thu hoi => "${r.st.label}"`, metrics: { label: r.st.label, state: r.st.state } };
+  });
   await step("E3", "admin: reinstate_root -> xac minh lai dat", async () => {
     await send(admin, `${PKG}::root_hold::reinstate_root`, [rootHex()], { maxGas: 100_000 });
     const r = await until("het tam ngung", async () => {
@@ -415,12 +434,69 @@ if (GO) {
   });
 }
 
-// ===== G. link_successor
-await step("G", "link_successor(don vi cap -> don vi thu hai co vai tro issuer)", async () => {
-  // Chi co MOT don vi cap trong bo vi thu: bo buoc that. Van mo phong hai phep tu choi de ghi nhan thu tu kiem.
-  const a = await simAbort(admin, `${PKG}::trust_window::link_successor`, [issuer.address, admin.address], "0x40a", "WINDOW_ISSUER_NO_ROLE (1034)");
-  const b = await simAbort(admin, `${PKG}::trust_window::link_successor`, [issuer.address, issuer.address], "0x40b", "SUCCESSOR_INVALID (1035)");
-  return { skip: true, note: `bo buoc that: khong co don vi cap thu hai. Mo phong: new=admin abort ${a.got} (${a.name ?? "WINDOW_ISSUER_NO_ROLE"}), new=old abort ${b.got}` };
+// ===== I. don vi cap thu 2 (dev-issuer-2, chung thu uy quyen ghim IPFS that): ten da phe duyet; roi G. link_successor
+const N_NAME = "Tên đơn vị cấp đã được phê duyệt";
+const NAME2 = "Don vi cap thu 2 (dev)";
+if (GO) {
+  await step("I1", "dev-issuer-2: cap 1 lo nho (2 van bang) -> nguoi hoc nhan qua hop thu mu", async () => {
+    ensure(issuer2.token, "dich vu chua dang nhap dev-issuer-2 (A2)");
+    const idx = await pickFreeIndices(2, { address: issuer2.address, readStatusList: async (a, p) => (await L.view(`${MOD.sl}::get_status_list`, [a, p]))[0] });
+    ensure(idx.length === 2, "chi so: " + idx);
+    state.idx2 = idx;
+    const lot = await L.buildLot({ issuer: issuer2, holderOf: () => holder, indices: idx, vcType: 1 });
+    state.lot2 = lot;
+    const chk = await call("POST", "/issuer/credentials/check", { root: lot.root, vcType: 1, items: lot.items }, issuer2.token);
+    ensure(chk.status === 200 && chk.d?.ok === true, `check: ${chk.status} ${L.errText(chk)}`);
+    const end = await L.inboxEnd(call);
+    const t = await send(issuer2, `${MOD.anchor}::anchor_batch`, [lot.root, "1", idx.map(String)], { maxGas: 200_000 });
+    const p = await call("POST", "/issuer/credentials", { txHash: t.hash, root: lot.root, vcType: 1, items: lot.items }, issuer2.token);
+    ensure(p.status === 201, `POST /issuer/credentials: ${p.status} ${L.errText(p)}`);
+    const vault2 = new Map();
+    const s2 = await L.syncHolder(call, holder, vault2, { after: end }, { expect: 2, since: L.now(), timeoutMs: 120_000 });
+    ensure(s2.processed === 2 && s2.problems.length === 0, `xu ly ${s2.processed}/2; ${s2.problems.join(" | ")}`);
+    state.entries2 = lot.docs.map((d) => { const v = vault2.get(d.id); ensure(v?.ok, "ket thieu " + d.id); return { plain: v.plain, meta: { ...v.meta, vcType: 1 } }; });
+    return { note: `goc ${lot.root.slice(0, 14)}...; chi so ${idx}; da nhan 2` };
+  });
+  await step("I2", `Xac minh van bang cua dev-issuer-2: "${N_NAME}" DAT voi ten "${NAME2}" (chung thu ghim IPFS that)`, async () => {
+    const payload = (await L.makePayload(call, holder, state.entries2)).payload;
+    const run = await verifyRun(payload);
+    const cs = checkOf(run.report, N_NAME);
+    ensure(cs.length > 0 && cs.every((c) => c.passed === true), `phep ten: ${JSON.stringify(cs.map((c) => [c.passed, c.detail]))}`);
+    const nm = run.report.issuerNameByAddress?.[L.normAddr(issuer2.address)]?.name ?? run.report.issuerNameByAddress?.[issuer2.address]?.name;
+    ensure(nm === NAME2, `ten da phe duyet: ${nm}`);
+    ensure(run.report.overallValid === true, "overallValid=" + run.report.overallValid + " " + L.failedChecks(run.report).join(" | "));
+    return { note: `phep "${N_NAME}" dat; ten="${nm}"; overallValid=true; phep tham khao khong dat: ${advisoryFails(run.report).join("; ") || "khong"}`, metrics: { name: nm } };
+  });
+}
+await step("G", "link_successor(dev-issuer -> dev-issuer-2) boi admin; xac minh van bang dev-issuer co fact \"Don vi ke nhiem\"", async () => {
+  if (!GO) {
+    const a = await simAbort(admin, `${PKG}::trust_window::link_successor`, [issuer.address, admin.address], "0x40a", "WINDOW_ISSUER_NO_ROLE (1034)");
+    const b = await simAbort(admin, `${PKG}::trust_window::link_successor`, [issuer.address, issuer.address], "0x40b", "SUCCESSOR_INVALID (1035)");
+    return { skip: true, note: `dry: mo phong new=admin abort ${a.got}, new=old abort ${b.got}` };
+  }
+  const cur = L.normAddr((await L.view(`${PKG}::trust_window::get_successor`, [issuer.address]))[0] ?? "0x0");
+  const want = L.normAddr(issuer2.address);
+  if (cur !== want) {
+    ensure(/^0x0*$/.test(cur), "dev-issuer da co ke nhiem khac: " + cur);
+    await send(admin, `${PKG}::trust_window::link_successor`, [issuer.address, issuer2.address], { maxGas: 100_000 });
+  }
+  const after = L.normAddr((await L.view(`${PKG}::trust_window::get_successor`, [issuer.address]))[0]);
+  ensure(after === want, "get_successor: " + after);
+  const r = await until("ke nhiem hien o xac minh", async () => {
+    const x = await verifyRun(await payloadOf([1]));
+    const c = checkOf(x.report, "Đơn vị cấp còn được tin cậy");
+    const f = c.flatMap((y) => y.facts ?? []).find((y) => y.label === "Đơn vị kế nhiệm");
+    return { ok: !!f && L.normAddr(f.value) === want, x, f, why: c.map((y) => y.facts) };
+  });
+  // ba duong cho cung fact
+  const viaSnap = await verifyRun(await payloadOf([1]), { mode: "snapshot" });
+  const viaLeg = await verifyRun(await payloadOf([1]), { mode: "legacy" });
+  for (const [n, x] of [["snapshot", viaSnap], ["cu", viaLeg]]) {
+    const f = checkOf(x.report, "Đơn vị cấp còn được tin cậy").flatMap((y) => y.facts ?? []).find((y) => y.label === "Đơn vị kế nhiệm");
+    ensure(f && L.normAddr(f.value) === want, `duong ${n}: khong co fact ke nhiem`);
+  }
+  ensure(r.x.report.overallValid === true, "ke nhiem chi la thong tin: overallValid=" + r.x.report.overallValid);
+  return { note: `fact "Don vi ke nhiem" = ${r.f.value.slice(0, 10)}... (= dev-issuer-2); ca ba duong (bundle/snapshot/cu) cho cung fact; overallValid=true`, metrics: { successor: r.f.value } };
 });
 
 // ===== H. hoi dap loi (chi mo phong)
@@ -442,7 +518,10 @@ if (!GO) {
     ensure(s.used instanceof Uint8Array && s.revoked instanceof Uint8Array && s.suspended instanceof Uint8Array, "dai bit khong doc duoc");
     const b = await views.getBatchSnapshot("0x" + "ab".repeat(32));
     ensure(b && !b.missing && b.exists === false && b.held === false, "batch snapshot goc chua neo: " + JSON.stringify(b));
-    return { note: `didActive, roleExists, active=true; 3 dai bit 16384 byte; lo chua neo exists=false`, metrics: { mask: s.info?.vcTypeMask, approvedBy: s.info?.approvedBy } };
+    const gb = await views.getVerifyBundle(issuer.address, holder.address, "0x" + "ab".repeat(32));
+    ensure(gb && !gb.missing && gb.issuer.active === true && gb.issuer.used.length === 16384 && gb.batch.exists === false && gb.holderDidActive === true
+      && gb.validAtAnchor === true && gb.windowIndex === "18446744073709551615", "get_verify_bundle: " + JSON.stringify(gb)?.slice(0, 300));
+    return { note: `didActive, roleExists, active=true; 3 dai bit 16384 byte; lo chua neo exists=false; get_verify_bundle that: holderDidActive=true, goc chua neo exists=false, validAtAnchor=true, windowIndex=u64 max, successor="${gb.successor}"`, metrics: { mask: s.info?.vcTypeMask, approvedBy: s.info?.approvedBy } };
   });
   await step("E-dry", "Mo phong suspend_root goc chua neo -> ROOT_NOT_FOUND (3018); add_window hop le mo phong dat", async () => {
     const a = await simAbort(admin, `${PKG}::root_hold::suspend_root`, ["0x" + "cd".repeat(32), 7], "0xbca", "ROOT_NOT_FOUND (3018)");

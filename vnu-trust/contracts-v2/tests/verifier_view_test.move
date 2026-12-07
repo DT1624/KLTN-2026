@@ -11,6 +11,7 @@ module vnu::verifier_view_test {
     use vnu::errors;
     use vnu::root_hold;
     use vnu::status_list;
+    use vnu::trust_window;
     use vnu::vc_anchor;
     use vnu::verifier_view;
     use vnu::test_utils as t;
@@ -345,5 +346,173 @@ module vnu::verifier_view_test {
         assert!(batch_snap(t::hash(2)) == expected_batch(t::hash(2)), 0);
         let (held, _, _, _) = root_hold::is_root_suspended(t::hash(2));
         assert!(!held, 1);
+    }
+
+    // ===================== get_verify_bundle =====================
+
+    const NO_WIN: u64 = 18446744073709551615;
+
+    fun bundle(issuer: address, holder: address, root: vector<u8>): vector<u8> {
+        bcs::to_bytes(&verifier_view::get_verify_bundle(issuer, holder, root))
+    }
+
+    /// bcs(VerifyBundle) dung tu cac view le (nguon doc lap), dung thu tu khai bao.
+    fun expected_bundle(issuer: address, holder: address, root: vector<u8>): vector<u8> {
+        let (found, _bi, _ty, _c, at, _r, _ra) = vc_anchor::get_root(root);
+        let (valid, idx) = if (found) trust_window::issuer_valid_at(issuer, at) else (true, NO_WIN);
+        cat(vector[
+            expected_issuer(issuer),
+            expected_batch(root),
+            bcs::to_bytes(&did_registry::has_active_did(holder)),
+            bcs::to_bytes(&valid),
+            bcs::to_bytes(&idx),
+            bcs::to_bytes(&trust_window::get_successor(issuer)),
+        ])
+    }
+
+    /// Gia tri tuyet doi: ghep issuer/batch snapshot + 3 truong cuoi viet tay.
+    fun abs_bundle(issuer: address, root: vector<u8>, holder_active: bool, valid: bool, idx: u64, succ: address): vector<u8> {
+        cat(vector[
+            issuer_snap(issuer), batch_snap(root),
+            bcs::to_bytes(&holder_active), bcs::to_bytes(&valid), bcs::to_bytes(&idx), bcs::to_bytes(&succ),
+        ])
+    }
+
+    #[test]
+    fun bundle_matches_individual_views_no_window() {
+        let (_r, _i) = world();
+        t::user(t::holder1_addr());
+        let a = t::issuer1_addr();
+        let h = t::holder1_addr();
+        assert!(bundle(a, h, t::hash(1)) == expected_bundle(a, h, t::hash(1)), 0);
+        assert!(bundle(a, h, t::hash(1)) == abs_bundle(a, t::hash(1), true, true, NO_WIN, @0x0), 1);
+    }
+
+    #[test]
+    fun bundle_unanchored_root_is_true_and_max_even_with_window_from_zero() {
+        let (root, _i) = world();
+        let admin = t::admin(&root, t::admin1_addr());
+        // Cua so mo tu 0: moi moc deu roi vao cua so.
+        trust_window::add_window(&admin, t::issuer1_addr(), 0, 0, 1);
+        let (v, idx) = trust_window::issuer_valid_at(t::issuer1_addr(), t::t0());
+        assert!(!v && idx == 0, 0);
+        let a = t::issuer1_addr();
+        let h = t::holder1_addr();
+        let r = t::hash(99);
+        assert!(bundle(a, h, r) == expected_bundle(a, h, r), 1);
+        assert!(bundle(a, h, r) == abs_bundle(a, r, false, true, NO_WIN, @0x0), 2);
+    }
+
+    #[test]
+    fun bundle_anchor_inside_window_is_false_with_index() {
+        let (root, _i) = world();
+        let admin = t::admin(&root, t::admin1_addr());
+        let a = t::issuer1_addr();
+        // Cua so 0 dong truoc moc neo (khong khop), cua so 1 mo bao trum moc neo.
+        trust_window::add_window(&admin, a, t::t0() - 100, t::t0() - 50, 1);
+        trust_window::add_window(&admin, a, t::t0() - 10, 0, 1);
+        let h = t::holder1_addr();
+        assert!(bundle(a, h, t::hash(1)) == expected_bundle(a, h, t::hash(1)), 0);
+        assert!(bundle(a, h, t::hash(1)) == abs_bundle(a, t::hash(1), false, false, 1, @0x0), 1);
+    }
+
+    #[test]
+    fun bundle_anchor_outside_or_before_closed_window_is_true() {
+        let (root, _i) = world();
+        let admin = t::admin(&root, t::admin1_addr());
+        let a = t::issuer1_addr();
+        let h = t::holder1_addr();
+        // Cua so da dong truoc moc neo.
+        trust_window::add_window(&admin, a, t::t0() - 100, t::t0() - 50, 1);
+        assert!(bundle(a, h, t::hash(1)) == abs_bundle(a, t::hash(1), false, true, NO_WIN, @0x0), 0);
+        // Cua so mo SAU moc neo (to-cuoi tuyen: from > anchored_at).
+        t::advance(1000);
+        trust_window::add_window(&admin, a, t::t0() + 500, 0, 1);
+        assert!(bundle(a, h, t::hash(1)) == abs_bundle(a, t::hash(1), false, true, NO_WIN, @0x0), 1);
+        assert!(bundle(a, h, t::hash(1)) == expected_bundle(a, h, t::hash(1)), 2);
+        // Dong cua so 1 truoc moc neo khong ap dung; cua so [from,to) loai tru to: moc neo = to -> hop le.
+        trust_window::add_window(&admin, a, t::t0() - 30, t::t0(), 1);
+        assert!(bundle(a, h, t::hash(1)) == abs_bundle(a, t::hash(1), false, true, NO_WIN, @0x0), 3);
+    }
+
+    #[test]
+    fun bundle_without_trust_window_module_defaults_true_and_zero_address() {
+        let root = t::setup(); // khong setup_all: root_hold/trust_window chua init
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), t::t0() + 5000);
+        t::anchor_many(&i, t::bachelor(), 1, vector[0, 1, 2]);
+        let a = t::issuer1_addr();
+        // root_hold cung chua init nen chi so sanh phan trust_window va did.
+        let b = verifier_view::get_verify_bundle(a, t::holder1_addr(), t::hash(1));
+        let got = bcs::to_bytes(&b);
+        assert!(got == abs_bundle(a, t::hash(1), false, true, NO_WIN, @0x0), 0);
+    }
+
+    #[test]
+    fun bundle_uses_issuer_parameter_not_batch_issuer() {
+        let (root, i1) = world();
+        let _i2 = t::issuer(&root, t::issuer2_addr(), t::master(), 0);
+        let admin = t::admin(&root, t::admin1_addr());
+        let b2 = t::issuer2_addr();
+        // Cua so + ke nhiem chi o issuer2; lo hash(1) do issuer1 neo.
+        trust_window::add_window(&admin, b2, t::t0() - 10, 0, 1);
+        t::issuer(&root, t::issuer3_addr(), t::bachelor(), 0);
+        trust_window::link_successor(&admin, b2, t::issuer3_addr());
+        let _ = i1;
+        let h = t::holder1_addr();
+        let got = bundle(b2, h, t::hash(1));
+        assert!(got == expected_bundle(b2, h, t::hash(1)), 0);
+        assert!(got == abs_bundle(b2, t::hash(1), false, false, 0, t::issuer3_addr()), 1);
+        // issuer-snapshot la cua tham so (issuer2), batch.issuer van la issuer1.
+        assert!(issuer_snap(b2) != issuer_snap(t::issuer1_addr()), 2);
+        let (_f, bi, _a, _b, _c, _d, _e) = vc_anchor::get_root(t::hash(1));
+        assert!(bi == t::issuer1_addr(), 3);
+        // Goi bang issuer1 khong thay cua so cua issuer2.
+        assert!(bundle(t::issuer1_addr(), h, t::hash(1)) == abs_bundle(t::issuer1_addr(), t::hash(1), false, true, NO_WIN, @0x0), 4);
+    }
+
+    #[test]
+    fun bundle_holder_and_issuer_have_independent_did_state() {
+        let (root, _i) = world();
+        t::user(t::holder1_addr());
+        let a = t::issuer1_addr();
+        let h = t::holder1_addr();
+        // Holder bi thu hoi, issuer con active.
+        authority::admin_revoke_did(&root, h, b"x");
+        assert!(bundle(a, h, t::hash(1)) == expected_bundle(a, h, t::hash(1)), 0);
+        assert!(bundle(a, h, t::hash(1)) == abs_bundle(a, t::hash(1), false, true, NO_WIN, @0x0), 1);
+        assert!(bundle(a, a, t::hash(1)) == abs_bundle(a, t::hash(1), true, true, NO_WIN, @0x0), 2);
+        // Doi nguoc: tam ngung DID issuer, holder 2 active.
+        t::user(t::holder2_addr());
+        authority::admin_suspend_did(&root, a, b"x");
+        let h2 = t::holder2_addr();
+        assert!(bundle(a, h2, t::hash(1)) == expected_bundle(a, h2, t::hash(1)), 3);
+        assert!(bundle(a, h2, t::hash(1)) == abs_bundle(a, t::hash(1), true, true, NO_WIN, @0x0), 4);
+        assert!(bundle(a, h, t::hash(1)) == abs_bundle(a, t::hash(1), false, true, NO_WIN, @0x0), 5);
+    }
+
+    #[test]
+    fun bundle_reports_successor_of_issuer_param_only() {
+        let (root, _i) = world();
+        let admin = t::admin(&root, t::admin1_addr());
+        t::issuer(&root, t::issuer2_addr(), t::bachelor(), 0);
+        trust_window::link_successor(&admin, t::issuer1_addr(), t::issuer2_addr());
+        let h = t::holder1_addr();
+        let a = t::issuer1_addr();
+        assert!(bundle(a, h, t::hash(1)) == expected_bundle(a, h, t::hash(1)), 0);
+        assert!(bundle(a, h, t::hash(1)) == abs_bundle(a, t::hash(1), false, true, NO_WIN, t::issuer2_addr()), 1);
+        // Holder khong co successor; issuer2 cung khong (chi tro mot chieu).
+        assert!(bundle(t::issuer2_addr(), h, t::hash(1)) == abs_bundle(t::issuer2_addr(), t::hash(1), false, true, NO_WIN, @0x0), 2);
+    }
+
+    #[test]
+    fun bundle_unknown_addresses_do_not_abort() {
+        let _root = t::setup_all();
+        let r = t::hash(77);
+        let a = t::random1_addr();
+        let h = @0xdeadbeef;
+        assert!(bundle(a, h, r) == expected_bundle(a, h, r), 0);
+        assert!(bundle(a, h, r) == abs_bundle(a, r, false, true, NO_WIN, @0x0), 1);
+        // Goc rong / dai khong dung dang cung khong abort.
+        assert!(bundle(@0x0, @0x0, vector[]) == expected_bundle(@0x0, @0x0, vector[]), 2);
     }
 }

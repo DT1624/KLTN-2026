@@ -130,6 +130,11 @@ function setupMany(n: number) {
   const after = calls.length - 3;
   check("A 12 loi goi song song, 3 loi goi dau treo roi loi => tat ca tra null (chuoi khong tra loi)", rs.every((r: unknown) => r === null), JSON.stringify(rs.map((r: unknown) => r === null)));
   check("A sau khi cau dao bat (nut treo), 9 loi goi dang xep hang KHONG goi them nut: tong loi goi toi nut = 3", calls.length === 3, `tong=${calls.length} (them ${after} loi goi sau khi cau dao bat; ky vong 0) trong ${ms} ms`);
+  // A2 (139.7): tu khi get_verify_bundle gom nhieu buoc thanh 1 loi goi, G khong con loi goi DEN SAU khi nut treo; muc cung "hardDown" (p120_c)
+  // chi con duoc bat o day: loi goi den SAU khi cau dao cung (nut treo) bat phai tra null ngay, khong dung nut them lan nao (loi nhanh thi con duoc dò lai: xem F).
+  const lateBefore = calls.length;
+  const late = await views.getStatusList("0x" + "d".repeat(64), 2);
+  check("A2 sau khi nut treo bat cau dao cung, loi goi den SAU tra null va KHONG toi nut (0 loi goi them)", late === null && calls.length === lateBefore, `late=${JSON.stringify(late)} them=${calls.length - lateBefore}`);
 }
 
 // ---------- B. nhieu ban trinh bay cung don vi cap, mot chainViews() ----------

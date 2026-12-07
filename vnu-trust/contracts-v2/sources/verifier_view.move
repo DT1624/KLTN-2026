@@ -10,6 +10,7 @@ module vnu::verifier_view {
     use vnu::did_registry;
     use vnu::root_hold;
     use vnu::status_list;
+    use vnu::trust_window;
     use vnu::vc_anchor;
 
     // ========== Structs ==========
@@ -45,6 +46,22 @@ module vnu::verifier_view {
         held_by: address,
         held_at: u64,
         held_reason: u8,
+    }
+
+    /// Goi gon cho ben xac minh: thay 5 loi goi view le bang mot.
+    struct VerifyBundle has copy, drop, store {
+        /// = get_issuer_snapshot(issuer)
+        issuer: IssuerSnapshot,
+        /// = get_batch_snapshot(root)
+        batch: BatchSnapshot,
+        /// = did_registry::has_active_did(holder)
+        holder_did_active: bool,
+        /// = trust_window::issuer_valid_at(issuer, batch.anchored_at).0; goc chua neo -> true.
+        valid_at_anchor: bool,
+        /// Chi so cua so khop; khong khop hoac goc chua neo -> u64::MAX.
+        window_index: u64,
+        /// = trust_window::get_successor(issuer); @0x0 neu khong co.
+        successor: address,
     }
 
     // ========== Views ==========
@@ -101,6 +118,29 @@ module vnu::verifier_view {
             held_by,
             held_at,
             held_reason,
+        }
+    }
+
+    #[view]
+    /// Gop get_issuer_snapshot, get_batch_snapshot, has_active_did(holder),
+    /// issuer_valid_at(issuer, anchored_at) va get_successor(issuer) vao mot lan goi.
+    /// `issuer` la don vi cap ma van bang khai (khong lay tu batch) de ben xac minh
+    /// tu so voi batch.issuer. Khong abort voi dia chi / goc la.
+    public fun get_verify_bundle(issuer: address, holder: address, root: vector<u8>): VerifyBundle {
+        let batch = get_batch_snapshot(root);
+        // Goc chua neo thi khong co moc thoi gian de xet cua so: coi la hop le.
+        let (valid_at_anchor, window_index) = if (batch.exists) {
+            trust_window::issuer_valid_at(issuer, batch.anchored_at)
+        } else {
+            (true, 18446744073709551615)
+        };
+        VerifyBundle {
+            issuer: get_issuer_snapshot(issuer),
+            batch,
+            holder_did_active: did_registry::has_active_did(holder),
+            valid_at_anchor,
+            window_index,
+            successor: trust_window::get_successor(issuer),
         }
     }
 }

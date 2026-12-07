@@ -176,7 +176,7 @@ for (const fn of CHAIN_ONLY_FE) {
   check(`(b) ${fn}: giao dien goi, Go khong goi (chi ghi chuoi)`, feNames.has(fn) && !goNames.has(fn), `FE=${feNames.has(fn)} Go=${goNames.has(fn)}`);
 }
 for (const fn of ["root_hold::is_root_suspended", "trust_window::issuer_valid_at", "trust_window::get_windows", "trust_window::get_successor",
-                  "verifier_view::get_issuer_snapshot", "verifier_view::get_batch_snapshot"]) {
+                  "verifier_view::get_issuer_snapshot", "verifier_view::get_batch_snapshot", "verifier_view::get_verify_bundle"]) {
   check(`view ${fn}: contract co va giao dien goi`, contract.view.has(fn) && feNames.has(fn), `Move=${contract.view.has(fn)} FE=${feNames.has(fn)}`);
 }
 

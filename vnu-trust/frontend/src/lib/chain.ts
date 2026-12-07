@@ -145,6 +145,8 @@ export const VIEW = {
   /** Ảnh chụp đơn vị cấp (DID, vai trò, ba dải bit) và lô văn bằng: một lời gọi thay nhiều lời gọi lẻ. */
   getIssuerSnapshot: `${MODULE.verifierView}::get_issuer_snapshot`,
   getBatchSnapshot: `${MODULE.verifierView}::get_batch_snapshot`,
+  /** Gói gọn cho bên xác minh (đơn vị, người giữ, gốc): thay 5 lời gọi lẻ bằng một. */
+  getVerifyBundle: `${MODULE.verifierView}::get_verify_bundle`,
 } as const;
 
 /** Bảng mã lý do (u8) nằm ở constants.ts để verify.ts dùng được; xuất lại ở đây cho nơi gửi giao dịch. */

@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
-import { missingBodyFor, moduleMissingBody } from "./real-fullnode-errors";
+import { functionMissingBody, missingBodyFor, moduleMissingBody } from "./real-fullnode-errors";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SIZE = 16384;
@@ -30,13 +30,30 @@ let calls: Array<{ fn: string; args: unknown[] }> = [];
 let mode: Record<number, Mode> = {}; // purpose -> che do loi
 // Goi sau nang cap: verifier_view (anh chup), trust_window (cua so, ke nhiem), root_hold (tam giu goc). snap.on=false => goi chua co (400 invalid_input "can't be found", thong diep that).
 const issuerValidAtArgs: string[] = [];
-const snap = { on: false, batchFail: false, held: new Map<string, { by: string; at: number; reason: number }>(), anchoredAt: "1780000000",
+const snap = { on: false, bundle: "off" as "off" | "on" | "http500", bundleOverride: {} as Record<string, unknown>, batchFail: false, held: new Map<string, { by: string; at: number; reason: number }>(), anchoredAt: "1780000000",
   windowValid: true, windowCode: 0 as 0 | 500, succ: new Map<string, string>() };
 // Dung bit theo dac ta: byte i/8, mask 0x80 >> (i%8). Viet doc lap voi san pham.
 const setBit = (b: Uint8Array, i: number) => { b[i >> 3]! |= 0x80 >> (i % 8); };
 const getBit = (b: Uint8Array, i: number) => ((b[i >> 3]! & (0x80 >> (i % 8))) !== 0);
 const hex = (b: Uint8Array) => "0x" + Buffer.from(b).toString("hex");
 const listsOf = (a: string): Lists => chainState.get(a) ?? { revoked: new Uint8Array(SIZE), suspended: new Uint8Array(SIZE), used: new Uint8Array(SIZE) };
+
+// JSON hinh dang THAT cua view Move (object long ten truong Move, u64 la chuoi, vector<u8> la hex) cho anh chup don vi / lo; dung chung cho
+// get_issuer_snapshot, get_batch_snapshot va hai truong long trong get_verify_bundle.
+const issuerSnapJson = (a: string) => {
+  const l = listsOf(a);
+  const lst = (p: number) => {
+    const m = mode[p] ?? "ok", b = p === 0 ? l.revoked : p === 1 ? l.suspended : l.used;
+    return m === "short" ? hex(b.slice(0, SIZE - 1)) : m === "nothex" ? "0xzz" + "ab".repeat(8) : hex(b);
+  };
+  return { did_active: activeDids.has(a), role_exists: activeIssuers.has(a), active: activeIssuers.has(a), approved_by: "0x0", vc_type_mask: "1", expires_at: "0", status: 1,
+    delegation_vc_cid: "0x", delegation_vc_hash: "0x", used: lst(2), revoked: lst(0), suspended: lst(1) };
+};
+const batchSnapJson = (k: string) => {
+  const r = roots.get(k), h = snap.held.get(k);
+  return { exists: !!r, issuer: r?.issuer ?? "0x0", vc_type: String(r?.vcType ?? 0), count: String(r?.indices.length ?? 0), anchored_at: r ? snap.anchoredAt : "0",
+    revoked: false, revoked_at: "0", indices: (r?.indices ?? []).map(String), held: !!h, held_by: h?.by ?? "0x0", held_at: String(h?.at ?? 0), held_reason: h?.reason ?? 0 };
+};
 
 const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   let body = "";
@@ -66,24 +83,23 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
       if (m === "nothex") return out(["0xzz" + "ab".repeat(8)]);
       return out([hex(b)]);
     }
+    // get_verify_bundle (goi gon): khi bundle="off" => thong diep THAT cua goi chua co (module chua co khi snap.on=false, ham chua co khi
+    // snap.on=true); "on" => object long dung ten truong Move.
+    if (name === "get_verify_bundle") {
+      if (snap.bundle === "http500") { res.statusCode = 500; return out({ message: "loi gia lap" }); }
+      if (snap.bundle === "off") { res.statusCode = 400; return out(snap.on ? functionMissingBody("verifier_view", name) : moduleMissingBody("verifier_view")); }
+      const a = String(args[0]), k = String(args[2]), r = roots.get(k);
+      return out([{ issuer: issuerSnapJson(a), batch: batchSnapJson(k), holder_did_active: activeDids.has(String(args[1])),
+        valid_at_anchor: r ? snap.windowValid : true, window_index: r ? "0" : "18446744073709551615", successor: snap.succ.get(a.toLowerCase()) ?? "0x0", ...snap.bundleOverride }]);
+    }
     // Dac ta doi (graceful degradation): ham chua co tren goi (verifier_view/trust_window/...) tra 400 invalid_input dang fullnode that
     // => bo xac minh roi ve duong cu thay vi coi la "chuoi khong tra loi".
     if (/^(get_issuer_snapshot|get_batch_snapshot|issuer_valid_at|get_successor)$/.test(name)) {
       if (!snap.on) { res.statusCode = 400; return out(moduleMissingBody("verifier_view")); }
-      if (name === "get_issuer_snapshot") {
-        const a = String(args[0]), l = listsOf(a);
-        const lst = (p: number) => {
-          const m = mode[p] ?? "ok", b = p === 0 ? l.revoked : p === 1 ? l.suspended : l.used;
-          return m === "short" ? hex(b.slice(0, SIZE - 1)) : m === "nothex" ? "0xzz" + "ab".repeat(8) : hex(b);
-        };
-        return out([{ did_active: activeDids.has(a), role_exists: activeIssuers.has(a), active: activeIssuers.has(a), approved_by: "0x0", vc_type_mask: "1", expires_at: "0", status: 1,
-          delegation_vc_cid: "0x", delegation_vc_hash: "0x", used: lst(2), revoked: lst(0), suspended: lst(1) }]);
-      }
+      if (name === "get_issuer_snapshot") return out([issuerSnapJson(String(args[0]))]);
       if (name === "get_batch_snapshot") {
         if (snap.batchFail) { res.statusCode = 500; return out({ message: "loi gia lap" }); }
-        const k = String(args[0]), r = roots.get(k), h = snap.held.get(k);
-        return out([{ exists: !!r, issuer: r?.issuer ?? "0x0", vc_type: String(r?.vcType ?? 0), count: String(r?.indices.length ?? 0), anchored_at: r ? snap.anchoredAt : "0",
-          revoked: false, revoked_at: "0", indices: (r?.indices ?? []).map(String), held: !!h, held_by: h?.by ?? "0x0", held_at: String(h?.at ?? 0), held_reason: h?.reason ?? 0 }]);
+        return out([batchSnapJson(String(args[0]))]);
       }
       if (name === "issuer_valid_at") {
         // u64 gui dang CHUOI (bai hoc #17): thoi diem la so thi fullnode that tu choi => 400
@@ -137,7 +153,7 @@ interface Spec { issuer: UnlockedWallet; indices: number[]; revoked?: number[]; 
 /** Dung trang thai chuoi + payload cho cac issuer; moi issuer mot lo Merkle rieng (>= 2 van bang). */
 function setup(specs: Spec[]) {
   chainState.clear(); roots.clear(); activeDids.clear(); activeIssuers.clear(); calls = []; mode = {};
-  snap.on = false; snap.batchFail = false; snap.held.clear(); snap.succ.clear(); snap.windowValid = true; snap.anchoredAt = "1780000000";
+  snap.on = false; snap.bundle = "off"; snap.bundleOverride = {}; snap.batchFail = false; snap.held.clear(); snap.succ.clear(); snap.windowValid = true; snap.anchoredAt = "1780000000";
   const holder = mkWallet(); activeDids.add(holder.address);
   const vcs: any[] = [], evidence: any[] = [], idxOf = new Map<string, { issuer: string; idx: number }>();
   for (const sp of specs) {
@@ -341,6 +357,134 @@ for (const m of ["short", "nothex", "http500"] as const) {
     check("F7 khong ke nhiem (0x0) => khong co fact", succFacts(r).length === 0);
   }
 }
+// ---------- G. goi gon get_verify_bundle (139.3): fullnode gia co trang thai, chainViews THAT ----------
+// Hinh dang JSON that: object long ten truong Move, u64 la chuoi. Ky vong lay tu dac ta (1 loi goi/(don vi, nguoi giu, goc), thay moi view le)
+// va tu duong snapshot / cu cung trang thai (so khop doc lap).
+{
+  const N_HOLDER = "DID người trình bày còn hoạt động";
+  const N_HELD = "Gốc Merkle không bị tạm ngưng", N_WIN = "Đơn vị cấp không nằm trong cửa sổ bất tín nhiệm khi neo", N_TRUST = "Đơn vị cấp còn được tin cậy";
+  const A = mkWallet();
+  const sig = (r: any, ids: string[]) => r.checks.filter((c: any) => c.name !== N_HELD && c.name !== N_WIN && !/^Tên đơn vị cấp/.test(c.name)).map((c: any) => `${c.group}|${c.name}|${ids.indexOf(c.vcId)}|${c.passed}`).sort().join("\n");
+  const singles = ["get_status_list", "get_status", "is_active_issuer", "get_root", "get_root_indices", "get_issuer_snapshot", "get_batch_snapshot", "has_active_did", "issuer_valid_at", "get_successor"];
+  const mkG = () => setup([{ issuer: A, indices: [0, 7, 8], revoked: [8], suspended: [7] }]);
+  const holderAddrOf = (w: any) => String(w.payload.vp.holder).replace(/^did:vnu:/, "");
+  const sigG = (r: any, w: any) => sig(r, w.vcs.map((v: any) => v.id));
+
+  // G1: bundle co => dung 1 loi goi bundle, 0 loi goi view le; dung doi so (don vi, nguoi giu, goc)
+  let w = mkG(); snap.on = true; snap.bundle = "on";
+  const rB = await verify(w.payload); const callsB = [...calls];
+  const cB = (fn: string) => callsB.filter((c) => c.fn === fn).length;
+  const bc = callsB.find((c) => c.fn === "get_verify_bundle");
+  check("G1 bundle: dung 1 loi goi get_verify_bundle cho 3 van bang cung (don vi, nguoi giu, goc)", cB("get_verify_bundle") === 1, JSON.stringify(callsB.map((c) => c.fn)));
+  check("G1 bundle: 0 loi goi view le (status_list/status/is_active_issuer/get_root/get_root_indices/snapshot x2/has_active_did/issuer_valid_at/get_successor)", singles.every((f) => cB(f) === 0), JSON.stringify(callsB.map((c) => c.fn)));
+  check("G1 doi so bundle = [don vi cap, dia chi nguoi giu (tu DID VP), goc Merkle cua bang chung]",
+    String(bc?.args[0]).toLowerCase() === A.address.toLowerCase() && String(bc?.args[1]).toLowerCase() === holderAddrOf(w).toLowerCase()
+    && String(bc?.args[2]).replace(/^0x/, "").toLowerCase() === String(w.payload.evidence[0].merkleRoot).replace(/^0x/, "").toLowerCase(), JSON.stringify(bc?.args));
+  check("G1 gia tri bit qua bundle: [0] hop le, [7] tam ngung, [8] thu hoi; da cap = true",
+    pass_(rB, w.vcs[0].id, N_REV) === true && pass_(rB, w.vcs[1].id, N_SUS) === false && pass_(rB, w.vcs[2].id, N_REV) === false && pass_(rB, w.vcs[0].id, N_USED) === true);
+  check("G1 bundle: phep tam giu co mat va dat; phep cua so co mat va dat", rB.checks.some((c: any) => c.name === N_HELD && c.passed === true) && rB.checks.some((c: any) => c.name === N_WIN && c.passed === true));
+  check("G1 DID nguoi trinh bay (tu bundle) dat; overallValid=false (co van bang thu hoi/tam ngung)", rB.checks.find((c: any) => c.name === N_HOLDER)?.passed === true && rB.overallValid === false, String(rB.overallValid));
+  // so voi duong snapshot (bundle chua co, ham co o goi) cung trang thai: cung ket luan tung phep
+  const wS = mkG(); snap.on = true; snap.bundle = "off";
+  const rS = await verify(wS.payload); const callsS = [...calls];
+  check("G2 bundle == snapshot (cung trang thai): cung nhom|ten|vc|passed, cung overallValid", sigG(rB, w) === sigG(rS, wS) && rB.overallValid === rS.overallValid, "\nBUNDLE:\n" + sigG(rB, w) + "\nSNAPSHOT:\n" + sigG(rS, wS));
+  check("G2 ham gon chua co (400 'could not find entry function'): get_verify_bundle hoi 1 lan roi roi ve snapshot: get_issuer_snapshot 1 + get_batch_snapshot 1, 0 loi goi le cu",
+    callsS.filter((c) => c.fn === "get_verify_bundle").length === 1 && callsS.filter((c) => c.fn === "get_issuer_snapshot").length === 1 && callsS.filter((c) => c.fn === "get_batch_snapshot").length === 1
+    && ["get_status_list", "is_active_issuer", "get_root", "get_root_indices"].every((f) => callsS.filter((c) => c.fn === f).length === 0), JSON.stringify(callsS.map((c) => c.fn)));
+  // module chua co => snapshot cung chua co => duong cu
+  const wL = mkG(); snap.on = false; snap.bundle = "off";
+  const rL = await verify(wL.payload); const callsL = [...calls];
+  const cL = (fn: string) => callsL.filter((c) => c.fn === fn).length;
+  check("G3 module chua co ('Module ModuleId ... can't be found'): bundle 1 lan, snapshot moi loai 1 lan, roi ve duong cu (get_status_list x3, get_root 1, get_root_indices 1, is_active_issuer 1)",
+    cL("get_verify_bundle") === 1 && cL("get_issuer_snapshot") === 1 && cL("get_batch_snapshot") === 1 && cL("get_status_list") === 3 && cL("get_root") === 1 && cL("get_root_indices") === 1 && cL("is_active_issuer") === 1, JSON.stringify(callsL.map((c) => c.fn)));
+  check("G3 duong cu cho cung ket luan nhu bundle (tru phep tam giu/cua so chi co khi co goi moi)", sigG(rL, wL) === sigG(rB, w), "\n" + sigG(rL, wL));
+
+  // G4: dai bit sai do dai trong bundle => ba phep trang thai null, KHONG roi ve get_status_list, overallValid khong true
+  for (const m of ["short", "nothex"] as const) for (const pu of [0, 1, 2]) {
+    const x = mkG(); snap.on = true; snap.bundle = "on"; mode = { [pu]: m };
+    const r = await verify(x.payload);
+    const tri = x.vcs.flatMap((v: any) => [N_USED, N_REV, N_SUS].map((n) => pass_(r, v.id, n)));
+    check(`G4 bundle, dai bit purpose ${pu} ${m} => ca ba muc trang thai = null; khong goi get_status_list/get_status; overallValid khong true`,
+      tri.every((v: any) => v === null) && r.overallValid !== true && cnt("get_status_list") === 0 && cnt("get_status") === 0, JSON.stringify([tri, r.overallValid, cnt("get_status_list")]));
+  }
+
+  // G5: bundle loi mang (500) => moi gia tri suy ra null, KHONG roi ve snapshot/cu (chuoi hong khac goi chua co)
+  {
+    const x = mkG(); snap.on = true; snap.bundle = "http500";
+    const r = await verify(x.payload);
+    const dep = r.checks.filter((c: any) => [N_USED, N_REV, N_SUS, N_HELD, N_HOLDER].includes(c.name));
+    check("G5 bundle 500 => cac phep trang thai/tam giu/DID nguoi trinh bay deu null (khong dat), overallValid khong true", dep.length > 0 && dep.every((c: any) => c.passed === null) && r.overallValid !== true, JSON.stringify(dep.map((c: any) => [c.name, c.passed])));
+    check("G5 bundle 500 => khong goi snapshot / get_status_list / get_root / has_active_did", singles.every((f) => cnt(f) === 0), JSON.stringify(calls.map((c) => c.fn)));
+  }
+  // G5b: JSON sai dang (thieu truong) => null nhu loi
+  {
+    const x = mkG(); snap.on = true; snap.bundle = "on"; snap.bundleOverride = { holder_did_active: "yes" };
+    const r = await verify(x.payload);
+    const dep = r.checks.filter((c: any) => [N_USED, N_REV, N_SUS, N_HELD, N_HOLDER].includes(c.name));
+    check("G5b bundle sai dang (holder_did_active khong phai bool) => cac phep phu thuoc chuoi null, overallValid khong true", dep.length > 0 && dep.every((c: any) => c.passed === null) && r.overallValid !== true && cnt("get_issuer_snapshot") === 0, JSON.stringify(dep.map((c: any) => [c.name, c.passed])));
+  }
+
+  // G6: cua so bat tin nhiem trong bundle
+  {
+    const x = mkG(); snap.on = true; snap.bundle = "on"; snap.windowValid = false;
+    const r = await verify(x.payload);
+    const wc = r.checks.find((c: any) => c.name === N_WIN && c.vcId === x.vcs[0].id);
+    check("G6 valid_at_anchor=false => phep cua so passed=false, code issuer-untrusted-window, nhom issuer, khong advisory; KHONG goi issuer_valid_at", wc?.passed === false && wc.code === "issuer-untrusted-window" && wc.group === "issuer" && wc.advisory !== true && cnt("issuer_valid_at") === 0, JSON.stringify([wc, cnt("issuer_valid_at")]));
+    check("G6 statusOf 'unauthorized' nhan 'Đơn vị cấp không được tin cậy khi cấp'", r.statusByVcId[x.vcs[0].id].state === "unauthorized" && r.statusByVcId[x.vcs[0].id].label === "Đơn vị cấp không được tin cậy khi cấp", JSON.stringify(r.statusByVcId[x.vcs[0].id]));
+  }
+  // G7: goc chua neo (khong co tren chuoi): bundle tra exists=false, anchored_at 0, valid_at_anchor true => khong co phep cua so, khong co phep tam giu
+  {
+    const x = mkG(); snap.on = true; snap.bundle = "on"; roots.clear();
+    const r = await verify(x.payload);
+    check("G7 goc chua neo (bundle exists=false, anchored_at=0) => KHONG co phep cua so, KHONG co phep tam giu; overallValid=false; khong goi issuer_valid_at",
+      !r.checks.some((c: any) => c.name === N_WIN || c.name === N_HELD) && r.overallValid === false && cnt("issuer_valid_at") === 0, JSON.stringify(r.checks.map((c: any) => c.name)));
+  }
+  // G8: DID nguoi giu khong hoat dong trong khi don vi cap con hoat dong => phep DID nguoi trinh bay KHONG dat (lay tu holder_did_active, khong phai issuer.did_active)
+  {
+    const x = mkG(); snap.on = true; snap.bundle = "on"; activeDids.delete(holderAddrOf(x));
+    const r = await verify(x.payload);
+    const hc = r.checks.find((c: any) => c.name === N_HOLDER);
+    const iss = r.checks.find((c: any) => c.group === "issuer" && /DID đơn vị cấp/.test(c.detail ?? "") === false && c.name === "Đơn vị cấp còn được tin cậy");
+    check("G8 holder_did_active=false, issuer did_active=true => phep DID nguoi trinh bay passed=false, overallValid=false", hc?.passed === false && r.overallValid === false, JSON.stringify(hc));
+    check("G8 doi chung: DID don vi cap (did_active=true) khong bi anh huong: phep 'don vi cap con duoc tin cay' khong false", iss?.passed !== false, JSON.stringify(iss));
+  }
+  // G9: ke nhiem: buoc dau lay tu bundle (0 loi goi cho don vi), cac buoc sau goi get_successor
+  {
+    const addr = (n: number) => "0x" + n.toString(16).padStart(64, "0");
+    const succFacts = (r: any) => (r.checks.find((c: any) => c.name === N_TRUST)?.facts ?? []).map((f: any) => f.value);
+    const x = mkG(); snap.on = true; snap.bundle = "on"; snap.succ.set(A.address.toLowerCase(), addr(1)); snap.succ.set(addr(1), addr(2));
+    const r = await verify(x.payload);
+    const sc = calls.filter((c) => c.fn === "get_successor").map((c) => String(c.args[0]));
+    check("G9 ke nhiem 2 buoc qua bundle => 2 fact [1,2]", JSON.stringify(succFacts(r)) === JSON.stringify([addr(1), addr(2)]), JSON.stringify(succFacts(r)));
+    check("G9 buoc dau lay tu bundle: get_successor chi goi cho addr(1), addr(2) (2 lan, KHONG cho don vi cap) - duong snapshot can 3 lan", JSON.stringify(sc) === JSON.stringify([addr(1), addr(2)]), JSON.stringify(sc));
+    const y = mkG(); snap.on = true; snap.bundle = "on";
+    const r2 = await verify(y.payload);
+    check("G9 khong ke nhiem (bundle successor 0x0) => khong fact, khong goi get_successor", succFacts(r2).length === 0 && cnt("get_successor") === 0, JSON.stringify([succFacts(r2), cnt("get_successor")]));
+  }
+  // G10: hai don vi khac nhau trong cung luot: moi (don vi, goc) co bundle rieng, ket qua khong de nhau
+  {
+    const B = mkWallet();
+    const x = setup([{ issuer: A, indices: [0, 7], revoked: [7] }, { issuer: B, indices: [3, 4], suspended: [4] }]); snap.on = true; snap.bundle = "on";
+    const r = await verify(x.payload);
+    const args = calls.filter((c) => c.fn === "get_verify_bundle").map((c) => String(c.args[0]).toLowerCase()).sort();
+    check("G10 hai don vi => 2 loi goi bundle, moi don vi mot lan", JSON.stringify(args) === JSON.stringify([A.address.toLowerCase(), B.address.toLowerCase()].sort()) && singles.every((f) => cnt(f) === 0), JSON.stringify(calls.map((c) => c.fn)));
+    check("G10 trang thai theo dung don vi: A[7] thu hoi, A[0] hop le, B[4] tam ngung, B[3] hop le",
+      pass_(r, x.vcs[1].id, N_REV) === false && pass_(r, x.vcs[0].id, N_REV) === true && pass_(r, x.vcs[3].id, N_SUS) === false && pass_(r, x.vcs[2].id, N_SUS) === true
+      && pass_(r, x.vcs[3].id, N_REV) === true && pass_(r, x.vcs[1].id, N_SUS) === true);
+  }
+  // G11: doi so sai dang => khong goi bundle (dia chi don vi khong phai 0x+64 hex; goc khong phai 64 hex)
+  {
+    const x = mkG(); snap.on = true; snap.bundle = "on";
+    x.payload.evidence = x.payload.evidence.map((e: any) => ({ ...e, issuerAddress: "0xzz1234" }));
+    await verify(x.payload);
+    check("G11 dia chi don vi sai dang => KHONG goi get_verify_bundle", cnt("get_verify_bundle") === 0, JSON.stringify(calls.map((c) => c.fn)));
+    const y = mkG(); snap.on = true; snap.bundle = "on";
+    y.payload.evidence = y.payload.evidence.map((e: any) => ({ ...e, merkleRoot: "zz" + e.merkleRoot.slice(2) }));
+    await verify(y.payload);
+    check("G11 goc Merkle sai dang => KHONG goi get_verify_bundle", cnt("get_verify_bundle") === 0, JSON.stringify(calls.map((c) => c.fn)));
+  }
+}
+
 console.log(`\n${pass}/${pass + fail} ${fail === 0 ? "DAT" : "LOI"}`);
 server.close();
 process.exit(fail === 0 ? 0 : 1);

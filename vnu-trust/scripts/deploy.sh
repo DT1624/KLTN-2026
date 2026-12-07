@@ -233,7 +233,11 @@ build_cmd() {
   else
     CMD+=(upgrade-object-package --object-address "$OBJ")
   fi
-  CMD+=(--named-addresses "root_admin=$ROOT_ADMIN" --package-dir "$REPO/contracts-v2"
+  # Nâng cấp: CLI không tự gán `vnu` = object đích (chỉ create-object-and-publish-package có --address-name),
+  # thiếu thì "Unresolved addresses ... vnu" (gặp 07/12/2026 khi nâng cấp gói dev).
+  local named="root_admin=$ROOT_ADMIN"
+  if [ "$mode" != publish ]; then named="vnu=$OBJ,$named"; fi
+  CMD+=(--named-addresses "$named" --package-dir "$REPO/contracts-v2"
     --included-artifacts "$INCLUDED_ARTIFACTS" --skip-fetch-latest-git-deps
     --url "$FULLNODE" --private-key-file "$KEYTMP" --encoding hex --assume-yes)
   if [ -n "$MAX_GAS" ]; then CMD+=(--max-gas "$MAX_GAS"); fi
