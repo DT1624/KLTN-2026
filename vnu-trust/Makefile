@@ -20,13 +20,13 @@ build: ## Build backend Go và giao diện (kiểm tra biên dịch được)
 	cd frontend && npm run build
 
 up: ## Bật cả hệ thống: Postgres + backend Go + giao diện
-	@$(SH)/dev.sh up all
+	@DB_NAME=$(LOCAL_DB) $(SH)/dev.sh up all
 
 down: ## Tắt mọi thành phần (giữ volume dữ liệu)
 	@$(SH)/dev.sh down all
 
 restart: ## Tắt rồi bật lại toàn bộ (nạp lại .env)
-	@$(SH)/dev.sh restart all
+	@DB_NAME=$(LOCAL_DB) $(SH)/dev.sh restart all
 
 status: ## Xem thành phần nào đang chạy
 	@$(SH)/dev.sh status
@@ -37,8 +37,8 @@ logs-%: ## Theo dõi log: make logs-go | logs-ui
 db: ## Chỉ bật Postgres
 	@$(SH)/dev.sh up db
 
-db-shell: ## Mở psql vào CSDL dev
-	docker exec -it vnu_trust_postgres psql -U vnu_trust vnu_trust
+db-shell: ## Mở psql vào CSDL local của nhánh hiện hành (main: vnu_trust, dev: vnu_trust_dev)
+	docker exec -it vnu_trust_postgres psql -U vnu_trust $(LOCAL_DB)
 
 test: ## Toàn bộ kiểm thử trên CSDL + cổng riêng, xong tự dọn
 	@$(SH)/test.sh
@@ -78,6 +78,8 @@ else
 LOCAL_CHAIN := $(CURDIR)/chain.local.env
 CHAIN_PICK := mặc định (nhánh $(GIT_BRANCH))
 endif
+# CSDL local theo tệp chuỗi đã chọn (chain.dev.env: LOCAL_DB_NAME; không khai = vnu_trust).
+LOCAL_DB := $(or $(shell grep -sE '^LOCAL_DB_NAME=[a-z0-9_]+[[:space:]]*$$' $(LOCAL_CHAIN) | tail -1 | cut -d= -f2 | tr -d ' \r'),vnu_trust)
 LOCAL_DEPLOY = CHAIN_ENV_FILE=$(LOCAL_CHAIN) VNU_KEY_DIR=$(LOCAL_DIR) $(SH)/deploy.sh
 LOCAL_ADDR   = $$(cat $(LOCAL_DIR)/address.txt)
 LOCAL_NODE   = $$(grep -E '^CHAIN_FULLNODE=' $(LOCAL_CHAIN) | cut -d= -f2-)
@@ -91,6 +93,7 @@ chain-which: ## [local] Cho biết sync-env/chain-probe/deploy-* đang dùng t�
 	@echo "Nhánh git : $(GIT_BRANCH)"
 	@echo "Tệp chuỗi : $(LOCAL_CHAIN)  [$(CHAIN_PICK)]"
 	@echo "Gói       : $$(grep -E '^CONTRACT_ADDRESS=' $(LOCAL_CHAIN) | cut -d= -f2-)"
+	@echo "CSDL      : $(LOCAL_DB)"
 
 dev-chain-publish: ## [dev] Gói riêng cho nhánh dev: mô phỏng publish rồi DỪNG; CONFIRM=1 mới publish thật + ghi chain.dev.env
 	@LOCAL_DIR=$(LOCAL_DIR) DEV_CHAIN=$(DEV_CHAIN) CONFIRM=$(CONFIRM) bash $(SH)/dev-chain-publish.sh

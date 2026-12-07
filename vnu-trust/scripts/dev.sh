@@ -10,9 +10,38 @@
 # Backend duy nhất là bản Go (:4001); giao diện (:5173) gọi qua proxy /api-go của Vite.
 . "$(dirname "$0")/lib.sh"
 
+# CSDL local tách theo nhánh: main (gói chain.local.env) dùng `vnu_trust`, dev (gói chain.dev.env) dùng
+# LOCAL_DB_NAME trong chain.dev.env (vnu_trust_dev). Tên KHÔNG ghi vào backend-go/.env (tệp dùng chung giữa
+# các nhánh; bản main không biết khoá này): xuất DB_NAME ra môi trường lúc bật backend (run.sh: môi trường
+# thắng .env). Makefile truyền DB_NAME theo tệp chuỗi đã chọn; gọi dev.sh trực tiếp thì tự suy theo nhánh.
+# `vnu_trust` do image Postgres tự tạo + nạp schema; CSDL khác tạo ở đây, chỉ khi chưa có. Không bao giờ DROP.
+pick_db() {
+  [ -n "${DB_NAME:-}" ] && return 0
+  local br; br=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+  DB_NAME=vnu_trust
+  if [ "$br" = dev ] && grep -qE '^CONTRACT_ADDRESS=0x[0-9a-fA-F]{1,64}[[:space:]]*$' "$ROOT/chain.dev.env" 2>/dev/null; then
+    DB_NAME=$(grep -sE '^LOCAL_DB_NAME=' "$ROOT/chain.dev.env" | tail -1 | cut -d= -f2- | tr -d "\r\"' ")
+    DB_NAME=${DB_NAME:-vnu_trust}
+  fi
+}
+pick_db; export DB_NAME
+
+ensure_db() {
+  local name=$DB_NAME
+  [[ $name =~ ^[a-z0-9_]+$ ]] || { err "DB_NAME không hợp lệ (chỉ [a-z0-9_]): $name"; return 1; }
+  info "CSDL local: $name"
+  [ "$name" = vnu_trust ] && return 0
+  if [ "$(psql_c -d postgres -tA -c "SELECT 1 FROM pg_database WHERE datname='$name'")" = 1 ]; then
+    return 0
+  fi
+  psql_c -d postgres -c "CREATE DATABASE $name OWNER $DB_USER" || { err "không tạo được CSDL $name"; return 1; }
+  psql_c -d "$name" <"$ROOT/db/schema.sql" >/dev/null || { err "không nạp được schema vào $name"; return 1; }
+  ok "đã tạo CSDL $name và nạp db/schema.sql"
+}
+
 up() {
   case $1 in
-    db) start_db ;;
+    db) start_db && ensure_db ;;
     go) is_up http://localhost:4001/api/health && { info "backend Go đã chạy"; return; }
         start_svc go "$ROOT/backend-go" ./run.sh
         wait_up http://localhost:4001/api/health "backend Go (:4001)" 120 ;;

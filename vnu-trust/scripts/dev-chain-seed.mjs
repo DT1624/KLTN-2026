@@ -140,7 +140,8 @@ async function main() {
   // Chứng thư uỷ quyền: VC 2.0 ký bởi root, băm của bản đủ proof được neo. CID giả (không ghim IPFS).
   const approveArgs = () => {
     const { hash } = buildApprovalVc({
-      wallet: root, subjectAddress: issuer.address, subjectDid: issuer.did, vcTypeMask: 1, expiresAt: 0,
+      // ví của lib.mjs chỉ có keyPair.privateKey; createProof (vmDidKey) cần thêm publicKeyHex
+      wallet: { ...root, keyPair: { ...root.keyPair, publicKeyHex: root.publicKeyHex } }, subjectAddress: issuer.address, subjectDid: issuer.did, vcTypeMask: 1, expiresAt: 0,
       name: "Don vi cap thu (dev)", code: "DEV", approvedAt: new Date().toISOString(),
     });
     return [issuer.address, "1", L.utf8Hex(L.fakeCid()), hash, "0"];
