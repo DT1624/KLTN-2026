@@ -49,6 +49,35 @@ func (s *Store) InboxScan(ctx context.Context, after int64, limit int) ([]InboxS
 	return out, rows.Err()
 }
 
+// InboxMark: mốc quét theo tháng tạo (UTC). Seq = seq nhỏ nhất của phong bì tạo trong tháng
+// đó trừ 1, tức giá trị `after` để bắt đầu quét từ đầu tháng.
+type InboxMark struct {
+	Month string `json:"month"`
+	Seq   int64  `json:"seq"`
+}
+
+// InboxMarks gom theo tháng, giống nhau cho mọi người gọi. Chỉ tính hàng có inbox_tag vì
+// InboxScan chỉ trả những hàng đó.
+func (s *Store) InboxMarks(ctx context.Context) ([]InboxMark, error) {
+	rows, err := s.DB.Pool.Query(ctx,
+		`SELECT to_char(date_trunc('month', created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS m, min(seq) - 1
+		   FROM vc_envelopes WHERE inbox_tag IS NOT NULL
+		  GROUP BY m ORDER BY m`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []InboxMark{}
+	for rows.Next() {
+		var m InboxMark
+		if err := rows.Scan(&m.Month, &m.Seq); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // InboxMeta là siêu dữ liệu D3 trả kèm phong bì; KHÔNG có trường nào về người nhận.
 type InboxMeta struct {
 	VCID          string     `json:"vcId"`
@@ -134,6 +163,17 @@ func (s *Store) InboxAck(ctx context.Context, tag string, keep bool, retentionDa
 // PurgeExpiredEnvelopes xoá phong bì đã quá hạn giữ hộ (purge_after < now()).
 func (s *Store) PurgeExpiredEnvelopes(ctx context.Context) (int64, error) {
 	tag, err := s.DB.Pool.Exec(ctx, `DELETE FROM vc_envelopes WHERE purge_after < now()`)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// PurgeUnclaimedEnvelopes xoá phong bì CHƯA ai nhận (delivered_at NULL) tạo quá `days` ngày
+// trước. Phong bì đã nhận hoặc giữ hộ không bị đụng. Trả số hàng đã xoá.
+func (s *Store) PurgeUnclaimedEnvelopes(ctx context.Context, days int) (int64, error) {
+	tag, err := s.DB.Pool.Exec(ctx,
+		`DELETE FROM vc_envelopes WHERE delivered_at IS NULL AND created_at < now() - make_interval(days => $1)`, days)
 	if err != nil {
 		return 0, err
 	}

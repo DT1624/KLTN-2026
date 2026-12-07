@@ -175,11 +175,12 @@ try {
     await inspect(A.H1, "ket-45-trang-4");
     const c = A.H1.inbox, by = c.by(), total = c.reqs.length;
     // Ky vong lay tu ma (inbox.ts): scan 1 trang (<200 muc) => 1 scan; 45 ung vien <= 50 => 1 open-batch; 1 ack-batch. Khong co GET /inbox/<tag>.
-    const single = c.reqs.filter((x) => x.startsWith("GET /inbox/") && x !== "GET /inbox/scan");
+    // 137.11 (#3, dac ta doi): ket moi chua co con tro => them DUNG 1 lan GET /inbox/marks de chon moc thang (tong 4, truoc day 3).
+    const single = c.reqs.filter((x) => x.startsWith("GET /inbox/") && x !== "GET /inbox/scan" && x !== "GET /inbox/marks");
     rec("P1.2", "mo ket tren trinh duyet moi: dem loi goi /api/inbox/* (45 van bang) va khong 429",
-      "scan=1, open-batch=1, ack-batch=1 (tong 3), khong GET /inbox/<tag>, 0 loi 429",
+      "marks=1, scan=1, open-batch=1, ack-batch=1 (tong 4), khong GET /inbox/<tag>, 0 loi 429",
       `tong=${total} ${JSON.stringify(by)}; GET-don-le=${single.length}; 429(inbox)=${c.s429}; 429(khac)=${c.other429}`,
-      c.n("GET /inbox/scan") === 1 && c.n("POST /inbox/open-batch") === 1 && c.n("POST /inbox/ack-batch") === 1 && total === 3 && single.length === 0 && c.s429 === 0 && c.other429 === 0);
+      c.n("GET /inbox/marks") === 1 && c.n("GET /inbox/scan") === 1 && c.n("POST /inbox/open-batch") === 1 && c.n("POST /inbox/ack-batch") === 1 && total === 4 && single.length === 0 && c.s429 === 0 && c.other429 === 0);
     await A.H1.ctx.close();
   });
 

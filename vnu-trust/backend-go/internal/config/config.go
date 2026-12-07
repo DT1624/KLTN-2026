@@ -51,6 +51,10 @@ type Config struct {
 	// dọn nền (giây) — dọn phong bì quá hạn, challenge, blob chia sẻ.
 	InboxRetentionDays int
 	PurgeIntervalSec   int
+
+	// InboxUnclaimedTTLDays: phong bì chưa ai nhận (delivered_at NULL) quá số ngày này bị xoá;
+	// 0 = tắt. Không đụng phong bì đã nhận/giữ hộ.
+	InboxUnclaimedTTLDays int
 }
 
 var addrRe = regexp.MustCompile(`^0x[0-9a-fA-F]{1,64}$`)
@@ -114,6 +118,10 @@ func Load() (*Config, error) {
 	purgeSec, err := envInt("PURGE_INTERVAL_SEC", 3600)
 	if err != nil || purgeSec < 1 {
 		add("PURGE_INTERVAL_SEC phải là số nguyên dương")
+	}
+	unclaimedDays, err := envInt("INBOX_UNCLAIMED_TTL_DAYS", 90)
+	if err != nil || unclaimedDays < 0 {
+		add("INBOX_UNCLAIMED_TTL_DAYS phải là số nguyên không âm (0 = tắt)")
 	}
 	sslMode := env("DB_SSLMODE", "disable")
 	switch sslMode {
@@ -203,6 +211,7 @@ func Load() (*Config, error) {
 
 	c.InboxRetentionDays = inboxDays
 	c.PurgeIntervalSec = purgeSec
+	c.InboxUnclaimedTTLDays = unclaimedDays
 
 	// VERIFY_ONCHAIN=false bỏ qua xác minh giao dịch VÀ đọc quyền từ CSDL thay vì
 	// chuỗi — ai gọi API cũng tự khai được vai trò. Chỉ dùng để phát triển/kiểm

@@ -12,7 +12,8 @@
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, verifySignature, type UnlockedWallet } from "./wallet";
 import { createProof, stripProof, verifyProof as verifyDI } from "./dataIntegrity";
 import { leafOf, verifyProof } from "./merkle";
-import { approvalDocProblem } from "./didProfile";
+import { approvalDocProblem, keyFromVerificationMethod } from "./didProfile";
+import { approvalNameOf } from "./approvalVc";
 import { maskLabel } from "./constants";
 import { hexToBytes } from "./bcs";
 
@@ -43,6 +44,14 @@ export interface PresentItem {
   };
 }
 
+/** Mã dùng một lần cho bản trình bày: 16 byte ngẫu nhiên, base64url không đệm (22 ký tự). */
+export function newChallenge(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 /**
  * Dựng bản trình bày do CHÍNH ví này ký, kèm bằng chứng lấy từ két (không từ máy chủ). Dùng cho chia sẻ,
  * và để người học tự chạy `verifyPayload` trên văn bằng đang chờ nhận. `issuerKeys`: khoá công khai theo địa
@@ -50,6 +59,7 @@ export interface PresentItem {
  */
 export function presentationPayload(
   wallet: UnlockedWallet, items: PresentItem[], issuerKeys: Map<string, string>, created: string = new Date().toISOString(),
+  audience?: { domain?: string; challenge?: string },
 ): SharePayload {
   // VP mới: @context credentials/v2, không còn "created" ở thân (thời điểm nằm trong proof), proof authentication.
   const vp = createProof({
@@ -57,7 +67,7 @@ export function presentationPayload(
     type: ["VerifiablePresentation"],
     holder: wallet.did,
     verifiableCredential: items.map((x) => x.plain),
-  }, { wallet, purpose: "authentication", created });
+  }, { wallet, purpose: "authentication", created, domain: audience?.domain, challenge: audience?.challenge });
   return {
     v: 2,
     vp,
@@ -94,6 +104,8 @@ export interface ChainViews {
   } | null>;
   /** Chứng thư phê duyệt (GET /api/approvals/{cid}); 404 ⇒ { missing: true }; lỗi khác ⇒ null. Tuỳ chọn. */
   getApprovalDoc?(cid: string): Promise<{ doc: Record<string, unknown> } | { missing: true } | null>;
+  /** Khoá công khai (hex) trong DID Document của một địa chỉ (GET /api/did/by-address); không lấy được ⇒ null. Tuỳ chọn: thiếu thì chứng thư dạng VC mới ở trạng thái "chưa kiểm được". */
+  getDidKey?(address: string): Promise<string | null>;
 }
 
 export type CheckGroup = "integrity" | "issuer" | "validity";
@@ -248,7 +260,10 @@ export function statusReader(
   };
 }
 
-export async function verifyPayload(p: SharePayload, views: ChainViews, now: number = Date.now()): Promise<ClientReport> {
+export async function verifyPayload(
+  p: SharePayload, views: ChainViews, now: number = Date.now(),
+  ctx?: { verifierDid?: string; seenChallenges?: Map<string, number> | Set<string> },
+): Promise<ClientReport> {
   const checks: ClientCheck[] = [];
   const vcTypeByVcId: Record<string, number> = {};
   const anchoredAtByVcId: Record<string, number> = {};
@@ -317,6 +332,12 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     if (!v) docCache.set(cid, (v = safe(async () => views.getApprovalDoc!(cid))));
     return v;
   };
+  const keyCache = new Map<string, Promise<string | null>>();
+  const getKey = (a: string) => {
+    let v = keyCache.get(a);
+    if (!v) keyCache.set(a, (v = safe(async () => views.getDidKey!(a))));
+    return v;
+  };
   const issuerNameByAddress: Record<string, { name: string; code?: string }> = {};
   // Phép kiểm tên theo đúng thứ tự quyết định của đặc tả; chỉ đơn vị đạt mới vào issuerNameByAddress.
   const checkIssuerName = async (addr: string): Promise<{ passed: boolean | null; detail: string; facts: CheckFact[] }> => {
@@ -329,17 +350,24 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     if (d === null) return { passed: null, detail: "Không tải được chứng thư phê duyệt để đối chiếu.", facts: idFacts };
     if ("missing" in d) return bad("Không tìm thấy chứng thư phê duyệt có băm đã neo trên chuỗi.");
     const doc = d.doc;
-    const problem = approvalDocProblem(doc, addr, { hash: info.hash, approvedBy: info.approvedBy });
+    // Dạng VC mới có chữ ký: cần khoá của người phê duyệt (tự chứng thực qua địa chỉ suy từ khoá). Không lấy được ⇒ null.
+    let approverKey: string | undefined;
+    if (Array.isArray(doc.type)) {
+      const k = views.getDidKey ? await getKey(info.approvedBy) : null;
+      if (k === null) return { passed: null, detail: "Không lấy được khoá của người phê duyệt để kiểm chữ ký chứng thư.", facts: idFacts };
+      approverKey = k;
+    }
+    const problem = approvalDocProblem(doc, addr, { hash: info.hash, approvedBy: info.approvedBy }, approverKey);
     if (problem) return bad(problem);
-    const name = (doc.name as string).trim();
-    const code = typeof doc.code === "string" && doc.code.trim() !== "" ? doc.code.trim() : undefined;
+    const { name: nm, code } = approvalNameOf(doc);
+    const name = nm ?? "";
     issuerNameByAddress[addr] = code ? { name, code } : { name };
     return {
       passed: true,
       detail: `Chứng thư phê duyệt khớp bản băm trên chuỗi: ${name}${code ? ` (${code})` : ""}.`,
       facts: [
         ...txt("Tên đơn vị", name), ...txt("Mã đơn vị", code),
-        ...hex("Người phê duyệt (theo chuỗi)", info.approvedBy), ...time("Thời điểm phê duyệt", doc.approvedAt),
+        ...hex("Người phê duyệt (theo chuỗi)", info.approvedBy), ...time("Thời điểm phê duyệt", doc.approvedAt ?? doc.validFrom),
         ...idFacts,
       ],
     };
@@ -404,6 +432,29 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     add("validity", "DID người trình bày còn hoạt động", t.passed, t.detail, { facts: hex("DID người giữ", holderDid) });
   } else {
     add("validity", "DID người trình bày còn hoạt động", false, "Không rút được địa chỉ từ DID người trình bày.");
+  }
+
+  // "Dành cho" và mã dùng một lần: chỉ để tham khảo (advisory), không vào kết luận. Chữ ký đã phủ cả hai;
+  // bản chuyển tiếp vẫn đúng chữ ký nên đây chỉ là cảnh báo, không phải bằng chứng chống chuyển tiếp.
+  if (vpHasProof) {
+    const pr = vp.proof as Record<string, unknown>;
+    const domain = typeof pr.domain === "string" && pr.domain !== "" ? pr.domain : "";
+    const challenge = typeof pr.challenge === "string" && pr.challenge !== "" ? pr.challenge : "";
+    if (domain !== "" && /^did:/.test(domain) && ctx?.verifierDid) {
+      const same = domain.toLowerCase() === ctx.verifierDid.toLowerCase();
+      add("validity", "Bản trình bày dành cho bên xác minh này", same,
+        same ? `Bản trình bày ghi dành cho ${domain}.` : `Bản trình bày ghi dành cho ${domain}, không phải DID của bạn.`,
+        same ? { advisory: true } : { advisory: true, code: "audience-mismatch" });
+    }
+    if (challenge !== "" && ctx?.seenChallenges) {
+      const seen = ctx.seenChallenges instanceof Map ? ctx.seenChallenges.get(challenge) : ctx.seenChallenges.has(challenge) ? 0 : undefined;
+      const reused = seen !== undefined;
+      add("validity", "Mã dùng một lần chưa được dùng", !reused,
+        reused
+          ? `Mã này đã được xác minh trên thiết bị này${seen ? ` lúc ${new Date(seen).toISOString()}` : ""}.`
+          : "Mã dùng một lần chưa từng thấy trên thiết bị này.",
+        reused ? { advisory: true, code: "challenge-reused" } : { advisory: true });
+    }
   }
 
   // ---------- từng văn bằng ----------
@@ -721,6 +772,7 @@ export function chainViews(): ChainViews {
   const issuerMemo = new Map<string, Promise<boolean | null>>();
   const infoMemo = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getIssuerInfo"]>>>>>();
   const docMemo = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getApprovalDoc"]>>>>>();
+  const keyMemo = new Map<string, Promise<string | null>>();
   const hashArgOf = async (hex: string) => (await import("./chain")).hashArg(hex);
   return {
     getRoot(root) {
@@ -856,6 +908,25 @@ export function chainViews(): ChainViews {
         })();
         docMemo.set(cid, v);
         void v.then((x) => { if (x === null && docMemo.get(cid) === v) docMemo.delete(cid); });
+      }
+      return v;
+    },
+    getDidKey(address) {
+      const k = address.toLowerCase();
+      let v = keyMemo.get(k);
+      if (!v) {
+        v = (async () => {
+          try {
+            const { api } = await import("./api");
+            const d = await api.get<{ document?: unknown }>("/did/by-address/" + encodeURIComponent(address));
+            const vms = isObj(d?.document) ? d.document.verificationMethod : undefined;
+            return Array.isArray(vms) ? keyFromVerificationMethod(vms[0]) : null;
+          } catch {
+            return null;
+          }
+        })();
+        keyMemo.set(k, v);
+        void v.then((x) => { if (x === null && keyMemo.get(k) === v) keyMemo.delete(k); });
       }
       return v;
     },

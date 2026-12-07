@@ -117,6 +117,10 @@ try {
   });
   await seg("S0-root", async () => {
     A.R = await H.newActor(browser, "R"); await H.restoreWallet(A.R, ROOT_MNEMONIC.split(" ")); ADDR.R = await H.myAddress(A.R.page);
+    // 137.11 (#6): chung thu phe duyet nay la VC co chu ky; bo xac minh lay khoa nguoi phe duyet tu DID cua ho (/did/by-address),
+    // nen nguoi phe duyet (root) phai co DID thi ten don vi moi kiem duoc (S4.17). Dac ta doi: truoc day root khong can DID.
+    const rootDid = await H.registerDid(A.R);
+    rec("S0.2a", "137.11: root dang ky DID truoc khi phe duyet (de bo xac minh co khoa kiem chu ky chung thu)", "register_did cua root thanh cong", String(rootDid), !!rootDid);
     await spaGo(A.R.page, "/root");
     await A.R.page.getByLabel("Địa chỉ ví").fill(ADDR.AD);
     await A.R.page.getByRole("button", { name: "Ký và cấp quyền quản trị viên" }).click();
@@ -476,6 +480,81 @@ try {
     const posted = _net.some((x) => /^POST .*\/record 2\d\d$/.test(x));
     rec("S4.3", "verifier co vi mo lien ket roi xem /verifier: co lich su, ket qua 'Hop le'", ">=1 dong, 'Hop le', POST /record 2xx", `dong=${rows}; hopLe=${/Hợp lệ/.test(t)}; postGhiLichSu2xx=${posted}; mang=[${_net.join("; ")}]`, rows >= 1 && /Hợp lệ/.test(t) && posted);
     await inspect(A.V, "verifier-lich-su");
+  });
+
+  // 137.11 (#4): "Danh cho" + ma dung mot lan trong VP. Ky vong tinh tu dau vao: audience = DID cua vi V (ADDR.V; V co vi nhung khong co DID chuoi).
+  // Phep THAM KHAO: lech -> canh bao vang, ket luan VAN "Van bang that"; ma da dung -> canh bao khi mo lan 2 bang cung vi.
+  async function makeLinkAud(a, titleRe, key, audience) {
+    await spaGo(a.page, "/holder"); await sleep(1500);
+    await acceptPending(a.page, 20000);
+    const art = a.page.locator("article").filter({ hasText: titleRe }).first();
+    await art.getByRole("checkbox").check();
+    if (audience) {
+      const au = a.page.locator("#audience");
+      if (!(await visible(au, 8000))) { await a.page.screenshot({ path: path.join(OUT, "p2-s4-audience-vang.png") }); throw new Error("khong thay o 'Danh cho' (#audience); trang: " + (await body(a.page)).replace(/\s+/g, " ").slice(0, 300)); }
+      await au.fill(audience);
+    }
+    const prev = Object.values(links).filter((x) => typeof x === "string" && x.includes("/verify/")).at(-1) ?? "";
+    await a.page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
+    const l = a.page.getByLabel("Liên kết chia sẻ");
+    await l.waitFor({ timeout: 20000 });
+    for (let i = 0; i < 40 && (await l.inputValue()) === prev; i++) await sleep(250);
+    links[key] = await l.inputValue();
+    await art.getByRole("checkbox").uncheck().catch(() => {});
+    return links[key];
+  }
+  // Mo lien ket bang vi dang nhap cua actor; tra ket luan + muc "Nguoi xuat trinh" + dong phep canh bao (neu co).
+  async function openAs(a, link) {
+    await H.relogin(a); await a.page.goto(link);
+    await a.page.getByRole("button", { name: "Xác minh", exact: true }).click();
+    const hv = a.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh được đầy đủ/ });
+    await visible(hv, 70000); await sleep(800);
+    const verdict = (await hv.first().innerText()).trim();
+    const text = await body(a.page);
+    const warn = await a.page.evaluate(() => {
+      const li = [...document.querySelectorAll("li.grid")].find((x) => /Bản trình bày dành cho bên xác minh này|Mã dùng một lần chưa được dùng/.test(x.innerText) && x.querySelector("span.chip"));
+      return li ? { text: li.innerText.replace(/\s+/g, " "), chip: [...li.querySelectorAll("span.chip")].at(-1).innerText.trim(), cls: [...li.querySelectorAll("span.chip")].at(-1).className } : null;
+    });
+    return { verdict, text, warn, pt: presenterOf(text) };
+  }
+  let audLink = "", audV1 = null;
+  await seg("S4-danh-cho-tao-lien-ket", async () => {
+    audLink = await makeLinkAud(A.H, /Chứng chỉ ngắn hạn|An toàn thông tin/, "AUD", did(ADDR.V));
+    rec("S4.30", "137.11 (#4): H nhap 'Danh cho' = DID cua V roi tao lien ket", "lien ket moi, khac cac lien ket cu, dang /verify/<token>", audLink.replace(UI, "").slice(0, 30), !!audLink && ![links.D, links.M, links.T, links.DM].includes(audLink) && /\/verify\/./.test(audLink));
+  });
+  await seg("S4-danh-cho-dung-ben", async () => {
+    const r = await openAs(A.V, audLink); audV1 = r;
+    const audRow = presenterRow(r.text, "Dành cho"), chRow = presenterRow(r.text, "Mã dùng một lần");
+    rec("S4.31", "137.11: V (dung ben nhan) mo lien ket: hang 'Danh cho' = DID cua V; ket luan 'Van bang that'",
+      `hang 'Dành cho' chua ${did(ADDR.V)}; ket luan 'Văn bằng thật'`, `danhCho=${audRow}; verdict=${r.verdict}`,
+      (audRow ?? "").toLowerCase().includes(did(ADDR.V).toLowerCase()) && /Văn bằng thật|đều thật/.test(r.verdict));
+    rec("S4.32", "137.11: hang 'Ma dung mot lan' hien (8 ky tu dau + ...) va 'Dat (tham khao)' cho ca 2 hang; khong co dong canh bao 'Can luu y'",
+      "danhCho & maMotLan co 'Đạt (tham khảo)'; khong dong canh bao", `maMotLan=${chRow}; pt=${r.pt.replace(/\s+/g, " ").slice(0, 400)}; canhBao=${r.warn?.text ?? "(khong)"}`,
+      !!chRow && /^[A-Za-z0-9_-]{8}…/.test(chRow) && (r.pt.match(/Đạt \(tham khảo\)/gi) ?? []).length === 2 && !r.warn);
+  });
+  await seg("S4-danh-cho-sai-ben", async () => {
+    const r = await openAs(A.H3, audLink); // H3 (khong dung sau S0): khong dung C vi dang nhap lai C doi trang thai vai tro cho S7.3
+    const w = r.warn;
+    rec("S4.33", "137.11: vi khac (H3) mo cung lien ket: canh bao vang 'Can luu y' ve ben xac minh, nhung ket luan VAN 'Van bang that'",
+      "co dong 'Bản trình bày dành cho bên xác minh này' chip 'Cần lưu ý' (tham khao), noi 'không phải DID của bạn'; verdict 'Văn bằng thật'",
+      `canhBao=${w ? `${w.chip} "${w.text.slice(0, 160)}"` : "(khong co)"}; verdict=${r.verdict}`,
+      !!w && /cần lưu ý/i.test(w.chip) && /text-warning/.test(w.cls) && /dành cho bên xác minh này/.test(w.text) && /không phải DID của bạn/.test(w.text) && /\(tham khảo\)/.test(w.text) && /Văn bằng thật|đều thật/.test(r.verdict) && !/Không xác minh được|Chưa xác minh được đầy đủ/.test(r.verdict));
+  });
+  await seg("S4-danh-cho-ma-da-dung", async () => {
+    const r = await openAs(A.V, audLink);
+    const w = r.warn;
+    rec("S4.34", "137.11: V mo lai lien ket lan 2 (cung vi): canh bao 'Ma nay da duoc xac minh tren thiet bi nay'; ket luan van 'Van bang that'; lan 1 khong co canh bao",
+      "dong 'Mã dùng một lần chưa được dùng' chip 'Cần lưu ý' + 'đã được xác minh'; verdict 'Văn bằng thật'; lan 1 khong canh bao",
+      `lan1=${audV1?.warn?.text ?? "(khong)"}; lan2=${w ? `${w.chip} "${w.text.slice(0, 160)}"` : "(khong co)"}; verdict=${r.verdict}`,
+      !!audV1 && !audV1.warn && !!w && /cần lưu ý/i.test(w.chip) && /Mã dùng một lần chưa được dùng/.test(w.text) && /Mã này đã được xác minh/.test(w.text) && /Văn bằng thật|đều thật/.test(r.verdict));
+  });
+  await seg("S4-danh-cho-doi-chung", async () => {
+    // doi chung: lien ket cu (links.M, tao khong co 'Danh cho') mo bang V -> khong co 2 hang moi, khong canh bao
+    const r = await openAs(A.V, links.M);
+    const noRows = !/Dành cho/.test(r.pt) && !/Mã dùng một lần/.test(r.pt);
+    rec("S4.35", "137.11: doi chung - lien ket tao khong 'Danh cho' mo bang V: muc 'Nguoi xuat trinh' khong co hang 'Danh cho' / 'Ma dung mot lan'; khong dong canh bao; 'Van bang that'",
+      "khong co 2 hang, khong canh bao, verdict 'Văn bằng thật'", `muc=${r.pt.replace(/\s+/g, " ").slice(0, 200)}; canhBao=${r.warn?.text ?? "(khong)"}; verdict=${r.verdict}`,
+      r.pt.length > 0 && noRows && !r.warn && /Văn bằng thật|đều thật/.test(r.verdict));
   });
 
   // ======================= S5 loi chuoi khong tra loi =======================

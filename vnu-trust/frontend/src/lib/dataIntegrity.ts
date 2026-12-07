@@ -65,20 +65,37 @@ const configOf = (doc: Record<string, unknown>, proof: Record<string, unknown>):
   return { ...rest, "@context": doc["@context"] };
 };
 
-/** Gắn proof Data Integrity; VC ký bởi doc.issuer (assertionMethod), VP bởi doc.holder (authentication). */
+/** Giới hạn độ dài `domain` của proof (bên xác minh dự kiến) và độ dài `challenge` (16 byte base64url không đệm). */
+export const MAX_DOMAIN_LEN = 128;
+export const CHALLENGE_LEN = 22;
+const CHALLENGE_RE = /^[A-Za-z0-9_-]{22}$/;
+
+/**
+ * Gắn proof Data Integrity; VC ký bởi doc.issuer (assertionMethod), VP bởi doc.holder (authentication).
+ * `domain`/`challenge` (tuỳ chọn, chỉ cho VP) nằm trong cấu hình proof nên được chữ ký phủ tự động.
+ */
 export function createProof(
   doc: Record<string, unknown>,
-  opts: { wallet: UnlockedWallet; purpose: ProofPurpose; created?: string },
+  opts: { wallet: UnlockedWallet; purpose: ProofPurpose; created?: string; domain?: string; challenge?: string },
 ): Record<string, unknown> {
   const unsecured = stripProof(doc);
   const did = opts.purpose === "assertionMethod" ? unsecured.issuer : unsecured.holder;
   if (typeof did !== "string" || did === "") throw new Error("Thiếu DID chủ thể để ràng verificationMethod");
+  if (opts.domain !== undefined && (opts.domain === "" || opts.domain.length > MAX_DOMAIN_LEN)) {
+    throw new Error(`domain phải dài 1-${MAX_DOMAIN_LEN} ký tự`);
+  }
+  if (opts.challenge !== undefined && !CHALLENGE_RE.test(opts.challenge)) {
+    throw new Error(`challenge phải đúng ${CHALLENGE_LEN} ký tự base64url`);
+  }
   const head = {
     type: "DataIntegrityProof",
     cryptosuite: "eddsa-jcs-2022",
     created: opts.created ?? new Date().toISOString(),
     verificationMethod: `${did}#key-1`,
     proofPurpose: opts.purpose,
+    // Chỉ thêm khi có giá trị: jcs không nhận undefined.
+    ...(opts.domain !== undefined ? { domain: opts.domain } : {}),
+    ...(opts.challenge !== undefined ? { challenge: opts.challenge } : {}),
   };
   const sig = signBytes(opts.wallet.keyPair.privateKey, hashDataOf(unsecured, configOf(unsecured, head)));
   return { ...unsecured, proof: { ...head, proofValue: "z" + base58Encode(sig) } };

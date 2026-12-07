@@ -164,6 +164,18 @@ MUT = {
     "vt2": dict(file="frontend/src/components/PendingCredentials.tsx", phase="2", segs="S3-cho-nhan", expect=r"HONG S3\.0d2",
                 old="credentialTitle(o.plain, r.meta.vcType, authenticOf(r.vcId) === true)", new="credentialTitle(o.plain, r.meta.vcType) /* MUTATION vt2 */",
                 why="khung xac nhan luu: tieu de khong theo trang thai xac thuc"),
+    # 137.11 (#4 "Danh cho" + ma dung mot lan): phase 2, doan S4-danh-cho-* (pha 2 chua co bo loc doan nen chay ca pha).
+    # da1: Verify.tsx khong hien hang "Danh cho" => S4.31 do. da2: Holder.tsx bo truyen audience vao presentationPayload => lien ket khong co domain => S4.31/S4.33/S4.34 do.
+    # da3: Verify.tsx khong goi markSeen => mo lan 2 khong canh bao => S4.34 do.
+    "da1": dict(file="frontend/src/pages/Verify.tsx", phase="2", segs="S4-danh-cho-dung-ben", expect=r"HONG S4\.31",
+                old="        {audienceOf && (\n", new="        {false && audienceOf && ( /* MUTATION da1 */\n",
+                why="trang xac minh khong hien hang 'Danh cho'"),
+    "da2": dict(file="frontend/src/pages/Holder.tsx", phase="2", segs="S4-danh-cho-dung-ben,S4-danh-cho-sai-ben,S4-danh-cho-ma-da-dung", expect=r"HONG S4\.3[134]",
+                old='undefined, domain !== "" ? { domain, challenge: newChallenge() } : undefined);', new="undefined, undefined); /* MUTATION da2: bo audience */",
+                why="liên ket khong mang domain/challenge du nguoi hoc da nhap 'Danh cho'"),
+    "da3": dict(file="frontend/src/pages/Verify.tsx", phase="2", segs="S4-danh-cho-ma-da-dung", expect=r"HONG S4\.34",
+                old='ch !== "" && !seen?.has(ch)) markSeen(', new='ch !== "" && !seen?.has(ch) && false) markSeen( /* MUTATION da3 */',
+                why="khong ghi ma da thay => mo lan 2 khong canh bao"),
     "u3": dict(file=FE + "Holder.tsx", segs="P3", expect=r"HONG P3\.1",
                old="const t = setInterval(() => { if (!document.hidden) void sync(); }, SYNC_EVERY_MS);",
                new="const t = setInterval(() => { void sync(); }, SYNC_EVERY_MS); // MUTATION u3",

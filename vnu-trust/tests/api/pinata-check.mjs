@@ -113,7 +113,8 @@ const putObject = (cid, doc) => sql(`INSERT INTO ipfs_objects (cid, content) VAL
 try {
   console.log(`\n=== Pinata gia (S5) tren ${API}, may chu gia :${PORT} ===`);
   const me = await actor();
-  const payload = { hello: "pinata", n: Math.floor(Math.random() * 1e9), nested: { z: 1, a: [1, 2] } };
+  // Dac ta doi (137.5 #6A): /ipfs/pin chi nhan DID Document (id "did:" + @context) hoac chung thu uy quyen; JSON tuy y -> 400.
+  const payload = { "@context": ["https://www.w3.org/ns/did/v1"], id: me.did, hello: "pinata", n: Math.floor(Math.random() * 1e9), nested: { z: 1, a: [1, 2] } };
 
   // --- Ghim ---
   console.log("\n-- Ghim");

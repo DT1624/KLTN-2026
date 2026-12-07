@@ -113,6 +113,14 @@ func run() error {
 				} else if n > 0 {
 					slog.Info("đã dọn phong bì hộp thư quá hạn", "số", n)
 				}
+				// Phong bì chưa ai nhận quá INBOX_UNCLAIMED_TTL_DAYS ngày (0 = tắt).
+				if cfg.InboxUnclaimedTTLDays > 0 {
+					if n, err := store.PurgeUnclaimedEnvelopes(ctx, cfg.InboxUnclaimedTTLDays); err != nil {
+						slog.Warn("dọn phong bì chưa nhận lỗi", "err", err)
+					} else if n > 0 {
+						slog.Info("đã dọn phong bì chưa nhận quá hạn", "số", n)
+					}
+				}
 			}
 		}
 	}()

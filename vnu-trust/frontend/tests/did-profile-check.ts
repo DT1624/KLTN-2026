@@ -10,7 +10,9 @@
 // Tính chất lên Go (so khoá, nghiêm ngặt) kiểm ở tests/api/contract.mjs, không lặp ở đây.
 import { base58 } from "@scure/base";
 import { ed25519 } from "@noble/curves/ed25519";
-import { sha3_256Hex } from "../src/lib/wallet";
+import { createProof } from "../src/lib/dataIntegrity";
+import { addressFromPublicKeyHex, sha3_256Hex, type UnlockedWallet } from "../src/lib/wallet";
+import { approvalNameOf, buildApprovalVc } from "../src/lib/approvalVc";
 import {
   approvalDocProblem, buildDidDocument, checkProfileAgainstChain, deriveProfile, didUpdateGuards, keyFromVerificationMethod,
   needsProfileUpdate, publicKeyMultibase, readDelegator, readRoleRecord,
@@ -156,6 +158,104 @@ console.log("\n=== A. approvalDocProblem ===");
     check(`A5 ${label} ⇒ 'không ghi tên đơn vị'`, approvalDocProblem(d as Record<string, unknown>, addr, info(d as Record<string, unknown>)) === "Chứng thư phê duyệt không ghi tên đơn vị.");
   const cyc: Record<string, unknown> = { ...ok }; cyc.self = cyc;
   check("A6 tài liệu không băm được (vòng lặp) ⇒ từ chối, không ném", approvalDocProblem(cyc, addr, info(ok)) === "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).");
+}
+
+// ---------- AV. chứng thư phê duyệt dạng VC 2.0 có chữ ký (137.10 C, approvalVc.ts + approvalDocProblem dạng mới) ----------
+// Đặc tả: băm khớp chuỗi → type là mảng có VerifiableCredential+VNUDelegationCredential → credentialSubject.address = đơn vị →
+// name không rỗng → issuer = did:vnu:<approvedBy> → có khoá (thiếu ⇒ lỗi, KHÔNG đạt) → địa chỉ suy từ khoá = approvedBy → proof assertionMethod.
+// Dạng cũ (type chuỗi) vẫn kiểm như mục A, bỏ qua khoá.
+console.log("\n=== AV. approvalDocProblem dạng VC mới ===");
+{
+  const mk = (): UnlockedWallet => {
+    const priv = ed25519.utils.randomPrivateKey();
+    const pubHex = "0x" + hex(ed25519.getPublicKey(priv));
+    const address = addressFromPublicKeyHex(pubHex);
+    return { address, publicKeyHex: pubHex, did: `did:vnu:${address}`, role: "issuer", label: "t", keyPair: { privateKey: priv, publicKeyHex: pubHex, address } } as unknown as UnlockedWallet;
+  };
+  const admin = mk(), unit = mk(), evil = mk();
+  const keyOf = (w: UnlockedWallet) => w.publicKeyHex.replace(/^0x/, "");
+  const AT = "2026-12-05T01:02:03.000Z";
+  const { doc: vc, hash } = buildApprovalVc({ wallet: admin, subjectAddress: unit.address, subjectDid: unit.did, vcTypeMask: 25, expiresAt: 0, name: "Trường Đại học Công nghệ", code: "UET-01", approvedAt: AT });
+  const info = { hash, approvedBy: admin.address };
+  // key: null = không truyền khoá (undefined sẽ rơi về giá trị mặc định là khoá admin).
+  const P = (d: Record<string, unknown>, i: { hash: string; approvedBy: string } = info, key: string | null = keyOf(admin), addr = unit.address) => approvalDocProblem(d, addr, i, key ?? undefined);
+  /** Sửa doc rồi tính lại băm (băm khớp bản đã sửa ⇒ chỉ rào sau băm bắt). */
+  const tweak = (f: (d: any) => void, key: string | null = keyOf(admin), by = admin.address) => { const d = structuredClone(vc) as any; f(d); return P(d, { hash: sha3_256Hex(d), approvedBy: by }, key); };
+
+  check("AV0 buildApprovalVc: VC 2.0, type 2 phần tử, issuer = DID ví, validFrom = proof.created = approvedAt, subject đủ trường",
+    JSON.stringify(vc.type) === JSON.stringify(["VerifiableCredential", "VNUDelegationCredential"]) && vc.issuer === admin.did && vc.validFrom === AT && (vc.proof as any).created === AT
+    && JSON.stringify(vc["@context"]) === JSON.stringify(["https://www.w3.org/ns/credentials/v2"])
+    && JSON.stringify(vc.credentialSubject) === JSON.stringify({ id: unit.did, address: unit.address, vcTypeMask: 25, expiresAt: 0, name: "Trường Đại học Công nghệ", code: "UET-01" }), JSON.stringify(vc));
+  check("AV0 hash trả về = sha3_256Hex(doc đủ proof) (băm neo là của bản có chữ ký)", hash === sha3_256Hex(vc) && hash !== sha3_256Hex((({ proof: _p, ...r }) => r)(vc as any)));
+  check("AV0 code rỗng/khoảng trắng ⇒ không có khoá code", !("code" in (buildApprovalVc({ wallet: admin, subjectAddress: unit.address, subjectDid: unit.did, vcTypeMask: 1, expiresAt: 0, name: "X", code: "  ", approvedAt: AT }).doc.credentialSubject as object)));
+
+  check("AV1 đủ khoá đúng ⇒ null (đạt)", P(vc) === null, String(P(vc)));
+  check("AV1 khoá viết hoa / có 0x: khoá có 0x vẫn đạt", P(vc, info, admin.publicKeyHex) === null, String(P(vc, info, admin.publicKeyHex)));
+  check("AV1 địa chỉ đơn vị viết HOA vẫn đạt", P(vc, info, keyOf(admin), unit.address.toUpperCase().replace("0X", "0x")) === null);
+  const HASH_MSG = "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).";
+  const sub = (d: any) => d.credentialSubject;
+  {
+    const d = structuredClone(vc) as any; sub(d).name = "Truong Dai hoc Cong nghe";
+    check("AV2 sửa name (băm trên chuỗi là của bản gốc) ⇒ lỗi băm", P(d) === HASH_MSG, String(P(d)));
+    const d1 = structuredClone(vc) as any; sub(d1).name = "Trường Đại học Công nghệ "; // 1 byte
+    check("AV2 thêm đúng 1 byte vào name ⇒ lỗi băm", P(d1) === HASH_MSG);
+    // Phát lại: bản CŨ cũng do chính admin ký hợp lệ cho cùng đơn vị, nhưng chuỗi đã neo băm của bản MỚI ⇒ phải lỗi băm (không được lọt nhờ chữ ký đúng).
+    const older = buildApprovalVc({ wallet: admin, subjectAddress: unit.address, subjectDid: unit.did, vcTypeMask: 25, expiresAt: 0, name: "Tên cũ của đơn vị", approvedAt: "2026-01-01T00:00:00.000Z" });
+    check("AV2 bản cũ do admin ký HỢP LỆ (tự nó đạt) nhưng băm trên chuỗi là của bản mới ⇒ lỗi băm", P(older.doc, { hash: older.hash, approvedBy: admin.address }) === null && P(older.doc) === HASH_MSG, String(P(older.doc)));
+    check("AV2 bỏ proof ⇒ lỗi băm (băm neo gồm proof)", P((({ proof: _p, ...r }) => r)(vc as any)) === HASH_MSG);
+  }
+  const SIG = /^Chữ ký chứng thư phê duyệt không hợp lệ \(.*\)\.$/;
+  const sigMsg = tweak((d) => { sub(d).name = "Truong Dai hoc Cong nghe"; });
+  check("AV3 sửa name rồi tính lại băm (kẻ gian đồng bộ băm) ⇒ chữ ký trượt, nêu 'Chữ ký không khớp'", typeof sigMsg === "string" && SIG.test(sigMsg) && sigMsg.includes("Chữ ký không khớp"), String(sigMsg));
+  {
+    // ký bằng khoá khác nhưng ghi issuer = admin: proof tự nhận admin, khoá kiểm là của admin ⇒ trượt
+    const { proof: _p, ...bare } = vc as any;
+    const forged = createProof(bare, { wallet: { ...evil, did: admin.did } as UnlockedWallet, purpose: "assertionMethod", created: AT });
+    const m = P(forged, { hash: sha3_256Hex(forged), approvedBy: admin.address });
+    check("AV4 ký bằng khoá khác (issuer = admin) ⇒ lỗi chữ ký 'Chữ ký không khớp'", typeof m === "string" && SIG.test(m) && m.includes("Chữ ký không khớp"), String(m));
+  }
+  {
+    // khoá đúng chữ ký (evil ký, issuer = DID evil) nhưng chuỗi ghi approvedBy = admin ⇒ lệch issuer / địa chỉ
+    const forged = buildApprovalVc({ wallet: evil, subjectAddress: unit.address, subjectDid: unit.did, vcTypeMask: 25, expiresAt: 0, name: "N", approvedAt: AT });
+    check("AV5 evil ký đúng chữ ký bằng khoá evil nhưng chuỗi ghi approvedBy=admin ⇒ 'Người ký chứng thư khác người phê duyệt'", P(forged.doc, { hash: forged.hash, approvedBy: admin.address }, keyOf(evil)) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
+    check("AV5 evil ký + chuỗi ghi approvedBy=admin + đưa khoá admin ⇒ vẫn lỗi (issuer ≠ approvedBy)", P(forged.doc, { hash: forged.hash, approvedBy: admin.address }, keyOf(admin)) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
+    // issuer = DID admin, proof hợp lệ bởi khoá evil, khoá trình ra = khoá evil: chữ ký đúng nhưng địa chỉ khoá ≠ approvedBy
+    const { proof: _p, ...bare } = vc as any;
+    const f2 = createProof(bare, { wallet: { ...evil, did: admin.did } as UnlockedWallet, purpose: "assertionMethod", created: AT });
+    check("AV5 chữ ký ĐÚNG với khoá trình ra (evil) nhưng địa chỉ suy từ khoá ≠ approvedBy ⇒ 'Khoá ký … không thuộc người phê duyệt'",
+      P(f2, { hash: sha3_256Hex(f2), approvedBy: admin.address }, keyOf(evil)) === "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.", String(P(f2, { hash: sha3_256Hex(f2), approvedBy: admin.address }, keyOf(evil))));
+  }
+  check("AV6 thiếu khoá (undefined) ⇒ lỗi 'Chưa có khoá công khai…' (không đạt)", P(vc, info, null) === "Chưa có khoá công khai của người phê duyệt để kiểm chữ ký chứng thư.");
+  check("AV6 khoá chuỗi rỗng ⇒ cùng lỗi", P(vc, info, "") === "Chưa có khoá công khai của người phê duyệt để kiểm chữ ký chứng thư.");
+  check("AV6 khoá sai độ dài ⇒ 'Khoá ký … không thuộc người phê duyệt' (không ném)", P(vc, info, "abcd") === "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.");
+  check("AV7 issuer là DID khác approvedBy ⇒ 'Người ký … khác'", tweak((d) => { d.issuer = unit.did; }) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
+  check("AV7 issuer không phải DID (chuỗi tuỳ ý) ⇒ cùng lỗi", tweak((d) => { d.issuer = "admin"; }) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
+  check("AV7 issuer thiếu ⇒ cùng lỗi", tweak((d) => { delete d.issuer; }) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
+  check("AV8 credentialSubject.address sai ⇒ 'không dành cho đơn vị cấp này'", tweak((d) => { sub(d).address = evil.address; }) === "Chứng thư phê duyệt không dành cho đơn vị cấp này.");
+  check("AV8 credentialSubject.address thiếu ⇒ cùng lỗi", tweak((d) => { delete sub(d).address; }) === "Chứng thư phê duyệt không dành cho đơn vị cấp này.");
+  check("AV8 chỉ credentialSubject.id đúng (address sai) vẫn lỗi", tweak((d) => { sub(d).address = evil.address; sub(d).id = unit.did; }) === "Chứng thư phê duyệt không dành cho đơn vị cấp này.");
+  check("AV9 thiếu credentialSubject ⇒ 'không có chủ thể'", tweak((d) => { delete d.credentialSubject; }) === "Chứng thư phê duyệt không có chủ thể.");
+  check("AV9 credentialSubject là mảng ⇒ 'không có chủ thể'", tweak((d) => { d.credentialSubject = [sub(d)]; }) === "Chứng thư phê duyệt không có chủ thể.");
+  check("AV10 type thiếu VNUDelegationCredential ⇒ 'không đúng loại'", tweak((d) => { d.type = ["VerifiableCredential"]; }) === "Chứng thư phê duyệt không đúng loại.");
+  check("AV10 type thiếu VerifiableCredential ⇒ 'không đúng loại'", tweak((d) => { d.type = ["VNUDelegationCredential"]; }) === "Chứng thư phê duyệt không đúng loại.");
+  check("AV11 name rỗng/khoảng trắng/không phải chuỗi ⇒ 'không ghi tên đơn vị'", ["", "  ", 7].every((n) => tweak((d) => { sub(d).name = n; }) === "Chứng thư phê duyệt không ghi tên đơn vị."));
+  check("AV12 thứ tự: băm lệch thắng khoá thiếu; địa chỉ sai thắng issuer sai; issuer sai thắng khoá thiếu",
+    P({ ...vc, issuer: unit.did }, info, undefined) === HASH_MSG
+    && tweak((d) => { sub(d).address = evil.address; d.issuer = unit.did; }, null) === "Chứng thư phê duyệt không dành cho đơn vị cấp này."
+    && tweak((d) => { d.issuer = unit.did; }, null) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
+  check("AV13 proof.proofPurpose = authentication (VC ký sai mục đích) ⇒ lỗi chữ ký",  (() => { const { proof: _p, ...bare } = vc as any; const d = createProof({ ...bare, holder: admin.did }, { wallet: admin, purpose: "authentication", created: AT }); delete (d as any).holder; const m = P(d, { hash: sha3_256Hex(d), approvedBy: admin.address }); return typeof m === "string" && SIG.test(m); })());
+
+  // dạng cũ không đổi: type chuỗi ⇒ bỏ qua khoá (đưa khoá sai/thiếu cũng không ảnh hưởng)
+  const old = { type: "VNUDelegationCredential", name: "Truong Thu", issuer: admin.did, issuerAddress: admin.address, subject: unit.address, vcTypeMask: 25 };
+  const oi = { hash: sha3_256Hex(old), approvedBy: admin.address };
+  check("AV14 dạng cũ vẫn null, dù không khoá / khoá sai", approvalDocProblem(old, unit.address, oi) === null && approvalDocProblem(old, unit.address, oi, keyOf(evil)) === null);
+  check("AV14 dạng cũ vẫn lỗi như mục A khi sai subject", approvalDocProblem({ ...old, subject: evil.address }, unit.address, { hash: sha3_256Hex({ ...old, subject: evil.address }), approvedBy: admin.address }) === "Chứng thư phê duyệt không dành cho đơn vị cấp này.");
+
+  // approvalNameOf
+  const nm = (d: Record<string, unknown>) => JSON.stringify(approvalNameOf(d));
+  check("AV15 approvalNameOf: dạng VC lấy name/code từ credentialSubject (trim)", nm({ credentialSubject: { name: "  A ", code: " B " }, name: "SAI" }) === '{"name":"A","code":"B"}');
+  check("AV15 approvalNameOf: dạng cũ lấy từ gốc; rỗng ⇒ không có khoá", nm({ name: " Z ", code: "  " }) === '{"name":"Z"}' && nm({ name: 5 }) === "{}");
+  check("AV15 approvalNameOf: credentialSubject là mảng ⇒ rơi về gốc", nm({ credentialSubject: [{ name: "x" }], name: "g" }) === '{"name":"g"}');
 }
 
 // ---------- G. rào trước khi ký cập nhật hồ sơ (didUpdateGuards) ----------

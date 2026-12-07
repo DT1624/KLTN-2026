@@ -93,8 +93,11 @@ export function createHarness(phase) {
       const s = r.status(); if (s < 400) return;
       const key = `${r.request().method()} ${r.url().split("?")[0]}`;
       const norm = key.replace(/0x[0-9a-f]{64}/g, "0x<addr>");
+      const viewFn = /^POST .*\/v1\/view$/.test(key) ? (() => { try { return " " + (JSON.parse(r.request().postData() ?? "{}").function ?? "").split("::").slice(-2).join("::"); } catch { return ""; } })() : ""; // chan doan: ten view bi tu choi
+      // 137.11 (#3): vi chua co DID thi view did_registry::get_did_by_owner abort (400); ham quet hop thu coi la "khong co moc" => quet tu dau (dac ta #3: moi loi => 0). Chi cho phep dung view nay.
+      if (s === 400 && /^POST .*\/v1\/view$/.test(key)) { let fn = ""; try { fn = JSON.parse(r.request().postData() ?? "{}").function ?? ""; } catch {} if (/::did_registry::get_did_by_owner$/.test(fn)) { H.expected[norm + " get_did_by_owner"] = (H.expected[norm + " get_did_by_owner"] ?? 0) + 1; return; } }
       if (INTENDED_4XX.some((re) => re.test(key))) { H.expected[norm] = (H.expected[norm] ?? 0) + 1; return; }
-      H.find("http" + s, `[${who}] ${norm}`);
+      H.find("http" + s, `[${who}] ${norm}${viewFn}`);
     });
   };
   H.newActor = async (browser, who, opts = {}) => {

@@ -452,7 +452,7 @@ const server = http.createServer(async (req, res) => {
       const f = VIEWS[`${mod}::${name}`];
       if (!f) { S.unsupported.add("view " + mod + "::" + name); return send(res, 400, { message: `MOCK_UNSUPPORTED view ${mod}::${name}`, error_code: "function_not_found" }); }
       try { return send(res, 200, f(b.arguments ?? [])); }
-      catch (e) { if (e instanceof Abort) return send(res, 400, { message: abortStatus(e), error_code: "vm_error", vm_error_code: 4016 }); throw e; }
+      catch (e) { if (e instanceof Abort) { console.error(`view abort ${mod}::${name} ${JSON.stringify(b.arguments ?? []).slice(0, 120)}`); return send(res, 400, { message: abortStatus(e), error_code: "vm_error", vm_error_code: 4016 }); } throw e; }
     }
     if (req.method === "POST" && p === "/transactions/encode_submission") {
       const t = JSON.parse(await readBody(req)); const msg = signingMessage(t, CHAIN_ID);

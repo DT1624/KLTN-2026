@@ -168,11 +168,12 @@ if (OFFLINE) {
 
 console.log("\n=== S-03 / P-05. Dữ liệu cá nhân trên tuyến công khai ===");
 {
+  // Dac ta doi (137.5 #6A): kho ghim khong con nhan VC dang ro -> 400 ngay luc ghim (manh hon viec chi che o gateway).
   const pinned = await call("POST", "/ipfs/pin", { json: { credentialSubject: { "vnu:studentId": "SV-REVIEW-01" } }, name: "vc" }, holder.token);
-  const lk = await call("GET", `/lookup?q=${pinned.data?.data?.cid}`);
-  check("S-03 tra CID của văn bằng không lộ nội dung", lk.status === 200 && !JSON.stringify(lk.data).includes("SV-REVIEW-01"), `${lk.status}`);
-  const gw = await call("GET", `/ipfs/${pinned.data?.data?.cid}`);
-  check("S-03b (P3) gateway công khai không phát lại JSON dạng rõ đã ghim", gw.status === 404 && !JSON.stringify(gw.data).includes("SV-REVIEW-01"), `${gw.status}`);
+  check("S-03 ghim VC dạng rõ bị từ chối 400 'Chỉ ghim DID Document hoặc chứng thư uỷ quyền'",
+    pinned.status === 400 && errOf(pinned) === "Chỉ ghim DID Document hoặc chứng thư uỷ quyền", `${pinned.status} ${errOf(pinned)}`);
+  const lk = await call("GET", `/lookup?q=${fakeCid()}`);
+  check("S-03 tra CID không có không lộ nội dung", lk.status === 200 && !JSON.stringify(lk.data).includes("SV-REVIEW-01"), `${lk.status}`);
   const pub = await call("GET", `/entities/by-address/${holder.address}`);
   check("P-05 hồ sơ công khai không lộ label", pub.status === 200 && pub.data?.data?.label === null && pub.data?.data?.did === holder.did, `${pub.status} label=${JSON.stringify(pub.data?.data?.label)}`);
 }
@@ -181,7 +182,7 @@ console.log("\n=== S-07. Giới hạn dung lượng ghim ===");
 {
   const big = await call("POST", "/ipfs/pin", { json: { x: "a".repeat(300 * 1024) }, name: "lon" }, holder.token);
   check("S-07 ghim 300KB → 413", big.status === 413, `${big.status}`);
-  const ok = await call("POST", "/ipfs/pin", { json: { x: "a".repeat(10 * 1024) }, name: "nho" }, holder.token);
+  const ok = await call("POST", "/ipfs/pin", { json: { "@context": ["https://www.w3.org/ns/did/v1"], id: holder.did, x: "a".repeat(10 * 1024) }, name: "nho" }, holder.token);
   check("S-07 ghim 10KB vẫn được", ok.status === 201, `${ok.status}`);
 }
 

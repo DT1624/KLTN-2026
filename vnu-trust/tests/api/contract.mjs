@@ -11,6 +11,7 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { seedRole } from "../lib/seed.mjs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
 import { issueBatch, plainVp, fakeTx, canonical, sha3 } from "../lib/v2.mjs";
@@ -19,6 +20,13 @@ import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE;
+const DBN = process.env.DB_NAME ?? "vnu_trust_test";
+if (DBN === "vnu_trust") { console.error("tu choi chay tren CSDL dev vnu_trust"); process.exit(2); }
+// Chen thang JSON vao ipfs_objects (kho gia doc tu day): sau 137.5 #6A /ipfs/pin khong con nhan JSON la, nen muon thu
+// tuyen DOC (GET /approvals, /ipfs) voi JSON la thi phai chen bang CSDL kiem thu.
+const putObject = (cid, doc) => execFileSync("docker", ["exec", "-i", process.env.PG_CONTAINER ?? "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust",
+  "-d", DBN, "-v", "ON_ERROR_STOP=1", "-qAtc", `INSERT INTO ipfs_objects (cid, content) VALUES ('${cid}', '${JSON.stringify(doc).replace(/'/g, "''")}'::jsonb)`], { stdio: ["ignore", "pipe", "pipe"] });
+const fakeCidNew = () => "b" + Array.from(randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, ""), (c) => "abcdefghijklmnopqrstuvwxyz234567"[parseInt(c, 16) % 32]).join("").slice(0, 58);
 const hex = (b) => "0x" + Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
 const call = async (m, p, b, t) => {
   const r = await fetch(API + p, {
@@ -163,14 +171,58 @@ console.log("\n=== GET /approvals/{cid} (chứng thư phê duyệt đơn vị c�
   expect("GET /ipfs/{cid} của chứng thư phê duyệt vẫn → 404", await call("GET", `/ipfs/${cid}`), 404, /^Không có nội dung công khai tại CID này$/);
   const didDoc = { "@context": ["https://www.w3.org/ns/did/v1"], id: who.admin.did };
   expect("GET /approvals/{cid} của DID Document → 404", await call("GET", `/approvals/${await pin(didDoc, "did")}`), 404, NOAPP);
+  // JSON lạ không ghim được nữa (137.5 #6A) nên chèn thẳng CSDL để thử tuyến ĐỌC.
+  const seed = (doc) => { const c = fakeCidNew(); putObject(c, doc); return c; };
   const other = { type: "VNUDelegationCredentialX", name: "khong phai chung thu", subject: issuerAddr };
-  expect("GET /approvals/{cid} của JSON khác type → 404", await call("GET", `/approvals/${await pin(other, "other")}`), 404, NOAPP);
+  expect("GET /approvals/{cid} của JSON khác type → 404", await call("GET", `/approvals/${seed(other)}`), 404, NOAPP);
   const notype = { name: "thieu type", subject: issuerAddr };
-  expect("GET /approvals/{cid} của JSON không có type → 404", await call("GET", `/approvals/${await pin(notype, "notype")}`), 404, NOAPP);
+  expect("GET /approvals/{cid} của JSON không có type → 404", await call("GET", `/approvals/${seed(notype)}`), 404, NOAPP);
+  // type dạng mảng (VC 2.0): GetApproval nhận cả hai dạng (isDelegationCredential).
+  const arr = { ...cred, type: ["VerifiableCredential", "VNUDelegationCredential"], name: "Dang mang " + randomUUID() };
+  const arrCid = await pin(arr, "approval-arr");
+  check("ghim được chứng thư uỷ quyền có type dạng mảng", /^b[a-z2-7]{58}$/.test(arrCid ?? ""), `cid=${arrCid}`);
+  const arrGet = await call("GET", `/approvals/${arrCid}`);
+  check("GET /approvals/{cid} của chứng thư type dạng mảng → 200, data trùng khít", arrGet.status === 200 && canonical(arrGet.data?.data) === canonical(arr), `HTTP ${arrGet.status} ${msgOf(arrGet)}`);
+  expect("GET /approvals/{cid} của JSON có type là mảng KHÔNG chứa VNUDelegationCredential → 404", await call("GET", `/approvals/${seed({ type: ["VerifiableCredential", "VNUDegreeCredential"], name: "x" })}`), 404, NOAPP);
   const unpinned = "b" + "a2".repeat(29);
   check("CID thử đúng dạng CIDv1", /^b[a-z2-7]{58}$/.test(unpinned));
   expect("GET /approvals/{cid} CID đúng dạng nhưng chưa ghim → 404", await call("GET", `/approvals/${unpinned}`), 404, NOAPP);
   expect("GET /approvals/abc (sai dạng) → 400", await call("GET", "/approvals/abc"), 400, /^cid: CID không đúng định dạng IPFS$/);
+}
+
+console.log("\n=== POST /ipfs/pin (chỉ DID Document hoặc chứng thư uỷ quyền) và GET /inbox/marks ===");
+{
+  const PINMSG = /^Chỉ ghim DID Document hoặc chứng thư uỷ quyền$/;
+  const u = await actor("holder", "Ghim va hop thu marks");
+  const pin = (json, tok = u.token) => call("POST", "/ipfs/pin", { json, name: "t" }, tok);
+  const didok = { "@context": ["https://www.w3.org/ns/did/v1"], id: u.did, n: randomUUID() };
+  const r1 = await pin(didok);
+  check("ghim DID Document hợp lệ → 201, CID đúng dạng CIDv1", r1.status === 201 && /^b[a-z2-7]{58}$/.test(r1.data?.data?.cid ?? ""), `HTTP ${r1.status} "${msgOf(r1)}"`);
+  const deleg = { type: "VNUDelegationCredential", name: "x " + randomUUID(), subject: u.address };
+  expect("ghim chứng thư uỷ quyền type chuỗi → 201", await pin(deleg), 201);
+  const r3 = await pin({ ...deleg, type: ["VerifiableCredential", "VNUDelegationCredential"] });
+  check("ghim chứng thư uỷ quyền type dạng mảng → 201", r3.status === 201 && /^b[a-z2-7]{58}$/.test(r3.data?.data?.cid ?? ""), `HTTP ${r3.status} "${msgOf(r3)}"`);
+  expect("ghim JSON lạ {hello} → 400 đúng thông điệp", await pin({ hello: "world" }), 400, PINMSG);
+  expect("ghim JSON rỗng {} → 400", await pin({}), 400, PINMSG);
+  expect("ghim VC dạng rõ (credentialSubject, type VerifiableCredential) → 400",
+    await pin({ "@context": ["https://www.w3.org/ns/credentials/v2"], id: "urn:uuid:" + randomUUID(), type: ["VerifiableCredential", "VNUDegreeCredential"], credentialSubject: { id: u.did, degree: "x" } }), 400, PINMSG);
+  expect("ghim type mảng không chứa VNUDelegationCredential → 400", await pin({ type: ["VerifiableCredential"], name: "x" }), 400, PINMSG);
+  expect("ghim type chuỗi VNUDelegationCredentialX → 400", await pin({ type: "VNUDelegationCredentialX" }), 400, PINMSG);
+  expect("ghim id không bắt đầu 'did:' (có @context) → 400", await pin({ "@context": ["https://www.w3.org/ns/did/v1"], id: "urn:uuid:" + randomUUID() }), 400, PINMSG);
+  expect("ghim id 'did:' nhưng thiếu @context → 400", await pin({ id: u.did }), 400, PINMSG);
+  // Thứ tự kiểm: 413 (kích thước) đến TRƯỚC 400 (loại nội dung): JSON lạ quá lớn → 413.
+  const big = await pin({ x: "a".repeat(300 * 1024) });
+  check("thứ tự: JSON lạ quá lớn (300 KB) → 413 (kiểm kích thước trước loại)", big.status === 413 && /vượt giới hạn/.test(msgOf(big)), `HTTP ${big.status} "${msgOf(big).slice(0, 80)}"`);
+  // và 400 'json' thiếu đến trước loại nội dung
+  expect("ghim thiếu json → 400 (kiểm hình dạng trước loại nội dung, thông điệp không phải 'Chỉ ghim')", await call("POST", "/ipfs/pin", { name: "t" }, u.token), 400, /^(?!Chỉ ghim)/);
+  expect("ghim không đăng nhập → 401", await call("POST", "/ipfs/pin", { json: didok, name: "t" }), 401);
+
+  const mk = await call("GET", "/inbox/marks");
+  check("GET /inbox/marks không đăng nhập → 200, data có đúng khoá marks (mảng)", mk.status === 200 && Object.keys(mk.data?.data ?? {}).join() === "marks" && Array.isArray(mk.data.data.marks), `HTTP ${mk.status} ${JSON.stringify(mk.data).slice(0, 100)}`);
+  check("mỗi mục marks có đúng khoá { month: YYYY-MM, seq: số nguyên ≥ 0 }, tháng tăng dần",
+    (mk.data?.data?.marks ?? []).every((m, i, a) => Object.keys(m).sort().join() === "month,seq" && /^\d{4}-\d{2}$/.test(m.month) && Number.isInteger(m.seq) && m.seq >= 0 && (i === 0 || m.month > a[i - 1].month)), JSON.stringify(mk.data?.data?.marks).slice(0, 120));
+  expect("GET /inbox/marks?x=1 → 400 'Tham số không được nhận: x'", await call("GET", "/inbox/marks?x=1"), 400, /^Tham số không được nhận: x$/);
+  expect("GET /inbox/marks?after=0 → 400 (không nhận cả tham số của scan)", await call("GET", "/inbox/marks?after=0"), 400, /^Tham số không được nhận: after$/);
 }
 
 console.log("\n=== POST /did/save (tài liệu DID đăng ký lần đầu; kiểm nội dung rẻ → đắt, chế độ offline) ===");

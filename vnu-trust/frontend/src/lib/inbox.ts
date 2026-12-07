@@ -29,6 +29,45 @@ const defaultFetchJson: FetchJson = async <T>(method: "GET" | "POST", path: stri
 
 const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Thời điểm tạo DID của ví (giây Unix) đọc từ chuỗi; không đọc được ⇒ null. Tiêm được khi kiểm thử. */
+export type ReadDidCreatedAt = (address: string) => Promise<number | null>;
+
+const defaultReadDidCreatedAt: ReadDidCreatedAt = async (address) => {
+  const c = await import("./chain");
+  if (!c.chainConfigured()) return null;
+  const addr = "0x" + address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+  const r = await c.view<unknown[]>(c.VIEW.getDidByOwner, [addr]);
+  const at = Number((r?.[0] as { created_at?: unknown } | undefined)?.created_at);
+  return Number.isSafeInteger(at) && at > 0 ? at : null;
+};
+
+const LOOKBACK_SEC = 31 * 86400;
+
+/**
+ * Giá trị `after` ban đầu cho két chưa có con trỏ (két mới, khôi phục ví): mốc đầu tháng của tháng UTC
+ * chứa (thời điểm tạo DID − 31 ngày), để không phải quét hộp thư từ đầu. Phong bì của ví không thể có trước
+ * khi DID được tạo (cấp văn bằng đòi DID người nhận còn hoạt động); lùi 31 ngày để chừa độ lệch đồng hồ.
+ * Dùng mốc THEO THÁNG (giống nhau cho mọi người) để dịch vụ không biết thời điểm tạo DID chính xác của ví.
+ * Mọi lỗi (chuỗi, /inbox/marks, chưa có DID) ⇒ 0, tức quét từ đầu như cũ; lỗi không bao giờ thành "không có phong bì".
+ */
+async function startingAfter(address: string, fetchJson: FetchJson, readCreatedAt: ReadDidCreatedAt): Promise<number> {
+  try {
+    const createdAt = await readCreatedAt(address);
+    if (createdAt === null || !Number.isFinite(createdAt) || createdAt <= 0) return 0;
+    const month = new Date((createdAt - LOOKBACK_SEC) * 1000).toISOString().slice(0, 7);
+    const r = await fetchJson<{ marks?: { month: string; seq: number }[] }>("GET", "/inbox/marks");
+    let best: { month: string; seq: number } | null = null;
+    for (const m of Array.isArray(r?.marks) ? r.marks : []) {
+      if (typeof m?.month !== "string" || !/^\d{4}-\d{2}$/.test(m.month)) continue;
+      if (!Number.isSafeInteger(m.seq) || m.seq < 0 || m.month > month) continue;
+      if (!best || m.month > best.month) best = m;
+    }
+    return best ? best.seq : 0;
+  } catch {
+    return 0;
+  }
+}
+
 // ---------- Trạng thái trên thiết bị ----------
 
 const addrKey = (address: string) => address.toLowerCase();
@@ -95,7 +134,8 @@ const keyOf = (w: VaultWallet) => ({ address: w.address, privateKey: w.keyPair.p
  * trước mục lỗi đầu tiên, nên mục lỗi được thử lại ở lần đồng bộ sau.
  */
 export async function syncInbox(
-  wallet: VaultWallet, vault: Vault, opts: { keep: boolean; fetchJson?: FetchJson; into?: SyncInto },
+  wallet: VaultWallet, vault: Vault,
+  opts: { keep: boolean; fetchJson?: FetchJson; into?: SyncInto; readDidCreatedAt?: ReadDidCreatedAt },
 ): Promise<SyncResult> {
   const fetchJson = opts.fetchJson ?? defaultFetchJson;
   const into: SyncInto = opts.into ?? "holder";
@@ -105,7 +145,10 @@ export async function syncInbox(
   let received = 0;
 
   let cursor = readCursor(wallet.address);
-  let after = cursor;
+  // Chưa có con trỏ: bắt đầu từ mốc tháng; `cursor` vẫn 0 nên không lưu đè cho tới khi quét thật sự tiến.
+  let after = cursor > 0
+    ? cursor
+    : await startingAfter(wallet.address, fetchJson, opts.readDidCreatedAt ?? defaultReadDidCreatedAt);
   let blocked = false;
 
   /** Xử lý một trang scan theo lô; trả về, theo từng mục, đã xong (true) hay còn lỗi (false). */

@@ -9,9 +9,22 @@ import {
   readDelegator, readRoleRecord,
   type CheckState, type DidProfile, type RoleRecord,
 } from "../lib/didProfile";
+import { approvalNameOf } from "../lib/approvalVc";
 import { Alert, Badge, Mono, Row, roleLabel } from "./ui";
 
 type Json = Record<string, unknown>;
+
+/** Liên kết xem nội dung theo CID trên cổng IPFS (cấu hình bằng VITE_IPFS_GATEWAY, mặc định Pinata). */
+export function ipfsUrl(cid: string): string {
+  const gw = String(import.meta.env.VITE_IPFS_GATEWAY ?? "https://gateway.pinata.cloud/ipfs").replace(/\/$/, "");
+  return `${gw}/${encodeURIComponent(cid)}`;
+}
+
+export function IpfsLink({ cid }: { cid: string }) {
+  return (
+    <a className="link text-sm" href={ipfsUrl(cid)} target="_blank" rel="noopener noreferrer">Xem trên IPFS</a>
+  );
+}
 
 /** Địa chỉ chủ DID suy từ chuỗi `did:vnu:0x…`; không suy được thì "". */
 export function didOwnerAddress(did: string): string {
@@ -70,11 +83,17 @@ async function readGrant(address: string): Promise<ChainGrant | null> {
       const info = await view<unknown[]>(VIEW.getInfo, [addr]);
       const hash = String(info?.[3] ?? "").toLowerCase();
       const doc = await api.get<Json>(`/approvals/${encodeURIComponent(record.delegationCid)}`);
-      // Cùng quy tắc với verify.ts (băm, loại, chủ thể, người ký, tên).
-      if (hash && approvalDocProblem(doc, addr, { hash, approvedBy: normAddress(info?.[0]) }) === null) {
-        const name = typeof doc.name === "string" && doc.name.trim() ? doc.name.trim() : undefined;
-        const code = typeof doc.code === "string" && doc.code.trim() ? doc.code.trim() : undefined;
-        approvalDoc = { ...(name ? { name } : {}), ...(code ? { code } : {}) };
+      const approvedBy = normAddress(info?.[0]);
+      // Chứng thư dạng VC có chữ ký: cần khoá công khai của người phê duyệt, lấy từ DID của họ.
+      let approverKey: string | undefined;
+      if (Array.isArray(doc.type)) {
+        const ad = await api.get<ResolvedDid>(`/did/by-address/${approvedBy}`);
+        const vms = (ad.document as Json | null)?.verificationMethod;
+        approverKey = (Array.isArray(vms) ? keyFromVerificationMethod(vms[0]) : null) ?? undefined;
+      }
+      // Cùng quy tắc với verify.ts (băm, loại, chủ thể, người ký, chữ ký, tên).
+      if (hash && approvalDocProblem(doc, addr, { hash, approvedBy }, approverKey) === null) {
+        approvalDoc = approvalNameOf(doc);
       }
     } catch {
       approvalDoc = null;
@@ -199,7 +218,11 @@ export default function DidProfileView({ document, did }: { document: unknown; d
             {typeof profile.roleVersion === "number" ? profile.roleVersion : "Không rõ"}<CheckBadge state={c?.roleVersion} />
           </span>
         </Row>
-        {approvalCid && <Row label="Chứng thư phê duyệt"><Mono value={approvalCid} /></Row>}
+        {approvalCid && (
+          <Row label="Chứng thư phê duyệt">
+            <span className="inline-flex flex-wrap items-center gap-2"><Mono value={approvalCid} /><IpfsLink cid={approvalCid} /></span>
+          </Row>
+        )}
         {key && <Row label="Khoá công khai"><Mono value={key} /></Row>}
       </dl>
     </div>

@@ -10,7 +10,8 @@ import { openRecord, sealPresentation, type OpenedCredential } from "../lib/vcSt
 import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
 import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
 import { markBackup } from "../lib/backup";
-import { chainViews, presentationPayload, statusReader, type ChainViews, type SharePayload } from "../lib/verify";
+import { MAX_DOMAIN_LEN } from "../lib/dataIntegrity";
+import { chainViews, newChallenge, presentationPayload, statusReader, type ChainViews, type SharePayload } from "../lib/verify";
 import { vaultTitle } from "../lib/vcDisplay";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
 import { explorerTxUrl } from "../lib/chain";
@@ -79,6 +80,7 @@ export default function Holder() {
   const qc = useQueryClient();
   const [picked, setPicked] = useState<string[]>([]);
   const [ttl, setTtl] = useState(3600);
+  const [audience, setAudience] = useState("");
   const [qr, setQr] = useState<{ url: string; link: string; expiresAt: string; token: string } | null>(null);
   const [copyMsg, setCopyMsg] = useState("");
   const linkRef = useRef<HTMLInputElement>(null);
@@ -310,8 +312,11 @@ export default function Holder() {
       // Không cần tin máy chủ: verify.ts kiểm khoá này phải dẫn ra đúng địa chỉ đơn vị cấp.
       const issuerKeys = await issuerKeysOf(selected.map((r) => r.meta.issuerAddress));
       // Ký ngay trong trình duyệt — khoá riêng không rời khỏi máy. Bằng chứng lấy từ két, không từ máy chủ.
+      // "Dành cho" nằm trong proof của bản trình bày (do người học ký) cùng mã dùng một lần; để trống thì liên kết không ghi người nhận.
+      const domain = audience.trim();
       const payload: SharePayload = presentationPayload(
-        wallet, selected.map((r) => ({ vcId: r.vcId, plain: plains.get(r.vcId)!, meta: r.meta })), issuerKeys);
+        wallet, selected.map((r) => ({ vcId: r.vcId, plain: plains.get(r.vcId)!, meta: r.meta })), issuerKeys,
+        undefined, domain !== "" ? { domain, challenge: newChallenge() } : undefined);
       const vp = payload.vp;
       const proofValue = payload.holderProof;
       const vpHash = sha3_256Hex(vp);
@@ -322,6 +327,7 @@ export default function Holder() {
         "/holder/presentations",
         {
           vpId: `urn:uuid:${crypto.randomUUID()}`,
+          // Giữ null: máy chủ mù, không được biết bên nhận; "dành cho" chỉ nằm trong bản đã mã hoá.
           verifierDid: null,
           blob,
           vpHash,
@@ -396,6 +402,12 @@ export default function Holder() {
               <option value={86400}>1 ngày</option>
               <option value={604800}>7 ngày</option>
             </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="audience">Dành cho (DID hoặc tên bên xác minh, tuỳ chọn)</label>
+            <input id="audience" className="input" type="text" maxLength={MAX_DOMAIN_LEN} value={audience}
+              onChange={(e) => setAudience(e.target.value)} autoComplete="off" />
+            <p className="text-muted mt-1">Để trống: liên kết không ghi người nhận.</p>
           </div>
           {picked.length > MAX_SHARE_VCS && (
             <Alert tone="bad">Mỗi lần chia sẻ tối đa {MAX_SHARE_VCS} văn bằng</Alert>

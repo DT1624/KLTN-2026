@@ -165,6 +165,61 @@ const reIss = await call("POST", "/admin/authority/issuers",
   { address: issuer.address, vcTypeMask: 1, expiresAt: 0, txHash: fakeTx() }, admin.token);
 check("Cấp lại đơn vị để các bước sau chạy tiếp", reIss.status === 201, `${reIss.status} ${JSON.stringify(reIss.data?.error ?? "")}`);
 
+// 137.5 #1: bước "Văn bằng trong thời hạn hiệu lực" (không advisory) kiểm trên CHÍNH bản văn bằng trong VP, sau bước 5.
+console.log("\n=== 5c. Thời hạn hiệu lực của văn bằng (validFrom / validUntil / hết hạn theo CSDL) ===");
+const TIMEN = "Văn bằng trong thời hạn hiệu lực";
+const timeStep = (rep) => rep?.checks?.find((c) => c.name === TIMEN);
+const ts0 = timeStep(report.data?.data);
+check("VC hợp lệ: bước 'Văn bằng trong thời hạn hiệu lực' có mặt, ĐẠT, không advisory, detail '1/1 trong thời hạn'",
+  ts0?.passed === true && !ts0?.advisory && ts0?.detail === "1/1 trong thời hạn", JSON.stringify(ts0));
+const names0 = report.data?.data?.checks?.map((c) => c.name) ?? [];
+check("bước thời hạn nằm ngay sau bước 'Tất cả chứng chỉ còn hiệu lực'", names0.indexOf(TIMEN) === names0.indexOf("Tất cả chứng chỉ còn hiệu lực") + 1 && names0.indexOf(TIMEN) > 0, JSON.stringify(names0));
+const dayMs = 86_400_000;
+// Cấp một VC với o (tweakDoc / itemExpiresAt…), gói vào VP mới, tạo liên kết rồi xác minh; trả { vcId, rep }.
+async function verifyTimed(o) {
+  const { b: bt, r: it } = await issueBatch(call, API, issuer, holder, 1, o);
+  if (it.status !== 201) return { vcId: bt.vcIds[0], issue: it, rep: null };
+  if (o.waitMs) await new Promise((r) => setTimeout(r, o.waitMs));
+  const vpT = { "@context": ["https://www.w3.org/2018/credentials/v1"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: [bt.docs[0]], created: new Date().toISOString() };
+  const sh = await call("POST", "/holder/presentations", { vpId: `urn:uuid:${randomUUID()}`, verifierDid: null, blob: fakeShareBlob(), vpHash: sha3(vpT), proofValue: holder.sign(canon(vpT)), challenge: null, ttlSeconds: 3600 }, holder.token);
+  const tk = sh.data?.data?.share?.token;
+  const rp = tk ? await call("POST", `/verify/share/${tk}`, { vp: vpT }) : sh;
+  return { vcId: bt.vcIds[0], issue: it, rep: rp.data?.data };
+}
+const timeCase = async (label, o, wantPass, wantDetail) => {
+  const x = await verifyTimed(o);
+  const st = timeStep(x.rep);
+  check(`5c ${label}`, !!x.rep && st?.passed === wantPass && !st?.advisory && st?.detail === wantDetail(x.vcId) && (wantPass ? true : x.rep.overallValid === false),
+    x.rep ? `${JSON.stringify(st)} overall=${x.rep.overallValid}` : `không dựng được: HTTP ${x.issue?.status} ${JSON.stringify(x.issue?.data?.error ?? x.issue?.data).slice(0, 120)}`);
+  return x;
+};
+const iso = (ms) => new Date(Date.now() + ms).toISOString();
+const okC = await timeCase("validUntil ở tương lai → đạt, overallValid=true", { expiresAt: iso(dayMs) }, true, () => "1/1 trong thời hạn");
+check("5c VC trong hạn: overallValid=true", okC.rep?.overallValid === true, `overall=${okC.rep?.overallValid} ${JSON.stringify(okC.rep?.checks?.filter((c) => !c.passed))}`);
+await timeCase("validFrom ở tương lai → ĐỎ 'chưa tới ngày hiệu lực', overallValid=false", { tweakDoc: (i, d) => ({ ...d, validFrom: iso(dayMs) }) }, false, (id) => `0/1 trong thời hạn — chưa tới ngày hiệu lực: ${id}`);
+await timeCase("thiếu validFrom → ĐỎ 'chưa tới ngày hiệu lực'", { tweakDoc: (i, d) => { const { validFrom: _v, ...r } = d; return r; } }, false, (id) => `0/1 trong thời hạn — chưa tới ngày hiệu lực: ${id}`);
+await timeCase("validFrom sai định dạng → ĐỎ 'chưa tới ngày hiệu lực'", { tweakDoc: (i, d) => ({ ...d, validFrom: "hom qua" }) }, false, (id) => `0/1 trong thời hạn — chưa tới ngày hiệu lực: ${id}`);
+await timeCase("validUntil ở quá khứ → ĐỎ 'hết hạn'", { tweakDoc: (i, d) => ({ ...d, validUntil: iso(-dayMs) }) }, false, (id) => `0/1 trong thời hạn — hết hạn: ${id}`);
+await timeCase("validUntil = null (có khoá) → ĐỎ 'hết hạn'", { tweakDoc: (i, d) => ({ ...d, validUntil: null }) }, false, (id) => `0/1 trong thời hạn — hết hạn: ${id}`);
+await timeCase("validUntil sai định dạng → ĐỎ 'hết hạn'", { tweakDoc: (i, d) => ({ ...d, validUntil: "xxx" }) }, false, (id) => `0/1 trong thời hạn — hết hạn: ${id}`);
+await timeCase("validUntil dạng ngày thuần ở quá khứ (YYYY-MM-DD) → ĐỎ 'hết hạn'", { tweakDoc: (i, d) => ({ ...d, validUntil: "2020-01-01" }) }, false, (id) => `0/1 trong thời hạn — hết hạn: ${id}`);
+// Trạng thái 'expired' theo CSDL (hạn của hàng gửi lên ở quá khứ) làm bước đỏ dù bản trình bày còn validUntil ở tương lai.
+// (API từ chối expiresAt <= thời điểm cấp nên đặt hạn +2,5 s rồi chờ qua hạn.)
+await timeCase("hạn theo CSDL đã qua (expiresAt hàng +2,5 s, chờ 3,5 s), bản VP còn validUntil tương lai → ĐỎ 'hết hạn'",
+  { tweakDoc: (i, d) => ({ ...d, validUntil: iso(dayMs) }), itemExpiresAt: iso(2500), waitMs: 3500 }, false, (id) => `0/1 trong thời hạn — hết hạn: ${id}`);
+
+// Không có văn bằng nào có `id` chuỗi (ids rỗng) thì bước KHÔNG được đạt "cho có" (0/0): đỏ, detail '0/0 trong thời hạn'.
+{
+  const { b: bn, r: itn } = await issueBatch(call, API, issuer, holder, 1);
+  const { id: _id, ...noId } = bn.docs[0];
+  const vpN = { "@context": ["https://www.w3.org/2018/credentials/v1"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: [noId], created: new Date().toISOString() };
+  const shN = await call("POST", "/holder/presentations", { vpId: `urn:uuid:${randomUUID()}`, verifierDid: null, blob: fakeShareBlob(), vpHash: sha3(vpN), proofValue: holder.sign(canon(vpN)), challenge: null, ttlSeconds: 3600 }, holder.token);
+  const repN = (await call("POST", `/verify/share/${shN.data?.data?.share?.token}`, { vp: vpN })).data?.data;
+  const stN = timeStep(repN);
+  check("5c VC không có id (ids rỗng) → bước thời hạn ĐỎ 'Văn bằng ... 0/0 trong thời hạn' (không đạt cho có)",
+    itn.status === 201 && stN?.passed === false && stN?.detail === "0/0 trong thời hạn" && repN?.overallValid === false, JSON.stringify(stN));
+}
+
 const record = await call("POST", `/verify/share/${token}/record`, { vp }, verifier.token);
 check("Verifier lưu kết quả vào lịch sử", record.status === 200);
 const hist = await call("GET", "/verify/history", null, verifier.token);

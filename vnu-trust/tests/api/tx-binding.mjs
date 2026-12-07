@@ -490,6 +490,7 @@ async function run(side, base) {
           statusListCredential: `${base}/status/${who.address}/${p}`,
         })),
       };
+      d.validFrom = new Date(Date.now() - 60_000).toISOString(); // 137.5 #1: thieu validFrom => buoc "trong thoi han" do (nhu verify.ts)
       if (o.expiresAt) d.validUntil = o.expiresAt;
       if (o.tweakDoc) d = o.tweakDoc(i, d, idx);
       // 121: o.di => proof nhung W3C Data Integrity (eddsa-jcs-2022) do who.did ky; proofValue "z..." thanh chu ky luu o hang CSDL.

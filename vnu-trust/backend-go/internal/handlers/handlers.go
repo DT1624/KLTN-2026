@@ -193,11 +193,27 @@ func (a *API) GetApproval(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	obj, ok := v.(map[string]any)
-	if !ok || obj["type"] != "VNUDelegationCredential" {
+	if !ok || !isDelegationCredential(obj) {
 		return httpx.NotFound(notFound)
 	}
 	httpx.OK(w, http.StatusOK, v)
 	return nil
+}
+
+// isDelegationCredential: `type` là chuỗi "VNUDelegationCredential" (dạng cũ) hoặc mảng có
+// phần tử đó (VC 2.0).
+func isDelegationCredential(obj map[string]any) bool {
+	switch t := obj["type"].(type) {
+	case string:
+		return t == "VNUDelegationCredential"
+	case []any:
+		for _, e := range t {
+			if s, ok := e.(string); ok && s == "VNUDelegationCredential" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *API) PinIPFS(w http.ResponseWriter, r *http.Request) error {
@@ -219,6 +235,11 @@ func (a *API) PinIPFS(w http.ResponseWriter, r *http.Request) error {
 	// ipfs_objects (hoặc tiêu hạn mức Pinata) — S-07.
 	if n := len(auth.CanonicalJSON(body.JSON)); n > maxPinBytes {
 		return httpx.TooLarge("Nội dung ghim %d byte, vượt giới hạn %d byte", n, maxPinBytes)
+	}
+	// Chỉ DID Document hoặc chứng thư uỷ quyền: không biến kho ghim thành chỗ chứa JSON tuỳ ý
+	// (văn bằng dạng rõ, dữ liệu cá nhân). Kiểm sau các kiểm hình dạng và kích thước (rẻ trước).
+	if !isPublicPinned(body.JSON) && !isDelegationCredential(body.JSON) {
+		return httpx.BadRequest("Chỉ ghim DID Document hoặc chứng thư uỷ quyền")
 	}
 	res, err := a.IPFS.PinJSON(r.Context(), body.JSON, body.Name)
 	if err != nil {

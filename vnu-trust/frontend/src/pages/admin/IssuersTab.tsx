@@ -4,7 +4,7 @@ import { api } from "../../lib/api";
 import { useWallet } from "../../hooks/useWallet";
 import { useAuthorityRoot, useChainTx } from "../../hooks/useChain";
 import { ENTRY, bytesArg, hashArg, u64Arg } from "../../lib/chain";
-import { sha3_256Hex } from "../../lib/wallet";
+import { buildApprovalVc } from "../../lib/approvalVc";
 import { VC_TYPES, maskLabel } from "../../lib/constants";
 import { Section, Alert, Mono, Badge, RoleStatusBadge, Spinner, Empty, Field } from "../../components/ui";
 import TxProgress, { SignSheet } from "../../components/ChainTx";
@@ -78,19 +78,13 @@ function ApproveIssuerCard() {
         // nhận hash rỗng khi không (F-01). Ghim trong mọi trường hợp cho một
         // đường mã duy nhất — đổi lại còn có bản ghi kiểm toán của chính lần
         // phê duyệt này, thay vì một trường rỗng không nói lên điều gì.
-        const doc = {
-          type: "VNUDelegationCredential",
-          issuer: wallet?.did ?? "",
-          issuerAddress: wallet?.address ?? "",
-          subject: address.trim(),
-          vcTypeMask: mask,
-          expiresAt: expiresUnix,
+        if (!wallet) throw new Error("Chưa mở ví.");
+        // Chứng thư là VC 2.0 do chính ví này ký; băm neo trên chuỗi là băm của bản đủ proof.
+        const { doc, hash } = buildApprovalVc({
+          wallet, subjectAddress: address.trim(), subjectDid: `did:vnu:${address.trim()}`,
+          vcTypeMask: mask, expiresAt: expiresUnix, name: name.trim(), code: code.trim(),
           approvedAt: new Date().toISOString(),
-          name: name.trim(),
-          // Mã rỗng thì không có khoá `code` (tuần tự hoá tất định).
-          ...(code.trim() ? { code: code.trim() } : {}),
-        };
-        const hash = sha3_256Hex(doc);
+        });
         const { cid } = await api.post<{ cid: string }>("/ipfs/pin", {
           json: doc,
           name: `delegation-${address.trim().slice(0, 10)}`,

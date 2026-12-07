@@ -5,7 +5,7 @@ import { api, type BatchCheckResponse, type Credential } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useChainTx, useMe, useChainMode } from "../hooks/useChain";
 import { useTitle } from "../hooks/useTitle";
-import { sha3_256Hex } from "../lib/wallet";
+import { buildApprovalVc } from "../lib/approvalVc";
 import { vcIdHash } from "../lib/vcid";
 import { leafOf, buildTree } from "../lib/merkle";
 import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg, reasonProblem, REASON_MAX_BYTES, reasonBytes, explorerTxUrl } from "../lib/chain";
@@ -214,20 +214,15 @@ function DelegationPanel() {
     void tx.run({
       fn: ENTRY.approveIssuer,
       args: async () => {
-        const doc = {
-          type: "VNUDelegationCredential",
-          issuer: wallet?.did ?? "",
-          issuerAddress: wallet?.address ?? "",
-          subject: address.trim(),
-          vcTypeMask: mask,
-          expiresAt: expiresUnix,
+        if (!wallet) throw new Error("Chưa mở ví.");
+        // Chứng thư là VC 2.0 do chính ví này ký; băm neo trên chuỗi là băm của bản đủ proof.
+        const { doc, hash } = buildApprovalVc({
+          wallet, subjectAddress: address.trim(), subjectDid: `did:vnu:${address.trim()}`,
+          vcTypeMask: mask, expiresAt: expiresUnix, name: name.trim(), code: code.trim(),
           approvedAt: new Date().toISOString(),
-          name: name.trim(),
-          // Mã rỗng thì không có khoá `code` (tuần tự hoá tất định).
-          ...(code.trim() ? { code: code.trim() } : {}),
-        };
+        });
         const { cid } = await api.post<{ cid: string }>("/ipfs/pin", { json: doc, name: `delegation-${address.trim().slice(0, 10)}` });
-        return [address.trim(), u64Arg(mask), bytesArg(cid), hashArg(sha3_256Hex(doc)), u64Arg(expiresUnix)];
+        return [address.trim(), u64Arg(mask), bytesArg(cid), hashArg(hash), u64Arg(expiresUnix)];
       },
       index: async (out) => {
         const r = await api.post("/issuer/sub-issuers", { address: address.trim(), vcTypeMask: mask, expiresAt: expiresUnix, txHash: out.hash });

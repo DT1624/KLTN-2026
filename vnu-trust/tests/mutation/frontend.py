@@ -204,6 +204,40 @@ M = [
  ("s4_salt_cached", "vcBuild.ts", "vc-salt", [("const b = crypto.getRandomValues(new Uint8Array(SALT_BYTES));", "const b = ((globalThis as any).__mutSalt ??= crypto.getRandomValues(new Uint8Array(SALT_BYTES)));")]),
  ("s5_salt_after_sign", "vcBuild.ts", "vc-salt", [("  vc[SALT_FIELD] = newSalt();\n", ""), ('  const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });\n', '  const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });\n  vc[SALT_FIELD] = newSalt();\n')]),
  ("g2_merge_code_swapped", "verify.ts", "verify-view-check", [('...(!untilOk ? { code: "expired" } : !fromOk ? { code: "not-yet-valid" } : {})', '...(!untilOk ? { code: "not-yet-valid" } : !fromOk ? { code: "expired" } : {})')]),
+ # 137.10 (A #4) VP co domain/challenge + hai phep advisory. w1/w2: bo truong khoi proof head (chu ky khong con phu chung); w3/w4: ha advisory;
+ # w5: so DID phan biet hoa thuong; w6: seen luon rong; w7: bo rao did:; w8/w9: bo gioi han domain/challenge; w10: markSeen nem loi; w11: gioi han 501.
+ ("w1_di_no_domain_in_head", "dataIntegrity.ts", "data-integrity-check", [("    ...(opts.domain !== undefined ? { domain: opts.domain } : {}),\n", "")]),
+ ("w2_di_no_challenge_in_head", "dataIntegrity.ts", "data-integrity-check", [("    ...(opts.challenge !== undefined ? { challenge: opts.challenge } : {}),\n", "")]),
+ ("w3_audience_not_advisory", "verify.ts", "verify-check", [('{ advisory: true, code: "audience-mismatch" }', '{ advisory: false, code: "audience-mismatch" }')]),
+ ("w4_challenge_not_advisory", "verify.ts", "verify-check", [('{ advisory: true, code: "challenge-reused" }', '{ advisory: false, code: "challenge-reused" }')]),
+ ("w5_audience_case_sensitive", "verify.ts", "verify-check", [("const same = domain.toLowerCase() === ctx.verifierDid.toLowerCase();", "const same = domain === ctx.verifierDid;")]),
+ ("w6_seen_always_empty", "verify.ts", "verify-check", [("ctx.seenChallenges.get(challenge) :", "undefined :")]),
+ ("w7_audience_no_did_prefix", "verify.ts", "verify-check", [("domain !== \"\" && /^did:/.test(domain) && ctx?.verifierDid", "domain !== \"\" && ctx?.verifierDid")]),
+ ("w8_di_domain_no_max_len", "dataIntegrity.ts", "data-integrity-check", [("export const MAX_DOMAIN_LEN = 128;", "export const MAX_DOMAIN_LEN = 129;")]),
+ ("w9_di_challenge_len_loose", "dataIntegrity.ts", "data-integrity-check", [("const CHALLENGE_RE = /^[A-Za-z0-9_-]{22}$/;", "const CHALLENGE_RE = /^[A-Za-z0-9_-]{21,}$/;")]),
+ ("w10_seen_set_throws", "vpSeen.ts", "verify-check", [("catch { /* chế độ riêng tư có thể chặn */ }", "catch (e) { throw e; }")]),
+ ("w11_seen_limit_501", "vpSeen.ts", "verify-check", [("const MAX_SEEN = 500;", "const MAX_SEEN = 501;")]),
+ # 137.10 (B #3) moc quet ban dau theo thang tao DID. x1: lui 0 ngay; x2: loi => MAX_SAFE_INTEGER (bo sot phong bi); x3: bo loc month <= moc;
+ # x4: con tro > 0 van goi marks; x5: ghi de con tro bang moc khi chua quet tien.
+ ("x1_inbox_lookback_zero", "inbox.ts", "inbox-check", [("const LOOKBACK_SEC = 31 * 86400;", "const LOOKBACK_SEC = 0;")]),
+ ("x2_inbox_error_skips_all", "inbox.ts", "inbox-check", [("    return best ? best.seq : 0;\n  } catch {\n    return 0;", "    return best ? best.seq : 0;\n  } catch {\n    return Number.MAX_SAFE_INTEGER;")]),
+ ("x3_inbox_marks_no_month_filter", "inbox.ts", "inbox-check", [(" || m.month > month) continue;", ") continue;")]),
+ ("x4_inbox_marks_even_with_cursor", "inbox.ts", "inbox-check", [("let after = cursor > 0\n", "let after = cursor > 5000\n")]),
+ ("x5_inbox_cursor_overwritten_by_mark", "inbox.ts", "inbox-check", [("  let blocked = false;\n\n  /** Xử lý một trang scan", "  if (after > cursor) cursor = after;\n  let blocked = false;\n\n  /** Xử lý một trang scan")]),
+ ("x6_inbox_no_created_at_null_guard", "inbox.ts", "inbox-check", [("if (createdAt === null || !Number.isFinite(createdAt) || createdAt <= 0) return 0;", "if (createdAt === null) return 0;")]),
+ # 137.10 (C #6) chung thu phe duyet dang VC co chu ky. y1: bo kiem chu ky; y2: bo rang buoc khoa <-> approvedBy; y3: dang moi bo kiem bam;
+ # y4: verify.ts khong truyen khoa; y5: khoa null => dat; y6: thieu getDidKey => chuoi rong (khong null); y7: thoi diem chi theo approvedAt; y8: approvalNameOf bo credentialSubject.
+ ("y1_approval_vc_no_proof_check", "didProfile.ts", "did-profile-check", [("if (!pr.ok) return", "if (false) return")]),
+ ("y2_approval_vc_key_not_bound_to_approver", "didProfile.ts", "did-profile-check", [('if (keyAddr === "" || keyAddr !== normAddress(info.approvedBy)) return', 'if (keyAddr === "") return')]),
+ ("y3_approval_vc_no_hash_check", "didProfile.ts", "did-profile-check", [('if (docHash === "" || docHash !== info.hash.toLowerCase()) return', 'if (!Array.isArray(doc.type) && (docHash === "" || docHash !== info.hash.toLowerCase())) return')]),
+ ("y4_verify_drops_approver_key", "verify.ts", "verify-check", [("{ hash: info.hash, approvedBy: info.approvedBy }, approverKey);", "{ hash: info.hash, approvedBy: info.approvedBy });")]),
+ ("y5_verify_null_key_is_pass", "verify.ts", "verify-check", [("if (k === null) return { passed: null,", "if (k === null) return { passed: true,")]),
+ ("y6_verify_no_getDidKey_not_null", "verify.ts", "verify-check", [("const k = views.getDidKey ? await getKey(info.approvedBy) : null;", 'const k = views.getDidKey ? await getKey(info.approvedBy) : "";')]),
+ ("y7_verify_time_only_approvedAt", "verify.ts", "verify-check", [('time("Thời điểm phê duyệt", doc.approvedAt ?? doc.validFrom)', 'time("Thời điểm phê duyệt", doc.approvedAt)')]),
+ ("y8_approval_name_ignores_subject", "approvalVc.ts", "verify-check", [("? (cs as Record<string, unknown>) : doc;", "? doc : doc;")]),
+ ("y9_approval_vc_issuer_not_checked", "didProfile.ts", "did-profile-check", [('if (!m || normAddress(m[1]) !== normAddress(info.approvedBy)) return', 'if (!m) return')]),
+ ("y10_approval_vc_subject_addr_not_checked", "didProfile.ts", "did-profile-check", [('if (typeof subj.address !== "string" || normAddress(subj.address) !== normAddress(addr)) {', 'if (typeof subj.address !== "string") {')]),
+ ("y11_approval_vc_no_key_required", "didProfile.ts", "did-profile-check", [("if (!approverKeyHex) return", "if (false) return")]),
 ]
 
 # Dau hieu ca TRUOT that, lay tu ma nguon cac bo frontend/tests/*.ts: dong (sau strip) bat dau "FAIL " (vault, inbox, vc-crypto, did-profile,

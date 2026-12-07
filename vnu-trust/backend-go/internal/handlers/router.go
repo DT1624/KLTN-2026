@@ -66,6 +66,7 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/verify/share/{token}", noStore(httpx.Handler(a.VerifyShare)))
 	// GĐ4 (D3): hộp thư mù — KHÔNG đăng nhập; chỉ nhận thẻ (tag) và bí mật ack, không nhận danh tính.
 	mux.Handle("GET /api/inbox/scan", httpx.Handler(a.InboxScan))
+	mux.Handle("GET /api/inbox/marks", httpx.Handler(a.InboxMarks))
 	// Vòng 89 (S1): bỏ GET /api/inbox/{tag} (ai biết thẻ cũng đọc được meta); mở/xác nhận theo lô, khoá bằng ackSecret.
 	mux.Handle("POST /api/inbox/open-batch", httpx.Handler(a.InboxOpenBatch))
 	mux.Handle("POST /api/inbox/ack-batch", httpx.Handler(a.InboxAckBatch))

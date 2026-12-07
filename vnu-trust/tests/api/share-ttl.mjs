@@ -216,18 +216,25 @@ else {
 }
 
 // --- (5) GET /ipfs/<cid> khong phat lai blob chia se / phong bi; DID Document van phuc vu ---
-const pinBlob = await call("POST", "/ipfs/pin", { json: fakeShareBlob(), name: "vp-cu" }, holder.token);
-const cidBlob = pinBlob.data?.data?.cid;
-if (!cidBlob) check("(5) Ghim blob kieu cu bi tu choi ngay luc ghim (chap nhan duoc)", pinBlob.status >= 400, errOf(pinBlob));
-else {
-  const g = await call("GET", `/ipfs/${cidBlob}`);
-  check("(5) GET /ipfs/<cid> cua blob chia se kieu cu => 404 (khong phuc vu)", g.status === 404, errOf(g));
+// Dac ta doi (137.5 #6A): /ipfs/pin tu choi blob/phong bi ngay luc ghim (400). Muon van kiem GATEWAY khong phat lai chung
+// (phong tuyen thu hai), ta chen thang vao ipfs_objects bang CSDL kiem thu.
+const PIN_MSG = "Chỉ ghim DID Document hoặc chứng thư uỷ quyền";
+const fakeCidOf = () => "b" + Array.from(randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, ""), (c) => "abcdefghijklmnopqrstuvwxyz234567"[parseInt(c, 16) % 32]).join("").slice(0, 58);
+const putObj = (cid, doc) => sql(`INSERT INTO ipfs_objects (cid, content) VALUES ('${cid}', '${JSON.stringify(doc).replace(/'/g, "''")}'::jsonb)`);
+{ // doi chung: cung duong chen, DID Document phai doc duoc => dung duong chen khong hong
+  const cid = fakeCidOf();
+  putObj(cid, { "@context": ["https://www.w3.org/ns/did/v1"], id: holder.did, ctl: randomUUID() });
+  const g = await call("GET", `/ipfs/${cid}`);
+  check("(5) Doi chung: DID Document chen thang CSDL => GET /ipfs/<cid> 200", g.status === 200, errOf(g));
 }
-const pinEnv = await call("POST", "/ipfs/pin", { json: fakeEnvelope(sha3("urn:uuid:x"), holder.address, issuer.address), name: "env" }, holder.token);
-if (!pinEnv.data?.data?.cid) check("(5) Ghim phong bi van bang bi tu choi ngay luc ghim (chap nhan duoc)", pinEnv.status >= 400, errOf(pinEnv));
-else {
-  const g = await call("GET", `/ipfs/${pinEnv.data.data.cid}`);
-  check("(5) GET /ipfs/<cid> cua phong bi van bang => 404 (khong phuc vu)", g.status === 404, errOf(g));
+for (const [label, doc] of [["blob chia se kieu cu", fakeShareBlob()], ["phong bi van bang", fakeEnvelope(sha3("urn:uuid:x"), holder.address, issuer.address)]]) {
+  const pin = await call("POST", "/ipfs/pin", { json: doc, name: "x" }, holder.token);
+  check(`(5) Ghim ${label} => 400 "${PIN_MSG}"`, pin.status === 400 && pin.data?.error === PIN_MSG, errOf(pin));
+  const cid = fakeCidOf();
+  const ins = putObj(cid, doc);
+  check(`(5) Chen ${label} vao ipfs_objects thanh cong (tien de)`, !ins.error, ins.error ?? "");
+  const g = await call("GET", `/ipfs/${cid}`);
+  check(`(5) GET /ipfs/<cid> cua ${label} (chen thang CSDL) => 404 (gateway khong phuc vu)`, g.status === 404, errOf(g));
 }
 const pinnedDidDoc = { "@context": ["https://www.w3.org/ns/did/v1"], id: holder.did, note: randomUUID() };
 const pinDid = await call("POST", "/ipfs/pin", { json: pinnedDidDoc, name: "did" }, holder.token);

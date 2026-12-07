@@ -10,7 +10,8 @@
  */
 import { hexToBytes } from "./bcs";
 import { base58Decode, base58Encode } from "./base58";
-import { sha3_256Hex } from "./wallet";
+import { addressFromPublicKeyHex, sha3_256Hex } from "./wallet";
+import { verifyProof } from "./dataIntegrity";
 
 export type ViewFn = (fn: string, args: unknown[]) => Promise<unknown[]>;
 export type ProfileRole = "admin" | "issuer";
@@ -267,6 +268,11 @@ export function approvalDocProblem(
   doc: Record<string, unknown>,
   addr: string,
   info: { hash: string; approvedBy: string },
+  /**
+   * Khoá công khai (hex) của người phê duyệt, lấy từ DID của họ. Chỉ dạng VC mới (type mảng) cần: thiếu khoá thì
+   * không kiểm được chữ ký nên KHÔNG tính là đạt. Dạng cũ (phẳng, không chữ ký) bỏ qua tham số này.
+   */
+  approverKeyHex?: string,
 ): string | null {
   let docHash = "";
   try {
@@ -275,9 +281,46 @@ export function approvalDocProblem(
     docHash = "";
   }
   if (docHash === "" || docHash !== info.hash.toLowerCase()) return "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).";
+  if (Array.isArray(doc.type)) return approvalVcProblem(doc, addr, info, approverKeyHex);
   if (doc.type !== "VNUDelegationCredential" || normAddress(doc.subject) !== normAddress(addr)) return "Chứng thư phê duyệt không dành cho đơn vị cấp này.";
   if (normAddress(doc.issuerAddress) !== normAddress(info.approvedBy)) return "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.";
   if (typeof doc.name !== "string" || doc.name.trim() === "") return "Chứng thư phê duyệt không ghi tên đơn vị.";
+  return null;
+}
+
+/** Phần kiểm riêng của chứng thư dạng VC 2.0 (băm đã khớp chuỗi ở approvalDocProblem). */
+function approvalVcProblem(
+  doc: Record<string, unknown>,
+  addr: string,
+  info: { approvedBy: string },
+  approverKeyHex?: string,
+): string | null {
+  const types = doc.type as unknown[];
+  if (!types.includes("VerifiableCredential") || !types.includes("VNUDelegationCredential")) {
+    return "Chứng thư phê duyệt không đúng loại.";
+  }
+  const cs = doc.credentialSubject;
+  if (typeof cs !== "object" || cs === null || Array.isArray(cs)) return "Chứng thư phê duyệt không có chủ thể.";
+  const subj = cs as Record<string, unknown>;
+  if (typeof subj.address !== "string" || normAddress(subj.address) !== normAddress(addr)) {
+    return "Chứng thư phê duyệt không dành cho đơn vị cấp này.";
+  }
+  if (typeof subj.name !== "string" || subj.name.trim() === "") return "Chứng thư phê duyệt không ghi tên đơn vị.";
+  // issuer phải là DID của đúng người phê duyệt ghi trên chuỗi.
+  const issuer = doc.issuer;
+  const m = typeof issuer === "string" ? /^did:vnu:(0x[0-9a-fA-F]{1,64})$/.exec(issuer) : null;
+  if (!m || normAddress(m[1]) !== normAddress(info.approvedBy)) return "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.";
+  if (!approverKeyHex) return "Chưa có khoá công khai của người phê duyệt để kiểm chữ ký chứng thư.";
+  // Khoá ký phải thuộc về người phê duyệt: địa chỉ suy từ khoá (sha3_256(khoá ‖ 0x00)) phải bằng approvedBy.
+  let keyAddr = "";
+  try {
+    keyAddr = normAddress(addressFromPublicKeyHex(approverKeyHex));
+  } catch {
+    keyAddr = "";
+  }
+  if (keyAddr === "" || keyAddr !== normAddress(info.approvedBy)) return "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.";
+  const pr = verifyProof(doc, approverKeyHex, { purpose: "assertionMethod", controllerDid: issuer as string });
+  if (!pr.ok) return `Chữ ký chứng thư phê duyệt không hợp lệ (${pr.reason ?? "không rõ"}).`;
   return null;
 }
 

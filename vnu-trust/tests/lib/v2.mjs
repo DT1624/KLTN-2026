@@ -77,6 +77,9 @@ export function buildBatch(base, who, holder, indices, o = {}) {
         statusListCredential: `${base}/status/${who.address}/${p}`,
       })),
     };
+    // 137.5 #1: backend kiem thoi han tren chinh ban trinh bay, thieu/sai validFrom => "chua toi ngay hieu luc" (nhu verify.ts);
+    // ban dung that (frontend buildCredential) dat validFrom = luc dung. Ghi de bang o.tweakDoc.
+    d.validFrom = new Date(Date.now() - 60_000).toISOString();
     if (o.expiresAt) d.validUntil = o.expiresAt;
     if (o.tweakDoc) d = o.tweakDoc(i, d, idx);
     const sig = String(signer.sign(canonical(d))).replace(/^0x/, "");

@@ -10,7 +10,7 @@ import {
 } from "../lib/didProfile";
 import { Alert, Mono, Badge, Row, roleLabel } from "./ui";
 import TxProgress, { SignSheet } from "./ChainTx";
-import DidProfileView, { fmtTime, useProfileState, useSelfDid } from "./DidProfileView";
+import DidProfileView, { IpfsLink, fmtTime, useProfileState, useSelfDid } from "./DidProfileView";
 
 /**
  * Đăng ký danh tính DID — TỰ KÝ, không dán mã giao dịch.
@@ -170,7 +170,10 @@ export default function DidCard() {
           <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
             <div>
               <dt className="label">Mã nội dung tài liệu (CID)</dt>
-              <dd><Mono value={existing.data.documentCid} /></dd>
+              <dd className="inline-flex flex-wrap items-center gap-2">
+                <Mono value={existing.data.documentCid} />
+                {existing.data.documentCid && <IpfsLink cid={existing.data.documentCid} />}
+              </dd>
             </div>
             <div>
               <dt className="label">Toàn vẹn nội dung</dt>
@@ -216,7 +219,11 @@ export default function DidCard() {
                 </span>
               </Row>
               <Row label="Thời điểm cấp">{fmtTime(st.profile.grantedAt)}</Row>
-              {st.profile.approvalCid && <Row label="Chứng thư phê duyệt"><Mono value={st.profile.approvalCid} /></Row>}
+              {st.profile.approvalCid && (
+                <Row label="Chứng thư phê duyệt">
+                  <span className="inline-flex flex-wrap items-center gap-2"><Mono value={st.profile.approvalCid} /><IpfsLink cid={st.profile.approvalCid} /></span>
+                </Row>
+              )}
             </dl>
             {formErr && <Alert tone="bad">{formErr}</Alert>}
             <button className="btn-primary" type="button" disabled={tx.busy}

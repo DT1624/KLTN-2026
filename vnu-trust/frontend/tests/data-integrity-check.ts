@@ -132,6 +132,58 @@ console.log("\n=== X. verifyProof từ chối ===");
   reject("X9 không có proof", vc, /Không có proof/);
 }
 
+// ---------- D. domain/challenge của VP (task 137.10 A #4) ----------
+// Đặc tả: createProof nhận domain (1-128 ký tự) và challenge (đúng 22 ký tự base64url) tuỳ chọn; cả hai nằm trong proofConfig nên chữ ký phủ chúng.
+// VP không có hai trường thì proof/băm/chữ ký phải y như trước khi có tính năng (không thêm khoá, kể cả undefined).
+console.log("\n=== D. domain / challenge ===");
+{
+  const VPX = { purpose: "authentication", controllerDid: HOL } as const;
+  const CH = "AbCdEfGhIjKlMnOpQrStUv"; // 22 ký tự base64url
+  const DOM = "did:vnu:0x" + "c".repeat(64);
+  const base = { ...vp, verifiableCredential: [signedVC] };
+  const created = "2026-12-06T01:02:03.000Z";
+  const sv = createProof(base, { wallet, purpose: "authentication", created, domain: DOM, challenge: CH });
+  const p = proofOf(sv);
+  check("D1 VP có domain+challenge: proof mang đúng hai giá trị", p.domain === DOM && p.challenge === CH, JSON.stringify(p));
+  check("D1 verifyProof đạt", verifyProof(sv, pubHex, VPX).ok, verifyProof(sv, pubHex, VPX).reason ?? "");
+  const patched = (patch: Record<string, unknown>) => ({ ...sv, proof: { ...p, ...patch } });
+  const without = (...ks: string[]) => ({ ...sv, proof: Object.fromEntries(Object.entries(p).filter(([k]) => !ks.includes(k))) });
+  const rej = (name: string, doc: Record<string, any>) => {
+    const r = verifyProof(doc, pubHex, VPX);
+    check(name, !r.ok && /Chữ ký không khớp/.test(r.reason ?? ""), r.reason ?? "ĐẠT (sai)");
+  };
+  rej("D2 sửa domain sau khi ký ⇒ 'Chữ ký không khớp'", patched({ domain: "did:vnu:0x" + "d".repeat(64) }));
+  rej("D2 sửa challenge sau khi ký ⇒ 'Chữ ký không khớp'", patched({ challenge: "ZZZZZZZZZZZZZZZZZZZZZZ" }));
+  rej("D2 xoá domain ⇒ 'Chữ ký không khớp'", without("domain"));
+  rej("D2 xoá challenge ⇒ 'Chữ ký không khớp'", without("challenge"));
+  rej("D2 xoá cả hai ⇒ 'Chữ ký không khớp'", without("domain", "challenge"));
+  const onlyDom = createProof(base, { wallet, purpose: "authentication", created, domain: DOM });
+  const onlyCh = createProof(base, { wallet, purpose: "authentication", created, challenge: CH });
+  check("D3 chỉ domain: proof không có khoá challenge, đạt", !("challenge" in proofOf(onlyDom)) && proofOf(onlyDom).domain === DOM && verifyProof(onlyDom, pubHex, VPX).ok);
+  check("D3 chỉ challenge: proof không có khoá domain, đạt", !("domain" in proofOf(onlyCh)) && proofOf(onlyCh).challenge === CH && verifyProof(onlyCh, pubHex, VPX).ok);
+  check("D3 chữ ký của ba biến thể khác nhau (hai trường đều vào băm)", new Set([proofOf(sv).proofValue, proofOf(onlyDom).proofValue, proofOf(onlyCh).proofValue]).size === 3);
+
+  // Tương thích ngược: không truyền domain/challenge ⇒ đúng bằng ký tay trên proofConfig cũ (5 trường) — độc lập với createProof.
+  const plain = createProof(base, { wallet, purpose: "authentication", created });
+  const oldHead = { type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022", created, verificationMethod: `${HOL}#key-1`, proofPurpose: "authentication" };
+  const oldSig = "z" + base58Encode(signBytes(priv, hashDataOf(base, { ...oldHead, "@context": base["@context"] })));
+  check("D4 VP không domain/challenge: proof đúng 5 khoá cũ + proofValue, không khoá domain/challenge/undefined",
+    Object.keys(proofOf(plain)).sort().join(",") === [...Object.keys(oldHead), "proofValue"].sort().join(","), Object.keys(proofOf(plain)).join(","));
+  check("D4 VP không domain/challenge: proofValue == chữ ký tay trên proofConfig cũ (băm không đổi)", proofOf(plain).proofValue === oldSig);
+  check("D4 truyền domain/challenge = undefined cho kết quả y hệt không truyền", jcs(createProof(base, { wallet, purpose: "authentication", created, domain: undefined, challenge: undefined })) === jcs(plain));
+  check("D4 VP cũ vẫn đạt", verifyProof(plain, pubHex, VPX).ok);
+
+  const throws = (o: { domain?: string; challenge?: string }) => { try { createProof(base, { wallet, purpose: "authentication", created, ...o }); return ""; } catch (e) { return String((e as Error).message); } };
+  const d128 = "d".repeat(128);
+  check("D5 domain đúng 128 ký tự ⇒ ký được, kiểm đạt", throws({ domain: d128 }) === "" && verifyProof(createProof(base, { wallet, purpose: "authentication", created, domain: d128 }), pubHex, VPX).ok);
+  check("D5 domain 129 ký tự ⇒ ném 'domain phải dài 1-128'", /domain phải dài 1-128/.test(throws({ domain: "d".repeat(129) })), throws({ domain: "d".repeat(129) }));
+  check("D5 domain rỗng ⇒ ném", /domain/.test(throws({ domain: "" })));
+  for (const [label, c] of [["21 ký tự", CH.slice(1)], ["23 ký tự", CH + "A"], ["ký tự '+'", "AbCdEfGhIjKlMnOpQrSt+v"], ["ký tự '='", "AbCdEfGhIjKlMnOpQrStU="], ["rỗng", ""], ["có khoảng trắng", "AbCdEfGhIjKlMnOpQrSt v"]] as const) {
+    check(`D6 challenge ${label} ⇒ ném 'challenge phải đúng 22 ký tự base64url'`, /challenge phải đúng 22 ký tự base64url/.test(throws({ challenge: c })), throws({ challenge: c }));
+  }
+  check("D6 challenge dùng '-' và '_' hợp lệ", throws({ challenge: "A-_-_-_-_-_-_-_-_-_-_A" }) === "");
+}
+
 // ---------- J. JCS ----------
 console.log("\n=== J. jcs từ chối giá trị không biểu diễn được ===");
 {

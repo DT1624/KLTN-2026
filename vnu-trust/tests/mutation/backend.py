@@ -58,7 +58,8 @@ MUTATIONS = [
      '\tif issuers != 1 {\n\t\treturn httpx.BadRequest("Phong bì không hợp lệ: issuer không nằm trong danh sách người nhận")\n\t}\n', ""),
     ("G-envelope-extra-keys", "sec-Go", "backend-go/internal/handlers/envelope.go",
      '\tif strings.Join(got, ",") != strings.Join(want, ",") {', "\tif false {"),
-    ("G-gateway-guard", "sec-Go", "backend-go/internal/handlers/handlers.go",
+    # 137.9: /ipfs/pin khong con nhan blob/phong bi nen security-regression khong con duong toi gateway; share-ttl.mjs (5) chen thang ipfs_objects.
+    ("G-gateway-guard", "ttl-Go", "backend-go/internal/handlers/handlers.go",
      "\tif !isPublicPinned(v) {", "\tif false {"),
     ("G-step7-merkle", "tamper-Go", "backend-go/internal/handlers/verify.go",
      "if err != nil || !merkle.VerifyProof(leaf, vc.MerkleProof, *vc.MerkleRoot) {",
@@ -177,7 +178,7 @@ MUTATIONS = [
      'if info == nil || info.Status != "active" || info.ExpiresAt != expiresAt {', "if false {"),
     # Vong 116 (A1): GET /approvals/{cid} (GetApproval, handlers.go); nguyen van da doi chieu voi ma cua fixer.
     ("G-approval-type-guard", "contract-Go", "backend-go/internal/handlers/handlers.go",
-     '\tif !ok || obj["type"] != "VNUDelegationCredential" {', "\tif !ok || obj == nil {"),  # giu obj duoc dung de bien dich
+     "\tif !ok || !isDelegationCredential(obj) {", "\tif !ok || obj == nil {"),  # 137.5: type chuoi HOAC mang; giu obj duoc dung de bien dich. Ca: 'JSON khac type -> 404' (chen thang CSDL)
     ("G-approval-cid-check", "contract-Go", "backend-go/internal/handlers/handlers.go",
      'func (a *API) GetApproval(w http.ResponseWriter, r *http.Request) error {\n\tcid, err := httpx.CID(r.PathValue("cid"), "cid")\n\tif err != nil {\n\t\treturn err\n\t}\n',
      'func (a *API) GetApproval(w http.ResponseWriter, r *http.Request) error {\n\tcid := r.PathValue("cid")\n\tvar err error\n'),
@@ -291,6 +292,40 @@ MUTATIONS = [
     ('G-di-pv-len', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
      'if len(pv) > 100 {',
      'if false {'),   # TestVerifyRejects 'proofValue > 100 ky tu' (B1)
+    # 137.9 (137.5 #1): buoc "Van bang trong thoi han hieu luc" (verify.go timeProblem). Unit: TestTimeProblem; flow: full-flow.mjs muc 5c.
+    ("G-time-until-parse", "unit-Go", "backend-go/internal/handlers/verify.go",
+     "if t, ok := parseVCTime(until); !ok || !now.Before(t) {", "if t, ok := parseVCTime(until); ok && !now.Before(t) {"),   # TestTimeProblem 'validUntil sai/null' (+ 5c 'validUntil = null / sai dinh dang')
+    ("G-time-until-eq", "unit-Go", "backend-go/internal/handlers/verify.go",
+     "if t, ok := parseVCTime(until); !ok || !now.Before(t) {", "if t, ok := parseVCTime(until); !ok || now.After(t) {"),   # TestTimeProblem 'validUntil dung bang now => het han'
+    ("G-time-from-parse", "unit-Go", "backend-go/internal/handlers/verify.go",
+     'if t, ok := parseVCTime(doc["validFrom"]); !ok || t.After(now) {', 'if t, ok := parseVCTime(doc["validFrom"]); ok && t.After(now) {'),   # TestTimeProblem 'thieu/sai validFrom' (+ 5c 'thieu validFrom')
+    ("G-time-from-future", "flow-Go", "backend-go/internal/handlers/verify.go",
+     'if t, ok := parseVCTime(doc["validFrom"]); !ok || t.After(now) {', 'if t, ok := parseVCTime(doc["validFrom"]); !ok || (false && t.After(now)) {'),   # full-flow 5c 'validFrom o tuong lai' (Go unit cung do; chon flow de chung minh duong HTTP)
+    ("G-time-from-eq", "unit-Go", "backend-go/internal/handlers/verify.go",
+     'if t, ok := parseVCTime(doc["validFrom"]); !ok || t.After(now) {', 'if t, ok := parseVCTime(doc["validFrom"]); !ok || !t.Before(now) {'),   # TestTimeProblem 'validFrom dung bang now => dat'
+    ("G-time-db-expired", "flow-Go", "backend-go/internal/handlers/verify.go",
+     'effs[fetched[i].VCID].Status == "expired"', 'false'),   # full-flow 5c 'han theo CSDL da qua'
+    ("G-time-empty-ids", "flow-Go", "backend-go/internal/handlers/verify.go",
+     "len(ids) > 0 && timeOK == len(ids)", "timeOK == len(ids)"),   # full-flow 5c 'VC khong co id => 0/0 do'
+    # 137.9 (137.5 #2): don phong bi CHUA NHAN (INBOX_UNCLAIMED_TTL_DAYS). inbox.mjs muc (7) tu chay hai tien trinh rieng (tick 1 s).
+    ("G-unclaimed-delivered", "inbox-Go", "backend-go/internal/services/inbox.go",
+     "WHERE delivered_at IS NULL AND created_at < now() - make_interval(days => $1)", "WHERE created_at < now() - make_interval(days => $1)"),   # inbox (7) 'da nhan / giu ho KHONG bi xoa'
+    ("G-unclaimed-disable", "inbox-Go", "backend-go/cmd/server/main.go",
+     "if cfg.InboxUnclaimedTTLDays > 0 {", "if true {"),   # inbox (7a) 'TTL=0 => tat'
+    ("G-unclaimed-cfg-neg", "unit-Go", "backend-go/internal/config/config.go",
+     "if err != nil || unclaimedDays < 0 {", "if err != nil {"),   # TestUnclaimedTTLDays 'am bi tu choi'
+    # 137.9 (137.5 #3): GET /inbox/marks.
+    ("G-marks-seq", "inbox-Go", "backend-go/internal/services/inbox.go",
+     "min(seq) - 1", "min(seq)"),   # inbox (6) 'seq = min(seq) - 1' + 'quet after=seq tra hang dau thang'
+    ("G-marks-param", "contract-Go", "backend-go/internal/handlers/inbox.go",
+     '\tfor k := range r.URL.Query() {\n\t\treturn httpx.BadRequest("Tham số không được nhận: %s", k)\n\t}\n', ""),   # contract.mjs '/inbox/marks?x=1 -> 400' (+ TestInboxMarksRejectsUnknownParam)
+    ("G-marks-cache", "inbox-Go", "backend-go/internal/handlers/inbox.go",
+     "time.Since(inboxMarksAt) > inboxMarksTTL", "true"),   # inbox (6) 'bo dem 5 phut'
+    # 137.9 (137.5 #6A): /ipfs/pin chi nhan DID Document hoac chung thu uy quyen.
+    ("G-pin-type-guard", "contract-Go", "backend-go/internal/handlers/handlers.go",
+     "if !isPublicPinned(body.JSON) && !isDelegationCredential(body.JSON) {", "if false {"),   # contract.mjs 'ghim JSON la / VC dang ro -> 400'
+    ("G-pin-deleg-array", "contract-Go", "backend-go/internal/handlers/handlers.go",
+     "\tcase []any:\n\t\tfor _, e := range t {", "\tcase []any:\n\t\tfor _, e := range t[:0] {"),   # contract.mjs 'ghim chung thu type dang mang -> 201' + TestIsDelegationCredential
 ]
 
 
