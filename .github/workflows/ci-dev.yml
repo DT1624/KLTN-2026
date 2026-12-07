@@ -1,0 +1,29 @@
+# CI nhánh phát triển: bộ NHANH (kiểm tĩnh + tích hợp). Không e2e, không đột biến, KHÔNG BAO GIỜ deploy.
+#   push vào mọi nhánh khác main (dev, feat/**, ...) và pull_request vào main.
+# Bộ lọc paths giới hạn CI vào mã vnu-trust/ và các workflow (khoá luận, *.md không kích hoạt).
+# Trước khi push, chạy cục bộ test liên quan + đột biến của phần mã vừa sửa (vnu-trust/CLAUDE.md).
+name: CI nhánh dev
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["vnu-trust/**", "!vnu-trust/**/*.md", ".github/workflows/**"]
+  pull_request:
+    branches: [main]
+    paths: ["vnu-trust/**", "!vnu-trust/**/*.md", ".github/workflows/**"]
+
+# Huỷ lượt cũ cùng nhánh; push và PR của cùng một nhánh dùng chung nhóm để không chạy đôi.
+concurrency:
+  group: ci-dev-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  kiem-thu:
+    name: Kiểm thử nhanh
+    uses: ./.github/workflows/_kiem-thu.yml
+    with:
+      chay_e2e: false
+      chuoi_that: false

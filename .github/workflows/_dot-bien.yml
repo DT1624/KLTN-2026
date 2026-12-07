@@ -1,0 +1,248 @@
+# Khối dùng lại: toàn bộ kiểm thử đột biến, chia mảnh qua biến MUT_SHARD=i/n (i từ 0).
+# Giới hạn reusable workflow: env/defaults cấp workflow của bên gọi KHÔNG truyền sang, nên khai báo lại ở đây.
+name: Khối đột biến
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Nhánh/commit cần kiểm (rỗng = commit của sự kiện gọi)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  APTOS_CLI_VERSION: "7.11.1"
+  NODE_VERSION: "24"
+  GOFLAGS: -mod=mod
+  GOTOOLCHAIN: auto
+  FORCE_COLOR: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: vnu-trust
+
+jobs:
+  mut-contracts:
+    name: Đột biến hợp đồng (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["0/2", "1/2"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.move
+          key: move-deps-${{ hashFiles('vnu-trust/contracts-v2/Move.toml') }}
+
+      - name: Cài aptos CLI ${{ env.APTOS_CLI_VERSION }}
+        run: |
+          set -euo pipefail
+          zip="aptos-cli-${APTOS_CLI_VERSION}-Ubuntu-24.04-x86_64.zip"
+          curl -fsSL -o "$RUNNER_TEMP/$zip" \
+            "https://github.com/aptos-labs/aptos-core/releases/download/aptos-cli-v${APTOS_CLI_VERSION}/$zip"
+          mkdir -p "$HOME/.local/bin"
+          unzip -o -q "$RUNNER_TEMP/$zip" -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/aptos"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/aptos" --version
+
+      - name: contracts.py (MUT_SHARD=${{ matrix.shard }})
+        env:
+          MUT_SHARD: ${{ matrix.shard }}
+        run: python3 tests/mutation/contracts.py
+
+      - name: Lưu log khi đỏ
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mut-contracts-${{ strategy.job-index }}-logs
+          path: |
+            vnu-trust/.run/*.log
+            vnu-trust/.run/agent/*mut*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  mut-backend:
+    name: Đột biến backend Go (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["0/3", "1/3", "2/3"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: vnu-trust/backend-go/go.mod
+          cache-dependency-path: vnu-trust/backend-go/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: vnu-trust/tests/package-lock.json
+
+      - name: Cài gói npm (tests/)
+        run: (cd tests && npm ci --no-audit --no-fund)
+
+      - name: Tạo .env và bật Postgres
+        run: |
+          set -euo pipefail
+          cp backend-go/.env.example backend-go/.env
+          sed -i -E "s|^DB_PASSWORD=.*|DB_PASSWORD=vnu_trust|; s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" backend-go/.env
+          docker compose up -d
+          # Dùng TCP (-h 127.0.0.1) vì máy chủ tạm lúc init chỉ nghe unix socket.
+          for i in $(seq 1 60); do
+            docker exec vnu_trust_postgres pg_isready -h 127.0.0.1 -U vnu_trust >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker exec vnu_trust_postgres pg_isready -h 127.0.0.1 -U vnu_trust
+
+      - name: backend.py (MUT_SHARD=${{ matrix.shard }})
+        env:
+          MUT_SHARD: ${{ matrix.shard }}
+        run: python3 tests/mutation/backend.py
+
+      - name: Lưu log khi đỏ
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mut-backend-${{ strategy.job-index }}-logs
+          path: |
+            vnu-trust/.run/test-logs/
+            vnu-trust/.run/*.log
+            vnu-trust/.run/agent/*mut*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  mut-frontend:
+    name: Đột biến giao diện + cô lập IPFS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      # Go chỉ để phòng ipfs_isolation.py cần biên dịch; có cache nên rẻ.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: vnu-trust/backend-go/go.mod
+          cache-dependency-path: vnu-trust/backend-go/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            vnu-trust/tests/package-lock.json
+            vnu-trust/frontend/package-lock.json
+
+      - name: Cài gói npm (frontend + tests/)
+        run: |
+          set -euo pipefail
+          (cd tests && npm ci --no-audit --no-fund)
+          (cd frontend && npm ci --no-audit --no-fund)
+
+      - name: frontend.py và ipfs_isolation.py
+        run: |
+          set -uo pipefail
+          rc=0
+          python3 tests/mutation/frontend.py || rc=1
+          python3 tests/mutation/ipfs_isolation.py || rc=1
+          exit $rc
+
+      - name: Lưu log khi đỏ
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mut-frontend-logs
+          path: |
+            vnu-trust/.run/*.log
+            vnu-trust/.run/agent/*mut*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  mut-ui:
+    name: Đột biến giao diện trình duyệt (${{ matrix.shard }})
+    # Mục pha 1/2 chạy cả pha (~5-6 phút/mục; phase1/2.mjs chưa lọc đoạn) => chia 6 mảnh, ui.py sắp theo pha rồi lấy [i::n].
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["0/6", "1/6", "2/6", "3/6", "4/6", "5/6"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: vnu-trust/backend-go/go.mod
+          cache-dependency-path: vnu-trust/backend-go/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            vnu-trust/tests/package-lock.json
+            vnu-trust/frontend/package-lock.json
+            vnu-trust/tests/e2e-ui/package-lock.json
+
+      - name: Cài gói npm (frontend + tests/ + tests/e2e-ui/)
+        run: |
+          set -euo pipefail
+          (cd tests && npm ci --no-audit --no-fund)
+          (cd frontend && npm ci --no-audit --no-fund)
+          (cd tests/e2e-ui && npm ci --no-audit --no-fund)
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ hashFiles('vnu-trust/tests/e2e-ui/package-lock.json') }}
+
+      - name: Cài chromium-headless-shell
+        working-directory: vnu-trust/tests/e2e-ui
+        run: npx playwright-core install --with-deps chromium-headless-shell
+
+      # Giống job e2e: run.sh tự bật Postgres và dọn khi xong.
+      - name: Tạo .env cho môi trường kiểm thử
+        run: |
+          set -euo pipefail
+          cp backend-go/.env.example backend-go/.env
+          sed -i -E "s|^DB_PASSWORD=.*|DB_PASSWORD=vnu_trust|; s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" backend-go/.env
+          cp frontend/.env.example frontend/.env
+          ./scripts/sync-chain-env.sh
+
+      - name: ui.py (MUT_SHARD=${{ matrix.shard }})
+        env:
+          MUT_SHARD: ${{ matrix.shard }}
+        run: python3 tests/mutation/ui.py
+
+      - name: Lưu log khi đỏ
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mut-ui-${{ strategy.job-index }}-logs
+          path: |
+            vnu-trust/.run/*.log
+            vnu-trust/.run/agent/*mut*.log
+            vnu-trust/tests/e2e-ui/out/
+          retention-days: 7
+          if-no-files-found: ignore

@@ -1,0 +1,137 @@
+# CI định kỳ (7 ngày / chạy tay): toàn bộ kiểm thử + đột biến + quét phụ thuộc. KHÔNG deploy.
+#   plan           Cron: bỏ qua kiểm thử/đột biến nếu vnu-trust/ và .github/ không đổi từ lượt định kỳ xanh gần nhất.
+#                  Chạy tay luôn chạy. Quét phụ thuộc KHÔNG phụ thuộc plan (lỗ hổng mới công bố dù mã không đổi).
+#   kiem-thu       static + integration + e2e + chain với fullnode thật (thử lại 1 lần vì hạn mức).
+#   dot-bien       mut-contracts×2, mut-backend×3, mut-frontend, mut-ui×6.
+#   quet-phu-thuoc govulncheck (chặn) + npm audit (cảnh báo).
+# Luôn kiểm nhánh main (cron chạy ở nhánh mặc định; chạy tay ở nhánh khác vẫn checkout main).
+# Không bao giờ đưa khoá gốc/khoá publish vào GitHub secrets.
+name: CI định kỳ
+
+on:
+  schedule:
+    - cron: "0 19 * * 0" # 02:00 sáng thứ Hai giờ Việt Nam, đúng 7 ngày một lần
+  workflow_dispatch:
+    inputs:
+      mutation:
+        description: "Chạy cả kiểm thử đột biến"
+        type: boolean
+        default: true
+
+# Không bao giờ huỷ lượt định kỳ / chạy tay (kéo dài hàng giờ).
+concurrency:
+  group: ci-dinh-ky
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read # job plan cần `gh run list`
+
+jobs:
+  plan:
+    name: Lập kế hoạch lượt định kỳ
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.p.outputs.run }}
+      mutation: ${{ steps.p.outputs.mutation }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Quyết định chạy gì
+        id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          INPUT_MUTATION: ${{ inputs.mutation }}
+        run: |
+          set -euo pipefail
+          run=true
+          mutation=true
+          if [ "$EVENT" = schedule ]; then
+            # Mốc = commit của lượt định kỳ XANH gần nhất. HEAD = đầu main.
+            last=$(gh run list --workflow ci-dinh-ky.yml --event schedule --status success --limit 1 --json headSha -q '.[0].headSha // ""')
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null \
+               && git diff --quiet "$last" HEAD -- vnu-trust .github; then
+              run=false; mutation=false
+              echo "::notice::Không có commit mới trong vnu-trust/ hoặc .github/ kể từ lượt định kỳ xanh gần nhất ($last); bỏ qua."
+            fi
+          else
+            [ "$INPUT_MUTATION" = false ] && mutation=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "mutation=$mutation" >> "$GITHUB_OUTPUT"
+          echo "run=$run mutation=$mutation"
+
+  kiem-thu:
+    name: Kiểm thử đầy đủ + chuỗi thật
+    needs: [plan]
+    if: ${{ needs.plan.outputs.run == 'true' }}
+    uses: ./.github/workflows/_kiem-thu.yml
+    with:
+      chay_e2e: true
+      chuoi_that: true
+      ref: main
+
+  dot-bien:
+    name: Đột biến
+    needs: [plan]
+    if: ${{ needs.plan.outputs.mutation == 'true' }}
+    uses: ./.github/workflows/_dot-bien.yml
+    with:
+      ref: main
+
+  # Không cần plan: lỗ hổng mới được công bố độc lập với commit.
+  quet-phu-thuoc:
+    name: Quét phụ thuộc (govulncheck, npm audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NODE_VERSION: "24"
+      GOFLAGS: -mod=mod
+      GOTOOLCHAIN: auto
+      FORCE_COLOR: "0"
+      # true = npm audit mức high/critical làm đỏ lượt; mặc định false (chỉ cảnh báo).
+      NPM_AUDIT_CHAN: "false"
+    defaults:
+      run:
+        shell: bash
+        working-directory: vnu-trust
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: vnu-trust/backend-go/go.mod
+          cache-dependency-path: vnu-trust/backend-go/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # Chặn: chỉ báo lỗ hổng mà mã THỰC SỰ gọi tới, ít dương tính giả.
+      - name: govulncheck (backend-go)
+        working-directory: vnu-trust/backend-go
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+
+      # Chỉ cảnh báo: npm audit tính cả phụ thuộc bắc cầu không gọi tới, nhiều lỗi high chưa có bản vá.
+      - name: npm audit (frontend, bỏ dev, mức high trở lên)
+        working-directory: vnu-trust/frontend
+        run: |
+          set -uo pipefail
+          npm audit --omit=dev --audit-level=high --no-fund; rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "::warning::npm audit (frontend, không dev) có lỗ hổng mức high trở lên; xem nhật ký bước này."
+            echo "npm audit frontend: có lỗ hổng mức high trở lên (mã thoát $rc)" >> "$GITHUB_STEP_SUMMARY"
+            [ "$NPM_AUDIT_CHAN" = true ] && exit $rc
+          fi
+          exit 0
