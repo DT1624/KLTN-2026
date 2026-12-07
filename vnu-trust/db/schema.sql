@@ -134,7 +134,8 @@ CREATE INDEX IF NOT EXISTS idx_verif_verifier ON verifications(verifier_address,
 --      lại, nên hai backend KHÔNG thực sự thay thế được cho nhau.
 -- Lưu vào CSDL dùng chung là cách khôi phục đúng tính chất của IPFS thật:
 -- định địa chỉ theo nội dung, bền, và ai cũng đọc được.
--- Bảng này KHÔNG dùng khi IPFS_PROVIDER=pinata.
+-- Khi IPFS_PROVIDER=pinata, bảng này là bản sao dự phòng / bộ đệm của nội dung đã ghim
+-- (không phải nguồn chính).
 CREATE TABLE IF NOT EXISTS ipfs_objects (
   cid         TEXT        PRIMARY KEY,
   content     JSONB       NOT NULL,
@@ -246,6 +247,8 @@ ALTER TABLE vc_envelopes ADD COLUMN IF NOT EXISTS purge_after  TIMESTAMPTZ;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_vc_envelopes_inbox_tag ON vc_envelopes(inbox_tag);
 CREATE INDEX IF NOT EXISTS idx_vc_envelopes_seq ON vc_envelopes(seq);
 CREATE INDEX IF NOT EXISTS idx_vc_envelopes_purge ON vc_envelopes(purge_after) WHERE purge_after IS NOT NULL;
+-- Dọn phong bì chưa ai nhận (delivered_at NULL) theo created_at, khỏi quét toàn bảng.
+CREATE INDEX IF NOT EXISTS idx_vc_envelopes_unclaimed ON vc_envelopes(created_at) WHERE delivered_at IS NULL;
 
 -- ---------- GD5 (Phu luc E, E3): chuoi bam nhat ky kiem toan ----------
 -- Hang cu (truoc GD5) de NULL va duoc dem la "legacy" khi kiem. Moi hang moi: prev_hash = row_hash

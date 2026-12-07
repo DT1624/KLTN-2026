@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
+import { missingBodyFor, moduleMissingBody } from "./real-fullnode-errors";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SIZE = 16384;
@@ -27,6 +28,10 @@ const roots = new Map<string, { issuer: string; vcType: number; indices: number[
 const activeDids = new Set<string>(), activeIssuers = new Set<string>();
 let calls: Array<{ fn: string; args: unknown[] }> = [];
 let mode: Record<number, Mode> = {}; // purpose -> che do loi
+// Goi sau nang cap: verifier_view (anh chup), trust_window (cua so, ke nhiem), root_hold (tam giu goc). snap.on=false => goi chua co (400 invalid_input "can't be found", thong diep that).
+const issuerValidAtArgs: string[] = [];
+const snap = { on: false, batchFail: false, held: new Map<string, { by: string; at: number; reason: number }>(), anchoredAt: "1780000000",
+  windowValid: true, windowCode: 0 as 0 | 500, succ: new Map<string, string>() };
 // Dung bit theo dac ta: byte i/8, mask 0x80 >> (i%8). Viet doc lap voi san pham.
 const setBit = (b: Uint8Array, i: number) => { b[i >> 3]! |= 0x80 >> (i % 8); };
 const getBit = (b: Uint8Array, i: number) => ((b[i >> 3]! & (0x80 >> (i % 8))) !== 0);
@@ -61,7 +66,34 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
       if (m === "nothex") return out(["0xzz" + "ab".repeat(8)]);
       return out([hex(b)]);
     }
-    res.statusCode = 404; out({ message: "ham la: " + name });
+    // Dac ta doi (graceful degradation): ham chua co tren goi (verifier_view/trust_window/...) tra 400 invalid_input dang fullnode that
+    // => bo xac minh roi ve duong cu thay vi coi la "chuoi khong tra loi".
+    if (/^(get_issuer_snapshot|get_batch_snapshot|issuer_valid_at|get_successor)$/.test(name)) {
+      if (!snap.on) { res.statusCode = 400; return out(moduleMissingBody("verifier_view")); }
+      if (name === "get_issuer_snapshot") {
+        const a = String(args[0]), l = listsOf(a);
+        const lst = (p: number) => {
+          const m = mode[p] ?? "ok", b = p === 0 ? l.revoked : p === 1 ? l.suspended : l.used;
+          return m === "short" ? hex(b.slice(0, SIZE - 1)) : m === "nothex" ? "0xzz" + "ab".repeat(8) : hex(b);
+        };
+        return out([{ did_active: activeDids.has(a), role_exists: activeIssuers.has(a), active: activeIssuers.has(a), approved_by: "0x0", vc_type_mask: "1", expires_at: "0", status: 1,
+          delegation_vc_cid: "0x", delegation_vc_hash: "0x", used: lst(2), revoked: lst(0), suspended: lst(1) }]);
+      }
+      if (name === "get_batch_snapshot") {
+        if (snap.batchFail) { res.statusCode = 500; return out({ message: "loi gia lap" }); }
+        const k = String(args[0]), r = roots.get(k), h = snap.held.get(k);
+        return out([{ exists: !!r, issuer: r?.issuer ?? "0x0", vc_type: String(r?.vcType ?? 0), count: String(r?.indices.length ?? 0), anchored_at: r ? snap.anchoredAt : "0",
+          revoked: false, revoked_at: "0", indices: (r?.indices ?? []).map(String), held: !!h, held_by: h?.by ?? "0x0", held_at: String(h?.at ?? 0), held_reason: h?.reason ?? 0 }]);
+      }
+      if (name === "issuer_valid_at") {
+        // u64 gui dang CHUOI (bai hoc #17): thoi diem la so thi fullnode that tu choi => 400
+        if (typeof args[1] !== "string" || !/^\d+$/.test(args[1])) { res.statusCode = 400; return out({ message: "tham so u64 phai la chuoi" }); }
+        issuerValidAtArgs.push(args[1]);
+        return out([snap.windowValid, "0"]);
+      }
+      return out([snap.succ.get(String(args[0]).toLowerCase()) ?? "0x0"]);
+    }
+    res.statusCode = 400; out(missingBodyFor(fn, ["verifier_view", "trust_window", "root_hold"]));
   });
 });
 await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
@@ -105,6 +137,7 @@ interface Spec { issuer: UnlockedWallet; indices: number[]; revoked?: number[]; 
 /** Dung trang thai chuoi + payload cho cac issuer; moi issuer mot lo Merkle rieng (>= 2 van bang). */
 function setup(specs: Spec[]) {
   chainState.clear(); roots.clear(); activeDids.clear(); activeIssuers.clear(); calls = []; mode = {};
+  snap.on = false; snap.batchFail = false; snap.held.clear(); snap.succ.clear(); snap.windowValid = true; snap.anchoredAt = "1780000000";
   const holder = mkWallet(); activeDids.add(holder.address);
   const vcs: any[] = [], evidence: any[] = [], idxOf = new Map<string, { issuer: string; idx: number }>();
   for (const sp of specs) {
@@ -212,6 +245,102 @@ for (const m of ["short", "nothex", "http500"] as const) {
   check("E (k3) doc song song 2 chi so cung don vi da co trong bo nho: khong them loi goi", got.length === 6 && x?.used === true && y?.used === true, `tong=${got.length}`);
 }
 
+
+// ---------- F. anh chup (verifier_view) qua chainViews THAT + fullnode gia co trang thai ----------
+// Dac ta: co anh chup => 1 loi goi/don vi + 1 loi goi/lo THAY cho get_status_list x3, is_active_issuer, get_root, get_root_indices;
+// ket luan tung phep GIONG HET duong cu cho cung trang thai; goi chua co (400 invalid_input "can't be found", thong diep that) => duong cu; dai bit sai do dai/khong hex/loi => null.
+{
+  const N_HELD = "Gốc Merkle không bị tạm ngưng", N_WIN = "Đơn vị cấp không nằm trong cửa sổ bất tín nhiệm khi neo", N_TRUST = "Đơn vị cấp còn được tin cậy";
+  // Bo phep "Ten don vi cap" (tham khao): fullnode gia nay khong co get_info/chung thu phe duyet o duong cu, con anh chup mang vai tro rong => khac nhau do du lieu gia, khong phai do duong di.
+  const sig = (r: any, ids: string[]) => r.checks.filter((c: any) => c.name !== N_HELD && c.name !== N_WIN && !/^Tên đơn vị cấp/.test(c.name)).map((c: any) => `${c.group}|${c.name}|${ids.indexOf(c.vcId)}|${c.passed}`).sort().join("\n");
+  const legacyFns = ["get_status_list", "is_active_issuer", "get_root", "get_root_indices"];
+  const A = mkWallet();
+  const mkW = () => setup([{ issuer: A, indices: [0, 7, 8], revoked: [8], suspended: [7] }]);
+
+  // F1/F2: cung trang thai, hai duong, cung ket luan
+  let w = mkW(); snap.on = false;
+  const rOld = await verify(w.payload); const callsOld = [...calls];
+  const wOld = w; w = mkW(); snap.on = true;
+  const rNew = await verify(w.payload); const callsNew = [...calls];
+  const cOld = (fn: string) => callsOld.filter((c) => c.fn === fn).length, cNew = (fn: string) => callsNew.filter((c) => c.fn === fn).length;
+  check("F1 duong cu (goi chua co): 400 invalid_input, chuoi that => dung get_status_list x3 + get_root + get_root_indices, moi cai dung theo dac ta",
+    cOld("get_status_list") === 3 && cOld("get_root") === 1 && cOld("get_root_indices") === 1, JSON.stringify(callsOld.map((c) => c.fn)));
+  check("F1 duong cu: moi ham anh chup chi hoi 1 lan (nho 'chua co', khong hoi lai moi VC)", cOld("get_issuer_snapshot") === 1 && cOld("get_batch_snapshot") === 1, JSON.stringify(callsOld.map((c) => c.fn)));
+  check("F2 co anh chup: get_issuer_snapshot 1, get_batch_snapshot 1", cNew("get_issuer_snapshot") === 1 && cNew("get_batch_snapshot") === 1, JSON.stringify(callsNew.map((c) => c.fn)));
+  check("F2 co anh chup: KHONG con loi goi le get_status_list / is_active_issuer / get_root / get_root_indices", legacyFns.every((f) => cNew(f) === 0), JSON.stringify(callsNew.map((c) => c.fn)));
+  check("F2 so loi goi view giam (3 get_status_list + is_active_issuer + get_root + get_root_indices = 6 -> 2)", legacyFns.reduce((a, f) => a + cOld(f), 0) === 6 && cNew("get_issuer_snapshot") + cNew("get_batch_snapshot") === 2);
+  check("F2 cung ket luan tung phep voi duong cu (nhom|ten|vc|passed)", sig(rOld, wOld.vcs.map((v: any) => v.id)) === sig(rNew, w.vcs.map((v: any) => v.id)), "\nCU:\n" + sig(rOld, wOld.vcs.map((v: any) => v.id)) + "\nMOI:\n" + sig(rNew, w.vcs.map((v: any) => v.id)));
+  check("F2 cung overallValid (false: co VC bi thu hoi/tam ngung)", rOld.overallValid === false && rNew.overallValid === false, `${rOld.overallValid}/${rNew.overallValid}`);
+  const idv = w.vcs;
+  check("F2 gia tri bit dung doc lap qua anh chup: [0] hop le, [7] tam ngung, [8] thu hoi",
+    pass_(rNew, idv[0].id, N_REV) === true && pass_(rNew, idv[1].id, N_SUS) === false && pass_(rNew, idv[2].id, N_REV) === false && pass_(rNew, idv[0].id, N_USED) === true);
+  check("F2 phep tam giu goc co mat va dat (goc khong bi giu)", rNew.checks.some((c: any) => c.name === N_HELD && c.passed === true) && !rOld.checks.some((c: any) => c.name === N_HELD));
+
+  // F3: dai bit trong anh chup sai do dai / khong hex => null (3 phep trang thai), khong bao gio dat
+  for (const m of ["short", "nothex"] as const) for (const pu of [0, 1, 2]) {
+    const x = mkW(); snap.on = true; mode = { [pu]: m };
+    const r = await verify(x.payload);
+    const tri = x.vcs.flatMap((v: any) => [N_USED, N_REV, N_SUS].map((n) => pass_(r, v.id, n)));
+    check(`F3 anh chup, dai bit purpose ${pu} ${m} => ca ba muc trang thai = null, overallValid khong true`, tri.every((v: any) => v === null) && r.overallValid !== true, JSON.stringify([tri, r.overallValid]));
+  }
+
+  // F4: lo bi tam giu (root_hold)
+  {
+    const x = mkW(); snap.on = true;
+    const root = x.payload.evidence[0].merkleRoot;
+    snap.held.set(root, { by: "0x" + "00".repeat(31) + "99", at: 1780000500, reason: 4 });
+    const r = await verify(x.payload);
+    const hc = r.checks.find((c: any) => c.name === N_HELD && c.vcId === x.vcs[0].id);
+    check("F4 goc bi giu => phep 'Gốc Merkle không bị tạm ngưng' passed=false, nhom validity, code root-held", hc?.passed === false && hc.group === "validity" && hc.code === "root-held" && hc.advisory !== true, JSON.stringify(hc));
+    check("F4 chi tiet co nhan ma ly do (4 = Gian lận)", /Gian lận/.test(hc?.detail ?? "") && hc.facts?.some((f: any) => f.label === "Lý do" && f.value === "Gian lận"), JSON.stringify(hc?.detail));
+    check("F4 overallValid=false; trang thai VC 'suspended' nhan 'Lô đang tạm ngưng' (VC [0] khong co bit nao)", r.overallValid === false && r.statusByVcId[x.vcs[0].id].state === "suspended" && r.statusByVcId[x.vcs[0].id].label === "Lô đang tạm ngưng", JSON.stringify(r.statusByVcId[x.vcs[0].id]));
+  }
+
+  // F5: cua so bat tin nhiem
+  {
+    const x = mkW(); snap.on = true; snap.windowValid = false;
+    const r = await verify(x.payload);
+    const wc = r.checks.find((c: any) => c.name === N_WIN && c.vcId === x.vcs[0].id);
+    check("F5 issuer_valid_at=false => phep cua so passed=false, nhom issuer, code issuer-untrusted-window, khong advisory", wc?.passed === false && wc.group === "issuer" && wc.code === "issuer-untrusted-window" && wc.advisory !== true, JSON.stringify(wc));
+    check("F5 overallValid=false; statusOf 'unauthorized' nhan 'Đơn vị cấp không được tin cậy khi cấp'", r.overallValid === false && r.statusByVcId[x.vcs[0].id].state === "unauthorized" && r.statusByVcId[x.vcs[0].id].label === "Đơn vị cấp không được tin cậy khi cấp", JSON.stringify(r.statusByVcId[x.vcs[0].id]));
+    check("F5 issuer_valid_at nhan thoi diem neo dang chuoi so (u64)", issuerValidAtArgs.length > 0 && issuerValidAtArgs.every((x) => x === "1780000000"), JSON.stringify(issuerValidAtArgs));
+    const y = mkW(); snap.on = true; snap.windowValid = true;
+    const r2 = await verify(y.payload);
+    check("F5 issuer_valid_at=true => phep cua so passed=true", r2.checks.some((c: any) => c.name === N_WIN && c.passed === true));
+    // goi chua co trust_window: khong them phep
+    const z = mkW(); snap.on = false;
+    const r3 = await verify(z.payload);
+    check("F5 goi chua co trust_window (404) => KHONG co phep cua so", !r3.checks.some((c: any) => c.name === N_WIN));
+  }
+
+  // F6: anh chup lo loi (500) => cac phep goc la null, phep tam giu null, khong bao gio true
+  {
+    const x = mkW(); snap.on = true; snap.batchFail = true;
+    const r = await verify(x.payload);
+    const hc = r.checks.filter((c: any) => c.name === N_HELD);
+    check("F6 get_batch_snapshot loi => phep tam giu passed=null (khong dat), overallValid khong true", hc.length > 0 && hc.every((c: any) => c.passed === null) && r.overallValid !== true, JSON.stringify([hc.map((c: any) => c.passed), r.overallValid]));
+    check("F6 get_batch_snapshot loi => KHONG rơi ve get_root/get_root_indices (chuoi hong khac goi chua co)", cnt("get_root") === 0 && cnt("get_root_indices") === 0, `${cnt("get_root")}/${cnt("get_root_indices")}`);
+  }
+
+  // F7: ke nhiem (get_successor): theo chuoi toi da 5 buoc, dung khi lap
+  {
+    const addr = (n: number) => "0x" + n.toString(16).padStart(64, "0");
+    const succFacts = (r: any) => (r.checks.find((c: any) => c.name === N_TRUST)?.facts ?? []).map((f: any) => f.value);
+    let x = mkW(); snap.on = true; snap.succ.set(A.address.toLowerCase(), addr(1)); snap.succ.set(addr(1), addr(2));
+    let r = await verify(x.payload);
+    check("F7 chuoi 2 buoc A->1->2 => dung 2 fact [1,2]", JSON.stringify(succFacts(r)) === JSON.stringify([addr(1), addr(2)]), JSON.stringify(succFacts(r)));
+    check("F7 ke nhiem chi la thong tin: overallValid khong doi (false do VC bi thu hoi) va phep 'tin cay' van advisory", r.overallValid === false && r.checks.filter((c: any) => c.name === N_TRUST).every((c: any) => c.advisory === true));
+    x = mkW(); snap.on = true; snap.succ.set(A.address.toLowerCase(), addr(1)); snap.succ.set(addr(1), A.address.toLowerCase());
+    r = await verify(x.payload);
+    check("F7 vong A->1->A => dung o lan lap: chi 1 fact [1]; so loi goi get_successor huu han (<=2)", JSON.stringify(succFacts(r)) === JSON.stringify([addr(1)]) && cnt("get_successor") <= 2, `${JSON.stringify(succFacts(r))} calls=${cnt("get_successor")}`);
+    x = mkW(); snap.on = true; snap.succ.set(A.address.toLowerCase(), addr(1));
+    for (let i = 1; i < 9; i++) snap.succ.set(addr(i), addr(i + 1));
+    r = await verify(x.payload);
+    check("F7 chuoi dai 9 => dung o 5 buoc: 5 fact [1..5], dung 5 loi goi get_successor", JSON.stringify(succFacts(r)) === JSON.stringify([1, 2, 3, 4, 5].map(addr)) && cnt("get_successor") === 5, `${JSON.stringify(succFacts(r))} calls=${cnt("get_successor")}`);
+    x = mkW(); snap.on = true; r = await verify(x.payload);
+    check("F7 khong ke nhiem (0x0) => khong co fact", succFacts(r).length === 0);
+  }
+}
 console.log(`\n${pass}/${pass + fail} ${fail === 0 ? "DAT" : "LOI"}`);
 server.close();
 process.exit(fail === 0 ? 0 : 1);

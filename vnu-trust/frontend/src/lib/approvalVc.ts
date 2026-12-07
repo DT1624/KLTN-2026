@@ -38,7 +38,7 @@ export function buildApprovalVc(inp: ApprovalVcInput): { doc: Record<string, unk
       ...(code ? { code } : {}),
     },
   };
-  const doc = createProof(unsigned, { wallet: inp.wallet, purpose: "assertionMethod", created: inp.approvedAt });
+  const doc = createProof(unsigned, { wallet: inp.wallet, purpose: "assertionMethod", created: inp.approvedAt, vmDidKey: true });
   return { doc, hash: sha3_256Hex(doc) };
 }
 

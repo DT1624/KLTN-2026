@@ -33,6 +33,21 @@ module vnu::errors {
     /// Khoi tao authority voi root = 0x0 (khong hop le).
     const E_INVALID_ROOT_ADMIN:         u64 = 1023;
 
+    // ========== Trust window (module trust_window, dai 1030-1039) ==========
+
+    /// Cua so tin cay: from > now, hoac to khac 0 ma to <= from (hoac to > now khi dong).
+    const E_WINDOW_INVALID_RANGE:       u64 = 1030;
+    /// Don vi da co toi da 8 cua so.
+    const E_WINDOW_LIMIT_REACHED:       u64 = 1031;
+    /// Chi so cua so khong ton tai.
+    const E_WINDOW_NOT_FOUND:           u64 = 1032;
+    /// Cua so da dong, khong dong lai duoc.
+    const E_WINDOW_NOT_OPEN:            u64 = 1033;
+    /// Don vi chua tung co vai tro issuer.
+    const E_WINDOW_ISSUER_NO_ROLE:      u64 = 1034;
+    /// Ke nhiem khong hop le: trung chinh no, hoac tao vong.
+    const E_SUCCESSOR_INVALID:          u64 = 1035;
+
     // ========== Identity ==========
 
     const E_DID_ALREADY_REGISTERED:     u64 = 2001;
@@ -79,6 +94,12 @@ module vnu::errors {
     const E_INDEX_NOT_USED:             u64 = 3026;
     /// v2 (status_list, vc_anchor::reissue): VC cu dang tam ngung, khong cap lai qua duong nay.
     const E_VC_SUSPENDED:               u64 = 3027;
+    /// v2 (root_hold): goc Merkle da bi tam giu.
+    const E_ROOT_ALREADY_SUSPENDED:     u64 = 3030;
+    /// v2 (root_hold): goc Merkle khong dang bi tam giu.
+    const E_ROOT_NOT_SUSPENDED:         u64 = 3031;
+    /// v2 (ham *_coded): ma ly do > MAX_REASON_CODE (8).
+    const E_INVALID_REASON_CODE:        u64 = 3032;
 
     // ========== Utils ==========
     const E_HASH_WRONG_LENGTH:          u64 = 4001;
@@ -113,6 +134,14 @@ module vnu::errors {
     public fun invalid_root_candidate(): u64    { E_INVALID_ROOT_CANDIDATE }
     public fun invalid_root_admin(): u64        { E_INVALID_ROOT_ADMIN }
 
+    // === Trust window ===
+    public fun window_invalid_range(): u64      { E_WINDOW_INVALID_RANGE }
+    public fun window_limit_reached(): u64      { E_WINDOW_LIMIT_REACHED }
+    public fun window_not_found(): u64          { E_WINDOW_NOT_FOUND }
+    public fun window_not_open(): u64           { E_WINDOW_NOT_OPEN }
+    public fun window_issuer_no_role(): u64     { E_WINDOW_ISSUER_NO_ROLE }
+    public fun successor_invalid(): u64         { E_SUCCESSOR_INVALID }
+
     // === Identity ===
     public fun did_already_registered(): u64    { E_DID_ALREADY_REGISTERED }
     public fun did_not_found(): u64             { E_DID_NOT_FOUND }
@@ -142,6 +171,9 @@ module vnu::errors {
     public fun not_status_authority(): u64      { E_NOT_STATUS_AUTHORITY }
     public fun index_not_used(): u64            { E_INDEX_NOT_USED }
     public fun vc_suspended(): u64              { E_VC_SUSPENDED }
+    public fun root_already_suspended(): u64    { E_ROOT_ALREADY_SUSPENDED }
+    public fun root_not_suspended(): u64        { E_ROOT_NOT_SUSPENDED }
+    public fun invalid_reason_code(): u64       { E_INVALID_REASON_CODE }
 
     // === Utils ===
 

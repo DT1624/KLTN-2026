@@ -89,7 +89,9 @@ for (const [label, names] of [["Go", goNames], ["Giao diện", feNames]]) {
 // Giao diện gọi một hàm mà backend không có trong bảng của mình thì giao dịch lên chuỗi thành công nhưng
 // backend từ chối ghi chỉ mục — hỏng nửa chừng, kiểu hỏng khó chẩn đoán nhất.
 console.log("\n=== Giao diện ↔ backend Go ===");
-const feNotGo = [...feNames].filter((n) => contract.entry.has(n) && !goNames.has(n));
+// root_hold / trust_window: giao dien gui, chi ghi chuoi (xem muc "Goi nang cap" o duoi: danh sach CHAIN_ONLY_FE).
+const CHAIN_ONLY_PRE = /^(root_hold|trust_window)::/;
+const feNotGo = [...feNames].filter((n) => contract.entry.has(n) && !goNames.has(n) && !CHAIN_ONLY_PRE.test(n));
 if (feNotGo.length) console.log(`       giao diện có mà Go thiếu: ${feNotGo.join(", ")}`);
 check("Mọi hàm entry giao diện gửi đều có trong bảng của backend Go", feNotGo.length === 0,
   feNotGo.length ? feNotGo.join(", ") : "đủ");
@@ -150,6 +152,32 @@ for (const fn of ["vc_anchor::anchor_batch", "vc_anchor::reissue", "vc_anchor::a
 for (const fn of ["vc_anchor::get_root", "status_list::get_status_list", "status_list::get_status",
                   "status_list::get_list_meta"]) {
   check(`${fn}: Go goi`, goNames.has(fn), `Go=${goNames.has(fn)}`);
+}
+
+
+// ---------- Goi nang cap: ham *_coded (ma ly do u8), root_hold, trust_window, verifier_view ----------
+// Quy tac: moi entry *_coded cua Move phai co o CA Go (backend xac minh giao dich, ghi chi muc) VA giao dien (gui). Cac entry cua
+// root_hold / trust_window do giao dien gui va CHI ghi len chuoi (khong co bang chi muc o Go: Go khong goi). Danh sach nay la ngoai le
+// co chu dich: them entry moi vao hai module do ma khong vao danh sach thi phep (b) bao LECH, de nguoi sua phai quyet dinh co/khong can Go.
+console.log("\n=== Goi nang cap: *_coded, root_hold, trust_window, verifier_view ===");
+const CHAIN_ONLY_FE = new Set(["root_hold::suspend_root", "root_hold::reinstate_root", "trust_window::add_window",
+  "trust_window::close_window", "trust_window::link_successor"]);
+const codedMove = [...contract.entry.keys()].filter((k) => /_coded$/.test(k));
+check("contract co 11 ham entry *_coded", codedMove.length === 11, `${codedMove.length}: ${codedMove.join(", ")}`);
+for (const fn of codedMove) {
+  check(`${fn}: Move + Go + giao dien deu co`, goNames.has(fn) && feNames.has(fn), `Go=${goNames.has(fn)} FE=${feNames.has(fn)}`);
+}
+const goCodedNotMove = [...goNames].filter((n) => /_coded$/.test(n) && !contract.entry.has(n));
+check("Go khong goi ham *_coded nao ma contract khong co", goCodedNotMove.length === 0, goCodedNotMove.join(", ") || "sach");
+const newEntry = [...contract.entry.keys()].filter((k) => /^(root_hold|trust_window)::/.test(k));
+check("(a) entry root_hold/trust_window cua Move == danh sach chi-chuoi da khai bao",
+  newEntry.length === CHAIN_ONLY_FE.size && newEntry.every((k) => CHAIN_ONLY_FE.has(k)), newEntry.join(", "));
+for (const fn of CHAIN_ONLY_FE) {
+  check(`(b) ${fn}: giao dien goi, Go khong goi (chi ghi chuoi)`, feNames.has(fn) && !goNames.has(fn), `FE=${feNames.has(fn)} Go=${goNames.has(fn)}`);
+}
+for (const fn of ["root_hold::is_root_suspended", "trust_window::issuer_valid_at", "trust_window::get_windows", "trust_window::get_successor",
+                  "verifier_view::get_issuer_snapshot", "verifier_view::get_batch_snapshot"]) {
+  check(`view ${fn}: contract co va giao dien goi`, contract.view.has(fn) && feNames.has(fn), `Move=${contract.view.has(fn)} FE=${feNames.has(fn)}`);
 }
 
 const failed = rows.filter((r) => !r.ok);

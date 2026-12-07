@@ -34,7 +34,7 @@ for (const f of readdirSync(srcDir).filter((x) => x.endsWith(".move"))) {
     fromMove[`${mod}::${m[1]}`] = params
       .filter((t) => t !== "&signer")
       .map((t) => (t === "address" ? "address" : t === "u64" ? "u64" : t === "vector<u8>" ? "bytes"
-        : t === "vector<u64>" ? "u64s" : `?${t}`));
+        : t === "vector<u64>" ? "u64s" : t === "u8" ? "u8" : `?${t}`));
   }
 }
 for (const [fn, kinds] of Object.entries(ENTRY_PARAMS)) {
@@ -81,6 +81,37 @@ if (process.argv.includes("--live")) {
   const evil = { ...honest, payload: { ...honest.payload, function: `${CONTRACT}::authority::propose_root` } };
   check("thông điệp của hàm khác (propose_root thay grant_admin) bị phát hiện",
     hex(signingMessage(honest, CHAIN_ID)) !== hex(signingMessage(evil, CHAIN_ID)));
+}
+
+
+// Hàm mới (bản *_coded, root_hold, trust_window): chiều ngược lại. Mọi entry của mã Move thuộc nhóm này PHẢI có trong bảng
+// (thiếu thì ví từ chối ký); kiểu u8 lấy từ chữ ký Move (nguồn độc lập), không từ bảng.
+{
+  const wantNew = Object.keys(fromMove).filter((k) => /_coded$/.test(k) || /^(root_hold|trust_window)::/.test(k));
+  const missing = wantNew.filter((k) => !(k in ENTRY_PARAMS));
+  check(`mọi entry *_coded / root_hold / trust_window của Move (${wantNew.length}) có trong ENTRY_PARAMS`, wantNew.length >= 16 && missing.length === 0, missing.join(",") || String(wantNew.length));
+  const coded = Object.entries(fromMove).filter(([k]) => /_coded$/.test(k));
+  check("mọi hàm *_coded của Move nhận tham số cuối là u8 (mã lý do)", coded.length === 11 && coded.every(([, v]) => v[v.length - 1] === "u8"), `${coded.length} hàm`);
+}
+
+console.log("\n=== u8 (mã lý do) ===");
+{
+  const A = "0x" + "00".repeat(31) + "ab";
+  const mk = (v: unknown): EntryTx => ({
+    sender: A, sequence_number: "1", max_gas_amount: "2000", gas_unit_price: "100", expiration_timestamp_secs: "1893456000",
+    payload: { function: `${CONTRACT}::authority::revoke_admin_coded`, type_arguments: [], arguments: [A, v] },
+  });
+  const m0 = signingMessage(mk(0), 250), m255 = signingMessage(mk(255), 250), m8 = signingMessage(mk(8), 250), m0s = signingMessage(mk("0"), 250);
+  const diff = [...m0].map((b, i) => (b !== m255[i] ? i : -1)).filter((i) => i >= 0);
+  check("u8: 0 và 255 mã hoá cùng độ dài, khác đúng 1 byte (0x00 vs 0xff)", m0.length === m255.length && diff.length === 1 && m0[diff[0]!] === 0 && m255[diff[0]!] === 255, JSON.stringify(diff));
+  check("u8: byte đứng trước là độ dài 0x01 (tham số 1 byte bọc uleb)", diff.length === 1 && m0[diff[0]! - 1] === 1);
+  check("u8: 8 mã hoá thành byte 0x08 tại đúng vị trí đó", diff.length === 1 && m8[diff[0]!] === 8);
+  check('u8: chuỗi "0" cho kết quả như số 0', hex(m0) === hex(m0s));
+  for (const bad of [256, -1, 1.5, "abc", NaN, 1e3]) {
+    let msg = "";
+    try { signingMessage(mk(bad), 250); } catch (e) { msg = (e as Error).message; }
+    check(`u8: ${String(bad)} bị từ chối với thông điệp "ngoài khoảng"`, /u8 ngoài khoảng/.test(msg), msg || "không ném");
+  }
 }
 
 let threw = false;

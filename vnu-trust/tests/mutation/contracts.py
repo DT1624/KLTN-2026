@@ -26,6 +26,14 @@ PKG = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 S = "sources/status_list.move"
 V = "sources/vc_anchor.move"
 A = "sources/authority.move"
+CN = "sources/utils/constants.move"
+R = "sources/root_hold.move"
+W = "sources/trust_window.move"
+VV = "sources/verifier_view.move"
+RC = "reason_code_test"
+RHT = "root_hold_test"
+TWT = "trust_window_test"
+VT = "verifier_view_test"
 SL = "status_list_test"
 VA = "vc_anchor_test"
 
@@ -175,6 +183,108 @@ MUTATIONS = [
     ("AU-revoke-did-root", A,
      "        assert_root(borrow_global<Authority>(@vnu), admin_addr);\n        assert_can_moderate_did(admin_addr, target_owner);\n        did_registry::admin_revoke_did(",
      "        assert_can_moderate_did(admin_addr, target_owner);\n        did_registry::admin_revoke_did(", "admin_cannot_revoke_did"),
+    # --- Dac ta 138.8: ma ly do, root_hold, trust_window, verifier_view (TASK 138.15) ---
+    ("RC-max-code", CN, "assert!(code <= MAX_REASON_CODE(), errors::invalid_reason_code());",
+     "assert!(code < MAX_REASON_CODE(), errors::invalid_reason_code());", RC),
+    ("RC-max-code-removed", CN, "assert!(code <= MAX_REASON_CODE(), errors::invalid_reason_code());", "", RC),
+    ("RC-digits-swapped", CN, "48u8 + code / 10, 48u8 + code % 10]", "48u8 + code % 10, 48u8 + code / 10]", RC),
+    ("RC-sl-revoke-action", S,
+     "        let reason = constants::coded_reason(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_REVOKE);",
+     "        let reason = constants::coded_reason(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_SUSPEND);", RC),
+    ("RC-sl-suspend-action", S,
+     "        let reason = constants::coded_reason(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_SUSPEND);",
+     "        let reason = constants::coded_reason(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_REVOKE);", RC),
+    ("RC-sl-reinstate-action", S,
+     "        let reason = constants::coded_reason(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_REINSTATE);",
+     "        let reason = constants::coded_reason(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_SUSPEND);", RC),
+    ("RC-sl-revoke-nocheck", S,
+     "        let reason = constants::coded_reason(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_REVOKE);",
+     "        let reason = constants::reason_bytes(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_REVOKE);", RC),
+    ("RC-sl-suspend-nocheck", S,
+     "        let reason = constants::coded_reason(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_SUSPEND);",
+     "        let reason = constants::reason_bytes(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_SUSPEND);", RC),
+    ("RC-sl-reinstate-nocheck", S,
+     "        let reason = constants::coded_reason(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_REINSTATE);",
+     "        let reason = constants::reason_bytes(reason_code);\n        change(signer::address_of(caller), issuer, indices, reason, ACTION_REINSTATE);", RC),
+    ("RC-va-revoke-root-nocheck", V,
+     "let reason = constants::coded_reason(reason_code);\n        revoke_root_inner", "let reason = constants::reason_bytes(reason_code);\n        revoke_root_inner", RC),
+    ("RC-va-revoke-root-nocode", V,
+     "        let reason = constants::coded_reason(reason_code);\n        revoke_root_inner(caller, root, reason);",
+     "        let reason = b\"RC00\";\n        revoke_root_inner(caller, root, reason);", RC),
+    ("RC-au-suspend-issuer-nocheck", A, "suspend_issuer(caller, issuer, constants::coded_reason(reason_code))", "suspend_issuer(caller, issuer, constants::reason_bytes(reason_code))", RC),
+    ("RC-au-reactivate-issuer-nocheck", A, "reactivate_issuer(admin, issuer, constants::coded_reason(reason_code))", "reactivate_issuer(admin, issuer, constants::reason_bytes(reason_code))", RC),
+    ("RC-au-revoke-issuer-nocheck", A, "revoke_issuer(caller, issuer, constants::coded_reason(reason_code))", "revoke_issuer(caller, issuer, constants::reason_bytes(reason_code))", RC),
+    ("RC-au-revoke-admin-nocheck", A, "revoke_admin(root, admin, constants::coded_reason(reason_code))", "revoke_admin(root, admin, constants::reason_bytes(reason_code))", RC),
+    ("RC-au-suspend-did-nocheck", A, "admin_suspend_did(admin, target_owner, constants::coded_reason(reason_code))", "admin_suspend_did(admin, target_owner, constants::reason_bytes(reason_code))", RC),
+    ("RC-au-reactivate-did-nocheck", A, "admin_reactivate_did(admin, target_owner, constants::coded_reason(reason_code))", "admin_reactivate_did(admin, target_owner, constants::reason_bytes(reason_code))", RC),
+    ("RC-au-revoke-did-nocheck", A, "admin_revoke_did(admin, target_owner, constants::coded_reason(reason_code))", "admin_revoke_did(admin, target_owner, constants::reason_bytes(reason_code))", RC),
+    ("RC-au-revoke-issuer-nocode", A, "revoke_issuer(caller, issuer, constants::coded_reason(reason_code))", "revoke_issuer(caller, issuer, b\"RC00\")", RC),
+    ("VV-get-lists-swapped", S,
+     "            status_bits(issuer, PURPOSE_REVOCATION),\n            status_bits(issuer, PURPOSE_SUSPENSION),",
+     "            status_bits(issuer, PURPOSE_SUSPENSION),\n            status_bits(issuer, PURPOSE_REVOCATION),", VT),
+    ("VV-get-lists-used-as-revoked", S,
+     "            status_bits(issuer, PURPOSE_USED),\n            status_bits(issuer, PURPOSE_REVOCATION),",
+     "            status_bits(issuer, PURPOSE_REVOCATION),\n            status_bits(issuer, PURPOSE_REVOCATION),", VT),
+    # --- root_hold ---
+    ("RH-suspend-perm", R,
+     "        assert!(authority::is_active_admin(caller_addr), errors::not_admin());\n        let (found",
+     "        let (found", RHT),
+    ("RH-reinstate-perm", R,
+     "        assert!(authority::is_active_admin(caller_addr), errors::not_admin());\n        let holds = borrow_global_mut<RootHolds>(@vnu);\n        assert!(smart_table::contains(&holds.held, root), errors::root_not_suspended());",
+     "        let holds = borrow_global_mut<RootHolds>(@vnu);\n        assert!(smart_table::contains(&holds.held, root), errors::root_not_suspended());", RHT),
+    ("RH-suspend-notfound", R, "assert!(found, errors::root_not_found());", "", RHT),
+    ("RH-suspend-revoked", R, "assert!(!revoked, errors::root_already_revoked());", "", RHT),
+    ("RH-suspend-twice", R, "assert!(!smart_table::contains(&holds.held, root), errors::root_already_suspended());", "", RHT),
+    ("RH-reinstate-not-held", R, "assert!(smart_table::contains(&holds.held, root), errors::root_not_suspended());", "", RHT),
+    ("RH-reinstate-no-remove", R, "        smart_table::remove(&mut holds.held, root);\n", "", RHT),
+    ("RH-suspend-code-not-stored", R, "RootHold { by: caller_addr, at: now, reason_code }", "RootHold { by: caller_addr, at: now, reason_code: 0 }", RHT),
+    ("RH-suspend-by-wrong", R, "RootHold { by: caller_addr, at: now, reason_code }", "RootHold { by: @0x0, at: now, reason_code }", RHT),
+    ("RH-suspend-code-check", R, "        constants::coded_reason(reason_code);\n        let caller_addr", "        let caller_addr", RHT),
+    # --- trust_window ---
+    ("TW-valid-to-inclusive", W, "(w.to == 0 || t < w.to)", "(w.to == 0 || t <= w.to)", TWT),
+    ("TW-valid-from-exclusive", W, "t >= w.from && (w.to", "t > w.from && (w.to", TWT),
+    ("TW-valid-to-zero-closed", W, "(w.to == 0 || t < w.to)", "(t < w.to)", TWT),
+    ("TW-add-from-le-now", W, "from <= now && (to == 0 || to > from)", "from < now && (to == 0 || to > from)", TWT),
+    ("TW-add-from-unbounded", W, "from <= now && (to == 0 || to > from)", "(to == 0 || to > from)", TWT),
+    ("TW-add-to-gt-from", W, "(to == 0 || to > from)", "(to == 0 || to >= from)", TWT),
+    ("TW-add-to-unchecked", W, "(to == 0 || to > from)", "true", TWT),
+    ("TW-max-windows", W, "assert!(index < MAX_WINDOWS, errors::window_limit_reached());", "assert!(index <= MAX_WINDOWS, errors::window_limit_reached());", TWT),
+    ("TW-max-windows-removed", W, "assert!(index < MAX_WINDOWS, errors::window_limit_reached());", "", TWT),
+    ("TW-add-perm", W,
+     "        assert!(authority::is_active_admin(caller_addr), errors::not_admin());\n        assert!(authority::has_issuer_role(issuer), errors::window_issuer_no_role());",
+     "        assert!(authority::has_issuer_role(issuer), errors::window_issuer_no_role());", TWT),
+    ("TW-add-role", W, "        assert!(authority::has_issuer_role(issuer), errors::window_issuer_no_role());\n        let now", "        let now", TWT),
+    ("TW-add-code-check", W, "        constants::coded_reason(reason_code);\n        let caller_addr", "        let caller_addr", TWT),
+    ("TW-close-root-only", W, "        assert!(caller_addr == authority::get_root_admin(), errors::not_root_admin());\n", "", TWT),
+    ("TW-close-root-or-admin", W, "assert!(caller_addr == authority::get_root_admin(), errors::not_root_admin());",
+     "assert!(caller_addr == authority::get_root_admin() || authority::is_active_admin(caller_addr), errors::not_root_admin());", TWT),
+    ("TW-close-open-check", W, "assert!(w.to == 0, errors::window_not_open());", "", TWT),
+    ("TW-close-to-le-now", W, "to > w.from && to <= now", "to > w.from", TWT),
+    ("TW-close-to-lt-now", W, "to > w.from && to <= now", "to > w.from && to < now", TWT),
+    ("TW-close-to-gt-from", W, "to > w.from && to <= now", "to >= w.from && to <= now", TWT),
+    ("TW-close-index", W, "assert!(index < vector::length(list), errors::window_not_found());", "", TWT),
+    ("TW-close-issuer-found", W, "assert!(smart_table::contains(&tw.by_issuer, issuer), errors::window_not_found());", "", TWT),
+    ("TW-link-perm", W,
+     "        assert!(authority::is_active_admin(caller_addr), errors::not_admin());\n        assert!(old != new, errors::successor_invalid());",
+     "        assert!(old != new, errors::successor_invalid());", TWT),
+    ("TW-link-old-ne-new", W, "assert!(old != new, errors::successor_invalid());", "", TWT),
+    ("TW-link-role", W, "        assert!(authority::has_issuer_role(new), errors::window_issuer_no_role());\n", "", TWT),
+    ("TW-link-cycle", W,
+     "            !smart_table::contains(&tw.successor, new) || *smart_table::borrow(&tw.successor, new) != old,",
+     "            true,", TWT),
+    ("TW-link-no-overwrite", W, "smart_table::upsert(&mut tw.successor, old, new);",
+     "if (!smart_table::contains(&tw.successor, old)) smart_table::add(&mut tw.successor, old, new);", TWT),
+    # --- verifier_view ---
+    ("VV-held-false", VV, "            held,\n            held_by,", "            held: false,\n            held_by,", VT),
+    ("VV-held-by-zero", VV, "            held_by,\n", "            held_by: @0x0,\n", VT),
+    ("VV-exists-true", VV, "            exists: found,", "            exists: true,", VT),
+    ("VV-indices-empty", VV, "            indices: vc_anchor::get_root_indices(root),", "            indices: vector[],", VT),
+    ("VV-role-exists-true", VV, "            role_exists,\n            active", "            role_exists: true,\n            active", VT),
+    ("VV-active-true", VV, "            active: authority::is_active_issuer(issuer),", "            active: true,", VT),
+    ("VV-did-active-true", VV, "did_active: did_registry::has_active_did(issuer),", "did_active: true,", VT),
+    ("VV-info-admin-first", VV, "authority::get_issuer_info(issuer);", "authority::get_info(issuer);", VT),
+    ("VV-role-guard", VV, "        if (role_exists) {", "        if (true) {", VT),
+    ("VV-suspended-list", VV, "            revoked,\n            suspended,\n        }", "            revoked,\n            suspended: revoked,\n        }", VT),
 ]
 
 
@@ -183,7 +293,7 @@ def sha(path):
 
 
 def snapshot():
-    return {p: sha(os.path.join(PKG, p)) for p in (S, V, A, "sources/did_registry.move", "sources/utils/constants.move")}
+    return {p: sha(os.path.join(PKG, p)) for p in (S, V, A, "sources/did_registry.move", "sources/utils/constants.move", R, W, VV)}
 
 
 def run_one(mid, path, old, new, flt, base):

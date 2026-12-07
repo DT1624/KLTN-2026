@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import type { ChainViews, ClientReport } from "../src/lib/verify";
+import { missingBodyFor } from "./real-fullnode-errors";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -79,6 +80,8 @@ globalThis.fetch = (async (input: any, init?: any) => {
     if (args[1] === 2) bytes[idx >> 3] |= 0x80 >> (idx & 7); // chi bit "used"
     return json(200, ["0x" + Buffer.from(bytes).toString("hex")]);
   }
+  // Goi chua nang cap: ham moi (verifier_view, trust_window, root_hold) tra 400 invalid_input (thong diep that) => bo xac minh ve duong cu.
+  if (/::(verifier_view|trust_window|root_hold)::/.test(fn)) return json(400, missingBodyFor(fn, ["verifier_view", "trust_window", "root_hold"]));
   return json(200, [true]); // has_active_did / is_active_issuer
 }) as typeof fetch;
 

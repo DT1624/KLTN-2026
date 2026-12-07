@@ -297,6 +297,40 @@ Các cài đặt đã được đối chiếu cho cùng kết quả:
 `node:crypto` (bài kiểm) ≡ `@noble/hashes` (giao diện) ≡ `golang.org/x/crypto/sha3` (Go).
 `vcIdHash` = SHA3-256 trên **byte UTF-8 thô** của chuỗi `vcId` (không qua tuần tự hoá tất định), `0x` + 64 hex — giống Go `auth.SHA3256String` và giao diện `src/lib/vcid.ts`.
 
+## Lý do thu hồi / tạm ngưng / kích hoạt lại: `reason` hoặc `reasonCode`
+
+Mọi tuyến nhận lý do: `POST /api/{issuer|admin}/credentials/{vcId}/{revoke|suspend}` và
+`/api/admin/credentials/{vcId}/reinstate` (một văn bằng), `/api/admin/credentials/batch`,
+`/api/issuer/review/batch` (theo lô), `/api/admin/batches/{root}/revoke` (cả lô gốc),
+`/api/admin/dids/{address}/status`,
+`/api/admin/authority/admins/{address}/revoke`, `/api/admin/authority/issuers/{address}/status`,
+`/api/issuer/sub-issuers/{address}/status`. Thân yêu cầu phải có **đúng một** trong hai trường:
+
+| Trường | Kiểu | Hàm entry gọi trên chuỗi | Giá trị lưu ở cột `reason` |
+|---|---|---|---|
+| `reason` | chuỗi, quy tắc cũ của từng tuyến | hàm cũ (`revoke`, `suspend_issuer`, `admin_revoke_root`…) | nguyên văn chuỗi |
+| `reasonCode` | số nguyên JSON 0..8 | hàm `*_coded` tương ứng (`status_list::{revoke,suspend,reinstate}_coded`, `vc_anchor::admin_revoke_root_coded`, `authority::{suspend_issuer,reactivate_issuer,revoke_issuer,revoke_admin,admin_suspend_did,admin_reactivate_did,admin_revoke_did}_coded`) | `RCnn` (nn = hai chữ số, vd. 4 → `RC04`), đúng chuỗi hợp đồng ghi trên chuỗi |
+
+Mã lý do: 0 khác, 1 lộ khoá, 2 sai dữ liệu, 3 chủ văn bằng yêu cầu, 4 gian lận, 5 cấp lại, 6 hết hạn,
+7 quyết định quản trị, 8 lệnh pháp lý.
+
+Kiểm theo thứ tự rẻ trước: hình dạng thân → giá trị lý do (cả hai bước trả 400) → giao dịch. Thiếu cả hai
+trường, có cả hai, hoặc `reasonCode` không phải số nguyên 0..8 (kể cả `1.5`, `"1"`, `9`, `-1`) đều là 400:
+
+- `Thiếu lý do: cần đúng một trong hai trường reason (chuỗi) hoặc reasonCode (số nguyên 0..8)`
+- `Chỉ được gửi một trong hai trường reason hoặc reasonCode, không được gửi cả hai`
+- `reasonCode: phải là số nguyên trong khoảng 0..8`
+
+Có `reasonCode` thì giao dịch phải gọi đúng hàm `*_coded` và tham số u8 ở cuối bằng đúng mã (ngoài các
+tham số địa chỉ / chỉ số / gốc như hàm cũ); gọi hàm cũ kèm `reasonCode` (hoặc ngược lại) bị từ chối ở bước
+đối chiếu hàm (400). Bước hỏi lại trạng thái hiện tại trên chuỗi (409) giữ nguyên.
+
+`root_hold` (tạm giữ gốc) và `trust_window` (cửa sổ bất tín nhiệm / kế nhiệm) không có tuyến của dịch vụ:
+giao diện gửi giao dịch thẳng lên chuỗi, bộ xác minh trong trình duyệt đọc trạng thái từ chuỗi. Mã lỗi
+mới của hợp đồng (1030–1035 cửa sổ bất tín nhiệm / kế nhiệm, 3030 gốc đã tạm ngưng, 3031 gốc chưa tạm
+ngưng, 3032 mã lý do không hợp lệ) chỉ xuất hiện trong `vm_status` của giao dịch thất bại do giao diện
+gửi; dịch vụ không có bảng dịch mã lỗi nên không cần đổi.
+
 ## Xác minh giao dịch on-chain
 
 Mọi tuyến ghi có tham chiếu on-chain đều yêu cầu `txHash`, và backend kiểm năm

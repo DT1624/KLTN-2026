@@ -12,8 +12,8 @@
  */
 import { sha3_256 } from "@noble/hashes/sha3";
 
-/** "u64s" = vector<u64> (thao tác theo lô C2). */
-export type MoveParam = "address" | "u64" | "bytes" | "u64s";
+/** "u64s" = vector<u64> (thao tác theo lô C2); "u8" = mã lý do (hàm *_coded). */
+export type MoveParam = "address" | "u64" | "bytes" | "u64s" | "u8";
 
 /**
  * Kiểu tham số (bỏ signer) của mọi hàm entry mà giao diện gọi, theo mã Move.
@@ -44,6 +44,23 @@ export const ENTRY_PARAMS: Record<string, MoveParam[]> = {
   "status_list::revoke": ["address", "u64s", "bytes"],
   "status_list::suspend": ["address", "u64s", "bytes"],
   "status_list::reinstate": ["address", "u64s", "bytes"],
+  // Bản có mã lý do (u8) và các module root_hold, trust_window của gói sau nâng cấp.
+  "authority::revoke_admin_coded": ["address", "u8"],
+  "authority::suspend_issuer_coded": ["address", "u8"],
+  "authority::reactivate_issuer_coded": ["address", "u8"],
+  "authority::revoke_issuer_coded": ["address", "u8"],
+  "authority::admin_suspend_did_coded": ["address", "u8"],
+  "authority::admin_reactivate_did_coded": ["address", "u8"],
+  "authority::admin_revoke_did_coded": ["address", "u8"],
+  "vc_anchor::admin_revoke_root_coded": ["bytes", "u8"],
+  "status_list::revoke_coded": ["address", "u64s", "u8"],
+  "status_list::suspend_coded": ["address", "u64s", "u8"],
+  "status_list::reinstate_coded": ["address", "u64s", "u8"],
+  "root_hold::suspend_root": ["bytes", "u8"],
+  "root_hold::reinstate_root": ["bytes"],
+  "trust_window::add_window": ["address", "u64", "u64", "u8"],
+  "trust_window::close_window": ["address", "u64", "u64"],
+  "trust_window::link_successor": ["address", "address"],
 };
 
 /** Hex nghiêm ngặt: độ dài chẵn, chỉ ký tự hex — không lặng lẽ biến ký tự lạ thành 0. */
@@ -84,10 +101,17 @@ function u64s(v: unknown): number[] {
   return [...uleb(v.length), ...v.flatMap((x) => u64(String(x)))];
 }
 
+function u8(v: unknown): number[] {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || n > 255) throw new Error(`u8 ngoài khoảng: ${String(v)}`);
+  return [n];
+}
+
 function arg(kind: MoveParam, v: unknown): number[] {
   const inner = kind === "address" ? address(String(v))
     : kind === "u64" ? u64(String(v))
-      : kind === "u64s" ? u64s(v)
+      : kind === "u8" ? u8(v)
+        : kind === "u64s" ? u64s(v)
         : (() => { const b = hexToBytes(String(v)); return [...uleb(b.length), ...b]; })();
   return [...uleb(inner.length), ...inner];
 }

@@ -22,6 +22,7 @@ chk() { # chk <ten> <lenh...>
 }
 done_() { echo "manifest-check: $pass dat, $failn hong"; [ "$failn" = 0 ] && exit 0 || exit 1; }
 
+echo "node: $(node -v 2>&1)"
 echo "=== Manifest ban build giao dien (E4) ==="
 if [ ! -f "$SCRIPT" ]; then
   echo "  FAIL  thieu scripts/build-manifest.sh (E4 chua cai dat)"; failn=$((failn+1)); done_

@@ -3,9 +3,10 @@ import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
-import { useAuthorityRoot, useChainTx } from "../hooks/useChain";
+import { useAuthorityRoot, useChainTx, runWithReason } from "../hooks/useChain";
+import ReasonSelect from "../components/ReasonSelect";
 import { useTitle } from "../hooks/useTitle";
-import { ENTRY, bytesArg } from "../lib/chain";
+import { ENTRY, bytesArg, reasonBody, reasonLabel } from "../lib/chain";
 import { Section, Alert, Mono, Spinner, Empty, Field, Row, RoleStatusBadge } from "../components/ui";
 import TxProgress, { SignSheet } from "../components/ChainTx";
 import GasPanel from "../components/GasPanel";
@@ -163,7 +164,7 @@ function AdminListCard() {
   const qc = useQueryClient();
   const tx = useChainTx();
   const [target, setTarget] = useState("");
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<number | null>(null);
 
   const [page, setPage] = useState(0);
   const admins = useQuery({
@@ -171,20 +172,23 @@ function AdminListCard() {
     queryFn: () => api.get<RoleRow[]>(`/admin/admins?limit=${ADMINS_PAGE}&offset=${page * ADMINS_PAGE}`),
   });
 
-  const revoke = () =>
-    void tx.run({
-      fn: ENTRY.revokeAdmin,
-      args: [target, bytesArg(reason.trim())],
-      index: async (out) => {
+  const revoke = () => {
+    if (reason === null) return;
+    const rc = reason;
+    void runWithReason(tx, {
+      coded: { fn: ENTRY.revokeAdminCoded, args: [target, rc] },
+      legacy: { fn: ENTRY.revokeAdmin, args: [target, bytesArg(reasonLabel(rc))] },
+      index: async (out, coded) => {
         const r = await api.post(
           `/admin/authority/admins/${encodeURIComponent(target)}/revoke`,
-          { reason: reason.trim(), txHash: out.hash },
+          { ...reasonBody(rc, coded), txHash: out.hash },
         );
-        setTarget(""); setReason("");
+        setTarget(""); setReason(null);
         qc.invalidateQueries({ queryKey: ["admin"] });
         return r;
       },
     });
+  };
 
   return (
     <Section title="Quản trị viên hiện có"
@@ -234,16 +238,15 @@ function AdminListCard() {
             {target && (
               <>
                 <p>Thu hồi quyền quản trị viên của <Mono value={target} /></p>
-                <Field label="Lý do (ghi vào nhật ký kiểm toán)" value={reason} onChange={setReason}
-                  placeholder="Hết nhiệm kỳ" />
+                <ReasonSelect label="Lý do (ghi mã lên chuỗi và vào nhật ký kiểm toán)" value={reason} onChange={setReason} />
                 <div className="flex flex-wrap gap-3">
                   <button className="btn-danger" type="button"
-                    disabled={reason.trim().length < 2 || tx.busy}
+                    disabled={reason === null || tx.busy}
                     onClick={revoke}>
                     Ký và thu hồi quyền quản trị viên
                   </button>
                   <button className="btn-secondary" type="button"
-                    onClick={() => { setTarget(""); setReason(""); tx.reset(); }}>Huỷ</button>
+                    onClick={() => { setTarget(""); setReason(null); tx.reset(); }}>Huỷ</button>
                 </div>
               </>
             )}

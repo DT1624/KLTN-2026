@@ -2,8 +2,9 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type ResolvedDid } from "../../lib/api";
 import { maskLabel } from "../../lib/constants";
-import { useAuthorityRoot, useChainTx } from "../../hooks/useChain";
-import { ENTRY, bytesArg } from "../../lib/chain";
+import { useAuthorityRoot, useChainTx, runWithReason } from "../../hooks/useChain";
+import { ENTRY, bytesArg, reasonBody, reasonLabel } from "../../lib/chain";
+import ReasonSelect from "../../components/ReasonSelect";
 import {
   Card, Section, Alert, Mono, Badge, Field, Row,
   DidStatusBadge, RoleStatusBadge, roleLabel,
@@ -132,7 +133,7 @@ function ModerateDidCard() {
   // Thu hồi DID là vĩnh viễn nên chỉ root làm được (đặc tả F1); admin chỉ khoá / mở khoá.
   const callerIsRoot = useAuthorityRoot().data?.callerIsRoot ?? false;
   const [address, setAddress] = useState("");
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<number | null>(null);
   const [did, setDid] = useState<ResolvedDid | null>(null);
   const [err, setErr] = useState("");
 
@@ -145,23 +146,26 @@ function ModerateDidCard() {
   const FN = { suspended: ENTRY.adminSuspendDid, active: ENTRY.adminReactivateDid, revoked: ENTRY.adminRevokeDid };
   const OK_TITLE = { suspended: "Đã khoá DID", active: "Đã mở khoá DID", revoked: "Đã thu hồi DID" };
   const [lastStatus, setLastStatus] = useState<keyof typeof FN>("suspended");
+  const CODED = { suspended: ENTRY.adminSuspendDidCoded, active: ENTRY.adminReactivateDidCoded, revoked: ENTRY.adminRevokeDidCoded };
   const act = (status: keyof typeof FN) => {
+    if (reason === null) return;
+    const code = reason;
     setLastStatus(status);
     const target = address.trim();
-    void tx.run({
-      fn: FN[status],
-      args: [target, bytesArg(reason.trim())],
-      index: async (out) => {
+    void runWithReason(tx, {
+      coded: { fn: CODED[status], args: [target, code] },
+      legacy: { fn: FN[status], args: [target, bytesArg(reasonLabel(code))] },
+      index: async (out, coded) => {
         const r = await api.post(`/admin/dids/${encodeURIComponent(target)}/status`,
-          { status, reason: reason.trim(), txHash: out.hash });
-        setReason("");
+          { status, ...reasonBody(code, coded), txHash: out.hash });
+        setReason(null);
         find.mutate();
         qc.invalidateQueries({ queryKey: ["admin"] });
         return r;
       },
     });
   };
-  const ready = !!did && reason.trim().length >= 2 && !tx.busy;
+  const ready = !!did && reason !== null && !tx.busy;
 
   return (
     <Section title="Kiểm duyệt DID"
@@ -184,8 +188,7 @@ function ModerateDidCard() {
               <Row label="DID"><Mono value={did.did} /></Row>
               <Row label="Trạng thái"><DidStatusBadge status={did.status} /></Row>
             </dl>
-            <Field label="Lý do (bắt buộc, ghi lên chuỗi và nhật ký kiểm toán)" value={reason}
-              onChange={setReason} placeholder="Nghi lộ khoá riêng" />
+            <ReasonSelect label="Lý do (bắt buộc, ghi mã lên chuỗi và nhật ký kiểm toán)" value={reason} onChange={setReason} />
             <div className="flex flex-wrap gap-3">
               <button className="btn-secondary" type="button" disabled={!ready || did.status === "revoked"}
                 onClick={() => act("suspended")}>Ký và khoá DID</button>

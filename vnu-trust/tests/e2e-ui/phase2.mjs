@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { chromium, PASS } from "./lib.mjs";
-import { createHarness, findChrome, UI, OUT, sleep, acceptPending, openPassed, openFacts, visibleCheckRows, readGroups } from "./lib.mjs";
+import { createHarness, findChrome, UI, OUT, sleep, acceptPending, openPassed, openFacts, visibleCheckRows, readGroups, pickReason } from "./lib.mjs";
 import { ROOT_MNEMONIC } from "./config.mjs";
 
 const GO2 = process.env.GO2_BASE ?? ""; // backend Go thu hai (AUTH_RATE_LIMIT_PER_MIN thap), neu run.sh bat
@@ -603,7 +603,7 @@ try {
     // M: chi lay ma, khong doi
     await openStatus(A.B, /Chứng chỉ ngắn hạn/); vcIds.M = await capVcId(A.B); await A.B.page.getByRole("button", { name: "Đóng" }).click();
     // D: thu hoi
-    await openStatus(A.B, /Bằng cử nhân/); await A.B.page.getByLabel(/^Lý do/).fill("Cấp nhầm thông tin");
+    await openStatus(A.B, /Bằng cử nhân/); await pickReason(A.B.page, /^Lý do/, "Sai dữ liệu");
     await A.B.page.getByRole("button", { name: "Ký và thu hồi" }).click();
     const r = await visible(A.B.page.getByText("Đã thu hồi văn bằng"), 40000);
     // T cua H: tam ngung
@@ -615,7 +615,7 @@ try {
     // tam ngung bang diem cua H: dong 'Bang diem' co dia chi H
     const trT = A.B.page.locator("tbody tr").filter({ hasText: /Bảng điểm/ }).filter({ has: A.B.page.locator(`span.hex[title$="${ADDR.H}"]`) }).first();
     await trT.getByRole("button", { name: "Đổi trạng thái" }).click(); await sleep(500); vcIds.T = await capVcId(A.B);
-    await A.B.page.getByLabel(/^Lý do/).fill("Rà soát bảng điểm");
+    await pickReason(A.B.page, /^Lý do/, "Khác");
     await A.B.page.getByRole("button", { name: "Ký và tạm ngưng" }).click();
     const s = await visible(A.B.page.getByText("Đã tạm ngưng văn bằng"), 40000);
     rec("S6.1", "B thu hoi bang cu nhan + tam ngung bang diem cua H", "UI bao ca hai; fullnode co revoke+suspend thanh cong", `thuHoi=${r}; tamNgung=${s}; revoke=${await txOk("status_list::revoke", ADDR.B)}; suspend=${await txOk("status_list::suspend", ADDR.B)}`, r && s && (await txOk("status_list::revoke", ADDR.B)) === 1 && (await txOk("status_list::suspend", ADDR.B)) === 1);
@@ -666,9 +666,23 @@ try {
   await seg("S7-admin-tam-ngung-issuer", async () => {
     await H.relogin(A.AD); await spaGo(A.AD.page, "/admin?tab=cap-bang"); await sleep(1500);
     await A.AD.page.getByRole("button", { name: "Đổi trạng thái của P2 Issuer B" }).click(); await sleep(500);
-    await A.AD.page.getByLabel(/^Lý do/).fill("Rà soát hồ sơ đơn vị");
+    await pickReason(A.AD.page, /^Lý do/, "Quyết định quản trị");
+    // 07/12/2026: fullnode gia KHONG co module trust_window (view tra 400 invalid_input "can't be found", chuoi that cua fullnode): khoi
+    // "Cua so bat tin nhiem" phai hien dong "chua ho tro", KHONG co nut/o nhap cua so (khong hien form cho thao tac se that bai).
+    const twMissing = await visible(A.AD.page.getByText("Gói hợp đồng hiện tại chưa hỗ trợ cửa sổ bất tín nhiệm."), 15000);
+    const twForm = await A.AD.page.getByRole("button", { name: /Ký và thêm cửa sổ|Ký và liên kết/ }).count();
+    rec("S7.1w", "IssuersTab: goi chua co module trust_window (fullnode tra 400 invalid_input 'can't be found') => 'chua ho tro cua so bat tin nhiem', khong co nut them cua so/lien ket ke nhiem",
+      "dong 'Goi hop dong hien tai chua ho tro cua so bat tin nhiem.' hien; 0 nut 'Ky va them cua so' / 'Ky va lien ket'", `dong=${twMissing}; nut=${twForm}`, twMissing && twForm === 0);
     await A.AD.page.getByRole("button", { name: "Ký và tạm ngưng" }).click();
     const ok = await visible(A.AD.page.getByText("Đã tạm ngưng đơn vị"), 40000);
+    {
+      // Goi co ham *_coded: giao dien gui MA ly do (u8 = 7 "Quyet dinh quan tri"), khong gui chu; fullnode gia ap he qua nhu ham cu va (ly do ghi tren chuoi la "RC07").
+      const L = (await H.chainLog()).log.filter((l) => l.fn === "authority::suspend_issuer" && l.sender === ADDR.AD);
+      const l = L[L.length - 1];
+      rec("S7.1c", "tam ngung issuer B: giao dich la authority::suspend_issuer_coded voi ma ly do 7 (khong gui chu), thanh cong",
+        "entry=authority::suspend_issuer_coded; coded=true; args[1]=7; success", `entry=${l?.entry}; coded=${l?.coded}; args=${JSON.stringify(l?.args)}; success=${l?.success}`,
+        !!l && l.entry === "authority::suspend_issuer_coded" && l.coded === true && Number(l.args[1]) === 7 && l.success === true);
+    }
     const inf = await H.view("authority::get_info", [ADDR.B]); const act = await H.view("authority::is_active_issuer", [ADDR.B]);
     rec("S7.1", "admin tam ngung issuer B", "UI 'Da tam ngung don vi'; get_info.status=3; is_active_issuer=false", `ui=${ok}; status=${inf[5]}; active=${act[0]}`, ok && inf[5] === 3 && act[0] === false);
     await inspect(A.AD, "admin-tam-ngung-B");
@@ -700,7 +714,7 @@ try {
     await A.AD.page.getByLabel("Mã văn bằng").fill(vcIds.M);
     await A.AD.page.getByRole("button", { name: "Tra văn bằng" }).click(); await sleep(2500);
     await inspect(A.AD, "admin-tra-VC");
-    await A.AD.page.getByLabel(/^Lý do \(bắt buộc/).fill("Phát hiện sai sót hồ sơ");
+    await pickReason(A.AD.page, /^Lý do \(bắt buộc/, "Sai dữ liệu");
     await A.AD.page.getByRole("button", { name: "Ký và thu hồi", exact: true }).click();
     const ok = await visible(A.AD.page.getByText(/Đã thu hồi/), 40000);
     rec("S7.4", "admin thu hoi VC (chung chi ngan han cua H) qua tab 'Van bang'", "UI 'Da thu hoi'; revoke boi admin thanh cong", `ui=${ok}; revoke(AD)=${await txOk("status_list::revoke", ADDR.AD)}`, ok && (await txOk("status_list::revoke", ADDR.AD)) === 1);
@@ -743,7 +757,7 @@ try {
   await seg("S7-admin-tam-ngung-lo", async () => {
     if (!batchT) throw new Error("khong biet goc lo T (S7.6 hong)");
     await lookupT(A.AD);
-    await A.AD.page.getByLabel(/^Lý do \(bắt buộc/).fill("Rà soát cả lô");
+    await pickReason(A.AD.page, /^Lý do \(bắt buộc/, "Quyết định quản trị");
     const kb = A.AD.page.getByLabel(/Gõ lại 8 ký tự đầu/); if (await kb.count()) await kb.fill(batchT.root.slice(2, 10));
     const before = (await txAll("status_list::suspend", ADDR.AD)).length;
     const btn = A.AD.page.getByRole("button", { name: /tạm ngưng cả lô/i }).first();
@@ -770,7 +784,7 @@ try {
     if (!batchT) throw new Error("khong biet goc lo T (S7.6 hong)");
     await lookupT(A.R);
     const key = (await A.R.page.getByText(/Gõ lại 8 ký tự đầu của gốc/).innerText().catch(() => "")).match(/\(([0-9a-fx]+)\)/i)?.[1];
-    await A.R.page.getByLabel(/^Lý do \(bắt buộc/).fill("Khoá đơn vị cấp bị lộ");
+    await pickReason(A.R.page, /^Lý do/, "Lộ khoá");
     if (key) await A.R.page.getByLabel(/Gõ lại 8 ký tự đầu/).fill(key);
     const btn = A.R.page.getByRole("button", { name: "Ký và thu hồi cả lô" });
     const en = await btn.isEnabled().catch(() => false); if (en) await btn.click();

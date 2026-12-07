@@ -41,8 +41,10 @@ type BatchResult struct {
 type batchBody struct {
 	Action string   `json:"action"`
 	VCIDs  []string `json:"vcIds"`
-	Reason string   `json:"reason"`
-	TxHash string   `json:"txHash"`
+	reasonFields
+	TxHash string `json:"txHash"`
+	// Lý do đã kiểm (điền ở parseBatchBody, không đọc từ JSON).
+	reason chainReason
 }
 
 func parseBatchBody(r *http.Request) (*batchBody, string, error) {
@@ -65,11 +67,11 @@ func parseBatchBody(r *http.Request) (*batchBody, string, error) {
 		ids[i] = id
 	}
 	b.VCIDs = ids
-	reason, err := parseReason(b.Reason)
+	reason, err := parseReasonFields(b.reasonFields, parseReason)
 	if err != nil {
 		return nil, "", err
 	}
-	b.Reason = reason
+	b.reason = reason
 	txHash, err := httpx.TxHash(b.TxHash, "txHash")
 	if err != nil {
 		return nil, "", err
@@ -205,15 +207,21 @@ func (a *API) batchChange(parent bool) httpx.Handler {
 		sort.SliceStable(rows, func(i, j int) bool { return *rows[i].StatusIndex < *rows[j].StatusIndex })
 		target := map[string]string{"suspend": "suspended", "revoke": "revoked"}[b.Action]
 		fn := a.Chain.EntryStatusSuspend()
+		if b.reason.coded {
+			fn = a.Chain.EntryStatusSuspendCoded()
+		}
 		if b.Action == "revoke" {
 			fn = a.Chain.EntryStatusRevoke()
+			if b.reason.coded {
+				fn = a.Chain.EntryStatusRevokeCoded()
+			}
 		}
 		indices := make([]int64, len(rows))
 		for i := range rows {
 			indices[i] = int64(*rows[i].StatusIndex)
 		}
 		tx, err := a.Chain.VerifyTransactionArgs(ctx, txHash, fn, actor.Address, []chain.Arg{
-			chain.ArgAddress(issuerAddr), chain.ArgU64s(indices), chain.ArgBytes(chain.UTF8ToHex(b.Reason)),
+			chain.ArgAddress(issuerAddr), chain.ArgU64s(indices), b.reason.arg(),
 		})
 		if err != nil {
 			return err
@@ -256,7 +264,7 @@ func (a *API) batchChange(parent bool) httpx.Handler {
 			return httpx.Conflict("Trạng thái trên chuỗi đã khác trạng thái giao dịch này đặt — giao dịch đã cũ")
 		}
 		if len(res.Changed) > 0 {
-			if err := a.Store.SetVCsStatus(ctx, res.Changed, target, b.Reason, txHash); err != nil {
+			if err := a.Store.SetVCsStatus(ctx, res.Changed, target, b.reason.stored(), txHash); err != nil {
 				return err
 			}
 		}
@@ -267,7 +275,7 @@ func (a *API) batchChange(parent bool) httpx.Handler {
 		for _, id := range res.Changed {
 			id := id
 			a.Store.Audit(ctx, actor.Address, action, &id, map[string]any{
-				"reason": b.Reason, "txHash": txHash, "batch": true, "byAdmin": !parent, "byParent": parent,
+				"reason": b.reason.stored(), "txHash": txHash, "batch": true, "byAdmin": !parent, "byParent": parent,
 			})
 		}
 		httpx.OK(w, http.StatusOK, res)
@@ -291,13 +299,13 @@ func (a *API) AdminRevokeRoot(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var body struct {
-		Reason string `json:"reason"`
+		reasonFields
 		TxHash string `json:"txHash"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		return err
 	}
-	reason, err := parseReason(body.Reason)
+	reason, err := parseReasonFields(body.reasonFields, parseReason)
 	if err != nil {
 		return err
 	}
@@ -321,8 +329,12 @@ func (a *API) AdminRevokeRoot(w http.ResponseWriter, r *http.Request) error {
 	if count == 0 {
 		return httpx.NotFound("Không tìm thấy lô văn bằng")
 	}
-	tx, err := a.Chain.VerifyTransactionArgs(ctx, txHash, a.Chain.EntryAdminRevokeRoot(), actor.Address, []chain.Arg{
-		chain.ArgBytes(root), chain.ArgBytes(chain.UTF8ToHex(reason)),
+	rootFn := a.Chain.EntryAdminRevokeRoot()
+	if reason.coded {
+		rootFn = a.Chain.EntryAdminRevokeRootCoded()
+	}
+	tx, err := a.Chain.VerifyTransactionArgs(ctx, txHash, rootFn, actor.Address, []chain.Arg{
+		chain.ArgBytes(root), reason.arg(),
 	})
 	if err != nil {
 		return err
@@ -344,11 +356,11 @@ func (a *API) AdminRevokeRoot(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	// D2: gốc đã thu hồi trên chuỗi thì mọi hàng cùng gốc trong chỉ mục cũng 'revoked'.
-	if err := a.Store.RevokeByMerkleRoot(ctx, root, reason, txHash); err != nil {
+	if err := a.Store.RevokeByMerkleRoot(ctx, root, reason.stored(), txHash); err != nil {
 		return err
 	}
 	a.Store.Audit(ctx, actor.Address, services.AuditVCRevokeRoot, &root,
-		map[string]any{"reason": reason, "txHash": txHash, "count": count})
+		map[string]any{"reason": reason.stored(), "txHash": txHash, "count": count})
 	httpx.OK(w, http.StatusOK, map[string]any{"root": root, "revoked": true, "count": count})
 	return nil
 }

@@ -326,6 +326,84 @@ MUTATIONS = [
      "if !isPublicPinned(body.JSON) && !isDelegationCredential(body.JSON) {", "if false {"),   # contract.mjs 'ghim JSON la / VC dang ro -> 400'
     ("G-pin-deleg-array", "contract-Go", "backend-go/internal/handlers/handlers.go",
      "\tcase []any:\n\t\tfor _, e := range t {", "\tcase []any:\n\t\tfor _, e := range t[:0] {"),   # contract.mjs 'ghim chung thu type dang mang -> 201' + TestIsDelegationCredential
+    # 138.13 (1c): don phong bi xoa them content_hash (= '') cua van bang, giu proof_value. inbox.mjs muc (7) (hai duong: het han giu ho + chua nhan) va (8) (luoc do).
+    ("G-purge-exp-no-clear", "inbox-Go", "backend-go/internal/services/inbox.go",
+     "purge_after < now() RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE vc_id IN (SELECT vc_id FROM del)`)",
+     "purge_after < now() RETURNING vc_id)\n\t\t SELECT 1 FROM del`)"),
+    ("G-purge-unc-no-clear", "inbox-Go", "backend-go/internal/services/inbox.go",
+     "RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE vc_id IN (SELECT vc_id FROM del)`, days)",
+     "RETURNING vc_id)\n\t\t SELECT 1 FROM del`, days)"),
+    ("G-purge-exp-clears-proof", "inbox-Go", "backend-go/internal/services/inbox.go",
+     "purge_after < now() RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE",
+     "purge_after < now() RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '', proof_value = '' WHERE"),
+    ("G-purge-unc-clears-proof", "inbox-Go", "backend-go/internal/services/inbox.go",
+     "make_interval(days => $1) RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE",
+     "make_interval(days => $1) RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '', proof_value = '' WHERE"),
+    ("G-purge-exp-clears-all", "inbox-Go", "backend-go/internal/services/inbox.go",
+     "purge_after < now() RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE vc_id IN (SELECT vc_id FROM del)`)",
+     "purge_after < now() RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = ''`)"),
+    ("G-purge-unc-clears-all", "inbox-Go", "backend-go/internal/services/inbox.go",
+     "RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE vc_id IN (SELECT vc_id FROM del)`, days)",
+     "RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = ''`, days)"),
+    ("G-schema-unclaimed-idx", "inbox-Go", "db/schema.sql",
+     "CREATE INDEX IF NOT EXISTS idx_vc_envelopes_unclaimed ON vc_envelopes(created_at) WHERE delivered_at IS NULL;\n", ""),   # inbox (8)
+    ("G-schema-unclaimed-idx-full", "inbox-Go", "db/schema.sql",
+     "ON vc_envelopes(created_at) WHERE delivered_at IS NULL;", "ON vc_envelopes(created_at);"),   # inbox (8): mat vi tu 'WHERE delivered_at IS NULL'
+    # 138.19 (138.16): reasonCode u8 + ham *_coded. Bat boi contract.mjs (than/thu tu), unit (parseReasonFields, argMatches u8), tx-binding (ham coded, RCnn).
+    ('G-rc-both', 'contract-Go', 'backend-go/internal/handlers/credential.go',
+     'case f.Reason != nil && hasCode:', 'case f.Reason != nil && hasCode && false:'),   # contract.mjs 138.19 'cả hai trường -> 400'
+    ('G-rc-none', 'contract-Go', 'backend-go/internal/handlers/credential.go',
+     'case f.Reason == nil && !hasCode:', 'case f.Reason == nil && !hasCode && false:'),   # contract.mjs 138.19 'thiếu cả hai -> 400 Thiếu lý do'
+    ('G-rc-upper', 'contract-Go', 'backend-go/internal/handlers/credential.go',
+     'n < 0 || n > maxReasonCode', 'n < 0 || n > 255'),   # contract.mjs 138.19 'reasonCode 9 / 256 -> 400'
+    ('G-rc-lower', 'contract-Go', 'backend-go/internal/handlers/credential.go',
+     'n < 0 || n > maxReasonCode', 'n > maxReasonCode'),   # contract.mjs 138.19 'reasonCode -1 -> 400'
+    ('G-rc-stored-text', 'contract-Go', 'backend-go/internal/handlers/credential.go',
+     'if c.coded {\n\t\treturn fmt.Sprintf("RC%02d", c.code)\n\t}', 'if c.coded {\n\t\treturn c.text\n\t}'),   # contract.mjs 138.19 'stored() = RCnn'
+    ('G-rc-both-unit', 'unit-Go', 'backend-go/internal/handlers/credential.go',
+     'case f.Reason != nil && hasCode:', 'case f.Reason != nil && hasCode && false:'),   # TestParseReasonFields 'cả hai trường -> 400'
+    ('G-rc-none-unit', 'unit-Go', 'backend-go/internal/handlers/credential.go',
+     'case f.Reason == nil && !hasCode:', 'case f.Reason == nil && !hasCode && false:'),   # TestParseReasonFields 'thiếu cả hai -> 400 Thiếu lý do'
+    ('G-rc-upper-unit', 'unit-Go', 'backend-go/internal/handlers/credential.go',
+     'n < 0 || n > maxReasonCode', 'n < 0 || n > 255'),   # TestParseReasonFields 'reasonCode 9 / 256 -> 400'
+    ('G-rc-lower-unit', 'unit-Go', 'backend-go/internal/handlers/credential.go',
+     'n < 0 || n > maxReasonCode', 'n > maxReasonCode'),   # TestParseReasonFields 'reasonCode -1 -> 400'
+    ('G-rc-stored-text-unit', 'unit-Go', 'backend-go/internal/handlers/credential.go',
+     'if c.coded {\n\t\treturn fmt.Sprintf("RC%02d", c.code)\n\t}', 'if c.coded {\n\t\treturn c.text\n\t}'),   # TestParseReasonFields 'stored() = RCnn'
+    ('G-rc-arg-bytes', 'mock-Go', 'backend-go/internal/handlers/credential.go',
+     'return chain.ArgU8(c.code)', 'return chain.ArgBytes(chain.UTF8ToHex(fmt.Sprintf("RC%02d", c.code)))'),   # tx-binding 138.19 (giao dịch u8 dạng số không khớp kỳ vọng bytes)
+    ('G-rc-stored-text-mock', 'mock-Go', 'backend-go/internal/handlers/credential.go',
+     'if c.coded {\n\t\treturn fmt.Sprintf("RC%02d", c.code)\n\t}', 'if c.coded {\n\t\treturn c.text\n\t}'),   # tx-binding 138.19 'status_reason = RC03'
+    ('G-rc-u8-nocompare', 'unit-Go', 'backend-go/internal/chain/client.go',
+     '\tif want.Kind == "u8" {\n\t\tswitch v := actual.(type) {', '\tif want.Kind == "u8" {\n\t\treturn true\n\t\tswitch v := actual.(type) {'),   # TestArgMatchesU8
+    ('G-rc-u8-nocompare-mock', 'mock-Go', 'backend-go/internal/chain/client.go',
+     '\tif want.Kind == "u8" {\n\t\tswitch v := actual.(type) {', '\tif want.Kind == "u8" {\n\t\treturn true\n\t\tswitch v := actual.(type) {'),   # tx-binding 138.19 'ma giao dich khac reasonCode -> Tham số thứ N'
+    ('G-rc-u8-string-reject', 'unit-Go', 'backend-go/internal/chain/client.go',
+     '\t\tcase string:\n\t\t\treturn v == want.Val\n\t\t}\n\t\treturn false', '\t\tcase string:\n\t\t\treturn false\n\t\t}\n\t\treturn false'),   # TestArgMatchesU8 (u8 dạng chuỗi)
+    ('G-rc-u8-float-reject', 'unit-Go', 'backend-go/internal/chain/client.go',
+     "\t\t\treturn strconv.FormatFloat(v, 'f', -1, 64) == want.Val", '\t\t\treturn false'),   # TestArgMatchesU8 (u8 dạng số)
+    ('G-rc-oldfn-vc-suspend', 'mock-Go', 'backend-go/internal/handlers/credential.go',
+     'expectedFn = a.Chain.EntryStatusSuspendCoded()', 'expectedFn = a.Chain.EntryStatusSuspend()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
+    ('G-rc-oldfn-vc-reinstate', 'mock-Go', 'backend-go/internal/handlers/credential.go',
+     'expectedFn = a.Chain.EntryStatusReinstateCoded()', 'expectedFn = a.Chain.EntryStatusReinstate()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
+    ('G-rc-oldfn-vc-revoke', 'mock-Go', 'backend-go/internal/handlers/credential.go',
+     'expectedFn = a.Chain.EntryStatusRevokeCoded()', 'expectedFn = a.Chain.EntryStatusRevoke()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
+    ('G-rc-oldfn-batch-suspend', 'mock-Go', 'backend-go/internal/handlers/review.go',
+     'fn = a.Chain.EntryStatusSuspendCoded()', 'fn = a.Chain.EntryStatusSuspend()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
+    ('G-rc-oldfn-batch-revoke', 'mock-Go', 'backend-go/internal/handlers/review.go',
+     'fn = a.Chain.EntryStatusRevokeCoded()', 'fn = a.Chain.EntryStatusRevoke()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
+    ('G-rc-oldfn-root', 'mock-Go', 'backend-go/internal/handlers/review.go',
+     'rootFn = a.Chain.EntryAdminRevokeRootCoded()', 'rootFn = a.Chain.EntryAdminRevokeRoot()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
+    ('G-rc-oldfn-did-suspend', 'mock-Go', 'backend-go/internal/handlers/delegation.go',
+     'expectedFn = a.Chain.EntryAdminSuspendDIDCoded()', 'expectedFn = a.Chain.EntryAdminSuspendDID()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
+    ('G-rc-oldfn-did-revoke', 'mock-Go', 'backend-go/internal/handlers/delegation.go',
+     'expectedFn = a.Chain.EntryAdminRevokeDIDCoded()', 'expectedFn = a.Chain.EntryAdminRevokeDID()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
+    ('G-rc-oldfn-issuer-suspend', 'mock-Go', 'backend-go/internal/handlers/authority.go',
+     'expectedFn = a.Chain.EntrySuspendIssuerCoded()', 'expectedFn = a.Chain.EntrySuspendIssuer()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
+    ('G-rc-oldfn-issuer-revoke', 'mock-Go', 'backend-go/internal/handlers/authority.go',
+     'expectedFn = a.Chain.EntryRevokeIssuerCoded()', 'expectedFn = a.Chain.EntryRevokeIssuer()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
+    ('G-rc-oldfn-admin-revoke', 'mock-Go', 'backend-go/internal/handlers/authority.go',
+     'fn, args = a.Chain.EntryRevokeAdminCoded(),', 'fn, args = a.Chain.EntryRevokeAdmin(),'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
 ]
 
 

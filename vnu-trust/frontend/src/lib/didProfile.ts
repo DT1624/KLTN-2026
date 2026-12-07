@@ -11,7 +11,7 @@
 import { hexToBytes } from "./bcs";
 import { base58Decode, base58Encode } from "./base58";
 import { addressFromPublicKeyHex, sha3_256Hex } from "./wallet";
-import { verifyProof } from "./dataIntegrity";
+import { keyFromDidKey, verifyProof } from "./dataIntegrity";
 
 export type ViewFn = (fn: string, args: unknown[]) => Promise<unknown[]>;
 export type ProfileRole = "admin" | "issuer";
@@ -310,16 +310,26 @@ function approvalVcProblem(
   const issuer = doc.issuer;
   const m = typeof issuer === "string" ? /^did:vnu:(0x[0-9a-fA-F]{1,64})$/.exec(issuer) : null;
   if (!m || normAddress(m[1]) !== normAddress(info.approvedBy)) return "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.";
-  if (!approverKeyHex) return "Chưa có khoá công khai của người phê duyệt để kiểm chữ ký chứng thư.";
+  // Chứng thư tự chứng thực (did:key): khoá lấy từ chính proof, không cần DID của người phê duyệt.
+  let keyHex = approverKeyHex;
+  const pr0 = doc.proof;
+  const vm = typeof pr0 === "object" && pr0 !== null ? (pr0 as Record<string, unknown>).verificationMethod : undefined;
+  if (typeof vm === "string" && vm.startsWith("did:key:")) {
+    const k = keyFromDidKey(vm);
+    if (k === null) return "Khoá trong chứng thư không hợp lệ.";
+    if (approverKeyHex && cleanHex(approverKeyHex).toLowerCase() !== k) return "Khoá trong chứng thư khác khoá của người phê duyệt.";
+    keyHex = k;
+  }
+  if (!keyHex) return "Chưa có khoá công khai của người phê duyệt để kiểm chữ ký chứng thư.";
   // Khoá ký phải thuộc về người phê duyệt: địa chỉ suy từ khoá (sha3_256(khoá ‖ 0x00)) phải bằng approvedBy.
   let keyAddr = "";
   try {
-    keyAddr = normAddress(addressFromPublicKeyHex(approverKeyHex));
+    keyAddr = normAddress(addressFromPublicKeyHex(keyHex));
   } catch {
     keyAddr = "";
   }
   if (keyAddr === "" || keyAddr !== normAddress(info.approvedBy)) return "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.";
-  const pr = verifyProof(doc, approverKeyHex, { purpose: "assertionMethod", controllerDid: issuer as string });
+  const pr = verifyProof(doc, keyHex, { purpose: "assertionMethod", controllerDid: issuer as string });
   if (!pr.ok) return `Chữ ký chứng thư phê duyệt không hợp lệ (${pr.reason ?? "không rõ"}).`;
   return null;
 }

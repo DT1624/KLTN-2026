@@ -17,6 +17,10 @@ on:
         description: "Chạy cả kiểm thử đột biến"
         type: boolean
         default: true
+      toan_bo:
+        description: "Chạy hết (bỏ qua việc lọc theo tệp đổi); tắt = chỉ nhóm mã đổi kể từ lượt định kỳ xanh gần nhất"
+        type: boolean
+        default: true
 
 # Không bao giờ huỷ lượt định kỳ / chạy tay (kéo dài hàng giờ).
 concurrency:
@@ -35,6 +39,10 @@ jobs:
     outputs:
       run: ${{ steps.p.outputs.run }}
       mutation: ${{ steps.p.outputs.mutation }}
+      mut_contracts: ${{ steps.p.outputs.mut_contracts }}
+      mut_backend: ${{ steps.p.outputs.mut_backend }}
+      mut_frontend: ${{ steps.p.outputs.mut_frontend }}
+      mut_ui: ${{ steps.p.outputs.mut_ui }}
     defaults:
       run:
         shell: bash
@@ -51,24 +59,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           INPUT_MUTATION: ${{ inputs.mutation }}
+          INPUT_TOAN_BO: ${{ inputs.toan_bo }}
         run: |
           set -euo pipefail
-          run=true
-          mutation=true
+          full=0
+          changed=""
           if [ "$EVENT" = schedule ]; then
             # Mốc = commit của lượt định kỳ XANH gần nhất. HEAD = đầu main.
             last=$(gh run list --workflow ci-dinh-ky.yml --event schedule --status success --limit 1 --json headSha -q '.[0].headSha // ""')
-            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null \
-               && git diff --quiet "$last" HEAD -- vnu-trust .github; then
-              run=false; mutation=false
-              echo "::notice::Không có commit mới trong vnu-trust/ hoặc .github/ kể từ lượt định kỳ xanh gần nhất ($last); bỏ qua."
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null; then
+              changed=$(git diff --name-only "$last" HEAD -- vnu-trust .github)
+            else
+              full=1 # không có mốc hợp lệ: chạy hết
             fi
+          elif [ "$INPUT_TOAN_BO" != false ]; then
+            full=1
           else
-            [ "$INPUT_MUTATION" = false ] && mutation=false
+            last=$(gh run list --workflow ci-dinh-ky.yml --event schedule --status success --limit 1 --json headSha -q '.[0].headSha // ""')
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null; then
+              changed=$(git diff --name-only "$last" HEAD -- vnu-trust .github)
+            else
+              full=1
+            fi
           fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$changed" | FULL=$full bash vnu-trust/scripts/ci-plan.sh > plan.out 2> plan.md
+          cat plan.out
+          # Lượt chạy tay có thể tắt đột biến.
+          mutation=true
+          if [ "$EVENT" != schedule ] && [ "$INPUT_MUTATION" = false ]; then
+            mutation=false
+            sed -i -E 's/^(mut_[a-z]+)=.*/\1=false/' plan.out
+          fi
+          {
+            echo "### Kế hoạch lượt định kỳ (FULL=$full, mốc: ${last:-không có})"
+            cat plan.md
+            [ "$mutation" = true ] || echo "Đột biến bị tắt (input mutation=false)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat plan.out >> "$GITHUB_OUTPUT"
           echo "mutation=$mutation" >> "$GITHUB_OUTPUT"
-          echo "run=$run mutation=$mutation"
 
   kiem-thu:
     name: Kiểm thử đầy đủ + chuỗi thật
@@ -83,10 +111,14 @@ jobs:
   dot-bien:
     name: Đột biến
     needs: [plan]
-    if: ${{ needs.plan.outputs.mutation == 'true' }}
+    if: ${{ needs.plan.outputs.mutation == 'true' && (needs.plan.outputs.mut_contracts == 'true' || needs.plan.outputs.mut_backend == 'true' || needs.plan.outputs.mut_frontend == 'true' || needs.plan.outputs.mut_ui == 'true') }}
     uses: ./.github/workflows/_dot-bien.yml
     with:
       ref: main
+      chay_contracts: ${{ needs.plan.outputs.mut_contracts == 'true' }}
+      chay_backend: ${{ needs.plan.outputs.mut_backend == 'true' }}
+      chay_frontend: ${{ needs.plan.outputs.mut_frontend == 'true' }}
+      chay_ui: ${{ needs.plan.outputs.mut_ui == 'true' }}
 
   # Không cần plan: lỗ hổng mới được công bố độc lập với commit.
   quet-phu-thuoc:

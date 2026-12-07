@@ -96,6 +96,8 @@ export function createHarness(phase) {
       const viewFn = /^POST .*\/v1\/view$/.test(key) ? (() => { try { return " " + (JSON.parse(r.request().postData() ?? "{}").function ?? "").split("::").slice(-2).join("::"); } catch { return ""; } })() : ""; // chan doan: ten view bi tu choi
       // 137.11 (#3): vi chua co DID thi view did_registry::get_did_by_owner abort (400); ham quet hop thu coi la "khong co moc" => quet tu dau (dac ta #3: moi loi => 0). Chi cho phep dung view nay.
       if (s === 400 && /^POST .*\/v1\/view$/.test(key)) { let fn = ""; try { fn = JSON.parse(r.request().postData() ?? "{}").function ?? ""; } catch {} if (/::did_registry::get_did_by_owner$/.test(fn)) { H.expected[norm + " get_did_by_owner"] = (H.expected[norm + " get_did_by_owner"] ?? 0) + 1; return; } }
+      // 07/12/2026: fullnode that tra 400 invalid_input cho view toi module CHUA CO tren goi (verifier_view, trust_window, root_hold); bo xac minh va khoi quan tri roi ve duong cu / hien "chua ho tro". Chi cho phep dung ba module nay.
+      if (s === 400 && /^POST .*\/v1\/view$/.test(key)) { let fn = ""; try { fn = JSON.parse(r.request().postData() ?? "{}").function ?? ""; } catch {} if (/::(verifier_view|trust_window|root_hold)::/.test(fn)) { H.expected[norm + " goi-chua-co-module"] = (H.expected[norm + " goi-chua-co-module"] ?? 0) + 1; return; } }
       if (INTENDED_4XX.some((re) => re.test(key))) { H.expected[norm] = (H.expected[norm] ?? 0) + 1; return; }
       H.find("http" + s, `[${who}] ${norm}${viewFn}`);
     });
@@ -251,4 +253,12 @@ export function readGroups(page) {
   });
 }
 
+/**
+ * Chon ma ly do trong <select> (components/ReasonSelect.tsx). Giao dien doi 07/12/2026: o ly do tu do thanh danh sach 9 ma
+ * (chuoi chi ghi ma u8), mac dinh CHUA chon va nut ky tat. Nen kich ban CHON nhan, khong con go chu.
+ */
+export async function pickReason(page, labelRe, optionLabel) {
+  const sel = page.getByLabel(labelRe);
+  await sel.selectOption({ label: optionLabel });
+}
 export { chromium, PASS };

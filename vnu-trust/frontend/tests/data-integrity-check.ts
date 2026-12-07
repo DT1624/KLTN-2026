@@ -12,7 +12,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { base58 } from "@scure/base";
 import { sha256 } from "@noble/hashes/sha256";
 import { base58Decode, base58Encode } from "../src/lib/base58";
-import { createProof, hashDataOf, jcs, signBytes, stripProof, verifyBytes, verifyProof } from "../src/lib/dataIntegrity";
+import { createProof, hashDataOf, jcs, keyFromDidKey, signBytes, stripProof, verifyBytes, verifyProof } from "../src/lib/dataIntegrity";
 import type { UnlockedWallet } from "../src/lib/wallet";
 
 let total = 0, failed = 0;
@@ -182,6 +182,50 @@ console.log("\n=== D. domain / challenge ===");
     check(`D6 challenge ${label} ⇒ ném 'challenge phải đúng 22 ký tự base64url'`, /challenge phải đúng 22 ký tự base64url/.test(throws({ challenge: c })), throws({ challenge: c }));
   }
   check("D6 challenge dùng '-' và '_' hợp lệ", throws({ challenge: "A-_-_-_-_-_-_-_-_-_-_A" }) === "");
+}
+
+// ---------- K. did:key tự chứng thực (1a) ----------
+// Đặc tả: createProof(vmDidKey) ghi verificationMethod = did:key:<mb>#<mb>, mb = 'z' + base58btc(0xed01 ‖ khoá 32 byte);
+// verifyProof nhận did:key khi khoá giải ra từ chính verificationMethod bằng khoá kiểm; dạng #key-1 không đổi.
+console.log("\n=== K. did:key ===");
+{
+  // base58btc tự viết bằng BigInt, độc lập src/lib/base58.ts và @scure/base.
+  const A58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  const b58 = (bytes: number[]): string => {
+    let n = 0n; for (const b of bytes) n = n * 256n + BigInt(b);
+    let o = ""; while (n > 0n) { o = A58[Number(n % 58n)]! + o; n /= 58n; }
+    for (const b of bytes) { if (b === 0) o = "1" + o; else break; }
+    return o;
+  };
+  const mb = (key: number[], pre = [0xed, 0x01]) => "z" + b58([...pre, ...key]);
+  const k1 = Array(32).fill(1);
+  const want = mb(k1);
+  check("K1 vector tay: khoá 32 byte 0x01 → multibase tính độc lập khớp @scure/base", want === "z" + base58.encode(Uint8Array.from([0xed, 0x01, ...k1])) && want.startsWith("z6Mk"), want);
+  check("K1 keyFromDidKey(vector tay) = 01 x32", keyFromDidKey(`did:key:${want}#${want}`) === "01".repeat(32));
+  const bad = (vm: string) => keyFromDidKey(vm) === null;
+  check("K2 keyFromDidKey từ chối: sai multicodec, 31 byte, A≠B, thiếu #, không base58, thiếu 'z', không phải did:key",
+    bad(`did:key:${mb(k1, [0xec, 0x01])}#${mb(k1, [0xec, 0x01])}`) && bad(`did:key:${mb(k1.slice(1))}#${mb(k1.slice(1))}`)
+    && bad(`did:key:${want}#${mb(Array(32).fill(2))}`) && bad(`did:key:${want}`) && bad("did:key:z0OIl#z0OIl")
+    && bad(`did:key:${want.slice(1)}#${want.slice(1)}`) && bad(`did:vnu:0x${"a".repeat(64)}#key-1`) && bad(`${ISS}#key-1`));
+  const w = { keyPair: { privateKey: priv, publicKeyHex: "0x" + pubHex } } as unknown as UnlockedWallet;
+  const mbw = mb(Array.from(unhex(pubHex)));
+  const sd = createProof(vc, { wallet: w, purpose: "assertionMethod", created: "2026-12-06T01:02:03.000Z", vmDidKey: true });
+  check("K3 createProof vmDidKey: verificationMethod = did:key:z6Mk…#z6Mk… (mb tính tay từ khoá ví)", proofOf(sd).verificationMethod === `did:key:${mbw}#${mbw}` && /^did:key:z6Mk[1-9A-HJ-NP-Za-km-z]+#z6Mk/.test(proofOf(sd).verificationMethod), proofOf(sd).verificationMethod);
+  check("K3 không vmDidKey ⇒ vẫn <did>#key-1", proofOf(signedVC).verificationMethod === `${ISS}#key-1`);
+  check("K3 verifyProof đạt với đúng khoá (kể cả HOA/0x), controllerDid tuỳ ý", verifyProof(sd, pubHex, VCX).ok && verifyProof(sd, "0x" + pubHex.toUpperCase(), VCX).ok && verifyProof(sd, pubHex, { purpose: "assertionMethod", controllerDid: "" }).ok);
+  const other = hex(ed25519.getPublicKey(ed25519.utils.randomPrivateKey()));
+  const r = verifyProof(sd, other, VCX);
+  check("K4 khoá kiểm khác khoá trong did:key ⇒ từ chối, nêu 'did:key không khớp khoá kiểm'", !r.ok && /did:key không khớp khoá kiểm/.test(r.reason ?? ""), r.reason ?? "ĐẠT (sai)");
+  const swapVm = (vm: string) => ({ ...sd, proof: { ...proofOf(sd), verificationMethod: vm } });
+  const rb = verifyProof(swapVm(`did:key:${mb(k1, [0xec, 0x01])}#${mb(k1, [0xec, 0x01])}`), pubHex, VCX);
+  check("K4 did:key sai multicodec ⇒ từ chối cùng lý do", !rb.ok && /did:key không khớp khoá kiểm/.test(rb.reason ?? ""), rb.reason ?? "ĐẠT (sai)");
+  const rc = verifyProof(swapVm(`did:key:${mbw}#${mb(k1)}`), pubHex, VCX);
+  check("K4 did:key:A#B ⇒ từ chối", !rc.ok && /did:key không khớp khoá kiểm/.test(rc.reason ?? ""));
+  // did:key đúng khoá nhưng chữ ký ký bằng cấu hình proof #key-1 ⇒ proofConfig đổi ⇒ chữ ký trượt (verificationMethod nằm trong phần băm)
+  const rd = verifyProof(swapVm(`did:key:${mbw}#${mbw}`), pubHex, VCX);
+  const re = verifyProof({ ...signedVC, proof: { ...proofOf(signedVC), verificationMethod: `did:key:${mbw}#${mbw}` } }, pubHex, VCX);
+  check("K5 đổi verificationMethod #key-1 → did:key sau khi ký ⇒ 'Chữ ký không khớp' (nằm trong phần băm); đặt lại đúng did:key ⇒ đạt", !re.ok && /Chữ ký không khớp/.test(re.reason ?? "") && rd.ok, re.reason ?? "ĐẠT (sai)");
+  check("K5 sửa nội dung sau khi ký did:key ⇒ 'Chữ ký không khớp'", /Chữ ký không khớp/.test(verifyProof({ ...sd, credentialSubject: { id: HOL, degree: "Tien si" } }, pubHex, VCX).reason ?? ""));
 }
 
 // ---------- J. JCS ----------

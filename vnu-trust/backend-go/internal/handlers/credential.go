@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -845,6 +847,63 @@ func parseReason(raw string) (string, error) {
 	return reason, nil
 }
 
+// maxReasonCode khớp constants::MAX_REASON_CODE của hợp đồng (0 khác … 8 lệnh pháp lý).
+const maxReasonCode = 8
+
+// reasonFields là cặp trường lý do của mọi tuyến đổi trạng thái: ĐÚNG MỘT trong `reason`
+// (chuỗi tự do, hàm cũ) hoặc `reasonCode` (số 0..8, hàm *_coded). reasonCode giữ dạng thô để
+// từ chối "1.5", "\"1\"", true… bằng một thông điệp rõ thay vì lỗi giải mã chung.
+type reasonFields struct {
+	Reason     *string         `json:"reason"`
+	ReasonCode json.RawMessage `json:"reasonCode"`
+}
+
+// chainReason là lý do đã kiểm: text (hàm cũ) hoặc code (hàm *_coded).
+type chainReason struct {
+	text  string
+	code  int
+	coded bool
+}
+
+// arg là kỳ vọng cho tham số lý do của giao dịch (vector<u8> hoặc u8).
+func (c chainReason) arg() chain.Arg {
+	if c.coded {
+		return chain.ArgU8(c.code)
+	}
+	return chain.ArgBytes(chain.UTF8ToHex(c.text))
+}
+
+// stored là giá trị ghi vào CSDL / audit: đúng chuỗi hợp đồng ghi trên chuỗi ("RCnn" với mã).
+func (c chainReason) stored() string {
+	if c.coded {
+		return fmt.Sprintf("RC%02d", c.code)
+	}
+	return c.text
+}
+
+// parseReasonFields: thiếu cả hai, có cả hai, hoặc reasonCode không phải số nguyên 0..8 → 400.
+// validate là quy tắc chuỗi cũ của từng tuyến (parseReason / validReason).
+func parseReasonFields(f reasonFields, validate func(string) (string, error)) (chainReason, error) {
+	hasCode := len(f.ReasonCode) > 0 && string(f.ReasonCode) != "null"
+	switch {
+	case f.Reason != nil && hasCode:
+		return chainReason{}, httpx.BadRequest("Chỉ được gửi một trong hai trường reason hoặc reasonCode, không được gửi cả hai")
+	case f.Reason == nil && !hasCode:
+		return chainReason{}, httpx.BadRequest("Thiếu lý do: cần đúng một trong hai trường reason (chuỗi) hoặc reasonCode (số nguyên 0..8)")
+	case hasCode:
+		n, err := strconv.Atoi(string(f.ReasonCode))
+		if err != nil || n < 0 || n > maxReasonCode {
+			return chainReason{}, httpx.BadRequest("reasonCode: phải là số nguyên trong khoảng 0..%d", maxReasonCode)
+		}
+		return chainReason{code: n, coded: true}, nil
+	}
+	text, err := validate(*f.Reason)
+	if err != nil {
+		return chainReason{}, err
+	}
+	return chainReason{text: text}, nil
+}
+
 // stateOf là tên trạng thái VC theo (used, revoked, suspended) trên chuỗi: thu hồi đứng trên tạm ngưng.
 func stateOf(s *chain.OnChainStatus) string {
 	switch {
@@ -871,13 +930,13 @@ func (a *API) ChangeVCStatus(next string) httpx.Handler {
 			return httpx.BadRequest("Thiếu mã VC trên đường dẫn")
 		}
 		var body struct {
-			Reason string `json:"reason"`
+			reasonFields
 			TxHash string `json:"txHash"`
 		}
 		if err := httpx.DecodeJSON(r, &body); err != nil {
 			return err
 		}
-		reason, err := parseReason(body.Reason)
+		reason, err := parseReasonFields(body.reasonFields, parseReason)
 		if err != nil {
 			return err
 		}
@@ -923,16 +982,25 @@ func (a *API) ChangeVCStatus(next string) httpx.Handler {
 			return httpx.BadRequest("VC này thuộc gói cũ, không có chỉ số trạng thái — không đối chiếu được giao dịch")
 		}
 		expectedFn := a.Chain.EntryStatusReinstate()
+		if reason.coded {
+			expectedFn = a.Chain.EntryStatusReinstateCoded()
+		}
 		switch next {
 		case "revoked":
 			expectedFn = a.Chain.EntryStatusRevoke()
+			if reason.coded {
+				expectedFn = a.Chain.EntryStatusRevokeCoded()
+			}
 		case "suspended":
 			expectedFn = a.Chain.EntryStatusSuspend()
+			if reason.coded {
+				expectedFn = a.Chain.EntryStatusSuspendCoded()
+			}
 		}
 		if _, err := a.Chain.VerifyTransactionArgs(ctx, txHash, expectedFn, actor.Address, []chain.Arg{
 			chain.ArgAddress(vc.IssuerAddress),
 			chain.ArgU64s([]int64{int64(*vc.StatusIndex)}),
-			chain.ArgBytes(chain.UTF8ToHex(reason)),
+			reason.arg(),
 		}); err != nil {
 			return err
 		}
@@ -945,7 +1013,7 @@ func (a *API) ChangeVCStatus(next string) httpx.Handler {
 			}
 		}
 
-		row, err := a.Store.UpdateVCStatus(ctx, vcID, next, reason, txHash)
+		row, err := a.Store.UpdateVCStatus(ctx, vcID, next, reason.stored(), txHash)
 		if err != nil {
 			return err
 		}
@@ -957,7 +1025,7 @@ func (a *API) ChangeVCStatus(next string) httpx.Handler {
 			action = services.AuditVCSuspend
 		}
 		a.Store.Audit(ctx, actor.Address, action, &vcID,
-			map[string]any{"reason": reason, "txHash": txHash, "byAdmin": isAdmin})
+			map[string]any{"reason": reason.stored(), "txHash": txHash, "byAdmin": isAdmin})
 		httpx.OK(w, http.StatusOK, row)
 		return nil
 	}

@@ -331,6 +331,25 @@ module vnu::authority {
         set_issuer_status(caller, issuer, ROLE_REVOKED, reason);
     }
 
+    // ---- Ban *_coded: ly do la ma 0..8 (constants::reason_bytes); ma > 8 abort
+    // E_INVALID_REASON_CODE truoc moi kiem khac. Cung than voi ham goc. ----
+
+    public entry fun suspend_issuer_coded(caller: &signer, issuer: address, reason_code: u8) acquires Authority, DelegationRegistry {
+        suspend_issuer(caller, issuer, constants::coded_reason(reason_code));
+    }
+
+    public entry fun reactivate_issuer_coded(admin: &signer, issuer: address, reason_code: u8) acquires Authority, DelegationRegistry {
+        reactivate_issuer(admin, issuer, constants::coded_reason(reason_code));
+    }
+
+    public entry fun revoke_issuer_coded(caller: &signer, issuer: address, reason_code: u8) acquires Authority, DelegationRegistry {
+        revoke_issuer(caller, issuer, constants::coded_reason(reason_code));
+    }
+
+    public entry fun revoke_admin_coded(root: &signer, admin: address, reason_code: u8) acquires Authority {
+        revoke_admin(root, admin, constants::coded_reason(reason_code));
+    }
+
     /// Gia han han uy quyen cua issuer (giu nguyen ban ghi, mat na, nguoi cap, phien ban).
     /// Nguoi goi: admin dang hoat dong / root, hoac issuer cha hien hanh va con hieu luc
     /// cua sub-issuer. Ban ghi phai ACTIVE (het han van duoc); han moi > now va > han cu
@@ -390,6 +409,32 @@ module vnu::authority {
         if (is_live(&a.issuers, &a.roles, target_owner)) {
             set_issuer_record_status(current_mut(&a.issuers, &mut a.roles, target_owner), admin_addr, ROLE_REVOKED, reason);
         };
+    }
+
+    public entry fun admin_suspend_did_coded(admin: &signer, target_owner: address, reason_code: u8) acquires Authority {
+        admin_suspend_did(admin, target_owner, constants::coded_reason(reason_code));
+    }
+
+    public entry fun admin_reactivate_did_coded(admin: &signer, target_owner: address, reason_code: u8) acquires Authority {
+        admin_reactivate_did(admin, target_owner, constants::coded_reason(reason_code));
+    }
+
+    public entry fun admin_revoke_did_coded(admin: &signer, target_owner: address, reason_code: u8) acquires Authority {
+        admin_revoke_did(admin, target_owner, constants::coded_reason(reason_code));
+    }
+
+    /// Dia chi co ban ghi issuer (bat ke trang thai). Khong abort; verifier_view dung.
+    public fun has_issuer_role(addr: address): bool acquires Authority {
+        smart_table::contains(&borrow_global<Authority>(@vnu).issuers, addr)
+    }
+
+    /// Nhu `get_info` nhung LUON la ban ghi issuer hien hanh (get_role uu tien admin
+    /// con song). Abort E_ISSUER_NOT_FOUND neu chua tung la issuer; goi sau has_issuer_role.
+    public fun get_issuer_info(addr: address): (address, u64, vector<u8>, vector<u8>, u64, u8) acquires Authority {
+        let a = borrow_global<Authority>(@vnu);
+        assert!(smart_table::contains(&a.issuers, addr), errors::issuer_not_found());
+        let r = current(&a.issuers, &a.roles, addr);
+        (r.approved_by, r.vc_type_mask, r.delegation_vc_cid, r.delegation_vc_hash, r.expires_at, r.status)
     }
 
     // ========== Friend (vc_anchor, status_list) ==========

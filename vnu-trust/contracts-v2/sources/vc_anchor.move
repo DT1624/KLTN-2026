@@ -189,6 +189,22 @@ module vnu::vc_anchor {
         root: vector<u8>,
         reason: vector<u8>,
     ) acquires AnchorRegistry {
+        revoke_root_inner(caller, root, reason);
+    }
+
+    /// Nhu `admin_revoke_root` nhung ly do la ma 0..8 (constants::reason_bytes).
+    /// Ma > 8 abort E_INVALID_REASON_CODE, kiem truoc moi kiem khac.
+    public entry fun admin_revoke_root_coded(
+        caller: &signer,
+        root: vector<u8>,
+        reason_code: u8,
+    ) acquires AnchorRegistry {
+        let reason = constants::coded_reason(reason_code);
+        revoke_root_inner(caller, root, reason);
+    }
+
+    /// Than chung cua admin_revoke_root va admin_revoke_root_coded.
+    fun revoke_root_inner(caller: &signer, root: vector<u8>, reason: vector<u8>) acquires AnchorRegistry {
         let caller_addr = signer::address_of(caller);
         authority::assert_is_root(caller_addr);
         status_list::assert_reason(&reason);

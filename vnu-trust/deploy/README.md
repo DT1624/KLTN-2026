@@ -27,4 +27,8 @@ Giao diện (Vercel) ──► Dịch vụ Go (Render) ──► Postgres (Neon)
 
 Render chỉ chạy backend Go. Giao diện ở Vercel, đặt biến `VITE_API_GO_URL=https://<dịch-vụ>.onrender.com/api` (không phải `VITE_API_BASE`) cùng `VITE_CONTRACT_ADDRESS`, `VITE_CHAIN_*`. Neon là CSDL mới, chỉ cần áp `db/schema.sql` (`init-db.sh`).
 
+Vercel: đặt Node.js Version = 24 (khớp `engines` ở `frontend/package.json`).
+
+Đối chiếu bản giao diện: `curl https://vnu-trust.vercel.app/MANIFEST.sha256` (do `scripts/manifest-of-dist.sh` sinh trong lúc build), rồi so với manifest dựng ở cùng commit bằng `scripts/build-manifest.sh` với cùng các biến `VITE_*` (`frontend/dist/MANIFEST.sha256`; mã bản build là dòng cuối stdout).
+
 Lưu ý: `scripts/deploy.sh` xuất bản `contracts-v2/` theo object (`check|simulate|publish|upgrade|verify`); chi tiết ở bước 2 của hướng dẫn.

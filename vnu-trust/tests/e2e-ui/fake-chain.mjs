@@ -45,7 +45,7 @@ const freshData = () => ({
 const S = {
   d: freshData(), version: 1000, accounts: new Map(), txs: new Map(), log: [],
   unsupported: new Set(), faucetMints: 0, viewCalls: {}, // viewCalls: ten view -> so lan goi (76.1: kiem ben xac minh khong goi get_status)
-  ctl: { failViews: false, hangViews: false, hangMs: 30000, badEncode: false, failTx: false, roleVersionSkew: 0 },
+  ctl: { failViews: false, hangViews: false, hangMs: 30000, badEncode: false, failTx: false, roleVersionSkew: 0, coded: true },
 };
 const acct = (a) => { a = full(a); if (!S.accounts.has(a)) S.accounts.set(a, { seq: 0, balance: 0n, exists: false }); return S.accounts.get(a); };
 const now = () => Math.floor(Date.now() / 1000);
@@ -360,6 +360,32 @@ const FN = {
   "status_list::reinstate"(s, [i, ix, r]) { return statusChange(s, i, ix, r, 2); },
 };
 
+// ---------------- ham *_coded (ly do = ma u8 0..8) ----------------
+// Mo phong goi da nang cap phan *_coded (authority, vc_anchor, status_list): CO TRANG THAI, dung chung than ham voi ban cu;
+// ly do ghi len chuoi la "RC" + 2 chu so (constants::reason_bytes) nen su kien/audit mang dung chuoi do (hex cua "RC04" ...).
+// ctl.coded=false => goi CHUA co cac ham *_coded (module van co): fullnode tra dung thong diep that "could not find entry function by".
+// Cac module moi root_hold / trust_window / verifier_view thi KHONG co o ca hai che do (giong production luc do: "Module ... can't be found").
+const MISSING_MODULES = new Set(["root_hold", "trust_window", "verifier_view"]);
+const CODED_OF = ["authority::revoke_admin", "authority::suspend_issuer", "authority::reactivate_issuer", "authority::revoke_issuer",
+  "authority::admin_suspend_did", "authority::admin_reactivate_did", "authority::admin_revoke_did", "vc_anchor::admin_revoke_root",
+  "status_list::revoke", "status_list::suspend", "status_list::reinstate"];
+const reasonHex = (code) => "0x" + Buffer.from("RC" + String(code).padStart(2, "0")).toString("hex");
+for (const legacy of CODED_OF) {
+  FN[legacy + "_coded"] = (s, args) => {
+    const code = Number(args[args.length - 1]);
+    if (!Number.isInteger(code) || code < 0 || code > 8) A("errors", 3032); // E_INVALID_REASON_CODE
+    return FN[legacy](s, [...args.slice(0, -1), reasonHex(code)]);
+  };
+}
+// Tra {mod, fn} neu entry khong ton tai tren "goi" hien tai theo thong diep that cua fullnode; null neu co.
+const MISSING_PREFIX = "could not find entry function by 0x" + CONTRACT_HEX() + "::";
+function CONTRACT_HEX() { return CONTRACT.replace(/^0x/, "").toLowerCase(); }
+const lookupFn = (mod, name) => {
+  if (MISSING_MODULES.has(mod)) return { missing: `Module ModuleId { address: ${CONTRACT_HEX()}, name: Identifier("${mod}") } can't be found` };
+  if (name.endsWith("_coded") && S.ctl.coded === false) return { missing: MISSING_PREFIX + mod + "::" + name };
+  return { f: FN[`${mod}::${name}`] };
+};
+
 // ---------------- view ----------------
 const roleTuple = (r) => [short(r.approved_by), String(r.vc_type_mask), r.delegation_vc_cid, r.delegation_vc_hash, String(r.expires_at), r.status];
 const bitmap = (set) => { const b = Buffer.alloc(16384); for (const i of set) b[i >> 3] |= 128 >> (i % 8); return "0x" + b.toString("hex"); };
@@ -449,13 +475,19 @@ const server = http.createServer(async (req, res) => {
       if (S.ctl.failViews) return send(res, 500, { message: "mock: fullnode loi noi bo (failViews)", error_code: "internal_error" });
       if (addr !== CONTRACT) return send(res, 400, { message: "wrong module address", error_code: "module_not_found" });
       S.viewCalls[`${mod}::${name}`] = (S.viewCalls[`${mod}::${name}`] ?? 0) + 1;
+      if (MISSING_MODULES.has(mod)) return send(res, 400, { message: lookupFn(mod, name).missing, error_code: "invalid_input", vm_error_code: null }); // thong diep THAT cua fullnode, khong tinh la "unsupported"
       const f = VIEWS[`${mod}::${name}`];
       if (!f) { S.unsupported.add("view " + mod + "::" + name); return send(res, 400, { message: `MOCK_UNSUPPORTED view ${mod}::${name}`, error_code: "function_not_found" }); }
       try { return send(res, 200, f(b.arguments ?? [])); }
       catch (e) { if (e instanceof Abort) { console.error(`view abort ${mod}::${name} ${JSON.stringify(b.arguments ?? []).slice(0, 120)}`); return send(res, 400, { message: abortStatus(e), error_code: "vm_error", vm_error_code: 4016 }); } throw e; }
     }
     if (req.method === "POST" && p === "/transactions/encode_submission") {
-      const t = JSON.parse(await readBody(req)); const msg = signingMessage(t, CHAIN_ID);
+      const t = JSON.parse(await readBody(req));
+      { // ham/module chua co tren goi: fullnode that tu choi NGAY o encode_submission (400 invalid_input), khong chay giao dich
+        const pf = parseFn(String(t.payload?.function ?? "")); const lk = pf.addr === CONTRACT ? lookupFn(pf.mod, pf.name) : {};
+        if (lk.missing) return send(res, 400, { message: "The given transaction is invalid: Failed to parse transaction payload: " + lk.missing, error_code: "invalid_input", vm_error_code: null });
+      }
+      const msg = signingMessage(t, CHAIN_ID);
       if (S.ctl.badEncode) msg[msg.length - 3] ^= 0xff; // W-01: tra ve thong diep KHAC giao dich dang gui
       return send(res, 200, "0x" + hex(msg));
     }
@@ -474,7 +506,7 @@ const server = http.createServer(async (req, res) => {
       let success = true, vm = "Executed successfully", events = [];
       const snap = structuredClone(S.d);
       try {
-        const f = addr === CONTRACT ? FN[`${mod}::${name}`] : null;
+        const f = addr === CONTRACT ? lookupFn(mod, name).f : null;
         if (!f) { S.unsupported.add(`${mod}::${name}`); throw new Error(`MOCK_UNSUPPORTED: ${mod}::${name}`); }
         events = f(sender, t.payload.arguments);
       } catch (e) {
@@ -486,7 +518,8 @@ const server = http.createServer(async (req, res) => {
       const hash = "0x" + hex(sha3_256(new Uint8Array([...msg, ...hexToBytes(sig.signature)])));
       S.txs.set(hash, { type: "user_transaction", version: String(S.version), hash, sender: short(sender), success, vm_status: vm, gas_used: "10",
         payload: { type: "entry_function_payload", function: `${short(addr)}::${mod}::${name}`, type_arguments: [], arguments: t.payload.arguments }, events });
-      S.log.push({ fn: `${mod}::${name}`, sender, success, vm, args: t.payload.arguments });
+      // fn = ten "goc" (khong hau to _coded) de cac kich ban dem thu hoi/tam ngung khong phu thuoc cach gui ly do; entry = ten ham THAT da goi; coded = ly do la ma u8.
+      S.log.push({ fn: `${mod}::${name.replace(/_coded$/, "")}`, entry: `${mod}::${name}`, coded: /_coded$/.test(name), sender, success, vm, args: t.payload.arguments });
       return send(res, 202, { hash, sender: short(sender), sequence_number: t.sequence_number, type: "pending_transaction" });
     }
     if (req.method === "GET" && (m = p.match(/^\/transactions\/by_hash\/(0x[0-9a-f]+)$/))) {

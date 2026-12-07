@@ -23,6 +23,7 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { canonicalize, sha3_256Hex, type UnlockedWallet } from "./wallet";
 import { hexToBytes, signingMessage } from "./bcs";
+import { REASON_CODES, reasonLabel } from "./constants";
 
 // ---------- Cấu hình ----------
 
@@ -49,6 +50,9 @@ const MODULE = {
   authority: `${CHAIN.contract}::authority`,
   vcAnchor: `${CHAIN.contract}::vc_anchor`,
   statusList: `${CHAIN.contract}::status_list`,
+  rootHold: `${CHAIN.contract}::root_hold`,
+  trustWindow: `${CHAIN.contract}::trust_window`,
+  verifierView: `${CHAIN.contract}::verifier_view`,
 } as const;
 
 /**
@@ -86,6 +90,27 @@ export const ENTRY = {
   statusRevoke: `${MODULE.statusList}::revoke`,
   statusSuspend: `${MODULE.statusList}::suspend`,
   statusReinstate: `${MODULE.statusList}::reinstate`,
+
+  // Bản "có mã lý do" (gói sau nâng cấp): lý do là số u8 (REASON_CODES), không ghi văn bản tự do lên chuỗi.
+  // Gói chưa nâng cấp (vd. production) không có các hàm này: xem `isFunctionMissing` và `runWithReason`.
+  revokeAdminCoded: `${MODULE.authority}::revoke_admin_coded`,
+  suspendIssuerCoded: `${MODULE.authority}::suspend_issuer_coded`,
+  reactivateIssuerCoded: `${MODULE.authority}::reactivate_issuer_coded`,
+  revokeIssuerCoded: `${MODULE.authority}::revoke_issuer_coded`,
+  adminSuspendDidCoded: `${MODULE.authority}::admin_suspend_did_coded`,
+  adminReactivateDidCoded: `${MODULE.authority}::admin_reactivate_did_coded`,
+  adminRevokeDidCoded: `${MODULE.authority}::admin_revoke_did_coded`,
+  adminRevokeRootCoded: `${MODULE.vcAnchor}::admin_revoke_root_coded`,
+  statusRevokeCoded: `${MODULE.statusList}::revoke_coded`,
+  statusSuspendCoded: `${MODULE.statusList}::suspend_coded`,
+  statusReinstateCoded: `${MODULE.statusList}::reinstate_coded`,
+
+  // Tạm ngưng cả gốc Merkle (root_hold) và cửa sổ bất tín nhiệm (trust_window).
+  suspendRoot: `${MODULE.rootHold}::suspend_root`,
+  reinstateRoot: `${MODULE.rootHold}::reinstate_root`,
+  addWindow: `${MODULE.trustWindow}::add_window`,
+  closeWindow: `${MODULE.trustWindow}::close_window`,
+  linkSuccessor: `${MODULE.trustWindow}::link_successor`,
 } as const;
 
 export const VIEW = {
@@ -110,7 +135,23 @@ export const VIEW = {
   getStatusList: `${MODULE.statusList}::get_status_list`,
   /** Mọi chỉ số trạng thái của một lô đã neo (vector<u64>); gốc chưa neo ⇒ []. */
   getRootIndices: `${MODULE.vcAnchor}::get_root_indices`,
+  /** (held, by, at, reason_code) của một gốc Merkle. */
+  isRootSuspended: `${MODULE.rootHold}::is_root_suspended`,
+  /** (valid, window_index): đơn vị có KHÔNG nằm trong cửa sổ bất tín nhiệm tại thời điểm t. */
+  issuerValidAt: `${MODULE.trustWindow}::issuer_valid_at`,
+  getWindows: `${MODULE.trustWindow}::get_windows`,
+  /** Đơn vị kế nhiệm; 0x0 nếu không có. */
+  getSuccessor: `${MODULE.trustWindow}::get_successor`,
+  /** Ảnh chụp đơn vị cấp (DID, vai trò, ba dải bit) và lô văn bằng: một lời gọi thay nhiều lời gọi lẻ. */
+  getIssuerSnapshot: `${MODULE.verifierView}::get_issuer_snapshot`,
+  getBatchSnapshot: `${MODULE.verifierView}::get_batch_snapshot`,
 } as const;
+
+/** Bảng mã lý do (u8) nằm ở constants.ts để verify.ts dùng được; xuất lại ở đây cho nơi gửi giao dịch. */
+export { REASON_CODES, reasonLabel };
+/** Thân yêu cầu gửi dịch vụ: đúng MỘT trong `reasonCode` (hàm *_coded) hoặc `reason` (hàm cũ, nhãn của mã). */
+export const reasonBody = (code: number, coded: boolean): { reasonCode: number } | { reason: string } =>
+  coded ? { reasonCode: code } : { reason: reasonLabel(code) };
 
 // ---------- Mã hoá tham số ----------
 
@@ -149,6 +190,24 @@ class ChainError extends Error {
     super(message);
     this.name = "ChainError";
   }
+}
+
+/**
+ * Lỗi "gói trên chuỗi chưa có hàm/module này" (gói chưa nâng cấp): fullnode trả 400/404 cho view, hoặc giao dịch
+ * thất bại với FUNCTION_RESOLUTION_FAILURE. Khác lỗi mạng và khác abort Move của hàm CÓ tồn tại: bên gọi dùng nó
+ * để rơi về đường cũ thay vì coi là "chuỗi không trả lời". Chỉ nhận ChainError; lỗi của dịch vụ không bao giờ khớp.
+ */
+export function isFunctionMissing(e: unknown): boolean {
+  if (!(e instanceof Error) || e.name !== "ChainError") return false;
+  const st = (e as ChainError).status;
+  if (st !== undefined && st !== 400 && st !== 404) return false;
+  let raw = e.message;
+  try { raw += " " + JSON.stringify((e as ChainError).detail ?? ""); } catch { /* detail không tuần tự hoá được: chỉ xét message */ }
+  // Thông điệp thật của fullnode Movement (đo 07/12, HTTP 400, error_code "invalid_input"):
+  // (1) `Module ModuleId { address: 9ef9…, name: Identifier("verifier_view") } can't be found`
+  // (2) `could not find entry function by 0x9ef9…::status_list::khong_co_ham`
+  // (3) encode_submission: `The given transaction is invalid: Failed to parse transaction payload: ` + (1) hoặc (2)
+  return /module_not_found|function_not_found|FUNCTION_RESOLUTION_FAILURE|LINKER_ERROR|LOOKUP_FAILED|(?:function|module)\b[^"]{0,120}\bnot found|not found\b[^"]{0,120}\b(?:function|module)|(?:failed|unable) to (?:find|resolve) (?:function|module)|cannot find (?:function|module)|ModuleId \{[\s\S]{0,300}?\} can't be found|could not find (?:entry |view )?function by/i.test(raw);
 }
 
 /** Hết giờ chờ phản hồi (khác lỗi mạng). */
@@ -513,7 +572,7 @@ export function readableVmStatus(raw: string): string {
   if (code !== null) {
     const known = ABORT_MESSAGES[code];
     if (known) return `${known} (mã lỗi ${code})`;
-    const mod = raw.match(/::(authority|did_registry|vc_anchor|status_list)\b/i);
+    const mod = raw.match(/::(authority|did_registry|vc_anchor|status_list|root_hold|trust_window)\b/i);
     if (mod?.[1]) return `Giao dịch bị chuỗi từ chối (${mod[1]}, mã lỗi ${code})`;
   }
   const table: [RegExp, string][] = [
@@ -535,7 +594,7 @@ export function readableVmStatus(raw: string): string {
  * dịch nhầm. Gói v2 không còn `vc_registry`; thay bằng `vc_anchor` và `status_list`.
  */
 export function moveAbortCode(raw: string): number | null {
-  const m = raw.match(/::(?:authority|did_registry|vc_anchor|status_list)\b[^:]*:\s*(?:[A-Za-z_]+\()?0x([0-9a-f]+)\b/i);
+  const m = raw.match(/::(?:authority|did_registry|vc_anchor|status_list|root_hold|trust_window)\b[^:]*:\s*(?:[A-Za-z_]+\()?0x([0-9a-f]+)\b/i);
   return m?.[1] ? parseInt(m[1], 16) : null;
 }
 
@@ -562,6 +621,12 @@ export const ABORT_MESSAGES: Record<number, string> = {
   1020: "Loại văn bằng không hợp lệ: mỗi văn bằng đúng một trong 1, 2, 4, 8, 16; phạm vi quyền phải khác rỗng",
   1021: "Không thể đề cử địa chỉ này làm root",
   1023: "Địa chỉ root khởi tạo không hợp lệ (không được là 0x0)",
+  1030: "Khoảng thời gian cửa sổ không hợp lệ: bắt đầu không được ở tương lai, kết thúc phải sau bắt đầu (và không quá hiện tại khi đóng)",
+  1031: "Đơn vị này đã có tối đa 8 cửa sổ bất tín nhiệm",
+  1032: "Không có cửa sổ bất tín nhiệm với chỉ số này",
+  1033: "Cửa sổ này đã đóng, không đóng lại được",
+  1034: "Địa chỉ này chưa từng có vai trò đơn vị cấp",
+  1035: "Đơn vị kế nhiệm không hợp lệ: trùng chính nó hoặc tạo vòng",
   2001: "Chuỗi DID này đã được đăng ký",
   2002: "Không tìm thấy DID",
   2003: "DID của địa chỉ này đang không hoạt động",
@@ -589,6 +654,9 @@ export const ABORT_MESSAGES: Record<number, string> = {
   3025: "Chỉ đơn vị đã cấp, đơn vị cấp trên hiện hành hoặc quản trị viên mới đổi được trạng thái văn bằng này",
   3026: "Chỉ số trạng thái này chưa được cấp cho văn bằng nào",
   3027: "Văn bằng cũ đang tạm ngưng — nhờ quản trị viên kích hoạt lại hoặc thu hồi trước khi cấp lại",
+  3030: "Gốc Merkle này đã bị tạm ngưng",
+  3031: "Gốc Merkle này đang không bị tạm ngưng",
+  3032: "Mã lý do không hợp lệ (0 đến 8)",
   4001: "Mã băm phải đúng 32 byte",
   4005: "Kết quả quá lớn — dùng bản phân trang",
   4006: "Hợp đồng đã được khởi tạo",

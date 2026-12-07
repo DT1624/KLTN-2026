@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type Entity } from "../lib/api";
 import { getBackend } from "../lib/backend";
 import { useWallet } from "./useWallet";
-import { ensureGas, submitEntry, type TxOutcome } from "../lib/chain";
+import { ensureGas, submitEntry, moveAbortCode, isFunctionMissing, type TxOutcome } from "../lib/chain";
 
 // ---------- Trạng thái hệ thống ----------
 
@@ -113,6 +113,16 @@ export interface RunOptions<T> {
   minGas?: bigint;
 }
 
+/** Kết quả một lượt ký và gửi: `abortCode` có khi chuỗi abort Move của gói (vd. 3021). */
+export interface RunResult<T> {
+  ok: boolean;
+  result?: T;
+  abortCode?: number;
+  vmStatus?: string;
+  /** Gói trên chuỗi chưa có hàm này (chưa nâng cấp): nơi gọi rơi về hàm cũ. */
+  missing?: boolean;
+}
+
 export interface ChainTx {
   step: TxStep;
   label: string;
@@ -121,6 +131,7 @@ export interface ChainTx {
   submitted: boolean;
   error: string | null;
   run: <T>(opts: RunOptions<T>) => Promise<T | undefined>;
+  runDetailed: <T>(opts: RunOptions<T>) => Promise<RunResult<T>>;
   reset: () => void;
 }
 
@@ -142,9 +153,9 @@ export function useChainTx(): ChainTx {
     setStep("idle"); setHash(null); setError(null); setSubmitted(false);
   }, []);
 
-  const run = useCallback(
-    async <T,>({ fn, args, index, minGas }: RunOptions<T>): Promise<T | undefined> => {
-      if (!wallet) { setError("Ví chưa mở"); setStep("error"); return undefined; }
+  const runDetailed = useCallback(
+    async <T,>({ fn, args, index, minGas }: RunOptions<T>): Promise<RunResult<T>> => {
+      if (!wallet) { setError("Ví chưa mở"); setStep("error"); return { ok: false }; }
       setError(null); setHash(null); setSubmitted(false);
       try {
         let callArgs: unknown[];
@@ -170,18 +181,56 @@ export function useChainTx(): ChainTx {
           setStep("indexing");
           const result = await index(out);
           setStep("done");
-          return result;
+          return { ok: true, result };
         }
         setStep("done");
-        return undefined;
+        return { ok: true };
       } catch (e) {
         setError((e as Error).message);
         setStep("error");
-        return undefined;
+        // ChainError mang giao dịch thất bại ở `detail` (có vm_status); lấy mã abort theo mã chứ không theo chữ.
+        const vmStatus = (e as { detail?: { vm_status?: unknown } } | null)?.detail?.vm_status;
+        const raw = typeof vmStatus === "string" ? vmStatus : undefined;
+        const code = raw ? moveAbortCode(raw) : null;
+        return { ok: false, vmStatus: raw, abortCode: code ?? undefined, ...(isFunctionMissing(e) ? { missing: true } : {}) };
       }
     },
     [wallet, live],
   );
+  // `run` giữ nguyên hợp đồng cũ (trả kết quả của `index`, lỗi thì undefined); `runDetailed` thêm mã abort cho nơi cần thử lại.
+  const run = useCallback(
+    async <T,>(opts: RunOptions<T>): Promise<T | undefined> => (await runDetailed(opts)).result,
+    [runDetailed],
+  );
 
-  return { step, label: STEP_LABEL[step], busy: step !== "idle" && step !== "done" && step !== "error", hash, submitted, error, run, reset };
+  return { step, label: STEP_LABEL[step], busy: step !== "idle" && step !== "done" && step !== "error", hash, submitted, error, run, runDetailed, reset };
+}
+
+/** Gói trên chuỗi chưa có hàm *_coded (đã gặp một lần): các lần sau đi thẳng hàm cũ, khỏi thử lại. */
+let codedMissing = false;
+
+/**
+ * Thu hồi / tạm ngưng / kích hoạt lại theo MÃ lý do (P-06: không ghi văn bản tự do lên chuỗi).
+ * Thử hàm `coded` trước; gói chưa nâng cấp (hàm không tồn tại) thì dùng hàm `legacy` với lý do = nhãn của mã.
+ * `index` nhận `coded` để gửi dịch vụ đúng MỘT trong `reasonCode` hoặc `reason` (xem `reasonBody`). Chỉ rơi về
+ * hàm cũ khi lỗi là "thiếu hàm"; abort Move của hàm có thật (vd. không đủ quyền) thì trả nguyên lỗi.
+ */
+export async function runWithReason<T>(
+  tx: ChainTx,
+  o: {
+    coded: { fn: string; args: unknown[] | (() => Promise<unknown[]>) };
+    legacy: { fn: string; args: unknown[] | (() => Promise<unknown[]>) };
+    index?: (out: TxOutcome, coded: boolean) => Promise<T>;
+  },
+): Promise<RunResult<T>> {
+  if (!codedMissing) {
+    const r = await tx.runDetailed<T>({
+      fn: o.coded.fn, args: o.coded.args, index: o.index && ((out) => o.index!(out, true)),
+    });
+    if (!r.missing) return r;
+    codedMissing = true;
+  }
+  return tx.runDetailed<T>({
+    fn: o.legacy.fn, args: o.legacy.args, index: o.index && ((out) => o.index!(out, false)),
+  });
 }

@@ -3,12 +3,13 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type BatchCheckResponse, type Credential } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
-import { useChainTx, useMe, useChainMode } from "../hooks/useChain";
+import { useChainTx, useMe, useChainMode, runWithReason } from "../hooks/useChain";
 import { useTitle } from "../hooks/useTitle";
 import { buildApprovalVc } from "../lib/approvalVc";
 import { vcIdHash } from "../lib/vcid";
 import { leafOf, buildTree } from "../lib/merkle";
-import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg, reasonProblem, REASON_MAX_BYTES, reasonBytes, explorerTxUrl } from "../lib/chain";
+import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg, reasonBody, reasonLabel, explorerTxUrl, chainConfigured } from "../lib/chain";
+import { pickFreeIndices, retryOnIndexUsed, MAX_INDEX_RETRY } from "../lib/statusPick";
 import { chainViews } from "../lib/verify";
 import { ISSUABLE_VC_TYPES, maskLabel } from "../lib/constants";
 import {
@@ -22,6 +23,7 @@ import GasPanel from "../components/GasPanel";
 import Pager from "../components/Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
 import ReviewPanel from "../components/ReviewPanel";
+import ReasonSelect from "../components/ReasonSelect";
 import { ProfileUpdateBanner } from "../components/DidProfileView";
 import { openRecord, sealCredential } from "../lib/vcStore";
 import { openVault, type VaultRecord } from "../lib/vault";
@@ -189,7 +191,7 @@ function DelegationPanel() {
   const [address, setAddress] = useState("");
   const [mask, setMask] = useState(0);
   const [expiresAt, setExpiresAt] = useState("");
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   // Giới hạn theo đặc tả chứng thư: tên 1-120, mã tối đa 40 ký tự.
@@ -234,13 +236,15 @@ function DelegationPanel() {
   };
 
   const setStatus = (target: string, status: "suspended" | "revoked") => {
+    if (reason === null) return;
+    const rc = reason;
     setLastAct(status);
-    void tx.run({
-      fn: status === "suspended" ? ENTRY.suspendIssuer : ENTRY.revokeIssuer,
-      args: [target, bytesArg(reason.trim())],
-      index: async (out) => {
-        const r = await api.post(`/issuer/sub-issuers/${encodeURIComponent(target)}/status`, { status, reason: reason.trim(), txHash: out.hash });
-        setReason("");
+    void runWithReason(tx, {
+      coded: { fn: status === "suspended" ? ENTRY.suspendIssuerCoded : ENTRY.revokeIssuerCoded, args: [target, rc] },
+      legacy: { fn: status === "suspended" ? ENTRY.suspendIssuer : ENTRY.revokeIssuer, args: [target, bytesArg(reasonLabel(rc))] },
+      index: async (out, coded) => {
+        const r = await api.post(`/issuer/sub-issuers/${encodeURIComponent(target)}/status`, { status, ...reasonBody(rc, coded), txHash: out.hash });
+        setReason(null);
         qc.invalidateQueries({ queryKey: ["issuer", "delegation"] });
         return r;
       },
@@ -290,7 +294,7 @@ function DelegationPanel() {
         {d.subIssuers.length === 0 ? <Empty title="Chưa uỷ quyền cho đơn vị nào" /> : (
           <div className="space-y-4">
             <SignSheet tx={tx} phase={statusPhase ? undefined : "draft"}>
-              <Field label="Lý do (bắt buộc khi tạm ngưng hoặc thu hồi uỷ quyền)" value={reason} onChange={setReason} placeholder="Hết hợp đồng cộng tác" />
+              <ReasonSelect label="Lý do (bắt buộc khi tạm ngưng hoặc thu hồi uỷ quyền)" value={reason} onChange={setReason} />
               {statusPhase && (
                 <div className="mt-4">
                   <TxProgress tx={tx} okTitle={lastAct === "suspended" ? "Đã tạm ngưng uỷ quyền" : "Đã thu hồi uỷ quyền"} />
@@ -308,9 +312,9 @@ function DelegationPanel() {
                       <td>{s.expiresAt === 0 ? "Vĩnh viễn" : new Date(s.expiresAt * 1000).toLocaleDateString("vi-VN")}</td>
                       <td><RoleStatusBadge status={s.status} /></td>
                       <td className="text-right whitespace-nowrap space-x-2">
-                        <button className="btn-secondary" type="button" disabled={tx.busy || reason.trim().length < 2 || s.status !== "active"}
+                        <button className="btn-secondary" type="button" disabled={tx.busy || reason === null || s.status !== "active"}
                           onClick={() => setStatus(s.address, "suspended")}>Tạm ngưng uỷ quyền</button>
-                        <button className="btn-danger" type="button" disabled={tx.busy || reason.trim().length < 2 || s.status === "revoked"}
+                        <button className="btn-danger" type="button" disabled={tx.busy || reason === null || s.status === "revoked"}
                           onClick={() => setStatus(s.address, "revoked")}>Thu hồi uỷ quyền</button>
                       </td>
                     </tr>
@@ -460,8 +464,19 @@ async function mapChunked<T, R>(items: T[], size: number, fn: (x: T) => Promise<
   return out;
 }
 
-/** Xin `count` chỉ số trạng thái chưa dùng; trả về TĂNG DẦN để gán theo thứ tự dòng. */
-async function takeFreeIndices(count: number): Promise<number[]> {
+/**
+ * Lấy `count` chỉ số trạng thái chưa dùng; trả về TĂNG DẦN để gán theo thứ tự dòng.
+ * Có chuỗi (live) thì tự chọn từ dải bit trên chuỗi để máy chủ không biết trước cỡ lô;
+ * lỗi đọc chuỗi hoặc không ở chế độ live thì dự phòng hỏi máy chủ như cũ.
+ */
+async function takeFreeIndices(count: number, o: { address: string; live: boolean; exclude: Set<number> }): Promise<number[]> {
+  if (o.live && chainConfigured()) {
+    try {
+      return await pickFreeIndices(count, { address: o.address, exclude: o.exclude });
+    } catch (e) {
+      console.warn("Không tự chọn được chỉ số trạng thái từ chuỗi, dùng gợi ý của máy chủ:", e);
+    }
+  }
   const r = await api.get<{ indices: number[] }>(`/issuer/status-list/free?count=${count}`);
   const idx = [...r.indices].sort((a, b) => a - b);
   if (idx.length < count) throw new Error("Danh sách trạng thái của đơn vị không còn đủ chỗ trống cho lô này");
@@ -573,7 +588,7 @@ function IssueCard() {
     let batch: { root: string; items: Record<string, unknown>[] } | null = null;
     let holders: { holderDid: string; holderAddress: string }[] = [];
 
-    void tx.run({
+    const attempt = (exclude: Set<number>) => tx.runDetailed({
       fn: ENTRY.anchorBatch,
       args: async () => {
         if (snapshot.length < 1 || snapshot.length > MAX_BATCH_ITEMS) throw new Error(`Một lô có từ 1 đến ${MAX_BATCH_ITEMS} văn bằng`);
@@ -602,7 +617,8 @@ function IssueCard() {
             ? `Có ${bad.length} người nhận không hợp lệ — xem từng dòng, hoặc bấm "Bỏ ${bad.length} dòng lỗi" rồi cấp lại`
             : NO_CHAIN_CHECK);
         }
-        const indices = await takeFreeIndices(snapshot.length);
+        const indices = await takeFreeIndices(snapshot.length, { address: wallet.address, live: isLive, exclude });
+        indices.forEach((x) => exclude.add(x));
         const built = snapshot.map((r, i) => ({ r, b: buildCredential(wallet, type, r, indices[i]!, expiresAt, null) }));
         // P3 + GĐ4: nội dung KHÔNG rời trình duyệt dạng rõ — niêm phong cho hộp thư mù của holder và
         // chính mình; phong bì đi thẳng trong thân yêu cầu cùng thẻ hộp thư và băm xác nhận.
@@ -663,6 +679,9 @@ function IssueCard() {
         qc.invalidateQueries({ queryKey: ["issuer"] });
         return r;
       },
+    });
+    void retryOnIndexUsed(attempt).then((exhausted) => {
+      if (exhausted) setGeneralProblems([`Chuỗi vẫn báo chỉ số trạng thái đã dùng sau ${MAX_INDEX_RETRY} lần chọn lại — thử cấp lại sau ít phút.`]);
     });
   };
 
@@ -764,7 +783,7 @@ function IssuedList({ onNew }: { onNew: () => void }) {
   const tx = useChainTx();
   const [target, setTarget] = useState<Credential | null>(null);
   const [reissuing, setReissuing] = useState<Credential | null>(null);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<number | null>(null);
   const [kind, setKind] = useState<"revoke" | "suspend">("suspend");
   const { wallet } = useWallet();
 
@@ -783,18 +802,20 @@ function IssuedList({ onNew }: { onNew: () => void }) {
 
   const act = (k: "revoke" | "suspend") => {
     // Chỉ số bắt đầu từ 0: kiểm `== null`, không kiểm truthy (chỉ số 0 là falsy).
-    if (target?.status_index == null || reasonProblem(reason)) return;
+    if (target?.status_index == null || reason === null) return;
+    const rc = reason;
     setKind(k);
-    void tx.run({
-      fn: k === "revoke" ? ENTRY.statusRevoke : ENTRY.statusSuspend,
-      // Danh sách trạng thái là của ĐƠN VỊ ĐÃ CẤP văn bằng, không phải của người ký.
-      args: [target.issuer_address, [u64Arg(target.status_index)], bytesArg(reason.trim())],
-      index: async (out) => {
+    // Danh sách trạng thái là của ĐƠN VỊ ĐÃ CẤP văn bằng, không phải của người ký.
+    const idx = [u64Arg(target.status_index)];
+    void runWithReason(tx, {
+      coded: { fn: k === "revoke" ? ENTRY.statusRevokeCoded : ENTRY.statusSuspendCoded, args: [target.issuer_address, idx, rc] },
+      legacy: { fn: k === "revoke" ? ENTRY.statusRevoke : ENTRY.statusSuspend, args: [target.issuer_address, idx, bytesArg(reasonLabel(rc))] },
+      index: async (out, coded) => {
         const r = await api.post(
           `/issuer/credentials/${encodeURIComponent(target.vc_id)}/${k}`,
-          { reason: reason.trim(), txHash: out.hash },
+          { ...reasonBody(rc, coded), txHash: out.hash },
         );
-        setTarget(null); setReason("");
+        setTarget(null); setReason(null);
         qc.invalidateQueries({ queryKey: ["issuer"] });
         return r;
       },
@@ -857,7 +878,7 @@ function IssuedList({ onNew }: { onNew: () => void }) {
                   {st !== "revoked" && (
                     <button type="button" className="btn-quiet" disabled={st === "unknown"}
                       title={st === "unknown" ? "Không đọc được trạng thái trên chuỗi lúc này — thử lại sau" : undefined}
-                      onClick={() => { setTarget(c); setReissuing(null); setReason(""); tx.reset(); }}>
+                      onClick={() => { setTarget(c); setReissuing(null); setReason(null); tx.reset(); }}>
                       Đổi trạng thái
                     </button>
                   )}
@@ -887,18 +908,13 @@ function IssuedList({ onNew }: { onNew: () => void }) {
             </div>
           ) : (
             <div className="mt-4 space-y-4">
-              <Field label="Lý do (ghi lên chuỗi và vào nhật ký kiểm toán, tối đa 64 byte)" value={reason} onChange={setReason}
-                placeholder="Cấp nhầm thông tin"
-                hint={`${reasonBytes(reason)} / ${REASON_MAX_BYTES} byte`} />
-              {reasonProblem(reason) && reason.trim().length >= 2 && (
-                <Alert tone="warn" title="Lý do quá dài">{reasonProblem(reason)}</Alert>
-              )}
+              <ReasonSelect label="Lý do (ghi mã lên chuỗi và vào nhật ký kiểm toán)" value={reason} onChange={setReason} />
               <div className="flex flex-wrap gap-3">
                 <button className="btn-secondary" type="button"
-                  disabled={!!reasonProblem(reason) || tx.busy || (target.effective?.status ?? target.status) !== "active"}
+                  disabled={reason === null || tx.busy || (target.effective?.status ?? target.status) !== "active"}
                   onClick={() => act("suspend")}>Ký và tạm ngưng</button>
                 <button className="btn-danger" type="button"
-                  disabled={!!reasonProblem(reason) || tx.busy || (target.effective?.status ?? target.status) === "unknown"}
+                  disabled={reason === null || tx.busy || (target.effective?.status ?? target.status) === "unknown"}
                   onClick={() => act("revoke")}>Ký và thu hồi</button>
                 <button className="btn-quiet" type="button"
                   onClick={() => setTarget(null)}>Đóng</button>
@@ -935,6 +951,7 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
   const qc = useQueryClient();
   const tx = useChainTx();
   const { live } = useChainMode();
+  const [indexExhausted, setIndexExhausted] = useState(false);
   const kind = vcKindOf(old.vc_type);
   const [form, setForm] = useState<RecipientForm>({ ...emptyRecipient(), year: "" });
   const [expiresAt, setExpiresAt] = useState("");
@@ -983,7 +1000,8 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
     const isLive = live;
     const wasHolder = oldHolder;
     let sent: { root: string; item: Record<string, unknown> } | null = null;
-    void tx.run({
+    setIndexExhausted(false);
+    const attempt = (exclude: Set<number>) => tx.runDetailed({
       fn: ENTRY.reissue,
       args: async () => {
         const p = recipientProblem(kind, snap);
@@ -999,7 +1017,8 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
         }
         const rp = await recipientChainProblem(snap, isLive);
         if (rp) throw new Error(rp);
-        const [newIdx] = await takeFreeIndices(1);
+        const [newIdx] = await takeFreeIndices(1, { address: wallet.address, live: isLive, exclude });
+        exclude.add(newIdx!);
         const built = buildCredential(wallet, old.vc_type, snap, newIdx!, expiresAt, old.vc_id);
         const sealed = await sealCredential(built.vc, vcIdHash(built.vcId), snap.holderAddress.trim(), wallet);
         // Cây một lá: gốc = lá, bằng chứng rỗng.
@@ -1044,6 +1063,7 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
         }
       },
     });
+    void retryOnIndexUsed(attempt).then((exhausted) => { if (exhausted) setIndexExhausted(true); });
   };
 
   return (
@@ -1097,6 +1117,11 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
           {tx.busy ? tx.label : "Ký và cấp lại"}
         </button>
         <TxProgress tx={tx} okTitle="Đã cấp lại văn bằng" />
+        {indexExhausted && !tx.busy && (
+          <Alert tone="bad" title="Chỉ số trạng thái bị trùng">
+            {`Chuỗi vẫn báo chỉ số trạng thái đã dùng sau ${MAX_INDEX_RETRY} lần chọn lại — thử cấp lại sau ít phút.`}
+          </Alert>
+        )}
         {vaultWarn && tx.step === "done" && <Alert tone="warn" title="Két trên thiết bị">{vaultWarn}</Alert>}
       </div>
     </SignSheet>

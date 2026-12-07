@@ -2,8 +2,10 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { useWallet } from "../../hooks/useWallet";
-import { useAuthorityRoot, useChainTx } from "../../hooks/useChain";
-import { ENTRY, bytesArg, hashArg, u64Arg } from "../../lib/chain";
+import { useAuthorityRoot, useChainTx, runWithReason } from "../../hooks/useChain";
+import { ENTRY, bytesArg, hashArg, u64Arg, reasonBody, reasonLabel } from "../../lib/chain";
+import ReasonSelect from "../../components/ReasonSelect";
+import TrustWindows from "../../components/TrustWindows";
 import { buildApprovalVc } from "../../lib/approvalVc";
 import { VC_TYPES, maskLabel } from "../../lib/constants";
 import { Section, Alert, Mono, Badge, RoleStatusBadge, Spinner, Empty, Field } from "../../components/ui";
@@ -188,7 +190,7 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
   const qc = useQueryClient();
   const tx = useChainTx();
   const [target, setTarget] = useState<RoleRow | null>(null);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<number | null>(null);
   const [lastStatus, setLastStatus] = useState<IssuerStatus>("suspended");
   const [renewing, setRenewing] = useState<RoleRow | null>(null);
   const [newExpiry, setNewExpiry] = useState("");
@@ -217,22 +219,27 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
   };
 
   const change = (status: IssuerStatus) => {
-    if (!target) return;
+    if (!target || reason === null) return;
+    const code = reason;
     setLastWasRenew(false);
     setLastStatus(status);
     const fn =
       status === "suspended" ? ENTRY.suspendIssuer
         : status === "active" ? ENTRY.reactivateIssuer
           : ENTRY.revokeIssuer;
-    void tx.run({
-      fn,
-      args: [target.address, bytesArg(reason.trim())],
-      index: async (out) => {
+    const codedFn =
+      status === "suspended" ? ENTRY.suspendIssuerCoded
+        : status === "active" ? ENTRY.reactivateIssuerCoded
+          : ENTRY.revokeIssuerCoded;
+    void runWithReason(tx, {
+      coded: { fn: codedFn, args: [target.address, code] },
+      legacy: { fn, args: [target.address, bytesArg(reasonLabel(code))] },
+      index: async (out, coded) => {
         const r = await api.post(
           `/admin/authority/issuers/${encodeURIComponent(target.address)}/status`,
-          { status, reason: reason.trim(), txHash: out.hash },
+          { status, ...reasonBody(code, coded), txHash: out.hash },
         );
-        setTarget(null); setReason("");
+        setTarget(null); setReason(null);
         qc.invalidateQueries({ queryKey: ["admin"] });
         return r;
       },
@@ -257,7 +264,7 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
                 <td className="text-right">
                   <button type="button" className="btn-secondary"
                     aria-label={`Đổi trạng thái của ${r.label}`}
-                    onClick={() => { setTarget(r); setReason(""); setRenewing(null); tx.reset(); }}>
+                    onClick={() => { setTarget(r); setReason(null); setRenewing(null); tx.reset(); }}>
                     Đổi trạng thái
                   </button>{" "}
                   <button type="button" className="btn-secondary"
@@ -302,20 +309,19 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
                 <p>Đổi trạng thái của <strong>{target.label}</strong></p>
                 <Mono value={target.address} />
               </div>
-              <Field label="Lý do (ghi vào nhật ký kiểm toán)" value={reason} onChange={setReason}
-                placeholder="Tạm ngưng do rà soát hồ sơ" />
+              <ReasonSelect label="Lý do (ghi mã lên chuỗi và vào nhật ký kiểm toán)" value={reason} onChange={setReason} />
               <div className="flex flex-wrap gap-3">
                 <button className="btn-secondary" type="button"
-                  disabled={reason.trim().length < 2 || tx.busy}
+                  disabled={reason === null || tx.busy}
                   onClick={() => change("suspended")}>Ký và tạm ngưng</button>
                 <button className="btn-primary" type="button"
-                  disabled={reason.trim().length < 2 || tx.busy}
+                  disabled={reason === null || tx.busy}
                   onClick={() => change("active")}>Ký và kích hoạt lại</button>
                 <button className="btn-danger" type="button"
-                  disabled={reason.trim().length < 2 || tx.busy}
+                  disabled={reason === null || tx.busy}
                   onClick={() => change("revoked")}>Ký và thu hồi quyền</button>
                 <button className="btn-quiet" type="button"
-                  onClick={() => { setTarget(null); setReason(""); }}>Đóng</button>
+                  onClick={() => { setTarget(null); setReason(null); }}>Đóng</button>
               </div>
               <p className="text-sm text-muted">
                 Thu hồi là vĩnh viễn với bản ghi hiện tại, nhưng địa chỉ vẫn được phê duyệt lại sau
@@ -324,6 +330,7 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
             </div>
             <div className="mt-4"><TxProgress tx={tx} okTitle={title()} /></div>
           </SignSheet>
+          <TrustWindows issuer={target.address} label={target.label} />
         </div>
       ) : (
         <div className="mt-4"><TxProgress tx={tx} okTitle={title()} /></div>

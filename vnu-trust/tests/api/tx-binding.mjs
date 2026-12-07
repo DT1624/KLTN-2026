@@ -206,9 +206,15 @@ function applyOwn(sender, fn, args = []) {
 }
 
 // o.dry: khong ap he qua; o.events: thay the su kien tu sinh (mang, co the rong).
+// 138.19: ham *_coded co cung he qua nhu ham cu, chi khac tham so cuoi la ma ly do u8 (so JSON); hop dong ghi
+// chuoi "RCnn" vao su kien. Ap he qua bang ten cu + ly do "RCnn" (bai hoc #21); payload van giu ten *_coded va u8 dang so.
+const codedEffect = (fn, args) => /_coded$/.test(fn)
+  ? [fn.replace(/_coded$/, ""), [...args.slice(0, -1), hexOf("RC" + String(args[args.length - 1]).padStart(2, "0"))]]
+  : [fn, args];
 function tx(sender, fn, args, o = {}) {
-  const auto = applyV2(sender, fn, args, o.dry === true);
-  if (!o.dry) { applyOld(fn, args); applyOwn(sender, fn, args); }
+  const [effFn, effArgs] = codedEffect(fn, args);
+  const auto = applyV2(sender, effFn, effArgs, o.dry === true);
+  if (!o.dry) { applyOld(effFn, effArgs); applyOwn(sender, effFn, effArgs); }
   const events = o.events ?? auto;
   const hash = "0x" + randomBytes(32).toString("hex");
   state.txs.set(hash, {
@@ -759,6 +765,158 @@ async function run(side, base) {
   r = rec("par-ok", await call(base, "POST", "/issuer/review/batch", batchBody(bs.vcIds, tx(issuer.address, "status_list::suspend", subArgs()), "suspend", "cha xem xet"), issuer.token));
   d = r.data?.data ?? {};
   check(`${side} issuer cha tam ngung lo van bang cua sub-issuer -> 200 (2 doi)`, r.status === 200 && d.changed?.length === 2, `${r.status} ${JSON.stringify(d)}`);
+
+  // ===== 138.19: reasonCode (ma ly do u8) cho moi nhom tuyen doi trang thai =====
+  // Dac ta 138.16: than nhan DUNG MOT trong `reason` (chuoi) hoac `reasonCode` (0..8). Co reasonCode -> giao dich phai la ham
+  // *_coded (tham so cuoi u8, fullnode tra SO JSON), CSDL/audit luu "RCnn". Moi nhom: coded dung -> 200 + RCnn; ma trong giao dich
+  // khac reasonCode -> 400 "Tham số thứ N"; ham cu + reasonCode -> 400 "cần ..._coded"; ham coded + reason chuoi -> 400 "gọi hàm";
+  // duong reason chuoi cu van chay.
+  {
+    if (DBN === "vnu_trust") throw new Error("tu choi doi CSDL dev vnu_trust");
+    const q = (sql) => execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-Atc", sql]).toString().trim();
+    const vcReason = (vcId) => q(`SELECT coalesce(status_reason, '<null>') FROM credentials WHERE vc_id = '${vcId}'`);
+    const auditReason = (h) => q(`SELECT coalesce(string_agg(detail->>'reason', ','), '<none>') FROM audit_log WHERE detail->>'txHash' = '${h}'`);
+    const rcRootBefore = state.root;
+    const rt = await actor(base, "admin", "admin");
+    const rcb = await makeBatch(issuer, hA, 8);
+    r = await post(rcb, anchor(rcb)); track(rcb);
+    check(`${side} RC tien de: cap lo 8 van bang -> 201`, r.status === 201, `${r.status} ${err(r)}`);
+    const sl = (idx, code) => [short(issuer.address), idx.map(String), code];
+    const enc = encodeURIComponent;
+    const bad = (key, res, why, label) => { rec(key, res); check(`${side} ${label} -> 400 "${why}"`, no(res, why), `${res.status} ${err(res)}`); };
+
+    // --- VC theo chi so (issuer + admin) ---
+    let h = tx(issuer.address, "status_list::suspend_coded", sl([rcb.indices[0]], 3));
+    r = rec("rc-vc-issuer-suspend", await call(base, "POST", `/issuer/credentials/${enc(rcb.vcIds[0])}/suspend`, { reasonCode: 3, txHash: h }, issuer.token));
+    check(`${side} RC VC issuer tam ngung bang suspend_coded + reasonCode 3 -> 200, status_reason = "RC03"`, r.status === 200 && r.data?.data?.status === "suspended" && vcReason(rcb.vcIds[0]) === "RC03", `${r.status} ${err(r)} ${vcReason(rcb.vcIds[0])}`);
+    h = tx(admin.address, "status_list::reinstate_coded", sl([rcb.indices[0]], 5));
+    r = rec("rc-vc-admin-reinstate", await call(base, "POST", `/admin/credentials/${enc(rcb.vcIds[0])}/reinstate`, { reasonCode: 5, txHash: h }, admin.token));
+    check(`${side} RC VC admin kich hoat lai bang reinstate_coded + reasonCode 5 -> 200, status_reason = "RC05"`, r.status === 200 && r.data?.data?.status === "active" && vcReason(rcb.vcIds[0]) === "RC05", `${r.status} ${err(r)} ${vcReason(rcb.vcIds[0])}`);
+    h = tx(admin.address, "status_list::revoke_coded", sl([rcb.indices[1]], 0));
+    r = rec("rc-vc-admin-revoke0", await call(base, "POST", `/admin/credentials/${enc(rcb.vcIds[1])}/revoke`, { reasonCode: 0, txHash: h }, admin.token));
+    check(`${side} RC VC admin thu hoi bang revoke_coded + reasonCode 0 (bien duoi) -> 200, status_reason = "RC00"`, r.status === 200 && r.data?.data?.status === "revoked" && vcReason(rcb.vcIds[1]) === "RC00", `${r.status} ${err(r)} ${vcReason(rcb.vcIds[1])}`);
+    h = tx(issuer.address, "status_list::revoke_coded", sl([rcb.indices[2]], 8));
+    r = rec("rc-vc-issuer-revoke8", await call(base, "POST", `/issuer/credentials/${enc(rcb.vcIds[2])}/revoke`, { reasonCode: 8, txHash: h }, issuer.token));
+    check(`${side} RC VC issuer thu hoi bang revoke_coded + reasonCode 8 (bien tren) -> 200, status_reason = "RC08"`, r.status === 200 && vcReason(rcb.vcIds[2]) === "RC08", `${r.status} ${err(r)} ${vcReason(rcb.vcIds[2])}`);
+    // lech ma / sai ham / reason+coded; moi ca dung tx dry (khong ap he qua)
+    bad("rc-vc-mismatch", await call(base, "POST", `/issuer/credentials/${enc(rcb.vcIds[3])}/suspend`, { reasonCode: 2, txHash: tx(issuer.address, "status_list::suspend_coded", sl([rcb.indices[3]], 3), { dry: true }) }, issuer.token), "Tham số thứ 3", "RC VC: ma trong giao dich (3) khac reasonCode (2)");
+    bad("rc-vc-oldfn", await call(base, "POST", `/issuer/credentials/${enc(rcb.vcIds[3])}/suspend`, { reasonCode: 3, txHash: tx(issuer.address, "status_list::suspend", [short(issuer.address), [String(rcb.indices[3])], hexOf("RC03")], { dry: true }) }, issuer.token), "suspend_coded", "RC VC: giao dich ham cu suspend + reasonCode (cần suspend_coded)");
+    bad("rc-vc-codedfn-reason", await call(base, "POST", `/issuer/credentials/${enc(rcb.vcIds[3])}/suspend`, { reason: "RC03", txHash: tx(issuer.address, "status_list::suspend_coded", sl([rcb.indices[3]], 3), { dry: true }) }, issuer.token), "gọi hàm", "RC VC: giao dich suspend_coded + reason chuoi (cần ham cu)");
+    bad("rc-vc-wrongkind", await call(base, "POST", `/admin/credentials/${enc(rcb.vcIds[3])}/suspend`, { reasonCode: 3, txHash: tx(admin.address, "status_list::revoke_coded", sl([rcb.indices[3]], 3), { dry: true }) }, admin.token), "suspend_coded", "RC VC: reasonCode + revoke_coded nhung tuyen suspend");
+    check(`${side} RC VC: cac ca loi KHONG doi status_reason (van bang 3 con active, reason null)`, vcReason(rcb.vcIds[3]) === "<null>", vcReason(rcb.vcIds[3]));
+    // duong cu van chay
+    r = rec("rc-vc-legacy", await call(base, "POST", `/issuer/credentials/${enc(rcb.vcIds[3])}/suspend`, { reason: "ly do cu", txHash: tx(issuer.address, "status_list::suspend", [short(issuer.address), [String(rcb.indices[3])], hexOf("ly do cu")]) }, issuer.token));
+    check(`${side} RC VC: duong reason chuoi + ham cu van chay -> 200, status_reason = "ly do cu"`, r.status === 200 && vcReason(rcb.vcIds[3]) === "ly do cu", `${r.status} ${err(r)} ${vcReason(rcb.vcIds[3])}`);
+
+    // --- Theo lo (admin) + issuer cha xem xet ---
+    const [, , , , v4, v5, v6, v7] = rcb.vcIds, [, , , , x4, x5, x6, x7] = rcb.indices;
+    const bb2 = (ids, code, txHash, action = "revoke") => ({ action, vcIds: ids, reasonCode: code, txHash });
+    bad("rc-batch-mismatch", await call(base, "POST", "/admin/credentials/batch", bb2([v4, v5], 1, tx(admin.address, "status_list::revoke_coded", sl([x4, x5], 2), { dry: true })), admin.token), "Tham số thứ 3", "RC lo admin: ma giao dich (2) khac reasonCode (1)");
+    bad("rc-batch-oldfn", await call(base, "POST", "/admin/credentials/batch", bb2([v4, v5], 2, tx(admin.address, "status_list::revoke", [short(issuer.address), [String(x4), String(x5)], hexOf("RC02")], { dry: true })), admin.token), "revoke_coded", "RC lo admin: ham cu revoke + reasonCode (cần revoke_coded)");
+    bad("rc-batch-codedfn-reason", await call(base, "POST", "/admin/credentials/batch", { action: "revoke", vcIds: [v4, v5], reason: "RC02", txHash: tx(admin.address, "status_list::revoke_coded", sl([x4, x5], 2), { dry: true }) }, admin.token), "gọi hàm", "RC lo admin: revoke_coded + reason chuoi");
+    bad("rc-batch-wrongaction", await call(base, "POST", "/admin/credentials/batch", bb2([v4, v5], 2, tx(admin.address, "status_list::suspend_coded", sl([x4, x5], 2), { dry: true })), admin.token), "revoke_coded", "RC lo admin: action revoke nhung giao dich suspend_coded");
+    r = rec("rc-batch-admin", await call(base, "POST", "/admin/credentials/batch", bb2([v4, v5], 2, tx(admin.address, "status_list::revoke_coded", sl([x4, x5], 2))), admin.token));
+    check(`${side} RC lo admin thu hoi bang revoke_coded + reasonCode 2 -> 200, hai dong "RC02"`, r.status === 200 && r.data?.data?.changed?.length === 2 && vcReason(v4) === "RC02" && vcReason(v5) === "RC02", `${r.status} ${err(r)} ${vcReason(v4)} ${vcReason(v5)}`);
+    // issuer cha xem xet lo cua sub-issuer (tuyen /issuer/review/batch)
+    const rsub = await actor(base, "issuer", "issuer");
+    state.delegators.set(norm(rsub.address), norm(issuer.address));
+    const rsb = await makeBatch(rsub, hB, 2);
+    r = await post(rsb, anchor(rsb)); track(rsb);
+    const pa = (code) => [short(rsub.address), rsb.indices.map(String), code];
+    bad("rc-par-oldfn", await call(base, "POST", "/issuer/review/batch", bb2(rsb.vcIds, 6, tx(issuer.address, "status_list::suspend", [short(rsub.address), rsb.indices.map(String), hexOf("RC06")], { dry: true }), "suspend"), issuer.token), "suspend_coded", "RC lo issuer cha: ham cu suspend + reasonCode");
+    r = rec("rc-par-ok", await call(base, "POST", "/issuer/review/batch", bb2(rsb.vcIds, 6, tx(issuer.address, "status_list::suspend_coded", pa(6)), "suspend"), issuer.token));
+    check(`${side} RC lo issuer cha tam ngung bang suspend_coded + reasonCode 6 -> 200, hai dong "RC06"`, r.status === 200 && r.data?.data?.changed?.length === 2 && vcReason(rsb.vcIds[0]) === "RC06" && vcReason(rsb.vcIds[1]) === "RC06", `${r.status} ${err(r)} ${vcReason(rsb.vcIds[0])}`);
+
+    // --- Goc Merkle (root) ---
+    state.root = rt.address;
+    const rrb = await makeBatch(issuer, hA, 2);
+    r = await post(rrb, anchor(rrb)); track(rrb);
+    const rrv = (body) => call(base, "POST", `/admin/batches/${rrb.root}/revoke`, body, rt.token);
+    bad("rc-root-mismatch", await rrv({ reasonCode: 4, txHash: tx(rt.address, "vc_anchor::admin_revoke_root_coded", [rrb.root, 7], { dry: true }) }), "Tham số thứ 2", "RC goc: ma giao dich (7) khac reasonCode (4)");
+    bad("rc-root-oldfn", await rrv({ reasonCode: 4, txHash: tx(rt.address, "vc_anchor::admin_revoke_root", [rrb.root, hexOf("RC04")], { dry: true }) }), "admin_revoke_root_coded", "RC goc: ham cu admin_revoke_root + reasonCode");
+    bad("rc-root-codedfn-reason", await rrv({ reason: "RC04", txHash: tx(rt.address, "vc_anchor::admin_revoke_root_coded", [rrb.root, 4], { dry: true }) }), "gọi hàm", "RC goc: admin_revoke_root_coded + reason chuoi");
+    h = tx(rt.address, "vc_anchor::admin_revoke_root_coded", [rrb.root, 4]);
+    r = rec("rc-root-ok", await rrv({ reasonCode: 4, txHash: h }));
+    check(`${side} RC goc: admin_revoke_root_coded + reasonCode 4 -> 200, hai dong "RC04", audit reason "RC04"`, r.status === 200 && vcReason(rrb.vcIds[0]) === "RC04" && vcReason(rrb.vcIds[1]) === "RC04" && auditReason(h) === "RC04", `${r.status} ${err(r)} ${vcReason(rrb.vcIds[0])} ${auditReason(h)}`);
+    const rrb2 = await makeBatch(issuer, hA, 1);
+    r = await post(rrb2, anchor(rrb2)); track(rrb2);
+    r = rec("rc-root-legacy", await call(base, "POST", `/admin/batches/${rrb2.root}/revoke`, { reason: "ly do cu", txHash: tx(rt.address, "vc_anchor::admin_revoke_root", [rrb2.root, hexOf("ly do cu")]) }, rt.token));
+    check(`${side} RC goc: duong reason chuoi + admin_revoke_root van chay -> 200, dong "ly do cu"`, r.status === 200 && vcReason(rrb2.vcIds[0]) === "ly do cu", `${r.status} ${err(r)} ${vcReason(rrb2.vcIds[0])}`);
+
+    // --- DID (admin; revoked chi root) ---
+    const mkT = async () => { const t = await actor(base, "holder"); state.owners.set(norm(t.address), { did: t.did, cid: cidOf(), hash: sha3({ id: t.did }) }); return t; };
+    const dst = (t, body, token) => call(base, "POST", `/admin/dids/${t.address}/status`, body, token);
+    const td = await mkT();
+    bad("rc-did-mismatch", await dst(td, { status: "suspended", reasonCode: 1, txHash: tx(admin.address, "authority::admin_suspend_did_coded", [short(td.address), 2], { dry: true }) }, admin.token), "Tham số thứ 2", "RC DID: ma giao dich (2) khac reasonCode (1)");
+    bad("rc-did-oldfn", await dst(td, { status: "suspended", reasonCode: 1, txHash: tx(admin.address, "authority::admin_suspend_did", [short(td.address), hexOf("RC01")], { dry: true }) }, admin.token), "admin_suspend_did_coded", "RC DID: ham cu admin_suspend_did + reasonCode");
+    bad("rc-did-codedfn-reason", await dst(td, { status: "suspended", reason: "RC01", txHash: tx(admin.address, "authority::admin_suspend_did_coded", [short(td.address), 1], { dry: true }) }, admin.token), "gọi hàm", "RC DID: admin_suspend_did_coded + reason chuoi");
+    h = tx(admin.address, "authority::admin_suspend_did_coded", [short(td.address), 1]);
+    r = rec("rc-did-suspend", await dst(td, { status: "suspended", reasonCode: 1, txHash: h }, admin.token));
+    check(`${side} RC DID: suspended bang admin_suspend_did_coded + reasonCode 1 -> 200, audit "RC01", DID gia = 2`, r.status === 200 && auditReason(h) === "RC01" && state.ownerStatus.get(norm(td.address)) === 2, `${r.status} ${err(r)} ${auditReason(h)} ${state.ownerStatus.get(norm(td.address))}`);
+    h = tx(admin.address, "authority::admin_reactivate_did_coded", [short(td.address), 0]);
+    r = rec("rc-did-active", await dst(td, { status: "active", reasonCode: 0, txHash: h }, admin.token));
+    check(`${side} RC DID: active bang admin_reactivate_did_coded + reasonCode 0 -> 200, audit "RC00", DID gia = 1`, r.status === 200 && auditReason(h) === "RC00" && state.ownerStatus.get(norm(td.address)) === 1, `${r.status} ${err(r)} ${auditReason(h)}`);
+    h = tx(rt.address, "authority::admin_revoke_did_coded", [short(td.address), 8]);
+    r = rec("rc-did-revoke", await dst(td, { status: "revoked", reasonCode: 8, txHash: h }, rt.token));
+    check(`${side} RC DID: revoked (root) bang admin_revoke_did_coded + reasonCode 8 -> 200, audit "RC08", DID gia = 3`, r.status === 200 && auditReason(h) === "RC08" && state.ownerStatus.get(norm(td.address)) === 3, `${r.status} ${err(r)} ${auditReason(h)}`);
+    const td2 = await mkT();
+    bad("rc-did-revoke-oldfn", await dst(td2, { status: "revoked", reasonCode: 8, txHash: tx(rt.address, "authority::admin_revoke_did", [short(td2.address), hexOf("RC08")], { dry: true }) }, rt.token), "admin_revoke_did_coded", "RC DID revoked: ham cu admin_revoke_did + reasonCode");
+    bad("rc-did-revoke-mismatch", await dst(td2, { status: "revoked", reasonCode: 8, txHash: tx(rt.address, "authority::admin_revoke_did_coded", [short(td2.address), 7], { dry: true }) }, rt.token), "Tham số thứ 2", "RC DID revoked: ma giao dich (7) khac reasonCode (8)");
+    h = tx(admin.address, "authority::admin_suspend_did", [short(td2.address), hexOf("ly do cu")]);
+    r = rec("rc-did-legacy", await dst(td2, { status: "suspended", reason: "ly do cu", txHash: h }, admin.token));
+    check(`${side} RC DID: duong reason chuoi + ham cu van chay -> 200, audit "ly do cu"`, r.status === 200 && auditReason(h) === "ly do cu", `${r.status} ${err(r)} ${auditReason(h)}`);
+
+    // --- Issuer (admin) ---
+    const ist = (t, body) => call(base, "POST", `/admin/authority/issuers/${t.address}/status`, body, admin.token);
+    const ti = await actor(base, "holder");
+    r = await call(base, "POST", "/admin/authority/issuers", { address: ti.address, vcTypeMask: 1, expiresAt: 0, txHash: tx(admin.address, "authority::approve_issuer", [short(ti.address), "1", "0x", "0x", "0"]) }, admin.token);
+    check(`${side} RC tien de: cap quyen issuer cho muc tieu -> 201`, r.status === 201, `${r.status} ${err(r)}`);
+    bad("rc-iss-mismatch", await ist(ti, { status: "suspended", reasonCode: 1, txHash: tx(admin.address, "authority::suspend_issuer_coded", [short(ti.address), 2], { dry: true }) }), "Tham số thứ 2", "RC issuer: ma giao dich (2) khac reasonCode (1)");
+    bad("rc-iss-oldfn", await ist(ti, { status: "suspended", reasonCode: 1, txHash: tx(admin.address, "authority::suspend_issuer", [short(ti.address), hexOf("RC01")], { dry: true }) }), "suspend_issuer_coded", "RC issuer: ham cu suspend_issuer + reasonCode");
+    bad("rc-iss-codedfn-reason", await ist(ti, { status: "suspended", reason: "RC01", txHash: tx(admin.address, "authority::suspend_issuer_coded", [short(ti.address), 1], { dry: true }) }), "gọi hàm", "RC issuer: suspend_issuer_coded + reason chuoi");
+    h = tx(admin.address, "authority::suspend_issuer_coded", [short(ti.address), 1]);
+    r = rec("rc-iss-suspend", await ist(ti, { status: "suspended", reasonCode: 1, txHash: h }));
+    check(`${side} RC issuer: suspended bang suspend_issuer_coded + reasonCode 1 -> 200, audit "RC01"`, r.status === 200 && auditReason(h) === "RC01", `${r.status} ${err(r)} ${auditReason(h)}`);
+    h = tx(admin.address, "authority::reactivate_issuer_coded", [short(ti.address), 2]);
+    r = rec("rc-iss-active", await ist(ti, { status: "active", reasonCode: 2, txHash: h }));
+    check(`${side} RC issuer: active bang reactivate_issuer_coded + reasonCode 2 -> 200, audit "RC02"`, r.status === 200 && auditReason(h) === "RC02", `${r.status} ${err(r)} ${auditReason(h)}`);
+    h = tx(admin.address, "authority::revoke_issuer_coded", [short(ti.address), 3]);
+    r = rec("rc-iss-revoke", await ist(ti, { status: "revoked", reasonCode: 3, txHash: h }));
+    check(`${side} RC issuer: revoked bang revoke_issuer_coded + reasonCode 3 -> 200, audit "RC03"`, r.status === 200 && auditReason(h) === "RC03", `${r.status} ${err(r)} ${auditReason(h)}`);
+    bad("rc-iss-revoke-oldfn", await ist(ti, { status: "revoked", reasonCode: 3, txHash: tx(admin.address, "authority::revoke_issuer", [short(ti.address), hexOf("RC03")], { dry: true }) }), "revoke_issuer_coded", "RC issuer revoked: ham cu revoke_issuer + reasonCode");
+
+    // --- Sub-issuer (issuer cha) ---
+    const rpar = await actor(base, "issuer", "issuer"), rsi = await actor(base, "issuer", "issuer"), rsi2 = await actor(base, "issuer", "issuer");
+    state.delegators.set(norm(rsi.address), norm(rpar.address)); state.delegators.set(norm(rsi2.address), norm(rpar.address));
+    const sst = (t, body) => call(base, "POST", `/issuer/sub-issuers/${t.address}/status`, body, rpar.token);
+    bad("rc-sub-mismatch", await sst(rsi, { status: "suspended", reasonCode: 1, txHash: tx(rpar.address, "authority::suspend_issuer_coded", [short(rsi.address), 2], { dry: true }) }), "Tham số thứ 2", "RC sub-issuer: ma giao dich (2) khac reasonCode (1)");
+    bad("rc-sub-oldfn", await sst(rsi, { status: "suspended", reasonCode: 1, txHash: tx(rpar.address, "authority::suspend_issuer", [short(rsi.address), hexOf("RC01")], { dry: true }) }), "suspend_issuer_coded", "RC sub-issuer: ham cu suspend_issuer + reasonCode");
+    bad("rc-sub-codedfn-reason", await sst(rsi, { status: "suspended", reason: "RC01", txHash: tx(rpar.address, "authority::suspend_issuer_coded", [short(rsi.address), 1], { dry: true }) }), "gọi hàm", "RC sub-issuer: suspend_issuer_coded + reason chuoi");
+    h = tx(rpar.address, "authority::suspend_issuer_coded", [short(rsi.address), 1]);
+    r = rec("rc-sub-suspend", await sst(rsi, { status: "suspended", reasonCode: 1, txHash: h }));
+    check(`${side} RC sub-issuer: suspended bang suspend_issuer_coded + reasonCode 1 -> 200, audit "RC01"`, r.status === 200 && auditReason(h) === "RC01", `${r.status} ${err(r)} ${auditReason(h)}`);
+    h = tx(rpar.address, "authority::revoke_issuer_coded", [short(rsi2.address), 5]);
+    r = rec("rc-sub-revoke", await sst(rsi2, { status: "revoked", reasonCode: 5, txHash: h }));
+    check(`${side} RC sub-issuer: revoked bang revoke_issuer_coded + reasonCode 5 -> 200, audit "RC05"`, r.status === 200 && auditReason(h) === "RC05", `${r.status} ${err(r)} ${auditReason(h)}`);
+    const rsi3 = await actor(base, "issuer", "issuer"); state.delegators.set(norm(rsi3.address), norm(rpar.address));
+    h = tx(rpar.address, "authority::suspend_issuer", [short(rsi3.address), hexOf("ly do cu")]);
+    r = rec("rc-sub-legacy", await sst(rsi3, { status: "suspended", reason: "ly do cu", txHash: h }));
+    check(`${side} RC sub-issuer: duong reason chuoi + ham cu van chay -> 200, audit "ly do cu"`, r.status === 200 && auditReason(h) === "ly do cu", `${r.status} ${err(r)} ${auditReason(h)}`);
+
+    // --- Thu hoi admin (chi root) ---
+    const rad = (t, body) => call(base, "POST", `/admin/authority/admins/${t.address}/revoke`, body, rt.token);
+    const ta = await actor(base, "holder"), ta2 = await actor(base, "holder");
+    bad("rc-adm-mismatch", await rad(ta, { reasonCode: 6, txHash: tx(rt.address, "authority::revoke_admin_coded", [short(ta.address), 7], { dry: true }) }), "Tham số thứ 2", "RC thu hoi admin: ma giao dich (7) khac reasonCode (6)");
+    bad("rc-adm-oldfn", await rad(ta, { reasonCode: 6, txHash: tx(rt.address, "authority::revoke_admin", [short(ta.address), hexOf("RC06")], { dry: true }) }), "revoke_admin_coded", "RC thu hoi admin: ham cu revoke_admin + reasonCode");
+    bad("rc-adm-codedfn-reason", await rad(ta, { reason: "RC06", txHash: tx(rt.address, "authority::revoke_admin_coded", [short(ta.address), 6], { dry: true }) }), "gọi hàm", "RC thu hoi admin: revoke_admin_coded + reason chuoi");
+    h = tx(rt.address, "authority::revoke_admin_coded", [short(ta.address), 6]);
+    r = rec("rc-adm-ok", await rad(ta, { reasonCode: 6, txHash: h }));
+    check(`${side} RC thu hoi admin: revoke_admin_coded + reasonCode 6 -> 200, audit "RC06"`, r.status === 200 && auditReason(h) === "RC06", `${r.status} ${err(r)} ${auditReason(h)}`);
+    h = tx(rt.address, "authority::revoke_admin", [short(ta2.address), hexOf("ly do cu")]);
+    r = rec("rc-adm-legacy", await rad(ta2, { reason: "ly do cu", txHash: h }));
+    check(`${side} RC thu hoi admin: duong reason chuoi + revoke_admin van chay -> 200, audit "ly do cu"`, r.status === 200 && auditReason(h) === "ly do cu", `${r.status} ${err(r)} ${auditReason(h)}`);
+    state.root = rcRootBefore;
+  }
 
   // ===== Cap lai nguyen tu (C3) =====
   const hx = await actor(base, "holder"), hy = await actor(base, "holder");

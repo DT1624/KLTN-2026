@@ -5,7 +5,7 @@
     "deploymentEnabled": false
   },
   "installCommand": "cd ../../frontend && npm ci",
-  "buildCommand": "cd ../../frontend && npm run build && rm -rf ../deploy/vercel/dist && cp -r dist ../deploy/vercel/dist",
+  "buildCommand": "cd ../../frontend && npm run build && bash ../scripts/manifest-of-dist.sh dist && rm -rf ../deploy/vercel/dist && cp -r dist ../deploy/vercel/dist",
   "outputDirectory": "dist",
   "rewrites": [
     {
@@ -20,6 +20,15 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/MANIFEST.sha256",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
         }
       ]
     },

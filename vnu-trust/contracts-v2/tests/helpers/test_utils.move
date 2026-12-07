@@ -12,6 +12,8 @@ module vnu::test_utils {
     use aptos_framework::timestamp;
     use vnu::authority;
     use vnu::did_registry;
+    use vnu::root_hold;
+    use vnu::trust_window;
     use vnu::status_list;
     use vnu::vc_anchor;
 
@@ -103,6 +105,16 @@ module vnu::test_utils {
         status_list::initialize_for_test(&deployer);
         vc_anchor::initialize_for_test(&deployer);
         account::create_account_for_test(@root_admin)
+    }
+
+    /// Nhu `setup()` kem hai module them khi nang cap (root_hold, trust_window);
+    /// init_module cua chung chay luc publish moi, test goi initialize_for_test.
+    public fun setup_all(): signer {
+        let root = setup();
+        let deployer = signer_of(@vnu);
+        root_hold::initialize_for_test(&deployer);
+        trust_window::initialize_for_test(&deployer);
+        root
     }
 
     /// Tai khoan chua co DID.

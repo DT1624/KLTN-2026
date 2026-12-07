@@ -14,6 +14,7 @@ sys.stdout.reconfigure(line_buffering=True)
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FE = "frontend/src/pages/"
 MUT = {
+    # 07/12/2026: old cua u2 doi thut le 10 -> 6 khoang trang (CredentialsTab doi sang ma ly do, doan tam ngung lo lui mot cap); noi dung khong doi.
     # 92.8: u1/u2 cu (lap trang CSDL, chan khi lech count) da loi thoi: thu hoi lo nay la MOT giao dich va khong dung CSDL (spec F2).
     # Thay bang cac rao cua dac ta 92 moi: F1 (nut thu hoi lo chi root), tam ngung lo lay chi so tu CHUOI.
     "u1": dict(file=FE + "admin/CredentialsTab.tsx", segs="P7", expect=r"HONG P7\.1",
@@ -21,13 +22,24 @@ MUT = {
                new="                      {(callerIsRoot || true) && ( // MUTATION u1: admin thuong cung thay nut thu hoi lo\n                        <>\n                          {rootUnknown && (",
                why="admin thuong thay nut 'Ky va thu hoi ca lo' (F1)"),
     "u2": dict(file=FE + "admin/CredentialsTab.tsx", segs="P7", expect=r"HONG P7\.1",
-               old="          const out = await view<unknown[]>(VIEW.getRootIndices, [hashArg(root)]);",
-               new="          // MUTATION u2: chi so lay tu CSDL thay vi get_root_indices tren chuoi\n"
-                   "          const dbLimit = 12; // dac ta 101: khong phu thuoc kich thuoc trang cu (100)\n"
-                   "          const dbPage = await api.get<{ items: Array<{ merkle_root?: string; status_index?: number | null }> }>(`/admin/issuers/${encodeURIComponent(issuerAddr)}/credentials?limit=${dbLimit}&offset=0`);\n"
-                   "          const out: unknown[] = [(dbPage.items ?? []).filter((x) => x.merkle_root === root && x.status_index != null).map((x) => String(x.status_index))];",
+               old="      const out = await view<unknown[]>(VIEW.getRootIndices, [hashArg(root)]);",
+               new="      // MUTATION u2: chi so lay tu CSDL thay vi get_root_indices tren chuoi\n"
+                   "      const dbLimit = 12; // dac ta 101: khong phu thuoc kich thuoc trang cu (100)\n"
+                   "      const dbPage = await api.get<{ items: Array<{ merkle_root?: string; status_index?: number | null }> }>(`/admin/issuers/${encodeURIComponent(issuerAddr)}/credentials?limit=${dbLimit}&offset=0`);\n"
+                   "      const out: unknown[] = [(dbPage.items ?? []).filter((x) => x.merkle_root === root && x.status_index != null).map((x) => String(x.status_index))];",
                why="tam ngung lo lay chi so tu CSDL (F1: khong phu thuoc CSDL)"),
     # Phase 2 (S7.10): nut 'Ky va thu hoi DID' chi cho root. Khong co doan P3_SEGS nen chay ca pha 2 (lau hon).
+    # 07/12/2026 (TASK 138.21): fullnode gia tra DUNG thong diep that khi goi chua co module/ham (400 invalid_input). r1: bo hai nhanh regex moi cua
+    # isFunctionMissing (dang truoc fixer) => root_hold bi coi la loi chuoi, *_coded khong ve duoc ham cu => P10.1/P10.3 do. r2: bo ve ham cu. r3: TrustWindows khong nhan ra "thieu".
+    "r1": dict(file="frontend/src/lib/chain.ts", segs="P10", expect=r"HONG P10\.(1|3)",
+               old=r"|ModuleId \{[\s\S]{0,300}?\} can't be found|could not find (?:entry |view )?function by/i.test(raw);", new="/i.test(raw);",
+               why="isFunctionMissing khong nhan thong diep that (1)(2)(3) cua fullnode Movement"),
+    "r2": dict(file="frontend/src/hooks/useChain.ts", segs="P10", expect=r"HONG P10\.3",
+               old="    if (!r.missing) return r;\n    codedMissing = true;", new="    return r; // MUTATION r2: khong ve ham cu khi thieu *_coded\n    codedMissing = true;",
+               why="runWithReason khong ve ham cu khi goi chua co *_coded"),
+    "r3": dict(file="frontend/src/components/TrustWindows.tsx", phase="2", segs="S7-admin-tam-ngung-issuer", expect=r"HONG S7\.1w",
+               old='        if (isFunctionMissing(e)) return "missing" as const;', new='        if (false) return "missing" as const; // MUTATION r3',
+               why="TrustWindows coi module thieu la loi chuoi (khong hien 'chua ho tro')"),
     "u5": dict(file=FE + "admin/IdentitiesTab.tsx", phase="2", segs="S7-admin-khong-co-nut-thu-hoi-DID", expect=r"HONG S7\.10",
                old="              {callerIsRoot && (", new="              {(callerIsRoot || true) && ( // MUTATION u5: admin thuong thay nut thu hoi DID",
                why="admin thuong thay nut 'Ky va thu hoi DID' (F1)"),

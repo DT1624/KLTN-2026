@@ -31,6 +31,24 @@ export function maskLabel(mask: number): string {
   return parts.length ? parts.join(", ") : `Không có quyền nào (mask ${mask})`;
 }
 
+/**
+ * Mã lý do thu hồi / tạm ngưng / kích hoạt lại (u8, đối chiếu `constants::coded_reason`, tối đa 8).
+ * P-06: chuỗi chỉ ghi MÃ này, không ghi văn bản tự do. Đặt ở đây (không ở chain.ts) để verify.ts dùng được
+ * mà không kéo `import.meta.env`; chain.ts xuất lại.
+ */
+export const REASON_CODES: { code: number; label: string }[] = [
+  { code: 0, label: "Khác" },
+  { code: 1, label: "Lộ khoá" },
+  { code: 2, label: "Sai dữ liệu" },
+  { code: 3, label: "Chủ văn bằng yêu cầu" },
+  { code: 4, label: "Gian lận" },
+  { code: 5, label: "Cấp lại" },
+  { code: 6, label: "Hết hạn" },
+  { code: 7, label: "Quyết định quản trị" },
+  { code: 8, label: "Lệnh pháp lý" },
+];
+export const reasonLabel = (code: number): string => REASON_CODES.find((r) => r.code === code)?.label ?? `Mã ${code}`;
+
 export type Tone = "ok" | "warn" | "bad" | "info" | "muted";
 
 /**

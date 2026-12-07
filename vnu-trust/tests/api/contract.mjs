@@ -151,6 +151,81 @@ console.log("\n=== 59.2. Bản trình bày phải có 1–20 văn bằng ===");
   }
 }
 
+console.log("\n=== 138.19. reasonCode: đúng MỘT trong reason / reasonCode (0..8); thứ tự thân → lý do → txHash ===");
+{
+  // Đặc tả 138.16: thân nhận ĐÚNG MỘT trong `reason` (chuỗi) hoặc `reasonCode` (số nguyên 0..8; null = vắng).
+  const dbq = (sql) => execFileSync("docker", ["exec", "-i", process.env.PG_CONTAINER ?? "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-Atc", sql]).toString().trim();
+  const MISSING = /^Thiếu lý do: cần đúng một trong hai trường reason \(chuỗi\) hoặc reasonCode \(số nguyên 0\.\.8\)$/;
+  const BOTH = /^Chỉ được gửi một trong hai trường reason hoặc reasonCode, không được gửi cả hai$/;
+  const BADCODE = /^reasonCode: phải là số nguyên trong khoảng 0\.\.8$/;
+  const BADTX = /^txHash: txHash phải là 0x \+ 64 ký tự hex$/;
+  const tx = fakeTx();
+  // Mọi tuyến đổi trạng thái có lý do; token vai trò đủ quyền để qua middleware (lỗi thân đứng trước kiểm quyền sâu).
+  const routes = [
+    ["POST", "/admin/credentials/urn:uuid:khong-ton-tai/revoke", {}, who.root],
+    ["POST", "/admin/credentials/urn:uuid:khong-ton-tai/suspend", {}, who.root],
+    ["POST", "/admin/credentials/urn:uuid:khong-ton-tai/reinstate", {}, who.root],
+    ["POST", "/issuer/credentials/urn:uuid:khong-ton-tai/revoke", {}, who.issuer],
+    ["POST", "/issuer/credentials/urn:uuid:khong-ton-tai/suspend", {}, who.issuer],
+    ["POST", "/admin/credentials/batch", { action: "revoke", vcIds: ["urn:uuid:khong-ton-tai-1"] }, who.root],
+    ["POST", "/issuer/review/batch", { action: "suspend", vcIds: ["urn:uuid:khong-ton-tai-1"] }, who.issuer],
+    ["POST", `/admin/batches/0x${"11".repeat(32)}/revoke`, {}, who.root],
+    ["POST", `/admin/dids/${newKey().address}/status`, { status: "suspended" }, who.root],
+    ["POST", `/admin/authority/issuers/${newKey().address}/status`, { status: "suspended" }, who.root],
+    ["POST", `/issuer/sub-issuers/${newKey().address}/status`, { status: "suspended" }, who.issuer],
+    ["POST", `/admin/authority/admins/${newKey().address}/revoke`, {}, who.root],
+  ];
+  for (const [m, p, base, actorOf] of routes) {
+    const tag = p.replace(/0x[0-9a-f]{64}|0x[0-9a-f]{64}/g, "0x…").replace(/\/urn:uuid:[^/]+/, "/{vcId}").replace(/\/(admin\/dids|admin\/authority\/(?:issuers|admins)|issuer\/sub-issuers)\/0x[0-9a-f]+/, "/$1/{a}");
+    const go = (extra) => call(m, p, { ...base, ...extra }, actorOf.token);
+    expect(`${tag}: thiếu cả reason và reasonCode → 400 'Thiếu lý do: cần đúng một trong hai…'`, await go({ txHash: tx }), 400, MISSING);
+    expect(`${tag}: reasonCode: null và không reason (null = vắng) → 400 'Thiếu lý do'`, await go({ reasonCode: null, txHash: tx }), 400, MISSING);
+    expect(`${tag}: reason: null và reasonCode: null → 400 'Thiếu lý do'`, await go({ reason: null, reasonCode: null, txHash: tx }), 400, MISSING);
+    expect(`${tag}: cả reason và reasonCode → 400 'Chỉ được gửi một trong hai…'`, await go({ reason: "ly do", reasonCode: 1, txHash: tx }), 400, BOTH);
+    expect(`${tag}: cả hai, reasonCode ngoài miền (99) → 400 báo 'cả hai' trước 'khoảng 0..8'`, await go({ reason: "ly do", reasonCode: 99, txHash: tx }), 400, BOTH);
+    for (const [label, v] of [["9", 9], ["-1", -1], ["1.5", 1.5], ["\"1\" (chuỗi)", "1"], ["true", true], ["[] (mảng)", []], ["256", 256], ["{} (đối tượng)", {}]])
+      expect(`${tag}: reasonCode ${label} → 400 'reasonCode: phải là số nguyên trong khoảng 0..8'`, await go({ reasonCode: v, txHash: tx }), 400, BADCODE);
+    // Thứ tự thân → lý do → txHash: lý do sai đứng TRƯỚC txHash sai; trường lạ đứng TRƯỚC lý do.
+    expect(`${tag}: reasonCode 9 + txHash sai → báo reasonCode trước txHash`, await go({ reasonCode: 9, txHash: "0x12" }), 400, BADCODE);
+    expect(`${tag}: thiếu lý do + txHash sai → báo 'Thiếu lý do' trước txHash`, await go({ txHash: "0x12" }), 400, MISSING);
+    expect(`${tag}: reasonCode 3 hợp lệ + txHash sai → báo txHash (qua được bước lý do)`, await go({ reasonCode: 3, txHash: "0x12" }), 400, BADTX);
+    expect(`${tag}: reason chuỗi hợp lệ + txHash sai → báo txHash (đường cũ giữ nguyên)`, await go({ reason: "ly do cu", txHash: "0x12" }), 400, BADTX);
+    expect(`${tag}: trường lạ + reasonCode 9 → báo trường lạ trước lý do`, await go({ reasonCode: 9, txHash: tx, extra: 1 }), 400, /unknown field "extra"/i);
+    for (const code of [0, 8]) {
+      const r = await go({ reasonCode: code, txHash: "0x12" });
+      check(`${tag}: reasonCode ${code} (biên miền) qua được bước lý do → dừng ở txHash`, r.status === 400 && BADTX.test(msgOf(r)), `HTTP ${r.status} "${msgOf(r).slice(0, 90)}"`);
+    }
+  }
+  // Lý do chuỗi vẫn theo luật cũ: tối thiểu 2 ký tự.
+  expect("/admin/credentials/{vcId}/revoke: reason 1 ký tự → 400 'lý do tối thiểu 2 ký tự' (luật chuỗi cũ không đổi)",
+    await call("POST", "/admin/credentials/urn:uuid:khong-ton-tai/revoke", { reason: "a", txHash: tx }, who.root.token), 400, /lý do tối thiểu 2 ký tự/);
+
+  // Offline: reasonCode hợp lệ chạy hết đường ghi; CSDL lưu "RCnn" (không lưu số trần, không lưu chuỗi tự do).
+  const issuer = await actor("issuer", "Truong reasonCode hop dong API");
+  const holder = await actor("holder", "Sinh vien reasonCode hop dong API");
+  for (const a of [issuer, holder]) {
+    const doc = didDoc(a.did, a.pub);
+    const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did" }, a.token);
+    await call("POST", "/did/save", { did: a.did, documentCid: pin.data.data.cid, documentHash: sha3(doc), docJson: doc, txHash: fakeTx() }, a.token);
+  }
+  const { b, r: issued } = await issueBatch(call, API, issuer, holder, 6);
+  check("reasonCode: cấp được lô 6 văn bằng", issued.status === 201, `HTTP ${issued.status} "${msgOf(issued).slice(0, 90)}"`);
+  const stored = (vcId) => dbq(`SELECT coalesce(status_reason, '<null>') FROM credentials WHERE vc_id = '${vcId}'`);
+  const id = b.vcIds, enc = encodeURIComponent;
+  let r = await call("POST", `/issuer/credentials/${enc(id[0])}/suspend`, { reasonCode: 4, txHash: fakeTx() }, issuer.token);
+  check("issuer tạm ngưng với reasonCode 4 → 200, status_reason = 'RC04'", r.status === 200 && r.data?.data?.status === "suspended" && stored(id[0]) === "RC04", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[0])}`);
+  r = await call("POST", `/admin/credentials/${enc(id[0])}/reinstate`, { reasonCode: 0, txHash: fakeTx() }, who.root.token);
+  check("admin kích hoạt lại với reasonCode 0 → 200, status_reason = 'RC00' (số 0 không bị coi là vắng)", r.status === 200 && r.data?.data?.status === "active" && stored(id[0]) === "RC00", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[0])}`);
+  r = await call("POST", `/admin/credentials/${enc(id[1])}/revoke`, { reasonCode: 8, txHash: fakeTx() }, who.root.token);
+  check("admin thu hồi với reasonCode 8 → 200, status_reason = 'RC08'", r.status === 200 && r.data?.data?.status === "revoked" && stored(id[1]) === "RC08", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[1])}`);
+  r = await call("POST", `/admin/credentials/${enc(id[2])}/suspend`, { reason: "ly do cu", txHash: fakeTx() }, who.root.token);
+  check("đường cũ: admin tạm ngưng với reason chuỗi → 200, status_reason = 'ly do cu'", r.status === 200 && stored(id[2]) === "ly do cu", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[2])}`);
+  r = await call("POST", "/admin/credentials/batch", { action: "revoke", vcIds: [id[3], id[4]], reasonCode: 2, txHash: fakeTx() }, who.root.token);
+  check("lô admin thu hồi với reasonCode 2 → 200, hai dòng status_reason = 'RC02'", r.status === 200 && r.data?.data?.changed?.length === 2 && stored(id[3]) === "RC02" && stored(id[4]) === "RC02", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[3])},${stored(id[4])}`);
+  r = await call("POST", `/admin/batches/${b.root}/revoke`, { reasonCode: 7, txHash: fakeTx() }, who.root.token);
+  check("thu hồi cả gốc Merkle với reasonCode 7 → 200, dòng còn lại (id[5]) status_reason = 'RC07'", r.status === 200 && stored(id[5]) === "RC07", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[5])}`);
+}
+
 console.log("\n=== GET /approvals/{cid} (chứng thư phê duyệt đơn vị cấp, công khai) ===");
 {
   const NOAPP = /^Không có chứng thư phê duyệt tại CID này$/;

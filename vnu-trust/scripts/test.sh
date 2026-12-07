@@ -105,6 +105,7 @@ step_frontend() {
   run "Ví: nhắc sao lưu"                               "cd '$ROOT/frontend' && $TSX tests/backup-check.ts | tee \$FULL | tail -1"          # P4.3
   run "Hồ sơ DID: multibase, dựng tài liệu, đối chiếu quyền với chuỗi" "cd '$ROOT/frontend' && $TSX tests/did-profile-check.ts | tee \$FULL | tail -1"   # vòng 121
   run "Data Integrity eddsa-jcs-2022: véc-tơ W3C, vòng ký/kiểm, từ chối" "cd '$ROOT/frontend' && $TSX tests/data-integrity-check.ts | tee \$FULL | tail -1"   # vòng 121
+  run "Chọn chỉ số trạng thái trong trình duyệt: mặt nạ bit, khối 2048, rng" "cd '$ROOT/frontend' && $TSX tests/status-pick-check.ts | tee \$FULL | tail -1"   # 2f
   # Mật mã và Merkle
   run "Merkle: giao diện khớp cài đặt tham chiếu và vector chung với Go" "cd '$ROOT/frontend' && $TSX tests/merkle-check.ts | tee \$FULL | tail -1"
   run "Mã hoá văn bằng (phong bì, bọc khoá)"           "cd '$ROOT/frontend' && $TSX tests/vc-crypto-check.ts | tee \$FULL | tail -1"     # P3

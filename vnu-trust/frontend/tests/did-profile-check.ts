@@ -177,6 +177,9 @@ console.log("\n=== AV. approvalDocProblem dạng VC mới ===");
   const AT = "2026-12-05T01:02:03.000Z";
   const { doc: vc, hash } = buildApprovalVc({ wallet: admin, subjectAddress: unit.address, subjectDid: unit.did, vcTypeMask: 25, expiresAt: 0, name: "Trường Đại học Công nghệ", code: "UET-01", approvedAt: AT });
   const info = { hash, approvedBy: admin.address };
+  // Chứng thư dạng VC TRƯỚC 1a (verificationMethod "<did>#key-1"): cần khoá truyền vào, KHÔNG tự mang khoá. Dựng bằng createProof không vmDidKey.
+  const vcK1 = (() => { const { proof: _p, ...bare } = vc as any; return createProof(bare, { wallet: admin, purpose: "assertionMethod", created: AT }); })();
+  const infoK1 = { hash: sha3_256Hex(vcK1), approvedBy: admin.address };
   // key: null = không truyền khoá (undefined sẽ rơi về giá trị mặc định là khoá admin).
   const P = (d: Record<string, unknown>, i: { hash: string; approvedBy: string } = info, key: string | null = keyOf(admin), addr = unit.address) => approvalDocProblem(d, addr, i, key ?? undefined);
   /** Sửa doc rồi tính lại băm (băm khớp bản đã sửa ⇒ chỉ rào sau băm bắt). */
@@ -225,9 +228,11 @@ console.log("\n=== AV. approvalDocProblem dạng VC mới ===");
     check("AV5 chữ ký ĐÚNG với khoá trình ra (evil) nhưng địa chỉ suy từ khoá ≠ approvedBy ⇒ 'Khoá ký … không thuộc người phê duyệt'",
       P(f2, { hash: sha3_256Hex(f2), approvedBy: admin.address }, keyOf(evil)) === "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.", String(P(f2, { hash: sha3_256Hex(f2), approvedBy: admin.address }, keyOf(evil))));
   }
-  check("AV6 thiếu khoá (undefined) ⇒ lỗi 'Chưa có khoá công khai…' (không đạt)", P(vc, info, null) === "Chưa có khoá công khai của người phê duyệt để kiểm chữ ký chứng thư.");
-  check("AV6 khoá chuỗi rỗng ⇒ cùng lỗi", P(vc, info, "") === "Chưa có khoá công khai của người phê duyệt để kiểm chữ ký chứng thư.");
-  check("AV6 khoá sai độ dài ⇒ 'Khoá ký … không thuộc người phê duyệt' (không ném)", P(vc, info, "abcd") === "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.");
+  // Đặc tả đổi (1a): chứng thư do buildApprovalVc ký giờ là did:key (tự mang khoá) nên thiếu/sai khoá truyền vào không còn chặn; ca "cần khoá" chuyển sang dạng #key-1.
+  check("AV6 (#key-1) thiếu khoá (undefined) ⇒ lỗi 'Chưa có khoá công khai…' (không đạt)", P(vcK1, infoK1, null) === "Chưa có khoá công khai của người phê duyệt để kiểm chữ ký chứng thư.", String(P(vcK1, infoK1, null)));
+  check("AV6 (#key-1) khoá chuỗi rỗng ⇒ cùng lỗi", P(vcK1, infoK1, "") === "Chưa có khoá công khai của người phê duyệt để kiểm chữ ký chứng thư.");
+  check("AV6 (#key-1) khoá sai độ dài ⇒ 'Khoá ký … không thuộc người phê duyệt' (không ném)", P(vcK1, infoK1, "abcd") === "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.");
+  check("AV6 (#key-1) đủ khoá đúng ⇒ đạt (dạng trước 1a vẫn kiểm được)", P(vcK1, infoK1) === null, String(P(vcK1, infoK1)));
   check("AV7 issuer là DID khác approvedBy ⇒ 'Người ký … khác'", tweak((d) => { d.issuer = unit.did; }) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
   check("AV7 issuer không phải DID (chuỗi tuỳ ý) ⇒ cùng lỗi", tweak((d) => { d.issuer = "admin"; }) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
   check("AV7 issuer thiếu ⇒ cùng lỗi", tweak((d) => { delete d.issuer; }) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
@@ -244,6 +249,46 @@ console.log("\n=== AV. approvalDocProblem dạng VC mới ===");
     && tweak((d) => { sub(d).address = evil.address; d.issuer = unit.did; }, null) === "Chứng thư phê duyệt không dành cho đơn vị cấp này."
     && tweak((d) => { d.issuer = unit.did; }, null) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
   check("AV13 proof.proofPurpose = authentication (VC ký sai mục đích) ⇒ lỗi chữ ký",  (() => { const { proof: _p, ...bare } = vc as any; const d = createProof({ ...bare, holder: admin.did }, { wallet: admin, purpose: "authentication", created: AT }); delete (d as any).holder; const m = P(d, { hash: sha3_256Hex(d), approvedBy: admin.address }); return typeof m === "string" && SIG.test(m); })());
+
+  // ---- 1a: chứng thư did:key tự chứng thực ----
+  const b58 = (bytes: number[]): string => { // base58btc tự viết (BigInt), độc lập với src/lib/base58.ts và @scure/base
+    const A58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let n = 0n; for (const b of bytes) n = n * 256n + BigInt(b);
+    let o = ""; while (n > 0n) { o = A58[Number(n % 58n)]! + o; n /= 58n; }
+    for (const b of bytes) { if (b === 0) o = "1" + o; else break; }
+    return o;
+  };
+  const mbOf = (w: UnlockedWallet, pre = [0xed, 0x01]) => "z" + b58([...pre, ...Array.from(Buffer.from(keyOf(w), "hex"))]);
+  const vmOf = (d: any) => d.proof.verificationMethod as string;
+  check("AV16 buildApprovalVc ký verificationMethod = did:key:<mb>#<mb> với mb tính độc lập từ khoá ví", vmOf(vc) === `did:key:${mbOf(admin)}#${mbOf(admin)}`, vmOf(vc));
+  check("AV16 did:key: KHÔNG truyền khoá vẫn đạt (khoá lấy từ proof)", P(vc, info, null) === null, String(P(vc, info, null)));
+  check("AV16 did:key: khoá truyền vào ĐÚNG (có 0x, viết HOA) vẫn đạt", P(vc, info, admin.publicKeyHex.toUpperCase().replace("0X", "0x")) === null);
+  check("AV17 did:key: khoá truyền vào KHÁC khoá trong proof ⇒ 'Khoá trong chứng thư khác khoá của người phê duyệt.'", P(vc, info, keyOf(evil)) === "Khoá trong chứng thư khác khoá của người phê duyệt.", String(P(vc, info, keyOf(evil))));
+  check("AV17 did:key: khoá truyền vào sai độ dài ('abcd') ⇒ cùng lỗi (không lọt)", P(vc, info, "abcd") === "Khoá trong chứng thư khác khoá của người phê duyệt.");
+  const BADKEY = "Khoá trong chứng thư không hợp lệ.";
+  const setVm = (vm: string, key: string | null = null) => tweak((d) => { d.proof.verificationMethod = vm; }, key);
+  check("AV18 did:key sai multicodec (0xec01 thay 0xed01) ⇒ 'Khoá trong chứng thư không hợp lệ.'", setVm(`did:key:${mbOf(admin, [0xec, 0x01])}#${mbOf(admin, [0xec, 0x01])}`) === BADKEY, String(setVm(`did:key:${mbOf(admin, [0xec, 0x01])}#${mbOf(admin, [0xec, 0x01])}`)));
+  check("AV18 did:key sai multicodec, dù truyền đúng khoá admin ⇒ vẫn lỗi", setVm(`did:key:${mbOf(admin, [0x00, 0x01])}#${mbOf(admin, [0x00, 0x01])}`, keyOf(admin)) === BADKEY);
+  check("AV18 did:key khoá 31 byte ⇒ lỗi", setVm(`did:key:z${b58([0xed, 0x01, ...Array(31).fill(7)])}#z${b58([0xed, 0x01, ...Array(31).fill(7)])}`) === BADKEY);
+  check("AV19 did:key:A#B (hai mb khác nhau) ⇒ lỗi", setVm(`did:key:${mbOf(admin)}#${mbOf(evil)}`) === BADKEY && setVm(`did:key:${mbOf(evil)}#${mbOf(admin)}`, keyOf(admin)) === BADKEY);
+  check("AV19 did:key không có phần #fragment ⇒ lỗi", setVm(`did:key:${mbOf(admin)}`) === BADKEY);
+  check("AV20 did:key không phải base58 (có '0', 'O', 'I', 'l') ⇒ lỗi", setVm("did:key:z0OIl#z0OIl") === BADKEY && setVm(`did:key:z${"0".repeat(46)}#z${"0".repeat(46)}`) === BADKEY);
+  check("AV20 did:key thiếu tiền tố multibase 'z' ⇒ lỗi", setVm(`did:key:${mbOf(admin).slice(1)}#${mbOf(admin).slice(1)}`) === BADKEY);
+  {
+    // Khoá did:key hợp lệ nhưng địa chỉ suy ra ≠ approvedBy: issuer ghi DID admin, proof ký + did:key bằng ví evil.
+    const { proof: _p, ...bare } = vc as any;
+    const f = createProof(bare, { wallet: { ...evil, did: admin.did } as UnlockedWallet, purpose: "assertionMethod", created: AT, vmDidKey: true });
+    const m = P(f, { hash: sha3_256Hex(f), approvedBy: admin.address }, null);
+    check("AV21 did:key hợp lệ của ví evil, chữ ký đúng, approvedBy = admin thật ⇒ 'Khoá ký … không thuộc người phê duyệt'", vmOf(f) === `did:key:${mbOf(evil)}#${mbOf(evil)}` && m === "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.", String(m));
+    // Ví evil ký trọn vẹn (issuer = evil) nhưng chuỗi ghi approvedBy = admin ⇒ lệch issuer.
+    const e2 = buildApprovalVc({ wallet: evil, subjectAddress: unit.address, subjectDid: unit.did, vcTypeMask: 25, expiresAt: 0, name: "N", approvedAt: AT });
+    check("AV21 evil ký did:key của chính nó, approvedBy = admin ⇒ 'Người ký … khác người phê duyệt'", P(e2.doc, { hash: e2.hash, approvedBy: admin.address }, null) === "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.");
+  }
+  {
+    // did:key đúng khoá admin nhưng nội dung sửa + băm tính lại ⇒ chữ ký trượt (did:key không làm yếu kiểm chữ ký)
+    const m = tweak((d) => { sub(d).name = "Truong Dai hoc Cong nghe"; }, null);
+    check("AV22 did:key + sửa name, băm tính lại ⇒ 'Chữ ký không khớp'", typeof m === "string" && SIG.test(m) && m.includes("Chữ ký không khớp"), String(m));
+  }
 
   // dạng cũ không đổi: type chuỗi ⇒ bỏ qua khoá (đưa khoá sai/thiếu cũng không ảnh hưởng)
   const old = { type: "VNUDelegationCredential", name: "Truong Thu", issuer: admin.did, issuerAddress: admin.address, subject: unit.address, vcTypeMask: 25 };

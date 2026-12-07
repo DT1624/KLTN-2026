@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
+import { missingBodyFor } from "./real-fullnode-errors";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SIZE = 16384;
@@ -59,7 +60,9 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
       const p = Number(args[1]);
       return out([hex(p === 2 ? usedBits.get(String(args[0])) ?? new Uint8Array(SIZE) : new Uint8Array(SIZE))]);
     }
-    res.statusCode = 404; out({ message: "ham la: " + name });
+    // Dac ta doi (graceful degradation): ham chua co tren goi (verifier_view/trust_window/...) tra 400 invalid_input dang fullnode that
+    // => bo xac minh roi ve duong cu thay vi coi la "chuoi khong tra loi".
+    res.statusCode = 400; out(missingBodyFor(fn, ["verifier_view", "trust_window", "root_hold"]));
   });
 });
 await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));

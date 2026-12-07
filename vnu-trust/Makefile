@@ -4,7 +4,7 @@ SH := ./scripts
 NPM_CACHE ?= /tmp/vnu-trust-npm-cache
 
 .PHONY: help install build up down restart status \
-        db db-shell test test-quick test-step clean clean-all sync-env deploy-check deploy-simulate deploy-contract deploy-upgrade chain-probe local-account local-faucet
+        db db-shell test test-quick test-step clean clean-all sync-env deploy-check deploy-simulate deploy-contract deploy-upgrade chain-probe local-account local-faucet chain-which dev-chain-publish dev-chain-seed
 
 help: ## Danh sách lệnh
 	@grep -hE '^[a-z%-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-15s\033[0m %s\n", $$1, $$2}'
@@ -60,14 +60,47 @@ clean-all: ## Như clean + xoá volume dữ liệu và node_modules (có hỏi)
 # Luồng PRODUCTION không đi qua make: gọi thẳng ./scripts/deploy.sh <lệnh> (đọc chain.env,
 # rồi sync-chain-env.sh cập nhật các .env.example và kiểm deploy/render.yaml; KHÔNG đụng .env local).
 LOCAL_DIR   ?= $(HOME)/.vnu-trust-local
-LOCAL_CHAIN ?= $(CURDIR)/chain.local.env
+# Tệp thông số chuỗi cho các lệnh local. Thứ tự chọn: LOCAL_CHAIN (đặt tay) > CHAIN_ENV=<tệp> >
+# chain.dev.env (khi nhánh git là dev VÀ tệp có CONTRACT_ADDRESS hợp lệ) > chain.local.env.
+# chain.dev.env chỉ tồn tại trên nhánh dev nên ở main tự rơi về chain.local.env.
+DEV_CHAIN   ?= $(CURDIR)/chain.dev.env
+GIT_BRANCH  := $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null)
+DEV_ADDR_OK := $(shell grep -qE '^CONTRACT_ADDRESS=0x[0-9a-fA-F]{1,64}[[:space:]]*$$' $(DEV_CHAIN) 2>/dev/null && echo 1)
+ifneq ($(origin LOCAL_CHAIN),undefined)
+CHAIN_PICK := LOCAL_CHAIN đặt tay
+else ifneq ($(origin CHAIN_ENV),undefined)
+LOCAL_CHAIN := $(abspath $(CHAIN_ENV))
+CHAIN_PICK := CHAIN_ENV đặt tay
+else ifeq ($(GIT_BRANCH)/$(DEV_ADDR_OK),dev/1)
+LOCAL_CHAIN := $(DEV_CHAIN)
+CHAIN_PICK := nhánh dev + chain.dev.env có địa chỉ
+else
+LOCAL_CHAIN := $(CURDIR)/chain.local.env
+CHAIN_PICK := mặc định (nhánh $(GIT_BRANCH))
+endif
 LOCAL_DEPLOY = CHAIN_ENV_FILE=$(LOCAL_CHAIN) VNU_KEY_DIR=$(LOCAL_DIR) $(SH)/deploy.sh
 LOCAL_ADDR   = $$(cat $(LOCAL_DIR)/address.txt)
 LOCAL_NODE   = $$(grep -E '^CHAIN_FULLNODE=' $(LOCAL_CHAIN) | cut -d= -f2-)
 LOCAL_FAUCET = $$(grep -E '^CHAIN_FAUCET=' $(LOCAL_CHAIN) | cut -d= -f2-)
 
-sync-env: ## [local] Đẩy chain.local.env sang hai tệp .env (backend-go, frontend) (không đụng .env.example)
+sync-env: ## [local] Đẩy tệp chuỗi (dev: chain.dev.env nếu có địa chỉ, ngược lại chain.local.env; ép bằng CHAIN_ENV=) sang .env
+	@echo "sync-env: nguồn = $(LOCAL_CHAIN)  [$(CHAIN_PICK)]"
 	@$(SH)/sync-local-env.sh $(LOCAL_CHAIN)
+
+chain-which: ## [local] Cho biết sync-env/chain-probe/deploy-* đang dùng tệp chuỗi nào, vì sao
+	@echo "Nhánh git : $(GIT_BRANCH)"
+	@echo "Tệp chuỗi : $(LOCAL_CHAIN)  [$(CHAIN_PICK)]"
+	@echo "Gói       : $$(grep -E '^CONTRACT_ADDRESS=' $(LOCAL_CHAIN) | cut -d= -f2-)"
+
+dev-chain-publish: ## [dev] Gói riêng cho nhánh dev: mô phỏng publish rồi DỪNG; CONFIRM=1 mới publish thật + ghi chain.dev.env
+	@LOCAL_DIR=$(LOCAL_DIR) DEV_CHAIN=$(DEV_CHAIN) CONFIRM=$(CONFIRM) bash $(SH)/dev-chain-publish.sh
+
+dev-chain-seed: ## [dev] Dữ liệu thử trên gói dev: mặc định chỉ in kế hoạch + mô phỏng; thêm GO=1 để gửi thật
+	@cd frontend && CONTRACT_ADDRESS=$$(grep -E '^CONTRACT_ADDRESS=' $(DEV_CHAIN) | cut -d= -f2-) \
+	  CHAIN_FULLNODE=$$(grep -E '^CHAIN_FULLNODE=' $(DEV_CHAIN) | cut -d= -f2-) \
+	  CHAIN_FAUCET=$$(grep -E '^CHAIN_FAUCET=' $(DEV_CHAIN) | cut -d= -f2-) \
+	  ROOT_ADDRESS=$(LOCAL_ADDR) LIVE_HOME=$(HOME)/.vnu-trust-dev ROOT_KEY_FILE=$(LOCAL_DIR)/key.hex \
+	  ../tests/node_modules/.bin/tsx ../scripts/dev-chain-seed.mjs $(if $(GO),--go,)
 
 local-account: ## [local] Địa chỉ, số dư ví local và địa chỉ gói local
 	@echo "Ví local : $(LOCAL_ADDR)  (khoá: $(LOCAL_DIR)/key.hex)"

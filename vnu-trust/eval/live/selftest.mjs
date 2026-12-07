@@ -34,6 +34,10 @@ for (const [name, bad_] of [["ngan 1 byte", ["0x" + hex.slice(2)]], ["dai them 1
 }
 t("dem view theo ten: get_status_list=7, khong co get_status", c.by.get_status_list === 7 && c.by.get_status === undefined && c.n === 7, JSON.stringify(c.by));
 t("makeViews khong con getStatus (verify.ts khong dung)", v.getStatus === undefined);
+// buildVc: validFrom phai parse duoc va khong o tuong lai (bo xac minh doi hieu luc theo "bay gio")
+const vc = L.buildVc({ issuer: L.randomWallet("selftest"), holderDid: "did:vnu:" + A, idx: 1 });
+const vf = Date.parse(vc.validFrom);
+t("buildVc: validFrom parse duoc va <= bay gio", Number.isFinite(vf) && vf <= Date.now(), vc.validFrom);
 srv.close();
 console.log(bad ? `${bad} LOI` : "TAT CA DAT");
 process.exit(bad ? 1 : 0);

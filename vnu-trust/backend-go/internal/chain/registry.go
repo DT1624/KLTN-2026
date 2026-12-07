@@ -71,6 +71,52 @@ func (c *Client) EntryStatusReinstate() string {
 	return c.Module("status_list") + "::reinstate"
 }
 
+// Bản *_coded (P-06): cùng tham số, nhưng lý do là mã u8 0..8 thay cho chuỗi tự do; chuỗi ghi
+// trên chuỗi là "RCnn". Tên khớp Move từng chữ (abi-check).
+func (c *Client) EntryAdminRevokeRootCoded() string {
+	return c.Module("vc_anchor") + "::admin_revoke_root_coded"
+}
+
+func (c *Client) EntryStatusRevokeCoded() string {
+	return c.Module("status_list") + "::revoke_coded"
+}
+
+func (c *Client) EntryStatusSuspendCoded() string {
+	return c.Module("status_list") + "::suspend_coded"
+}
+
+func (c *Client) EntryStatusReinstateCoded() string {
+	return c.Module("status_list") + "::reinstate_coded"
+}
+
+func (c *Client) EntryAdminSuspendDIDCoded() string {
+	return c.Module("authority") + "::admin_suspend_did_coded"
+}
+
+func (c *Client) EntryAdminReactivateDIDCoded() string {
+	return c.Module("authority") + "::admin_reactivate_did_coded"
+}
+
+func (c *Client) EntryAdminRevokeDIDCoded() string {
+	return c.Module("authority") + "::admin_revoke_did_coded"
+}
+
+func (c *Client) EntryRevokeAdminCoded() string {
+	return c.Module("authority") + "::revoke_admin_coded"
+}
+
+func (c *Client) EntrySuspendIssuerCoded() string {
+	return c.Module("authority") + "::suspend_issuer_coded"
+}
+
+func (c *Client) EntryReactivateIssuerCoded() string {
+	return c.Module("authority") + "::reactivate_issuer_coded"
+}
+
+func (c *Client) EntryRevokeIssuerCoded() string {
+	return c.Module("authority") + "::revoke_issuer_coded"
+}
+
 // Admin kiểm duyệt DID — nằm ở module authority vì cần kiểm quyền admin.
 func (c *Client) EntryAdminSuspendDID() string { return c.Module("authority") + "::admin_suspend_did" }
 func (c *Client) EntryAdminReactivateDID() string {

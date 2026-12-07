@@ -242,7 +242,7 @@ type addressTxBody struct {
 }
 
 type reasonTxBody struct {
-	Reason string `json:"reason"`
+	reasonFields
 	TxHash string `json:"txHash"`
 }
 
@@ -250,7 +250,7 @@ type reasonTxBody struct {
 // tuyến KHÔNG nhận "status" (thu hồi admin) từ chối trường thừa như TypeScript.
 type statusReasonTxBody struct {
 	Status string `json:"status"`
-	Reason string `json:"reason"`
+	reasonFields
 	TxHash string `json:"txHash"`
 }
 
@@ -349,7 +349,7 @@ func (a *API) AuthorityRevokeAdmin(w http.ResponseWriter, r *http.Request) error
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		return err
 	}
-	reason, err := validReason(body.Reason)
+	reason, err := parseReasonFields(body.reasonFields, validReason)
 	if err != nil {
 		return err
 	}
@@ -372,9 +372,13 @@ func (a *API) AuthorityRevokeAdmin(w http.ResponseWriter, r *http.Request) error
 		return httpx.BadRequest("Root không thể tự thu hồi quyền admin của chính mình")
 	}
 	// Mất quyền admin thì quay về holder — vẫn giữ DID và văn bằng của mình.
+	fn, args := a.Chain.EntryRevokeAdmin(), []chain.Arg(nil)
+	if reason.coded {
+		fn, args = a.Chain.EntryRevokeAdminCoded(), []chain.Arg{chain.ArgAddress(address), reason.arg()}
+	}
 	res, err := a.applyAuthorityTxArgs(r, actor, address, txHash,
-		a.Chain.EntryRevokeAdmin(), "holder", services.AuditRevokeAdmin,
-		map[string]any{"reason": reason}, nil, a.expectRoleStatus(r.Context(), address, "revoked", -1))
+		fn, "holder", services.AuditRevokeAdmin,
+		map[string]any{"reason": reason.stored()}, args, a.expectRoleStatus(r.Context(), address, "revoked", -1))
 	if err != nil {
 		return err
 	}
@@ -445,7 +449,7 @@ func (a *API) AuthorityIssuerStatus(w http.ResponseWriter, r *http.Request) erro
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		return err
 	}
-	reason, err := validReason(body.Reason)
+	reason, err := parseReasonFields(body.reasonFields, validReason)
 	if err != nil {
 		return err
 	}
@@ -467,21 +471,35 @@ func (a *API) AuthorityIssuerStatus(w http.ResponseWriter, r *http.Request) erro
 
 // setIssuerStatus xác minh giao dịch đổi trạng thái issuer rồi ghi chỉ mục.
 // Dùng chung cho admin và cho issuer cha quản lý sub-issuer.
-func (a *API) setIssuerStatus(r *http.Request, actor *db.Entity, address, status, reason, txHash string) (*authorityResult, error) {
+func (a *API) setIssuerStatus(r *http.Request, actor *db.Entity, address, status string, reason chainReason, txHash string) (*authorityResult, error) {
 	var expectedFn, newRole, action string
 	switch status {
 	case "suspended":
 		// Tạm ngưng thì vẫn là issuer: quyền còn đó, chỉ bị khoá.
 		expectedFn, newRole, action = a.Chain.EntrySuspendIssuer(), "", services.AuditIssuerSuspended
+		if reason.coded {
+			expectedFn = a.Chain.EntrySuspendIssuerCoded()
+		}
 	case "active":
 		expectedFn, newRole, action = a.Chain.EntryReactivateIssuer(), "", services.AuditIssuerActive
+		if reason.coded {
+			expectedFn = a.Chain.EntryReactivateIssuerCoded()
+		}
 	case "revoked":
 		expectedFn, newRole, action = a.Chain.EntryRevokeIssuer(), "holder", services.AuditIssuerRevoked
+		if reason.coded {
+			expectedFn = a.Chain.EntryRevokeIssuerCoded()
+		}
 	default:
 		return nil, httpx.BadRequest("status: phải là suspended, active hoặc revoked")
 	}
+	// Hàm cũ giữ nguyên cách đối chiếu (chỉ địa chỉ); hàm *_coded đòi thêm mã lý do đúng chỗ.
+	var args []chain.Arg
+	if reason.coded {
+		args = []chain.Arg{chain.ArgAddress(address), reason.arg()}
+	}
 	return a.applyAuthorityTxArgs(r, actor, address, txHash, expectedFn, newRole, action,
-		map[string]any{"reason": reason}, nil, a.expectRoleStatus(r.Context(), address, status, -1))
+		map[string]any{"reason": reason.stored()}, args, a.expectRoleStatus(r.Context(), address, status, -1))
 }
 
 type renewBody struct {

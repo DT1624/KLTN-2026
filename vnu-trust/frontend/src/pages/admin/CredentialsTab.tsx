@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Credential } from "../../lib/api";
-import { useAuthorityRoot, useChainTx } from "../../hooks/useChain";
-import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg, reasonProblem, reasonBytes, REASON_MAX_BYTES, explorerTxUrl } from "../../lib/chain";
-import { Section, Alert, Mono, Field, Row, StatusBadge } from "../../components/ui";
+import { useAuthorityRoot, useChainTx, runWithReason } from "../../hooks/useChain";
+import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg, reasonBody, reasonLabel, isFunctionMissing, explorerTxUrl } from "../../lib/chain";
+import { Section, Alert, Mono, Field, Row, StatusBadge, Badge } from "../../components/ui";
+import ReasonSelect from "../../components/ReasonSelect";
 import TxProgress, { SignSheet } from "../../components/ChainTx";
 import Rosette from "../../components/Rosette";
 import ReviewPanel from "../../components/ReviewPanel";
@@ -23,7 +24,8 @@ export default function CredentialsTab() {
   // Thu hồi cả lô là việc của root; quản trị viên chỉ được tạm ngưng cả lô (đặc tả F1).
   const callerIsRoot = authRoot.data?.callerIsRoot ?? false;
   const [vcId, setVcId] = useState("");
-  const [reason, setReason] = useState("");
+  // Mã lý do (REASON_CODES); chưa chọn thì các nút ký tắt.
+  const [reason, setReason] = useState<number | null>(null);
   const [vc, setVc] = useState<Credential | null>(null);
   const [err, setErr] = useState("");
   const [confirmRoot, setConfirmRoot] = useState("");
@@ -46,7 +48,7 @@ export default function CredentialsTab() {
   const statusIndex = vc?.status_index ?? null;
   // Chỉ số BẮT ĐẦU TỪ 0 — kiểm `!== null`, không kiểm truthy.
   const canSign = statusIndex !== null;
-  const reasonErr = reasonProblem(reason);
+  const reasonErr = reason === null;
   // M-2: nút bám trạng thái HIỆU LỰC (đọc từ chuỗi); backend cũ không có `effective` thì dùng `status`.
   const st = vc ? (vc.effective?.status ?? vc.status) : null;
   const unknown = st === "unknown";
@@ -59,21 +61,26 @@ export default function CredentialsTab() {
     reinstate: "Đã kích hoạt lại văn bằng",
     batch: "Đã thu hồi cả lô văn bằng",
     suspendBatch: "Đã tạm ngưng cả lô văn bằng",
+    hold: "Đã tạm ngưng cả gốc",
+    unhold: "Đã mở lại gốc",
   };
-  const [lastKind, setLastKind] = useState<keyof typeof FN | "batch" | "suspendBatch">("revoke");
+  const CODED = { revoke: ENTRY.statusRevokeCoded, suspend: ENTRY.statusSuspendCoded, reinstate: ENTRY.statusReinstateCoded };
+  const [lastKind, setLastKind] = useState<keyof typeof FN | "batch" | "suspendBatch" | "hold" | "unhold">("revoke");
   const act = (kind: keyof typeof FN) => {
-    if (!vc || !canSign || reasonErr) return;
+    if (!vc || !canSign || reason === null) return;
+    const code = reason;
     setLastKind(kind);
-    void tx.run({
-      fn: FN[kind],
-      // Danh sách trạng thái là của đơn vị ĐÃ CẤP văn bằng (không phải của admin ký).
-      args: [vc.issuer_address, [u64Arg(statusIndex!)], bytesArg(reason.trim())],
-      index: async (out) => {
+    // Danh sách trạng thái là của đơn vị ĐÃ CẤP văn bằng (không phải của admin ký).
+    const idx = [u64Arg(statusIndex!)];
+    void runWithReason(tx, {
+      coded: { fn: CODED[kind], args: [vc.issuer_address, idx, code] },
+      legacy: { fn: FN[kind], args: [vc.issuer_address, idx, bytesArg(reasonLabel(code))] },
+      index: async (out, coded) => {
         const r = await api.post(
           `/admin/credentials/${encodeURIComponent(vc.vc_id)}/${kind}`,
-          { reason: reason.trim(), txHash: out.hash },
+          { ...reasonBody(code, coded), txHash: out.hash },
         );
-        setReason("");
+        setReason(null);
         find.mutate({ refresh: true, id: vc.vc_id });
         qc.invalidateQueries({ queryKey: ["admin"] });
         return r;
@@ -94,21 +101,21 @@ export default function CredentialsTab() {
 
   // Thu hồi gốc = MỘT giao dịch: hợp đồng tự lật bit thu hồi của mọi chỉ số trong lô (kể cả bit đang tạm ngưng).
   const revokeBatch = async () => {
-    if (!vc || !root || !callerIsRoot || reasonErr || !rootConfirmed || reason.trim().length < 2 || batchBusy) return;
-    const why = reason.trim();
+    if (!vc || !root || !callerIsRoot || reason === null || !rootConfirmed || batchBusy) return;
+    const code = reason;
     setBatchBusy(true);
     setBatchNote(null);
     try {
       setLastKind("batch");
-      await tx.run({
-        fn: ENTRY.adminRevokeRoot,
-        args: [hashArg(root), bytesArg(why)],
-        index: async (out) => {
+      await runWithReason(tx, {
+        coded: { fn: ENTRY.adminRevokeRootCoded, args: [hashArg(root), code] },
+        legacy: { fn: ENTRY.adminRevokeRoot, args: [hashArg(root), bytesArg(reasonLabel(code))] },
+        index: async (out, coded) => {
           const r = await api.post<{ root: string; revoked: boolean; count?: number }>(
             `/admin/batches/${encodeURIComponent(root)}/revoke`,
-            { reason: why, txHash: out.hash },
+            { ...reasonBody(code, coded), txHash: out.hash },
           );
-          setReason("");
+          setReason(null);
           setConfirmRoot("");
           find.mutate({ refresh: true, id: vc.vc_id }); // tra lại để `batch` cập nhật
           qc.invalidateQueries({ queryKey: ["admin"] });
@@ -122,33 +129,71 @@ export default function CredentialsTab() {
 
   // Tạm ngưng cả lô (status_list::suspend): chỉ số lấy từ view get_root_indices trên chuỗi, không từ CSDL.
   const suspendBatch = async () => {
-    if (!vc || !root || reasonErr || reason.trim().length < 2 || batchBusy) return;
-    const why = reason.trim();
+    if (!vc || !root || reason === null || batchBusy) return;
+    const code = reason;
     const issuerAddr = vc.issuer_address;
     setBatchBusy(true);
     setBatchNote(null);
+    // Chỉ số lấy từ chuỗi, không từ CSDL; sắp tăng dần như hợp đồng đòi.
+    const loadIndices = async (): Promise<string[]> => {
+      const out = await view<unknown[]>(VIEW.getRootIndices, [hashArg(root)]);
+      const list = Array.isArray(out) && Array.isArray(out[0]) ? (out[0] as unknown[]) : null;
+      if (!list || list.some((x) => (typeof x !== "string" && typeof x !== "number") || !/^\d+$/.test(String(x)))) {
+        throw new Error("Không đọc được danh sách chỉ số của lô trên chuỗi, chưa gửi giao dịch nào");
+      }
+      if (list.length === 0) throw new Error("Gốc này chưa được neo trên chuỗi, không có chỉ số nào để tạm ngưng");
+      return list.map((x) => Number(x)).sort((a, b) => a - b).map(u64Arg);
+    };
     try {
       setLastKind("suspendBatch");
-      const r = await tx.run({
-        fn: ENTRY.statusSuspend,
-        args: async () => {
-          const out = await view<unknown[]>(VIEW.getRootIndices, [hashArg(root)]);
-          const list = Array.isArray(out) && Array.isArray(out[0]) ? (out[0] as unknown[]) : null;
-          if (!list || list.some((x) => (typeof x !== "string" && typeof x !== "number") || !/^\d+$/.test(String(x)))) {
-            throw new Error("Không đọc được danh sách chỉ số của lô trên chuỗi, chưa gửi giao dịch nào");
-          }
-          if (list.length === 0) throw new Error("Gốc này chưa được neo trên chuỗi, không có chỉ số nào để tạm ngưng");
-          const indices = list.map((x) => Number(x)).sort((a, b) => a - b);
-          return [issuerAddr, indices.map(u64Arg), bytesArg(why)];
-        },
+      const { ok: r } = await runWithReason(tx, {
+        coded: { fn: ENTRY.statusSuspendCoded, args: async () => [issuerAddr, await loadIndices(), code] },
+        legacy: { fn: ENTRY.statusSuspend, args: async () => [issuerAddr, await loadIndices(), bytesArg(reasonLabel(code))] },
         index: async () => {
-          setReason("");
+          setReason(null);
           find.mutate({ refresh: true, id: vc.vc_id });
           qc.invalidateQueries({ queryKey: ["admin"] });
           return true;
         },
       });
       if (!r) setBatchNote(null);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  // Tạm giữ cả gốc (root_hold): đọc thẳng từ chuỗi. Gói chưa nâng cấp không có module này ⇒ "missing".
+  const hold = useQuery({
+    queryKey: ["admin", "root-hold", root],
+    enabled: !!root,
+    retry: false,
+    queryFn: async () => {
+      try {
+        const r = await view<unknown[]>(VIEW.isRootSuspended, [hashArg(root!)]);
+        if (!Array.isArray(r) || typeof r[0] !== "boolean") throw new Error("Chuỗi trả về dữ liệu không đúng dạng");
+        return { held: r[0], by: String(r[1]), at: Number(r[2]), code: Number(r[3]) };
+      } catch (e) {
+        if (isFunctionMissing(e)) return "missing" as const;
+        throw e;
+      }
+    },
+  });
+  const holdInfo = hold.data && hold.data !== "missing" ? hold.data : null;
+
+  const holdRoot = async (suspend: boolean) => {
+    if (!root || batchBusy || (suspend && reason === null)) return;
+    setBatchBusy(true);
+    try {
+      setLastKind(suspend ? "hold" : "unhold");
+      await tx.run({
+        fn: suspend ? ENTRY.suspendRoot : ENTRY.reinstateRoot,
+        args: suspend ? [hashArg(root), reason!] : [hashArg(root)],
+        index: async () => {
+          setReason(null);
+          qc.invalidateQueries({ queryKey: ["admin"] });
+          return true;
+        },
+      });
     } finally {
       setBatchBusy(false);
     }
@@ -223,10 +268,7 @@ export default function CredentialsTab() {
 
           <SignSheet tx={tx} className="mt-4">
             <div className="space-y-4">
-              <Field label="Lý do (bắt buộc, ghi lên chuỗi và vào nhật ký kiểm toán, tối đa 64 byte)" value={reason}
-                onChange={setReason} placeholder="Phát hiện sai sót hồ sơ"
-                hint={`${reasonBytes(reason)} / ${REASON_MAX_BYTES} byte`} />
-              {reasonErr && reason.trim().length >= 2 && <Alert tone="warn" title="Lý do quá dài">{reasonErr}</Alert>}
+              <ReasonSelect label="Lý do (bắt buộc, ghi mã lên chuỗi và vào nhật ký kiểm toán)" value={reason} onChange={setReason} />
               <div className="flex flex-wrap gap-3">
                 <button className="btn-danger" type="button"
                   disabled={!canSign || !!reasonErr || tx.busy || unknown || st === "revoked"}
@@ -263,7 +305,7 @@ export default function CredentialsTab() {
                     <>
                       <div className="space-y-2">
                         <button className="btn-secondary" type="button"
-                          disabled={tx.busy || batchBusy || !!reasonErr || reason.trim().length < 2}
+                          disabled={tx.busy || batchBusy || reasonErr}
                           onClick={() => void suspendBatch()}>Tạm ngưng cả lô</button>
                         <p className="text-sm text-muted max-w-prose">
                           Tạm ngưng mọi chỉ số của lô (danh sách đọc thẳng từ chuỗi). Làm được cho cả lô còn
@@ -280,16 +322,53 @@ export default function CredentialsTab() {
                           )}
                           <Alert tone="bad" title="Không hoàn tác được">
                             Dùng khi khoá đơn vị cấp bị lộ. Mọi văn bằng trong lô, kể cả văn bằng thật, sẽ báo đã
-                            thu hồi vĩnh viễn; muốn dùng lại phải cấp lại. Lý do ở ô phía trên cũng được ghi
+                            thu hồi vĩnh viễn; muốn dùng lại phải cấp lại. Mã lý do ở ô phía trên cũng được ghi
                             lên chuỗi. Chỉ quản trị gốc làm được.
                           </Alert>
                           <Field label={`Gõ lại 8 ký tự đầu của gốc (${rootKey}) để xác nhận`} value={confirmRoot}
                             onChange={setConfirmRoot} mono placeholder={rootKey} />
                           <button className="btn-danger" type="button"
-                            disabled={tx.busy || batchBusy || !!reasonErr || reason.trim().length < 2 || !rootConfirmed || rootUnknown}
+                            disabled={tx.busy || batchBusy || reasonErr || !rootConfirmed || rootUnknown}
                             onClick={() => void revokeBatch()}>Ký và thu hồi cả lô</button>
                         </>
                       )}
+                      <div className="space-y-2 border-t border-rule pt-3">
+                        <h4 className="text-base font-semibold">Tạm ngưng cả gốc</h4>
+                        {hold.isLoading && <p className="text-sm text-muted">Đang đọc trạng thái gốc trên chuỗi…</p>}
+                        {hold.data === "missing" && (
+                          <p className="text-sm text-muted">Gói hợp đồng hiện tại chưa hỗ trợ.</p>
+                        )}
+                        {hold.isError && (
+                          <Alert tone="warn" title="Không đọc được trạng thái gốc">
+                            Chuỗi không trả lời lúc này, nên chưa biết gốc có đang bị tạm ngưng hay không. Bấm "Tra văn bằng" để thử lại.
+                          </Alert>
+                        )}
+                        {holdInfo && (
+                          <>
+                            <p className="text-sm">
+                              {holdInfo.held
+                                ? <Badge tone="warn">Đang tạm ngưng</Badge>
+                                : <Badge tone="ok">Không bị tạm ngưng</Badge>}
+                              {holdInfo.held && (
+                                <span className="ml-2 text-muted">
+                                  từ {new Date(holdInfo.at * 1000).toLocaleString("vi-VN")}, lý do: {reasonLabel(holdInfo.code)}
+                                </span>
+                              )}
+                            </p>
+                            {holdInfo.held ? (
+                              <button className="btn-primary" type="button" disabled={tx.busy || batchBusy}
+                                onClick={() => void holdRoot(false)}>Ký và mở lại gốc</button>
+                            ) : (
+                              <button className="btn-secondary" type="button" disabled={tx.busy || batchBusy || reasonErr}
+                                onClick={() => void holdRoot(true)}>Ký và tạm ngưng cả gốc</button>
+                            )}
+                            <p className="text-sm text-muted max-w-prose">
+                              Tạm ngưng gốc làm mọi văn bằng trong lô báo đang tạm ngưng, gỡ được bằng "Mở lại gốc" (khác thu hồi gốc).
+                              Chỉ quản trị viên làm được.
+                            </p>
+                          </>
+                        )}
+                      </div>
                       {batchNote && <Alert tone={batchNote.tone} title="Cả lô">{batchNote.text}</Alert>}
                     </>
                   )}

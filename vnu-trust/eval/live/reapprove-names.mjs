@@ -10,11 +10,16 @@
 // Giao dich THAT, cong khai: moi don vi 2 giao dich (authority::revoke_issuer, authority::approve_issuer) + 1 lan ghim /ipfs/pin.
 // Vi ky: "admin" trong $LIVE_HOME/wallets.json (0x633bf30e...). Khoa rieng khong bao gio duoc in.
 // Luu y: giua revoke va approve don vi tam thoi KHONG con la issuer; neu approve loi phai chay lai --only-approve.
+//
+// TINH TRANG: tep nay DA CHAY tren production voi dang chung thu phang cu (khong chu ky). Chay lai se dung o rao
+// "da co cid" (expected()). Doi sang dang VC 2.0 co chu ky tren production can revoke_issuer + approve_issuer
+// (2 giao dich/don vi, cong khai, khong lui duoc) => PHAI HOI NGUOI DUNG truoc. Ma ben duoi da chuyen sang buildApprovalVc.
 
 const PROD_PKG = "0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630";
 process.env.CONTRACT_ADDRESS ??= PROD_PKG; // phai dat TRUOC khi nap config.mjs (doc env luc nap)
 const L = await import("./lib.mjs");
 const { CFG, MOD } = L;
+const { buildApprovalVc } = await import("../../frontend/src/lib/approvalVc");
 
 const ADMIN_ADDR = "0x633bf30e3715a79036c3911956d61f93f3a2cb9bd686fc81695cf97d3b0dd360";
 const MASK = 7;
@@ -58,10 +63,13 @@ async function expected(t, { afterRevoke }) {
   return { info, why: bad.join("; ") };
 }
 
-// Dung chung thu phe duyet (cung dang IssuersTab). approvedAt = bay gio.
-const docOf = (t) => ({
-  type: "VNUDelegationCredential", issuer: admin.did, issuerAddress: admin.address, subject: t.address,
-  vcTypeMask: MASK, expiresAt: 0, approvedAt: new Date().toISOString(), name: t.name, code: t.code,
+// Dung chung thu phe duyet dang VC 2.0 co chu ky (buildApprovalVc, cung dang IssuersTab). approvedAt = bay gio,
+// nen MOI don vi goi dung MOT lan (moi lan goi cho ra chung thu/bam khac nhau). Tra {doc, hash}.
+// Vi cua bo do thieu keyPair.publicKeyHex (createProof can de dung did:key) nen bo sung o day.
+const vcOf = (t) => buildApprovalVc({
+  wallet: { ...admin, keyPair: { ...admin.keyPair, publicKeyHex: admin.publicKeyHex } },
+  subjectAddress: t.address, subjectDid: `did:vnu:${L.normAddr(t.address)}`, vcTypeMask: MASK, expiresAt: 0,
+  name: t.name, code: t.code, approvedAt: new Date().toISOString(),
 });
 
 // ---- che do doc + mo phong
@@ -71,9 +79,9 @@ if (!GO) {
     const { info, why } = await expected(t, { afterRevoke: false });
     console.log("  get_info:", JSON.stringify(info));
     if (why) { console.log(`  DUNG: trang thai lech mong doi: ${why}`); process.exitCode = 1; continue; }
-    const doc = docOf(t);
+    const { doc, hash } = vcOf(t);
     console.log(`  ke hoach: ghim ${JSON.stringify(doc)}`);
-    console.log(`            hash=${L.sha3_256Hex(doc)} mask=${MASK} expires=0`);
+    console.log(`            hash=${hash} mask=${MASK} expires=0`);
     console.log(`            revoke_issuer -> approve_issuer(${t.address}, "${MASK}", hex(cid), hash, "0")`);
     const sim = await L.simulate(admin, `${MOD.auth}::revoke_issuer`, [t.address, L.utf8Hex(REASON)]);
     console.log(`  mo phong revoke_issuer: ${sim.ok ? "THANH CONG" : "LOI"} vm=${sim.vm} gas=${sim.gas}`);
@@ -94,8 +102,7 @@ for (const t of targets) {
   if (pre.why) throw new Error(`${t.code}: trang thai lech mong doi, dung: ${pre.why}`);
 
   // (a) ghim chung thu truoc khi dong vao chuoi (loi ghim thi chua mat gi)
-  const doc = docOf(t);
-  const hash = L.sha3_256Hex(doc);
+  const { doc, hash } = vcOf(t);
   const pin = await call("POST", "/ipfs/pin", { json: doc, name: `delegation-${t.address.slice(0, 10)}` }, admin.token);
   ensure(pin.status === 200 || pin.status === 201, `POST /ipfs/pin: ${pin.status} ${L.errText(pin)}`);
   ensure(typeof pin.d?.cid === "string" && pin.d.cid, "ghim chung thu phe duyet: thieu cid");

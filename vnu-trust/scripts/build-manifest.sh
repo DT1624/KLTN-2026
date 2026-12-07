@@ -23,16 +23,5 @@ fi
 
 [ -d "$DIST" ] || { echo "build-manifest: khong co $DIST sau khi build" >&2; exit 1; }
 
-cd "$DIST"
-rm -f MANIFEST.sha256
-TMP="$(mktemp)"
-trap 'rm -f "$TMP"' EXIT
-find . -type f -printf '%P\n' | LC_ALL=C sort | while IFS= read -r f; do
-  sha256sum -- "$f"
-done >"$TMP"
-[ -s "$TMP" ] || { echo "build-manifest: dist rong" >&2; exit 1; }
-cp "$TMP" MANIFEST.sha256
-
-code="$(sha256sum MANIFEST.sha256 | cut -d' ' -f1)"
-echo "Ma ban build (sha256 cua MANIFEST.sha256):" >&2
-echo "$code"
+# Phan tinh manifest tach sang manifest-of-dist.sh (Vercel dung chung); in ma ban build o dong cuoi stdout.
+exec bash "$ROOT/scripts/manifest-of-dist.sh" "$DIST"

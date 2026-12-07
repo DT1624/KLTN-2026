@@ -14,7 +14,7 @@ import { createProof, stripProof, verifyProof as verifyDI } from "./dataIntegrit
 import { leafOf, verifyProof } from "./merkle";
 import { approvalDocProblem, keyFromVerificationMethod } from "./didProfile";
 import { approvalNameOf } from "./approvalVc";
-import { maskLabel } from "./constants";
+import { maskLabel, reasonLabel } from "./constants";
 import { hexToBytes } from "./bcs";
 
 export interface SharePayload {
@@ -86,7 +86,44 @@ export function presentationPayload(
   };
 }
 
+/**
+ * "Gói trên chuỗi chưa có hàm/module này" (chưa nâng cấp): khác lỗi mạng (null). Bộ xác minh gặp nó thì rơi về
+ * đường cũ (phép lẻ) hoặc không thêm phép mới; KHÔNG bao giờ coi là "chuỗi không trả lời".
+ */
+export interface ChainMissing { missing: true }
+
+/** Ảnh chụp đơn vị cấp (verifier_view::get_issuer_snapshot): thay hasActiveDid + isActiveIssuer + getInfo + 3 dải bit. */
+export interface IssuerSnapshot {
+  didActive: boolean;
+  roleExists: boolean;
+  /** Đang cấp được ngay lúc này (authority::is_active_issuer). */
+  active: boolean;
+  /** Như getIssuerInfo; null khi chưa có vai trò hoặc chứng thư không giải mã được. */
+  info: { approvedBy: string; vcTypeMask: number; cid: string; hash: string; expiresAt: number; status: number } | null;
+  /** Dải bit (16384 byte); null khi sai độ dài, coi như không đọc được (như getStatusList). */
+  used: Uint8Array | null;
+  revoked: Uint8Array | null;
+  suspended: Uint8Array | null;
+}
+
+/** Ảnh chụp lô (verifier_view::get_batch_snapshot): thay getRoot + getRootIndices, kèm cờ tạm giữ gốc. */
+export interface BatchSnapshot {
+  exists: boolean; issuer: string; vcType: number; count: number; anchoredAt: number;
+  revoked: boolean; revokedAt: number;
+  /** null khi sai dạng, coi như không đọc được (như getRootIndices). */
+  indices: number[] | null;
+  held: boolean; heldBy: string; heldAt: number; heldReason: number;
+}
+
 export interface ChainViews {
+  /** Ảnh chụp đơn vị cấp; { missing } ⇒ gói chưa có, dùng các phép lẻ; null ⇒ không đọc được. Tuỳ chọn. */
+  getIssuerSnapshot?(issuer: string): Promise<IssuerSnapshot | ChainMissing | null>;
+  /** Ảnh chụp lô theo gốc Merkle; { missing } ⇒ dùng getRoot + getRootIndices; null ⇒ không đọc được. Tuỳ chọn. */
+  getBatchSnapshot?(root: string): Promise<BatchSnapshot | ChainMissing | null>;
+  /** trust_window::issuer_valid_at: true = thời điểm `t` KHÔNG nằm trong cửa sổ bất tín nhiệm. { missing } ⇒ không có phép này. Tuỳ chọn. */
+  issuerValidAt?(issuer: string, t: number): Promise<boolean | ChainMissing | null>;
+  /** trust_window::get_successor: địa chỉ kế nhiệm, "" nếu không có. { missing } ⇒ không có. Tuỳ chọn. */
+  getSuccessor?(issuer: string): Promise<string | ChainMissing | null>;
   getRoot(root: string): Promise<{
     exists: boolean; issuer: string; vcType: number; revoked: boolean; anchoredAt?: number;
     /** Số văn bằng trong lô và thời điểm thu hồi gốc (giây Unix, 0 = chưa); cùng lời gọi get_root, chỉ để hiển thị. */
@@ -172,7 +209,8 @@ export function statusOf(own: ClientCheck[], vp: ClientCheck[]): VcStatus {
   let c = pick((x) => x.group === "integrity" && x.passed === false);
   if (c) return res("tampered", "Bị sửa hoặc bằng chứng sai", c);
   c = ownC.find((x) => x.group === "issuer" && x.passed === false);
-  if (c) return res("unauthorized", "Không do đơn vị có quyền cấp", c);
+  // Neo trong cửa sổ bất tín nhiệm: cùng trạng thái "unauthorized", nhãn nói rõ lý do.
+  if (c) return res("unauthorized", c.code === "issuer-untrusted-window" ? "Đơn vị cấp không được tin cậy khi cấp" : "Không do đơn vị có quyền cấp", c);
   c = pick((x) => (x.group === "integrity" || x.group === "issuer") && x.passed === null);
   if (c) return res("unknown", "Chưa kiểm được với chuỗi", c);
   c = pick(named("Văn bằng cấp cho đúng người giữ", false));
@@ -181,6 +219,8 @@ export function statusOf(own: ClientCheck[], vp: ClientCheck[]): VcStatus {
   if (c) return res("revoked", "Đã bị thu hồi", c);
   c = pick(named("Văn bằng không bị tạm ngưng", false));
   if (c) return res("suspended", "Đang bị tạm ngưng", c);
+  c = pick((x) => x.passed === false && x.code === "root-held");
+  if (c) return res("suspended", "Lô đang tạm ngưng", c);
   c = pick((x) => x.passed === false && x.code === "expired");
   if (c) return res("expired", "Đã hết hạn", c);
   c = pick((x) => x.passed === false && x.code === "not-yet-valid");
@@ -213,6 +253,7 @@ const didAddress = (did: unknown): string =>
   typeof did === "string" && did.includes(":") ? normAddr(did.slice(did.lastIndexOf(":") + 1)) : "";
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const isMissing = (x: unknown): x is ChainMissing => isObj(x) && x.missing === true;
 const DI_LABEL = "W3C Data Integrity (eddsa-jcs-2022)";
 const LEGACY_LABEL = "Chữ ký tách rời (bản cũ)";
 
@@ -239,10 +280,21 @@ const mergeParts = (
  * (không đọc theo chỉ số, nên fullnode không biết chỉ số nào đang được kiểm). Mỗi (đơn vị cấp, purpose)
  * chỉ một lời gọi trong đời reader. Bất kỳ dải nào không đọc được, hoặc chỉ số ngoài [0,131071] ⇒ null.
  */
+const MAX_STATUS_INDEX = 131071;
+const bitAt = (b: Uint8Array, i: number): boolean => (b[i >> 3]! & (0x80 >> (i & 7))) !== 0;
+/** Trạng thái của một chỉ số từ ba dải bit (dùng chung cho đường cũ và ảnh chụp); thiếu dải hoặc chỉ số sai ⇒ null. */
+function statusFromLists(
+  lRev: Uint8Array | null, lSus: Uint8Array | null, lUsed: Uint8Array | null, index: number,
+): { used: boolean; revoked: boolean; suspended: boolean } | null {
+  const idxValid = Number.isInteger(index) && index >= 0 && index <= MAX_STATUS_INDEX;
+  return lRev && lSus && lUsed && idxValid && lRev.length > index >> 3 && lSus.length > index >> 3 && lUsed.length > index >> 3
+    ? { used: bitAt(lUsed, index), revoked: bitAt(lRev, index), suspended: bitAt(lSus, index) }
+    : null;
+}
+
 export function statusReader(
   views: ChainViews,
 ): (issuer: string, index: number) => Promise<{ used: boolean; revoked: boolean; suspended: boolean } | null> {
-  const MAX_INDEX = 131071;
   const listCache = new Map<string, Promise<Uint8Array | null>>();
   const getList = (a: string, purpose: 0 | 1 | 2) => {
     const k = `${a.toLowerCase()}|${purpose}`;
@@ -250,13 +302,9 @@ export function statusReader(
     if (!v) listCache.set(k, (v = views.getStatusList(a, purpose).catch(() => null)));
     return v;
   };
-  const bitAt = (b: Uint8Array, i: number): boolean => (b[i >> 3]! & (0x80 >> (i & 7))) !== 0;
   return async (issuer, index) => {
     const [lRev, lSus, lUsed] = await Promise.all([getList(issuer, 0), getList(issuer, 1), getList(issuer, 2)]);
-    const idxValid = Number.isInteger(index) && index >= 0 && index <= MAX_INDEX;
-    return lRev && lSus && lUsed && idxValid && lRev.length > index >> 3 && lSus.length > index >> 3 && lUsed.length > index >> 3
-      ? { used: bitAt(lUsed, index), revoked: bitAt(lRev, index), suspended: bitAt(lSus, index) }
-      : null;
+    return statusFromLists(lRev, lSus, lUsed, index);
   };
 }
 
@@ -298,14 +346,57 @@ export async function verifyPayload(
   const didCache = new Map<string, Promise<boolean | null>>();
   const issuerCache = new Map<string, Promise<boolean | null>>();
   const safe = <T>(f: () => Promise<T | null>): Promise<T | null> => f().catch(() => null);
+  // Ảnh chụp (nếu ChainViews có): 1 lời gọi/đơn vị và 1 lời gọi/lô thay cho các phép lẻ. "legacy" = không có hoặc gói
+  // chưa có hàm ⇒ dùng đường cũ y như trước; null = chuỗi không trả lời ⇒ mọi giá trị suy ra là null (như đường cũ).
+  const issuerSnapCache = new Map<string, Promise<IssuerSnapshot | null | "legacy">>();
+  const batchSnapCache = new Map<string, Promise<BatchSnapshot | null | "legacy">>();
+  const getIssuerSnap = (a: string) => {
+    let v = issuerSnapCache.get(a);
+    if (!v) {
+      issuerSnapCache.set(a, (v = (async () => {
+        if (typeof views.getIssuerSnapshot !== "function") return "legacy" as const;
+        const r = await safe(async () => views.getIssuerSnapshot!(a));
+        if (r === null) return null;
+        return isMissing(r) ? ("legacy" as const) : r;
+      })()));
+    }
+    return v;
+  };
+  const getBatchSnap = (r: string) => {
+    const k = r.toLowerCase();
+    let v = batchSnapCache.get(k);
+    if (!v) {
+      batchSnapCache.set(k, (v = (async () => {
+        if (typeof views.getBatchSnapshot !== "function") return "legacy" as const;
+        const b = await safe(async () => views.getBatchSnapshot!(r));
+        if (b === null) return null;
+        return isMissing(b) ? ("legacy" as const) : b;
+      })()));
+    }
+    return v;
+  };
   const getRoot = (r: string) => {
     let v = rootCache.get(r);
-    if (!v) rootCache.set(r, (v = safe(() => views.getRoot(r))));
+    if (!v) {
+      rootCache.set(r, (v = safe(async () => {
+        const b = await getBatchSnap(r);
+        if (b === "legacy") return views.getRoot(r);
+        return b === null ? null : {
+          exists: b.exists, issuer: b.issuer, vcType: b.vcType, revoked: b.revoked, anchoredAt: b.anchoredAt,
+          count: b.count, revokedAt: b.revokedAt,
+        };
+      })));
+    }
     return v;
   };
   const getIndices = (r: string) => {
     let v = indicesCache.get(r);
-    if (!v) indicesCache.set(r, (v = safe(async () => views.getRootIndices(r))));
+    if (!v) {
+      indicesCache.set(r, (v = safe(async () => {
+        const b = await getBatchSnap(r);
+        return b === "legacy" ? views.getRootIndices(r) : b === null ? null : b.indices;
+      })));
+    }
     return v;
   };
   const hasDid = (a: string) => {
@@ -318,13 +409,64 @@ export async function verifyPayload(
     if (!v) issuerCache.set(a, (v = safe(() => views.isActiveIssuer(a))));
     return v;
   };
+  // Cùng hai câu hỏi nhưng cho ĐƠN VỊ CẤP: lấy từ ảnh chụp nếu có (người giữ vẫn dùng hasDid: không cần cả dải bit).
+  const issuerDid = async (a: string): Promise<boolean | null> => {
+    const s = await getIssuerSnap(a);
+    return s === "legacy" ? hasDid(a) : s === null ? null : s.didActive;
+  };
+  const issuerActive = async (a: string): Promise<boolean | null> => {
+    const s = await getIssuerSnap(a);
+    return s === "legacy" ? isIssuer(a) : s === null ? null : s.active;
+  };
+  // Cửa sổ bất tín nhiệm tại thời điểm t và chuỗi kế nhiệm: chỉ hỏi khi ChainViews có; "missing" = gói chưa có.
+  const validAtCache = new Map<string, Promise<boolean | null | "missing">>();
+  const getValidAt = (a: string, t: number) => {
+    const k = `${a}|${t}`;
+    let v = validAtCache.get(k);
+    if (!v) {
+      validAtCache.set(k, (v = safe(async () => {
+        const r = await views.issuerValidAt!(a, t);
+        return r === null ? null : isMissing(r) ? ("missing" as const) : r;
+      })));
+    }
+    return v;
+  };
+  const successorCache = new Map<string, Promise<string[] | null>>();
+  // Theo chuỗi kế nhiệm tối đa 5 bước, dừng khi lặp hoặc hết; lỗi ở bước đầu ⇒ null, lỗi giữa chừng ⇒ phần đã biết.
+  const getSuccessors = (a: string) => {
+    let v = successorCache.get(a);
+    if (!v) {
+      successorCache.set(a, (v = safe(async () => {
+        const out: string[] = [];
+        const seen = new Set<string>([normAddr(a)]);
+        let cur = a;
+        for (let i = 0; i < 5; i++) {
+          const r = await views.getSuccessor!(cur).catch(() => null);
+          if (r === null) return out.length > 0 ? out : null;
+          if (isMissing(r) || r === "") break;
+          const n = normAddr(r);
+          if (/^0x0*$/.test(n) || seen.has(n)) break;
+          seen.add(n);
+          out.push(n);
+          cur = n;
+        }
+        return out;
+      })));
+    }
+    return v;
+  };
 
   // Đệm theo địa chỉ (get_info) và theo CID (chứng thư phê duyệt): mỗi thứ chỉ hỏi một lần trong lượt xác minh.
   const infoCache = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getIssuerInfo"]>>>>>();
   const docCache = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getApprovalDoc"]>>>>>();
   const getInfo = (a: string) => {
     let v = infoCache.get(a);
-    if (!v) infoCache.set(a, (v = safe(async () => views.getIssuerInfo!(a))));
+    if (!v) {
+      infoCache.set(a, (v = safe(async () => {
+        const s = await getIssuerSnap(a);
+        return s === "legacy" ? views.getIssuerInfo!(a) : s === null ? null : s.info;
+      })));
+    }
     return v;
   };
   const getDoc = (cid: string) => {
@@ -352,7 +494,10 @@ export async function verifyPayload(
     const doc = d.doc;
     // Dạng VC mới có chữ ký: cần khoá của người phê duyệt (tự chứng thực qua địa chỉ suy từ khoá). Không lấy được ⇒ null.
     let approverKey: string | undefined;
-    if (Array.isArray(doc.type)) {
+    const proofVm = isObj(doc.proof) ? doc.proof.verificationMethod : undefined;
+    const selfCertified = typeof proofVm === "string" && proofVm.startsWith("did:key:");
+    // Chứng thư did:key tự mang khoá trong proof: không cần DID của người phê duyệt, không gọi getDidKey.
+    if (Array.isArray(doc.type) && !selfCertified) {
       const k = views.getDidKey ? await getKey(info.approvedBy) : null;
       if (k === null) return { passed: null, detail: "Không lấy được khoá của người phê duyệt để kiểm chữ ký chứng thư.", facts: idFacts };
       approverKey = k;
@@ -374,7 +519,12 @@ export async function verifyPayload(
   };
 
   // Một reader cho cả lượt xác minh: đệm dải bit theo (đơn vị cấp, purpose).
-  const readStatus = statusReader(views);
+  const readStatusLegacy = statusReader(views);
+  const readStatus = async (issuer: string, index: number) => {
+    const s = await getIssuerSnap(issuer);
+    if (s === "legacy") return readStatusLegacy(issuer, index);
+    return s === null ? null : statusFromLists(s.revoked, s.suspended, s.used, index);
+  };
 
   const vp = isObj(p?.vp) ? p.vp : {};
   const holderDid = typeof vp.holder === "string" ? vp.holder : "";
@@ -568,14 +718,35 @@ export async function verifyPayload(
         ] });
     }
 
+    // Cửa sổ bất tín nhiệm tại thời điểm neo (phép CHÍNH). Gói chưa có trust_window ⇒ không thêm phép;
+    // chuỗi không trả lời ⇒ null. Cần thời điểm neo từ chuỗi (root.anchoredAt > 0).
+    if (issuerAddr && root !== null && root.exists && typeof views.issuerValidAt === "function"
+      && typeof root.anchoredAt === "number" && root.anchoredAt > 0) {
+      const w = await getValidAt(issuerAddr, root.anchoredAt);
+      if (w !== "missing") {
+        add("issuer", "Đơn vị cấp không nằm trong cửa sổ bất tín nhiệm khi neo", w,
+          w === null ? "Không đọc được chuỗi để kiểm cửa sổ bất tín nhiệm của đơn vị cấp."
+            : w ? "Thời điểm neo gốc Merkle không nằm trong cửa sổ bất tín nhiệm nào của đơn vị cấp."
+              : "Gốc Merkle được neo trong một cửa sổ bất tín nhiệm của đơn vị cấp: đơn vị không được tin cậy lúc cấp.",
+          { ...exB, ...(w === false ? { code: "issuer-untrusted-window" } : {}), facts: time("Thời điểm neo", root.anchoredAt) });
+      }
+    }
+
     if (issuerAddr) {
-      const didActive = await hasDid(issuerAddr);
-      const trusted = await isIssuer(issuerAddr);
+      const didActive = await issuerDid(issuerAddr);
+      const trusted = await issuerActive(issuerAddr);
+      // Đơn vị kế nhiệm (tham khảo): chỉ thêm dữ kiện, không ảnh hưởng kết luận.
+      const succ = typeof views.getSuccessor === "function" ? await getSuccessors(issuerAddr) : null;
       const t = mergeParts([
         { ok: trusted, bad: "Đơn vị cấp đã bị tạm ngưng hoặc thu hồi quyền; văn bằng đã cấp trước đó vẫn có thể còn hiệu lực.", unknown: "Không đọc được chuỗi để kiểm đơn vị cấp." },
         { ok: didActive, bad: "DID đơn vị cấp không còn hoạt động trên chuỗi; văn bằng đã neo trước đó vẫn có thể hợp lệ.", unknown: "Không đọc được chuỗi để kiểm đơn vị cấp." },
       ], "Đơn vị cấp còn quyền và DID còn hoạt động.");
-      add("issuer", "Đơn vị cấp còn được tin cậy", t.passed, t.detail, { advisory: true, ...exI });
+      add("issuer", "Đơn vị cấp còn được tin cậy", t.passed, t.detail, {
+        advisory: true, ...exI,
+        ...(succ && succ.length > 0
+          ? { facts: succ.map((s, k): CheckFact => ({ label: k === 0 ? "Đơn vị kế nhiệm" : "Kế nhiệm tiếp theo", value: s, kind: "hex" })) }
+          : {}),
+      });
       // Tên đơn vị: chỉ hỏi get_info khi gốc do đúng địa chỉ này neo (địa chỉ chưa từng có vai trò thì view abort,
       // sẽ bị hiểu nhầm là chuỗi hỏng). Là phép tham khảo: tên do chứng thư phê duyệt khai, không quyết định tính hợp lệ.
       if (anchoredByIssuer && typeof views.getIssuerInfo === "function" && typeof views.getApprovalDoc === "function") {
@@ -593,6 +764,24 @@ export async function verifyPayload(
       add("validity", "Gốc Merkle chưa bị thu hồi", root.exists ? !root.revoked : false,
         !root.exists ? "Gốc Merkle không có trên chuỗi." : root.revoked ? "Gốc Merkle đã bị thu hồi: cả lô văn bằng mất hiệu lực." : "Gốc Merkle chưa bị thu hồi.",
         { ...exB, facts: root.exists && root.revoked ? time("Thời điểm thu hồi", root.revokedAt) : [] });
+    }
+
+    // Gốc Merkle bị tạm giữ (root_hold, từ ảnh chụp lô): phép CHÍNH. Gói chưa có (đường cũ) ⇒ không thêm phép;
+    // chuỗi không trả lời ⇒ null; gốc không có trên chuỗi thì phép khác đã báo, không thêm.
+    const heldSnap = await getBatchSnap(e.merkleRoot);
+    if (heldSnap === null) {
+      add("validity", "Gốc Merkle không bị tạm ngưng", null, "Không đọc được chuỗi để kiểm tạm ngưng gốc Merkle.", exB);
+    } else if (heldSnap !== "legacy" && heldSnap.exists) {
+      const reason = reasonLabel(heldSnap.heldReason);
+      add("validity", "Gốc Merkle không bị tạm ngưng", !heldSnap.held,
+        heldSnap.held
+          ? `Gốc Merkle đang bị tạm ngưng${heldSnap.heldAt > 0 ? ` từ ${new Date(heldSnap.heldAt * 1000).toISOString()}` : ""}, lý do: ${reason}.`
+          : "Gốc Merkle không bị tạm ngưng.",
+        { ...exB,
+          ...(heldSnap.held ? { code: "root-held" } : {}),
+          facts: heldSnap.held
+            ? [...time("Thời điểm tạm ngưng", heldSnap.heldAt), ...hex("Người tạm ngưng (theo chuỗi)", normAddr(heldSnap.heldBy)), ...txt("Lý do", reason)]
+            : [] });
     }
 
     const sIdx = Number(e.statusIndex);
@@ -721,7 +910,13 @@ export function chainViews(): ChainViews {
     const m = e instanceof Error ? e.message : String(e);
     return /429|too many|rate.?limit|Không kết nối được fullnode|failed to fetch|networkerror/i.test(m);
   };
-  const call = async (pick: "getRoot" | "getStatusList" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices" | "getInfo", args: unknown[]): Promise<unknown[] | null> => {
+  // `onMissing`: gọi khi fullnode báo gói chưa có hàm/module này (không phải lỗi mạng: nút vẫn trả lời, không bật cầu dao).
+  const call = async (
+    pick: "getRoot" | "getStatusList" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices" | "getInfo"
+      | "getIssuerSnapshot" | "getBatchSnapshot" | "issuerValidAt" | "getSuccessor",
+    args: unknown[],
+    onMissing?: () => void,
+  ): Promise<unknown[] | null> => {
     try {
       const c = await import("./chain");
       if (!c.chainConfigured()) return null;
@@ -743,6 +938,11 @@ export function chainViews(): ChainViews {
           hardDown = false;
           return Array.isArray(r) ? r : null;
         } catch (e) {
+          if (onMissing && c.isFunctionMissing(e)) {
+            chainDown = false; // nút đã trả lời (400/404): chuỗi không "chết"
+            onMissing();
+            return null;
+          }
           // Chỉ thử lại lỗi đến NHANH (429, bị chặn CORS). Lỗi sau một lần treo lâu là nút không trả lời:
           // thử lại sẽ nhân thời gian chờ của người xác minh.
           const slow = Date.now() - t0 > FAST_FAIL_MS;
@@ -774,6 +974,38 @@ export function chainViews(): ChainViews {
   const docMemo = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getApprovalDoc"]>>>>>();
   const keyMemo = new Map<string, Promise<string | null>>();
   const hashArgOf = async (hex: string) => (await import("./chain")).hashArg(hex);
+  // Hàm mới (ảnh chụp, cửa sổ, kế nhiệm): gói chưa nâng cấp ⇒ { missing }; nhớ trong instance để khỏi hỏi lại.
+  const missingPicks = new Set<string>();
+  const callM = async (pick: Parameters<typeof call>[0], args: unknown[]): Promise<unknown[] | null | ChainMissing> => {
+    if (missingPicks.has(pick)) return { missing: true };
+    let missing = false;
+    const r = await call(pick, args, () => { missing = true; });
+    if (missing) { missingPicks.add(pick); return { missing: true }; }
+    return r;
+  };
+  const issuerSnapMemo = new Map<string, Promise<IssuerSnapshot | ChainMissing | null>>();
+  const batchSnapMemo = new Map<string, Promise<BatchSnapshot | ChainMissing | null>>();
+  const validAtMemo = new Map<string, Promise<boolean | ChainMissing | null>>();
+  const succMemo = new Map<string, Promise<string | ChainMissing | null>>();
+  // Cùng kiểm độ dài 32768 hex như getStatusList: sai ⇒ null.
+  const bitsFromHex = (x: unknown): Uint8Array | null => {
+    if (typeof x !== "string") return null;
+    const h = x.replace(/^0x/, "");
+    if (h.length !== 32768 || !/^[0-9a-fA-F]+$/.test(h)) return null;
+    const out = new Uint8Array(16384);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+    return out;
+  };
+  const memo = <T,>(m: Map<string, Promise<T | null>>, k: string, make: () => Promise<T | null>): Promise<T | null> => {
+    let v = m.get(k);
+    if (!v) {
+      v = make();
+      m.set(k, v);
+      const mine = v;
+      void mine.then((x) => { if (x === null && m.get(k) === mine) m.delete(k); }); // không đệm null: lần sau thử lại
+    }
+    return v;
+  };
   return {
     getRoot(root) {
       const k = root.toLowerCase();
@@ -893,6 +1125,73 @@ export function chainViews(): ChainViews {
         void v.then((x) => { if (x === null && infoMemo.get(k) === v) infoMemo.delete(k); });
       }
       return v;
+    },
+    getIssuerSnapshot(issuer) {
+      return memo(issuerSnapMemo, issuer.toLowerCase(), async () => {
+        const r = await callM("getIssuerSnapshot", [issuer]);
+        if (r === null || isMissing(r)) return r;
+        const s = r[0];
+        // Sai dạng ⇒ null (không đạt), không đoán.
+        if (!isObj(s) || typeof s.did_active !== "boolean" || typeof s.role_exists !== "boolean" || typeof s.active !== "boolean") return null;
+        let info: IssuerSnapshot["info"] = null;
+        if (s.role_exists) {
+          try {
+            const cid = new TextDecoder("utf-8", { fatal: true }).decode(hexToBytes(String(s.delegation_vc_cid)));
+            const h = String(s.delegation_vc_hash).toLowerCase();
+            info = {
+              approvedBy: normAddr(String(s.approved_by)), vcTypeMask: toU(s.vc_type_mask), cid, hash: h === "0x" ? "" : h,
+              expiresAt: toU(s.expires_at), status: toU(s.status),
+            };
+          } catch {
+            info = null;
+          }
+        }
+        return {
+          didActive: s.did_active, roleExists: s.role_exists, active: s.active, info,
+          used: bitsFromHex(s.used), revoked: bitsFromHex(s.revoked), suspended: bitsFromHex(s.suspended),
+        };
+      });
+    },
+    getBatchSnapshot(root) {
+      return memo(batchSnapMemo, root.toLowerCase(), async () => {
+        let arg: string;
+        try {
+          arg = await hashArgOf(root);
+        } catch {
+          return null;
+        }
+        const r = await callM("getBatchSnapshot", [arg]);
+        if (r === null || isMissing(r)) return r;
+        const b = r[0];
+        if (!isObj(b) || typeof b.exists !== "boolean" || typeof b.revoked !== "boolean" || typeof b.held !== "boolean") return null;
+        // vector<u64> = mảng chuỗi số nguyên không âm; sai dạng ⇒ indices null (như getRootIndices).
+        let indices: number[] | null = null;
+        if (Array.isArray(b.indices) && (b.indices as unknown[]).every((x) => (typeof x === "string" || typeof x === "number") && /^\d+$/.test(String(x)))) {
+          indices = (b.indices as unknown[]).map((x) => Number(x));
+        }
+        return {
+          exists: b.exists, issuer: String(b.issuer), vcType: toU(b.vc_type), count: toU(b.count), anchoredAt: toU(b.anchored_at),
+          revoked: b.revoked, revokedAt: toU(b.revoked_at), indices,
+          held: b.held, heldBy: String(b.held_by), heldAt: toU(b.held_at), heldReason: toU(b.held_reason),
+        };
+      });
+    },
+    issuerValidAt(issuer, t) {
+      return memo(validAtMemo, `${issuer.toLowerCase()}|${t}`, async () => {
+        // t là u64: gửi dạng chuỗi (bài học #17).
+        const r = await callM("issuerValidAt", [issuer, String(t)]);
+        if (r === null || isMissing(r)) return r;
+        return typeof r[0] === "boolean" ? r[0] : null;
+      });
+    },
+    getSuccessor(issuer) {
+      return memo(succMemo, issuer.toLowerCase(), async () => {
+        const r = await callM("getSuccessor", [issuer]);
+        if (r === null || isMissing(r)) return r;
+        if (typeof r[0] !== "string") return null;
+        const a = normAddr(r[0]);
+        return /^0x0*$/.test(a) ? "" : a;
+      });
     },
     getApprovalDoc(cid) {
       let v = docMemo.get(cid);

@@ -395,6 +395,11 @@ async function stopSrv(p) {
 const callAt = async (base, m, pth) => { const r = await fetch(base + pth, { method: m }); return { status: r.status, data: await r.json().catch(() => null) }; };
 const seqOf = (tag) => Number(sql(`SELECT seq FROM vc_envelopes WHERE inbox_tag = '${tag}'`).out);
 const exists = (tag) => sql(`SELECT count(*) FROM vc_envelopes WHERE inbox_tag = '${tag}'`).out;
+// 1c: don phong bi xoa them credentials.content_hash (= '') cua van bang tuong ung, GIU proof_value.
+const vcOf = (tag) => sql(`SELECT vc_id FROM vc_envelopes WHERE inbox_tag = '${tag}'`).out;
+const chashOf = (vc) => sql(`SELECT content_hash FROM credentials WHERE vc_id = '${vc}'`);
+const pvalOf = (vc) => sql(`SELECT proof_value FROM credentials WHERE vc_id = '${vc}'`);
+const sumLog = (log, msgText) => [...log.matchAll(new RegExp(`msg="${msgText}" số=(\\d+)`, "g"))].reduce((t, m) => t + Number(m[1]), 0);
 const backdate = (tag, ts) => sql(`UPDATE vc_envelopes SET created_at = '${ts}' WHERE inbox_tag = '${tag}'`);
 async function issueEnvs(n) {
   const ix = await freeIndices(call, issuer, n);
@@ -411,6 +416,9 @@ if (bin) try {
   const T0 = m0.inboxTag, T1 = m1.inboxTag, T2 = m2.inboxTag, TN = nt.inboxTag;
   const setup = [backdate(T0, "2020-03-31 23:30:00+00"), backdate(T1, "2020-04-01 00:30:00+00"), backdate(T2, "2020-04-15 12:00:00+00"),
     backdate(TN, "2020-02-10 00:00:00+00"), sql(`UPDATE vc_envelopes SET inbox_tag = NULL WHERE inbox_tag = '${TN}'`)];
+  const snap = (tag) => { const vc = vcOf(tag); return { vc, h: chashOf(vc).out, pv: pvalOf(vc).out }; };
+  const [s0, s1, s2] = [snap(T0), snap(T1), snap(T2)]; // truoc khi bi don (7b)
+  check("(7) tien de: 3 van bang cua phong bi nam 2020 co content_hash va proof_value khac rong (truoc khi don)", [s0, s1, s2].every((x) => x.vc && /^0x[0-9a-f]{64}$/.test(x.h) && x.pv.length > 20), JSON.stringify([s0, s1, s2].map((x) => [x.h.slice(0, 10), x.pv.length])));
   check("(6) tien de: gieo 3 phong bi thang 2020-03/04 (bien UTC 23:30 / 00:30) + 1 hang khong inbox_tag", setup.every((x) => !x.error), setup.map((x) => x.error).filter(Boolean).join(";"));
   srvX = await startSrv(0);
   check("(6) tien trinh backend rieng (TTL=0, tick 1s) khoi dong", !!srvX, lastSpawnLog);
@@ -449,12 +457,21 @@ if (bin) try {
   await stopSrv(srvX); srvX = null;
 
   // ---------- (7b) TTL=5 ----------
-  const [pNew, pEdge, pOld, pAck, pHeld] = await issueEnvs(5);
-  const ackR = await call("POST", "/inbox/ack-batch", { items: [{ tag: pAck.inboxTag, ackSecret: pAck.ackSecret, keep: false }, { tag: pHeld.inboxTag, ackSecret: pHeld.ackSecret, keep: true }] });
+  const [pNew, pEdge, pOld, pAck, pHeld, pExp] = await issueEnvs(6);
+  const sn = Object.fromEntries([["pNew", pNew], ["pEdge", pEdge], ["pOld", pOld], ["pAck", pAck], ["pHeld", pHeld], ["pExp", pExp]].map(([k, v]) => [k, snap(v.inboxTag)]));
+  check("(7) tien de: 6 van bang moi co content_hash va proof_value khac rong", Object.values(sn).every((x) => x.vc && /^0x[0-9a-f]{64}$/.test(x.h) && x.pv.length > 20));
+  const ackR = await call("POST", "/inbox/ack-batch", { items: [{ tag: pAck.inboxTag, ackSecret: pAck.ackSecret, keep: false }, { tag: pHeld.inboxTag, ackSecret: pHeld.ackSecret, keep: true }, { tag: pExp.inboxTag, ackSecret: pExp.ackSecret, keep: false }] });
   check("(7) tien de: ack phong bi pAck (keep=false) va pHeld (keep=true) => ok", ackR.status === 200 && ackR.data?.data?.items?.every((x) => x.status === "ok"), errOf(ackR));
   const dl = (tag, iv) => sql(`UPDATE vc_envelopes SET created_at = now() - interval '${iv}' WHERE inbox_tag = '${tag}'`);
   const set7 = [dl(pNew.inboxTag, "3 days"), dl(pEdge.inboxTag, "4 days 23 hours"), dl(pOld.inboxTag, "5 days 1 hour"), dl(pAck.inboxTag, "6 days"), dl(pHeld.inboxTag, "6 days")];
   check("(7) tien de: dat created_at cho 5 phong bi (3d, 4d23h chua nhan; 5d1h chua nhan; 6d da nhan; 6d giu ho)", set7.every((x) => !x.error), set7.map((x) => x.error).filter(Boolean).join(";"));
+  // pExp: da nhan (keep=false) va HET han giu ho (purge_after o qua khu) => chi duong PurgeExpiredEnvelopes xoa duoc (khong phai duong 'chua nhan').
+  const pa = sql(`UPDATE vc_envelopes SET purge_after = now() - interval '1 hour' WHERE inbox_tag = '${pExp.inboxTag}'`);
+  check("(7) tien de: pExp da nhan, purge_after o qua khu (1 gio truoc)", !pa.error, pa.error ?? "");
+  // Gia tri doi chieu doc lap tu CSDL: so phong bi se bi moi duong don (de doi chieu so ghi o nhat ky = so hang ham tra ve).
+  const nUnc = Number(sql(`SELECT count(*) FROM vc_envelopes WHERE delivered_at IS NULL AND created_at < now() - interval '5 days'`).out);
+  const nExp = Number(sql(`SELECT count(*) FROM vc_envelopes WHERE purge_after < now()`).out);
+  check("(7) tien de: duong 'chua nhan' se don >= 4 (T0,T1,T2,pOld); duong 'het han' >= 1 (pExp)", nUnc >= 4 && nExp >= 1, `nUnc=${nUnc} nExp=${nExp}`);
   srvY = await startSrv(5);
   check("(7) tien trinh backend rieng (TTL=5, tick 1s) khoi dong", !!srvY, lastSpawnLog);
   if (srvY) {
@@ -466,6 +483,26 @@ if (bin) try {
     check("(7) DA NHAN (delivered_at), tao 6 ngay truoc => KHONG bi xoa", exists(pAck.inboxTag) === "1");
     check("(7) GIU HO (ack keep=true), tao 6 ngay truoc => KHONG bi xoa", exists(pHeld.inboxTag) === "1");
     check("(7) 3 phong bi chua nhan nam 2020 (con tu (7a)) cung bi don khi bat TTL=5", exists(T0) === "0" && exists(T1) === "0" && exists(T2) === "0", `${exists(T0)}${exists(T1)}${exists(T2)}`);
+    // ---- 1c: content_hash cua van bang bi xoa = '' ; proof_value con nguyen; van bang khac khong dung ----
+    let expGone = false;
+    for (let i = 0; i < 40 && !expGone; i++) { expGone = exists(pExp.inboxTag) === "0"; if (!expGone) await sleep(500); }
+    check("(7) da nhan + purge_after o qua khu (pExp) => BI XOA (duong PurgeExpiredEnvelopes)", expGone, `con ${exists(pExp.inboxTag)}`);
+    const after = (x) => ({ h: chashOf(x.vc), pv: pvalOf(x.vc) });
+    const purged = [["pOld (chua nhan)", sn.pOld], ["pExp (het han giu ho)", sn.pExp], ["T0 2020", s0], ["T1 2020", s1], ["T2 2020", s2]];
+    for (const [nm, x] of purged) {
+      const r = after(x);
+      check(`(7) ${nm}: phong bi da xoa => credentials.content_hash = '' (truoc: ${x.h.slice(0, 10)}...)`, r.h.out === "" && !r.h.error, r.h.error ?? JSON.stringify(r.h.out));
+      check(`(7) ${nm}: proof_value GIU NGUYEN (khac rong, bang truoc khi don)`, r.pv.out === x.pv && x.pv.length > 20, r.pv.error ?? `${r.pv.out.slice(0, 12)}... vs ${x.pv.slice(0, 12)}...`);
+    }
+    for (const [nm, x] of [["pNew (3 ngay)", sn.pNew], ["pEdge (4d23h)", sn.pEdge], ["pAck (da nhan, giu ho den +30 ngay)", sn.pAck], ["pHeld (keep=true)", sn.pHeld]]) {
+      const r = after(x);
+      check(`(7) ${nm}: phong bi con => content_hash KHONG bi dung`, r.h.out === x.h && r.pv.out === x.pv, r.h.error ?? `${r.h.out.slice(0, 12)}... vs ${x.h.slice(0, 12)}...`);
+    }
+    await sleep(2500); // chac chan da co nhip don sau khi hang da xoa (nhat ky 'so' = so hang tra ve)
+    check("(7) gia tri tra ve cua PurgeUnclaimedEnvelopes (nhat ky 'so', cong cac nhip) = so phong bi chua nhan qua han tinh doc lap bang SQL",
+      sumLog(srvY.log, "đã dọn phong bì chưa nhận quá hạn") === nUnc, `log=${sumLog(srvY.log, "đã dọn phong bì chưa nhận quá hạn")} sql=${nUnc}`);
+    check("(7) gia tri tra ve cua PurgeExpiredEnvelopes (nhat ky 'so') = so phong bi het han giu ho tinh doc lap bang SQL",
+      sumLog(srvY.log, "đã dọn phong bì hộp thư quá hạn") === nExp, `log=${sumLog(srvY.log, "đã dọn phong bì hộp thư quá hạn")} sql=${nExp}`);
   }
   await stopSrv(srvY); srvY = null;
 } catch (e) {
@@ -473,6 +510,28 @@ if (bin) try {
 } finally {
   await stopSrv(srvX); await stopSrv(srvY);
   rmSync(work, { recursive: true, force: true });
+}
+
+// --- (8) lược đồ: idx_vc_envelopes_unclaimed (2k), chay schema.sql + migration hai lan khong loi ---
+{
+  const psqlFile = (path) => { try {
+    execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-v", "ON_ERROR_STOP=1", "-q", "-f", "-"],
+      { input: readFileSync(path), stdio: ["pipe", "pipe", "pipe"] }); return ""; } catch (e) { return String(e.stderr ?? e.message).trim().split("\n")[0]; } };
+  const SCHEMA = fileURLToPath(new URL("../../db/schema.sql", import.meta.url));
+  const MIG = fileURLToPath(new URL("../../db/migrations/2026-12-07-dev.sql", import.meta.url));
+  const def = () => sql(`SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_vc_envelopes_unclaimed'`);
+  const d1 = def();
+  check("(8) idx_vc_envelopes_unclaimed ton tai tren vc_envelopes(created_at) WHERE delivered_at IS NULL (nap schema lan dau)",
+    /ON public\.vc_envelopes USING btree \(created_at\) WHERE \(delivered_at IS NULL\)/.test(d1.out ?? ""), d1.error ?? d1.out);
+  const e1 = psqlFile(SCHEMA), e2 = psqlFile(SCHEMA);
+  check("(8) chay lai db/schema.sql HAI LAN tren CSDL da co du lieu => khong loi", e1 === "" && e2 === "", e1 || e2);
+  const m1 = psqlFile(MIG), m2 = psqlFile(MIG);
+  check("(8) chay db/migrations/2026-12-07-dev.sql hai lan => khong loi", m1 === "" && m2 === "", m1 || m2);
+  const d2 = def();
+  check("(8) sau khi chay lai, chi muc van la mot va dinh nghia khong doi", d2.out === d1.out && sql(`SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_vc_envelopes_unclaimed'`).out === "1", d2.error ?? d2.out);
+  // chi muc co dung duoc: ke hoach truy van don 'chua nhan' (tat seqscan) phai dung chi muc nay
+  const plan = sql(`SET enable_seqscan = off; EXPLAIN SELECT 1 FROM vc_envelopes WHERE delivered_at IS NULL AND created_at < now() - interval '5 days'`);
+  check("(8) truy van don 'chua nhan' co the dung idx_vc_envelopes_unclaimed (EXPLAIN, tat seqscan)", /idx_vc_envelopes_unclaimed/.test(plan.out ?? ""), plan.error ?? (plan.out ?? "").slice(0, 200));
 }
 
 const failed = rows.filter((r) => !r.ok);

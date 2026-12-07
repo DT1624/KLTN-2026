@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Credential } from "../lib/api";
-import { useChainTx } from "../hooks/useChain";
-import { ENTRY, bytesArg, u64Arg, reasonProblem, reasonBytes, REASON_MAX_BYTES } from "../lib/chain";
+import { useChainTx, runWithReason } from "../hooks/useChain";
+import { ENTRY, bytesArg, u64Arg, reasonBody, reasonLabel } from "../lib/chain";
 import { maskLabel } from "../lib/constants";
 import { Section, Alert, Field, StatusBadge, Spinner, Empty, Badge } from "./ui";
+import ReasonSelect from "./ReasonSelect";
 import TxProgress, { SignSheet } from "./ChainTx";
 import Pager from "./Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
@@ -42,7 +43,7 @@ export default function ReviewPanel({ mode, issuers }: {
   // Giữ cả bản ghi (không chỉ id) để lựa chọn còn nguyên khi chuyển trang.
   const [picked, setPicked] = useState<Map<string, Credential>>(new Map());
   const [issuerPage, setIssuerPage] = useState(0);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<number | null>(null);
   const [result, setResult] = useState<BatchResult | null>(null);
   const [last, setLast] = useState<{ action: "suspend" | "revoke"; n: number } | null>(null);
 
@@ -67,7 +68,7 @@ export default function ReviewPanel({ mode, issuers }: {
   // Giao diện chặn chọn lẫn: danh sách trạng thái là của từng đơn vị cấp.
   const issuerSet = new Set(chosen.map((c) => c.issuer_address.toLowerCase()));
   const mixed = issuerSet.size > 1;
-  const reasonErr = reasonProblem(reason);
+  const reasonErr = reason === null;
 
   const toggle = (c: Credential) => setPicked((s) => {
     const n = new Map(s);
@@ -78,16 +79,18 @@ export default function ReviewPanel({ mode, issuers }: {
   const act = (action: "suspend" | "revoke") => {
     // Hợp đồng đòi chỉ số TĂNG DẦN NGHIÊM NGẶT; backend đối chiếu đúng thứ tự này.
     const rows = [...chosen].sort((a, b) => (a.status_index ?? 0) - (b.status_index ?? 0));
-    if (!rows.length || mixed || reasonProblem(reason)) return;
-    const fn = action === "revoke" ? ENTRY.statusRevoke : ENTRY.statusSuspend;
+    if (!rows.length || mixed || reason === null) return;
+    const code = reason;
+    const idx = rows.map((r) => u64Arg(r.status_index!));
     setResult(null);
     setLast({ action, n: rows.length });
-    void tx.run({
-      fn,
-      args: [rows[0]!.issuer_address, rows.map((r) => u64Arg(r.status_index!)), bytesArg(reason.trim())],
-      index: async (out) => {
+    // Hàm có mã lý do; gói chưa nâng cấp thì rơi về hàm cũ với lý do = nhãn của mã.
+    void runWithReason(tx, {
+      coded: { fn: action === "revoke" ? ENTRY.statusRevokeCoded : ENTRY.statusSuspendCoded, args: [rows[0]!.issuer_address, idx, code] },
+      legacy: { fn: action === "revoke" ? ENTRY.statusRevoke : ENTRY.statusSuspend, args: [rows[0]!.issuer_address, idx, bytesArg(reasonLabel(code))] },
+      index: async (out, coded) => {
         const r = await api.post<BatchResult>(mode === "admin" ? "/admin/credentials/batch" : "/issuer/review/batch", {
-          action, vcIds: rows.map((x) => x.vc_id), reason: reason.trim(), txHash: out.hash,
+          action, vcIds: rows.map((x) => x.vc_id), ...reasonBody(code, coded), txHash: out.hash,
         });
         setResult(r);
         setPicked(new Map());
@@ -187,16 +190,13 @@ export default function ReviewPanel({ mode, issuers }: {
           {mixed && <Alert tone="warn" title="Chọn lẫn nhiều đơn vị cấp">Mỗi giao dịch chỉ xử lý văn bằng của MỘT đơn vị cấp. Bỏ bớt cho đến khi còn một đơn vị.</Alert>}
           <SignSheet tx={tx}>
             <div className="space-y-4">
-              <Field label="Lý do (ghi lên chuỗi và vào nhật ký kiểm toán, tối đa 64 byte)" value={reason} onChange={setReason}
-                placeholder="Xem xét sau khi thu hồi quyền cấp bằng của đơn vị"
-                hint={`${reasonBytes(reason)} / ${REASON_MAX_BYTES} byte`} />
-              {reasonErr && reason.trim().length >= 2 && <Alert tone="warn" title="Lý do quá dài">{reasonErr}</Alert>}
+              <ReasonSelect label="Lý do (ghi mã lên chuỗi và vào nhật ký kiểm toán)" value={reason} onChange={setReason} />
               <div className="flex flex-wrap gap-3">
                 <button className="btn-secondary" type="button"
-                  disabled={!chosen.length || tooMany || mixed || !!reasonErr || tx.busy}
+                  disabled={!chosen.length || tooMany || mixed || reasonErr || tx.busy}
                   onClick={() => act("suspend")}>Ký và tạm ngưng {chosen.length || ""} văn bằng</button>
                 <button className="btn-danger" type="button"
-                  disabled={!chosen.length || tooMany || mixed || !!reasonErr || tx.busy}
+                  disabled={!chosen.length || tooMany || mixed || reasonErr || tx.busy}
                   onClick={() => act("revoke")}>Ký và thu hồi {chosen.length || ""} văn bằng</button>
               </div>
               <TxProgress tx={tx} okTitle={last

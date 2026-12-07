@@ -199,12 +199,16 @@ type Transaction struct {
 }
 
 // Arg là kỳ vọng cho một tham số của hàm entry (bỏ qua signer). Kind rỗng = không kiểm.
-// Fullnode trả address dạng rút gọn, u64 dạng chuỗi thập phân, vector<u8> dạng hex.
+// Fullnode trả address dạng rút gọn, u64 dạng chuỗi thập phân, u8 dạng số, vector<u8> dạng hex.
 type Arg struct{ Kind, Val string }
 
 func ArgAddress(a string) Arg { return Arg{"address", a} }
 func ArgU64(n int64) Arg      { return Arg{"u64", strconv.FormatInt(n, 10)} }
 func ArgBytes(h string) Arg   { return Arg{"bytes", h} }
+
+// ArgU8 là mã lý do của các hàm *_coded. Fullnode trả u8 dạng số JSON (khác u64 là chuỗi);
+// argMatches nhận cả chuỗi thập phân để không phụ thuộc phiên bản fullnode.
+func ArgU8(n int) Arg { return Arg{"u8", strconv.Itoa(n)} }
 
 // ArgU64s là vector<u64>: fullnode trả mảng chuỗi thập phân; so đúng thứ tự, đúng độ dài.
 func ArgU64s(ns []int64) Arg {
@@ -230,6 +234,15 @@ func argMatches(actual any, want Arg) bool {
 			got[i] = s
 		}
 		return strings.Join(got, ",") == want.Val
+	}
+	if want.Kind == "u8" {
+		switch v := actual.(type) {
+		case float64:
+			return strconv.FormatFloat(v, 'f', -1, 64) == want.Val
+		case string:
+			return v == want.Val
+		}
+		return false
 	}
 	s, ok := actual.(string)
 	if !ok {

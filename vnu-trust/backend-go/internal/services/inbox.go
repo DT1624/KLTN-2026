@@ -161,8 +161,12 @@ func (s *Store) InboxAck(ctx context.Context, tag string, keep bool, retentionDa
 }
 
 // PurgeExpiredEnvelopes xoá phong bì đã quá hạn giữ hộ (purge_after < now()).
+// Cùng câu lệnh xoá content_hash của văn bằng: sau khi phong bì mất, dịch vụ không còn
+// cần băm nội dung, giữ lại chỉ thêm dữ liệu thừa. proof_value giữ (báo cáo máy chủ cần).
 func (s *Store) PurgeExpiredEnvelopes(ctx context.Context) (int64, error) {
-	tag, err := s.DB.Pool.Exec(ctx, `DELETE FROM vc_envelopes WHERE purge_after < now()`)
+	tag, err := s.DB.Pool.Exec(ctx,
+		`WITH del AS (DELETE FROM vc_envelopes WHERE purge_after < now() RETURNING vc_id)
+		 UPDATE credentials SET content_hash = '' WHERE vc_id IN (SELECT vc_id FROM del)`)
 	if err != nil {
 		return 0, err
 	}
@@ -170,10 +174,12 @@ func (s *Store) PurgeExpiredEnvelopes(ctx context.Context) (int64, error) {
 }
 
 // PurgeUnclaimedEnvelopes xoá phong bì CHƯA ai nhận (delivered_at NULL) tạo quá `days` ngày
-// trước. Phong bì đã nhận hoặc giữ hộ không bị đụng. Trả số hàng đã xoá.
+// trước. Phong bì đã nhận hoặc giữ hộ không bị đụng. Trả số hàng đã xoá (= số văn bằng
+// được xoá content_hash, cùng lý do như PurgeExpiredEnvelopes).
 func (s *Store) PurgeUnclaimedEnvelopes(ctx context.Context, days int) (int64, error) {
 	tag, err := s.DB.Pool.Exec(ctx,
-		`DELETE FROM vc_envelopes WHERE delivered_at IS NULL AND created_at < now() - make_interval(days => $1)`, days)
+		`WITH del AS (DELETE FROM vc_envelopes WHERE delivered_at IS NULL AND created_at < now() - make_interval(days => $1) RETURNING vc_id)
+		 UPDATE credentials SET content_hash = '' WHERE vc_id IN (SELECT vc_id FROM del)`, days)
 	if err != nil {
 		return 0, err
 	}

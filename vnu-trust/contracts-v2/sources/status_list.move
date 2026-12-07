@@ -27,6 +27,7 @@ module vnu::status_list {
     use aptos_framework::event;
     use aptos_framework::timestamp;
     use vnu::authority;
+    use vnu::constants;
     use vnu::errors;
 
     friend vnu::vc_anchor;
@@ -123,6 +124,40 @@ module vnu::status_list {
         indices: vector<u64>,
         reason: vector<u8>,
     ) acquires StatusRegistry {
+        change(signer::address_of(caller), issuer, indices, reason, ACTION_REINSTATE);
+    }
+
+    /// Nhu `revoke` nhung ly do la ma 0..8 (constants::reason_bytes). Ma > 8 abort
+    /// E_INVALID_REASON_CODE, kiem truoc moi kiem khac.
+    public entry fun revoke_coded(
+        caller: &signer,
+        issuer: address,
+        indices: vector<u64>,
+        reason_code: u8,
+    ) acquires StatusRegistry {
+        let reason = constants::coded_reason(reason_code);
+        change(signer::address_of(caller), issuer, indices, reason, ACTION_REVOKE);
+    }
+
+    /// Nhu `suspend` nhung ly do la ma 0..8.
+    public entry fun suspend_coded(
+        caller: &signer,
+        issuer: address,
+        indices: vector<u64>,
+        reason_code: u8,
+    ) acquires StatusRegistry {
+        let reason = constants::coded_reason(reason_code);
+        change(signer::address_of(caller), issuer, indices, reason, ACTION_SUSPEND);
+    }
+
+    /// Nhu `reinstate` nhung ly do la ma 0..8.
+    public entry fun reinstate_coded(
+        caller: &signer,
+        issuer: address,
+        indices: vector<u64>,
+        reason_code: u8,
+    ) acquires StatusRegistry {
+        let reason = constants::coded_reason(reason_code);
         change(signer::address_of(caller), issuer, indices, reason, ACTION_REINSTATE);
     }
 
@@ -249,6 +284,21 @@ module vnu::status_list {
     /// bit BSL: chi so i = byte i/8, mask 0x80 >> (i%8)); gia tri khac abort
     /// E_INVALID_PURPOSE. Issuer chua co danh sach -> 16384 byte 0.
     public fun get_status_list(issuer: address, purpose: u8): vector<u8> acquires StatusRegistry {
+        status_bits(issuer, purpose)
+    }
+
+    /// (used, revoked, suspended): ba dai bit day du 16384 byte moi dai, issuer chua
+    /// co danh sach -> toan 0. Khong nhan chi so (verifier_view dung de giu "mu").
+    public fun get_lists(issuer: address): (vector<u8>, vector<u8>, vector<u8>) acquires StatusRegistry {
+        (
+            status_bits(issuer, PURPOSE_USED),
+            status_bits(issuer, PURPOSE_REVOCATION),
+            status_bits(issuer, PURPOSE_SUSPENSION),
+        )
+    }
+
+    /// Than cua get_status_list, tach ra de get_lists dung chung.
+    fun status_bits(issuer: address, purpose: u8): vector<u8> acquires StatusRegistry {
         assert!(
             purpose == PURPOSE_REVOCATION || purpose == PURPOSE_SUSPENSION || purpose == PURPOSE_USED,
             errors::invalid_purpose()

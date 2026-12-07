@@ -9,6 +9,22 @@ on:
         description: "Nhánh/commit cần kiểm (rỗng = commit của sự kiện gọi)"
         type: string
         default: ""
+      chay_contracts:
+        description: "Chạy đột biến hợp đồng"
+        type: boolean
+        default: true
+      chay_backend:
+        description: "Chạy đột biến backend Go"
+        type: boolean
+        default: true
+      chay_frontend:
+        description: "Chạy đột biến giao diện + cô lập IPFS"
+        type: boolean
+        default: true
+      chay_ui:
+        description: "Chạy đột biến giao diện trình duyệt"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -28,6 +44,7 @@ defaults:
 jobs:
   mut-contracts:
     name: Đột biến hợp đồng (${{ matrix.shard }})
+    if: ${{ inputs.chay_contracts }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -74,6 +91,7 @@ jobs:
 
   mut-backend:
     name: Đột biến backend Go (${{ matrix.shard }})
+    if: ${{ inputs.chay_backend }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -131,6 +149,7 @@ jobs:
 
   mut-frontend:
     name: Đột biến giao diện + cô lập IPFS
+    if: ${{ inputs.chay_frontend }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -179,6 +198,7 @@ jobs:
 
   mut-ui:
     name: Đột biến giao diện trình duyệt (${{ matrix.shard }})
+    if: ${{ inputs.chay_ui }}
     # Mục pha 1/2 chạy cả pha (~5-6 phút/mục; phase1/2.mjs chưa lọc đoạn) => chia 6 mảnh, ui.py sắp theo pha rồi lấy [i::n].
     runs-on: ubuntu-24.04
     timeout-minutes: 75

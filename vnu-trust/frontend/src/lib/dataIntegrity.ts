@@ -59,6 +59,29 @@ export function verifyBytes(publicKey: Uint8Array, data: Uint8Array, sig: Uint8A
   return ed25519.verify(sig, data, publicKey);
 }
 
+/** Khoá Ed25519 (hex thường, 32 byte) → Multikey "z6Mk…" (base58btc của 0xed 0x01 ‖ khoá). */
+function multikeyOf(pubHex: string): string {
+  const key = hexToBytes(pubHex.replace(/^0x/i, ""));
+  if (key.length !== 32) throw new Error("Khoá công khai Ed25519 phải đủ 32 byte");
+  const buf = new Uint8Array(34);
+  buf[0] = 0xed;
+  buf[1] = 0x01;
+  buf.set(key, 2);
+  return "z" + base58Encode(buf);
+}
+
+/**
+ * Đọc khoá Ed25519 (hex thường, không 0x) từ verificationMethod dạng `did:key:<mb>#<mb>`;
+ * sai định dạng, mb hai vế khác nhau hoặc sai multicodec (không phải 0xed01 + 32 byte) ⇒ null.
+ */
+export function keyFromDidKey(vm: string): string | null {
+  const m = /^did:key:(z[1-9A-HJ-NP-Za-km-z]+)#(z[1-9A-HJ-NP-Za-km-z]+)$/.exec(vm);
+  if (!m || m[1] !== m[2]) return null;
+  const raw = base58Decode(m[1]!.slice(1));
+  if (!raw || raw.length !== 34 || raw[0] !== 0xed || raw[1] !== 0x01) return null;
+  return Array.from(raw.slice(2)).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
 const configOf = (doc: Record<string, unknown>, proof: Record<string, unknown>): Record<string, unknown> => {
   const { proofValue: _pv, ...rest } = proof;
   // @context của tài liệu thắng: proof không được tự mang ngữ cảnh khác vào phần băm.
@@ -76,7 +99,7 @@ const CHALLENGE_RE = /^[A-Za-z0-9_-]{22}$/;
  */
 export function createProof(
   doc: Record<string, unknown>,
-  opts: { wallet: UnlockedWallet; purpose: ProofPurpose; created?: string; domain?: string; challenge?: string },
+  opts: { wallet: UnlockedWallet; purpose: ProofPurpose; created?: string; domain?: string; challenge?: string; vmDidKey?: boolean },
 ): Record<string, unknown> {
   const unsecured = stripProof(doc);
   const did = opts.purpose === "assertionMethod" ? unsecured.issuer : unsecured.holder;
@@ -91,7 +114,13 @@ export function createProof(
     type: "DataIntegrityProof",
     cryptosuite: "eddsa-jcs-2022",
     created: opts.created ?? new Date().toISOString(),
-    verificationMethod: `${did}#key-1`,
+    // did:key tự chứng thực: người kiểm không cần DID đã đăng ký của người ký.
+    verificationMethod: opts.vmDidKey
+      ? (() => {
+          const mb = multikeyOf(opts.wallet.keyPair.publicKeyHex);
+          return `did:key:${mb}#${mb}`;
+        })()
+      : `${did}#key-1`,
     proofPurpose: opts.purpose,
     // Chỉ thêm khi có giá trị: jcs không nhận undefined.
     ...(opts.domain !== undefined ? { domain: opts.domain } : {}),
@@ -119,7 +148,14 @@ export function verifyProof(
       return { ok: false, reason: "created không phải dateTimeStamp" };
     }
     if (proof.proofPurpose !== expected.purpose) return { ok: false, reason: `proofPurpose khác ${expected.purpose}` };
-    if (expected.controllerDid === "" || proof.verificationMethod !== `${expected.controllerDid}#key-1`) {
+    const vm = proof.verificationMethod;
+    if (typeof vm === "string" && vm.startsWith("did:key:")) {
+      // did:key: khoá giải ra từ chính verificationMethod phải bằng khoá được truyền vào.
+      const k = keyFromDidKey(vm);
+      if (k === null || k !== publicKeyHex.replace(/^0x/i, "").toLowerCase()) {
+        return { ok: false, reason: "verificationMethod did:key không khớp khoá kiểm" };
+      }
+    } else if (expected.controllerDid === "" || vm !== `${expected.controllerDid}#key-1`) {
       return { ok: false, reason: "verificationMethod không khớp DID chủ thể" };
     }
     const pv = proof.proofValue;

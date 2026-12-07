@@ -18,7 +18,9 @@
 #                          và sync; đường lùi khi publish đã gửi mà script không tách được địa chỉ object:
 #                          scripts/deploy.sh verify --object <địa chỉ> --root-admin <addr> --write
 #   --max-gas N            trần gas truyền cho CLI
-#   --skip-tests          bỏ `aptos|movement move test` (có cảnh báo)
+#   --included-artifacts X none (mặc định) | sparse | all: hiện vật đưa lên chuỗi (cũng đặt được bằng
+#                          biến INCLUDED_ARTIFACTS). Khác none thì mã nguồn công khai trên chuỗi.
+#   --skip-tests         bỏ `aptos|movement move test` (có cảnh báo)
 #   -y, --yes              không hỏi xác nhận
 #
 # Biến môi trường: VNU_CLI (mặc định movement), VNU_KEY_DIR (nơi đặt tệp khoá tạm, ngoài repo),
@@ -41,8 +43,10 @@ warn() { echo "CẢNH BÁO: $*" >&2; }
 
 # ---------- tham số ----------
 CMD_NAME=""; SUB=""; KEY_FILE=""; ROOT_ARG=""; OBJ_ARG=""; MAX_GAS=""; SKIP_TESTS=0; ASSUME_YES=0; WRITE=0
+INCLUDED_ARTIFACTS=${INCLUDED_ARTIFACTS:-none}
 while [ $# -gt 0 ]; do
   case "$1" in
+    --included-artifacts) [ $# -ge 2 ] || die "--included-artifacts cần giá trị"; INCLUDED_ARTIFACTS=$2; shift 2 ;;
     --key-file)   [ $# -ge 2 ] || die "--key-file cần giá trị"; KEY_FILE=$2; shift 2 ;;
     --root-admin) [ $# -ge 2 ] || die "--root-admin cần giá trị"; ROOT_ARG=$2; shift 2 ;;
     --object)     [ $# -ge 2 ] || die "--object cần giá trị"; OBJ_ARG=$2; shift 2 ;;
@@ -64,6 +68,7 @@ case "$CMD_NAME" in
   "") usage; exit 2 ;;
   *) echo "Lệnh lạ: $CMD_NAME" >&2; usage; exit 2 ;;
 esac
+case "$INCLUDED_ARTIFACTS" in none|sparse|all) ;; *) die "--included-artifacts chỉ nhận none, sparse hoặc all" ;; esac
 if [ "$WRITE" = 1 ]; then
   [ "$CMD_NAME" = verify ] || die "--write chỉ hợp lệ với lệnh verify."
   [ -n "$OBJ_ARG" ] || die "--write cần --object <địa chỉ>."
@@ -229,7 +234,7 @@ build_cmd() {
     CMD+=(upgrade-object-package --object-address "$OBJ")
   fi
   CMD+=(--named-addresses "root_admin=$ROOT_ADMIN" --package-dir "$REPO/contracts-v2"
-    --included-artifacts none --skip-fetch-latest-git-deps
+    --included-artifacts "$INCLUDED_ARTIFACTS" --skip-fetch-latest-git-deps
     --url "$FULLNODE" --private-key-file "$KEYTMP" --encoding hex --assume-yes)
   if [ -n "$MAX_GAS" ]; then CMD+=(--max-gas "$MAX_GAS"); fi
   if [ $# -gt 0 ]; then CMD+=("$@"); fi
@@ -320,7 +325,7 @@ verify_once() {
   pol=$(jq -r '.upgrade_policy.policy | tostring' <<<"$pkg")
   [ "$pol" = 1 ] || { VERR="upgrade_policy=$pol, mong đợi 1 (compatible)"; return 1; }
   nonempty=$(jq '[.modules[] | select(((.source // "0x") | ascii_downcase) as $s | ($s != "0x" and $s != ""))] | length' <<<"$pkg")
-  [ "$nonempty" = 0 ] || { VERR="$nonempty module còn mã nguồn trên chuỗi (included-artifacts none không có hiệu lực)"; return 1; }
+  [ "$INCLUDED_ARTIFACTS" != none ] || [ "$nonempty" = 0 ] || { VERR="$nonempty module còn mã nguồn trên chuỗi (included-artifacts none không có hiệu lực)"; return 1; }
   if [ -n "$expect_upg" ]; then
     upg=$(jq -r '.upgrade_number' <<<"$pkg")
     [ "$upg" = "$expect_upg" ] || { VERR="upgrade_number=$upg, mong đợi $expect_upg"; return 1; }
@@ -332,7 +337,7 @@ verify_retry() {
   local i
   echo "== verify $1 =="
   for ((i = 1; i <= TRIES; i++)); do
-    if verify_once "$@"; then echo "  verify     : đạt (root_admin, module, compatible, source rỗng${3:+, upgrade_number=$3})"; return 0; fi
+    if verify_once "$@"; then echo "  verify     : đạt (root_admin, module, compatible$([ "$INCLUDED_ARTIFACTS" = none ] && echo ', source rỗng')${3:+, upgrade_number=$3})"; return 0; fi
     echo "  lần $i/$TRIES: $VERR" >&2
     if (( i < TRIES )); then sleep "$NAP"; fi
   done
@@ -358,7 +363,7 @@ summary() {
   if [ "$mode" = publish ] && [ -n "$EXPECTED_OBJ" ]; then
     echo "  Địa chỉ object dự kiến (tính trước, chưa đối chiếu): $EXPECTED_OBJ"
   fi
-  echo "  included-artifacts: none"
+  echo "  included-artifacts: $INCLUDED_ARTIFACTS"
   echo "  KHÔNG LÙI ĐƯỢC: giao dịch tạo hiện vật công khai trên chuỗi."
   echo "  Khoá của người gửi = quyền nâng cấp DUY NHẤT của gói (chủ object)."
   echo "  Bytecode vẫn công khai (none chỉ bỏ mã nguồn)."

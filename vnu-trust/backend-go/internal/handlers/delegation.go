@@ -174,7 +174,7 @@ func (a *API) SubIssuerStatus(w http.ResponseWriter, r *http.Request) error {
 	if body.Status != "suspended" && body.Status != "revoked" {
 		return httpx.BadRequest("status: phải là suspended hoặc revoked")
 	}
-	reason, err := validReason(body.Reason)
+	reason, err := parseReasonFields(body.reasonFields, validReason)
 	if err != nil {
 		return err
 	}
@@ -255,7 +255,7 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		return err
 	}
-	reason, err := validReason(body.Reason)
+	reason, err := parseReasonFields(body.reasonFields, validReason)
 	if err != nil {
 		return err
 	}
@@ -267,10 +267,19 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 	switch body.Status {
 	case "suspended":
 		expectedFn, action = a.Chain.EntryAdminSuspendDID(), services.AuditDIDSuspend
+		if reason.coded {
+			expectedFn = a.Chain.EntryAdminSuspendDIDCoded()
+		}
 	case "active":
 		expectedFn, action = a.Chain.EntryAdminReactivateDID(), services.AuditDIDReactivate
+		if reason.coded {
+			expectedFn = a.Chain.EntryAdminReactivateDIDCoded()
+		}
 	case "revoked":
 		expectedFn, action = a.Chain.EntryAdminRevokeDID(), services.AuditDIDRevoke
+		if reason.coded {
+			expectedFn = a.Chain.EntryAdminRevokeDIDCoded()
+		}
 	default:
 		return httpx.BadRequest("status: phải là suspended, active hoặc revoked")
 	}
@@ -294,7 +303,7 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 			return httpx.Forbidden("Chỉ root mới tác động được lên DID của admin khác")
 		}
 	}
-	args := []chain.Arg{chain.ArgAddress(address), chain.ArgBytes(chain.UTF8ToHex(reason))}
+	args := []chain.Arg{chain.ArgAddress(address), reason.arg()}
 	if _, err := a.Chain.VerifyTransactionArgs(ctx, txHash, expectedFn, actor.Address, args); err != nil {
 		return err
 	}
@@ -322,7 +331,7 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 		}
 		appRole = &role
 	}
-	a.Store.Audit(ctx, actor.Address, action, &address, map[string]any{"reason": reason, "txHash": txHash})
+	a.Store.Audit(ctx, actor.Address, action, &address, map[string]any{"reason": reason.stored(), "txHash": txHash})
 	httpx.OK(w, http.StatusOK, map[string]any{
 		"address":            address,
 		"txHash":             txHash,
