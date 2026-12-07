@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Dot bien cho vault.ts / verify.ts / chain.ts / inbox.ts / vcCrypto.ts. Chay TUAN TU. Moi dot bien: sua tam tren tep that,
 chay test, khooi phuc tu ban sao trong bo nho, doi chieu sha256. Dung: python3 tests/mutation/frontend.py [ten...]"""
-import hashlib, os, subprocess, sys, time
+import hashlib, os, re, subprocess, sys, time
 sys.stdout.reconfigure(line_buffering=True)
+import _guard
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "frontend")
 LIB = os.path.join(ROOT, "src", "lib")
 TSX = os.path.join(ROOT, "..", "tests", "node_modules", ".bin", "tsx")
@@ -76,7 +77,7 @@ M = [
  ("s7_inbox_reack_skips_pending", "inbox.ts", "inbox-check", [('[...await vault.list("holder"), ...await vault.list("pending")]', 'await vault.list("holder")')]),
  # presentationPayload dung chung chia se + kiem van bang cho nhan. t1: bo khoa cong khai don vi cap; t2: holder ky sai noi dung.
  ("t1_present_drops_issuer_key", "verify.ts", "verify-check", [('issuerPublicKeyHex: issuerKeys.get(m.issuerAddress) ?? "",', 'issuerPublicKeyHex: "",')]),
- ("t2_present_holderproof_wrong_value", "verify.ts", "verify-check", [("    holderProof: (vp.proof as { proofValue: string }).proofValue,", "    holderProof: items[0]?.meta.proofValue ?? \"\"")]),
+ ("t2_present_holderproof_wrong_value", "verify.ts", "verify-check", [("    holderProof: (vp.proof as { proofValue: string }).proofValue,", "    holderProof: items[0]?.meta.proofValue ?? \"\",")]),
  # 116 (A1): phep "Ten don vi cap da duoc phe duyet". Moi rao trong checkIssuerName/verifyPayload mot dot bien; ca bat o verify-check.ts
  # (muc "116 (A1)": cac ca "ten don vi: ..."). Nguyen van doi chieu voi verify.ts cua fixer.
  ("u1_name_no_hash_compare", "didProfile.ts", "verify-check", [('if (docHash === "" || docHash !== info.hash.toLowerCase()) return', 'if (false) return')]),   # logic dung chung approvalDocProblem (A7)
@@ -204,34 +205,54 @@ M = [
  ("s5_salt_after_sign", "vcBuild.ts", "vc-salt", [("  vc[SALT_FIELD] = newSalt();\n", ""), ('  const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });\n', '  const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });\n  vc[SALT_FIELD] = newSalt();\n')]),
  ("g2_merge_code_swapped", "verify.ts", "verify-view-check", [('...(!untilOk ? { code: "expired" } : !fromOk ? { code: "not-yet-valid" } : {})', '...(!untilOk ? { code: "not-yet-valid" } : !fromOk ? { code: "expired" } : {})')]),
 ]
+
+# Dau hieu ca TRUOT that, lay tu ma nguon cac bo frontend/tests/*.ts: dong (sau strip) bat dau "FAIL " (vault, inbox, vc-crypto, did-profile,
+# data-integrity, vc-salt, chain-timeout, vmstatus) hoac "LOI " (verify*, pending-scale, qr-share, vc-display; ham check() in "LOI  <ten>").
+# Dong "LOI  ngoai le:" (ngoai le bat o khoi cuoi bo) KHONG tinh la ca truot: bo test chua chay het cac ca. Dong tong ket ("3/5 LOI") bat dau bang so.
+FAIL_RE = re.compile(r"^(FAIL|LOI)\s+(?!ngoai le)\S")
+def case_fails(out):
+    return [l.strip() for l in out.splitlines() if FAIL_RE.match(l.strip())]
+def run_suite(test):
+    r = subprocess.run([TSX, f"tests/{test}.ts"], cwd=ROOT, capture_output=True, text=True)
+    return r, r.stdout + r.stderr, case_fails(r.stdout + r.stderr)
+def classify(r, fails):
+    """DO = chay toi noi, co >=1 ca truot that; LOI-CHAY = exit != 0 ma khong co ca truot (loi bien dich/nap/ngoai le); XANH = exit 0."""
+    if r.returncode == 0: return "XANH"
+    return "DO" if fails else "LOI-CHAY"
 sha = lambda b: hashlib.sha256(b).hexdigest()
+_guard.startup()   # quet danh dau sot (--recover-only), cai bat SIGTERM/SIGHUP/SIGINT
 want = sys.argv[1:]
 # Chap nhan ten day du hoac tien to (vd "r121_b" -> "r121_b_grantedby_from_other_input"; "k3" -> "k3_verify_no_list_cache").
 sel = [m for m in M if not want or any(m[0] == w or m[0].startswith(w + "_") for w in want)]
 unknown = [w for w in want if not any(m[0] == w or m[0].startswith(w + "_") for m in M)]
 if unknown: print("KHONG CO muc:", ", ".join(unknown)); sys.exit(2)
+# Luot moc: moi bo test duoc dung chay MOT lan tren ma goc; do o moc thi dung (exit 2), khong tinh dot bien.
+base_bad = 0
+for t in sorted({m[2] for m in sel}):
+    r, out, fails = run_suite(t)
+    ok_b = r.returncode == 0 and not fails
+    print(f"Luot moc {t}: {'XANH' if ok_b else 'DO (moc hong)'} exit={r.returncode}")
+    if not ok_b:
+        base_bad += 1
+        for l in (fails or out.strip().splitlines()[-6:])[:6]: print("   ", l)
+if base_bad: print(f"{base_bad} bo test do tren ma goc: dung, khong chay dot bien."); sys.exit(2)
 bad = 0
 T0 = time.time(); done = 0
 for name, f, test, subs in sel:
-    t_item = time.time(); red = ok = False
+    t_item = time.time(); red = ok = False; kind = None
     p = os.path.join(LIB, f); orig = open(p, "rb").read(); h0 = sha(orig); s = orig.decode()
     for a, b in subs:
         if s.count(a) != 1: print(f"{name}: KHONG TIM THAY mau ({s.count(a)}): {a}"); bad += 1; break
         s = s.replace(a, b)
     else:
-        try:
-            open(p, "w").write(s)
-            r = subprocess.run([TSX, f"tests/{test}.ts"], cwd=ROOT, capture_output=True, text=True)
-            out = r.stdout + r.stderr
-            fails = [l.strip() for l in out.splitlines() if l.strip().startswith(("FAIL", "SAI", "X ", "LOI"))]
-            red = r.returncode != 0
-        finally:
-            open(p, "wb").write(orig)
-        ok = sha(open(p, "rb").read()) == h0
-        print(f"{name}: {'DO (tot)' if red else 'XANH (SONG SOT!)'} exit={r.returncode} khoiphuc_sha={'khop' if ok else 'LECH'}")
-        for l in fails[:4]: print("   ", l)
+        with _guard.mutate("frontend", p, s.encode()) as _m:
+            r, out, fails = run_suite(test)
+            kind = classify(r, fails); red = kind == "DO"
+        ok = _m.ok and sha(open(p, "rb").read()) == h0
+        print(f"{name}: { {'DO': 'DO (tot)', 'XANH': 'XANH (SONG SOT!)', 'LOI-CHAY': 'LOI-CHAY (khong co ca truot: loi nap/bien dich, KHONG tinh la bi bat)'}[kind] } exit={r.returncode} khoiphuc_sha={'khop' if ok else 'LECH'}")
+        for l in (fails[:4] if fails else (out.strip().splitlines()[-6:] if kind == "LOI-CHAY" else [])): print("   ", l)
         if not red or not ok: bad += 1
     done += 1
     el = time.time() - T0; per = el / done; left = per * (len(sel) - done) / 60
-    print(f"[{done}/{len(sel)}] {name} {'DO' if red and ok else 'SONG-SOT/LOI'} {time.time() - t_item:.0f}s -- uoc con ~{left:.1f} phut")
+    print(f"[{done}/{len(sel)}] {name} {'DO' if red and ok else ('LOI-CHAY' if kind == 'LOI-CHAY' else 'SONG-SOT/LOI')} {time.time() - t_item:.0f}s -- uoc con ~{left:.1f} phut")
 sys.exit(1 if bad else 0)

@@ -3,6 +3,7 @@
 Khong khoi dong dich vu, chay vai giay:   python3 tests/mutation/ipfs_isolation.py
 Moi dot bien sua DUNG MOT tep (test.sh / backend.py) roi dua ve nguyen ban, doi chieu sha256."""
 import hashlib, os, subprocess, sys, time
+import _guard
 sys.stdout.reconfigure(line_buffering=True)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -28,6 +29,7 @@ def run_check():
 
 
 def main():
+    _guard.startup()
     rc, out = run_check()
     print(f"moc: check {'XANH' if rc == 0 else 'DO'}")
     if rc != 0:
@@ -44,11 +46,8 @@ def main():
             print(f"{mid:18} KHONG-AP-DUNG (nguyen van khop {src.count(old)} lan)")
             bad += 1
             continue
-        try:
-            open(full, "w", encoding="utf-8").write(src.replace(old, new))
+        with _guard.mutate("ipfs_isolation", full, src.replace(old, new).encode("utf-8")):
             rc, out = run_check()
-        finally:
-            open(full, "w", encoding="utf-8").write(src)
         fails = [l.strip() for l in out.splitlines() if "FAIL" in l]
         caught = rc != 0 and (want is None or any(want in l for l in fails))
         restored = sha(path) == before

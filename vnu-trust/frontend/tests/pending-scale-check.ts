@@ -264,8 +264,9 @@ function setupMany(n: number) {
   check("E (A3) khong truyen onError: muc loi bi nuot, verifyMany khong nem", !threw2);
   // Loi o onResult (ben nhan) khong lam mat muc khac va khong bi bao nhu loi xac minh.
   const errs2: string[] = []; let seen = 0;
-  await V.verifyMany(items.map((it) => ({ id: it.id, payload: it.payload })), views, NOW, () => { seen++; throw new Error("receiver"); }, (id: string) => { errs2.push(id); });
-  check("E (A3) onResult nem loi: ca 3 muc van duoc giao (3 lan), KHONG bi bao qua onError", seen === 3 && errs2.length === 0, `seen=${seen} errs=${errs2.length}`);
+  let rejected = "";
+  try { await V.verifyMany(items.map((it) => ({ id: it.id, payload: it.payload })), views, NOW, () => { seen++; throw new Error("receiver"); }, (id: string) => { errs2.push(id); }); } catch (e) { rejected = String((e as Error)?.message ?? e); }
+  check("E (A3) onResult nem loi: ca 3 muc van duoc giao (3 lan), KHONG bi bao qua onError, verifyMany khong reject", seen === 3 && errs2.length === 0 && rejected === "", `seen=${seen} errs=${errs2.length} rejected=${rejected}`);
 }
 
 {

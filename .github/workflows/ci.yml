@@ -578,6 +578,10 @@ jobs:
     if: ${{ !cancelled() && needs.static.result == 'success' && needs.integration.result == 'success' && needs.e2e.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Chỉ job này cần ghi (đẩy tag `deployed`); cấp workflow vẫn là contents: read.
+    permissions:
+      contents: write
+      actions: read
     concurrency:
       group: deploy-production
       cancel-in-progress: false # không cắt ngang một lượt deploy đang gọi hook
@@ -589,6 +593,8 @@ jobs:
       # Mọi push lên main qua CI xanh => deploy CẢ HAI (Render đúng commit này, Vercel đầu nhánh), không
       # xét tệp nào đổi, để hai bên luôn chạy cùng một commit đã kiểm. Chạy tay (Run workflow) cũng vậy.
       # Commit không đụng mã vnu-trust/ (khoá luận, *.md) không chạy CI (bộ lọc paths) nên cũng không deploy.
+      # Mốc so sánh = tag `deployed` (lần deploy thành công gần nhất), không phải lần push ngay trước:
+      # push trước bị huỷ/đỏ thì thay đổi của nó (vd. schema.sql) vẫn được tính vào lượt này.
       - name: Xác định phần cần triển khai
         id: plan
         working-directory: .
@@ -598,9 +604,23 @@ jobs:
         run: |
           set -euo pipefail
           go=true; web=true
-          if [ "$EVENT" = push ] && git cat-file -e "${BEFORE:-0000}^{commit}" 2>/dev/null; then
-            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
-            echo "Tệp đổi so với lần push trước:"; echo "$changed"
+          if [ "$EVENT" = push ]; then
+            git fetch -q --tags --force origin || true
+            BASE=""
+            if git rev-parse -q --verify "refs/tags/deployed^{commit}" >/dev/null \
+               && git merge-base --is-ancestor "refs/tags/deployed^{commit}" "$GITHUB_SHA"; then
+              BASE=$(git rev-parse "refs/tags/deployed^{commit}")
+              echo "Mốc so sánh: tag deployed ($BASE)"
+            elif git cat-file -e "${BEFORE:-0000}^{commit}" 2>/dev/null; then
+              # Khởi động lần đầu (chưa có tag) hoặc tag không phải tổ tiên: dùng lần push trước.
+              BASE="$BEFORE"
+              echo "Mốc so sánh: lần push trước ($BASE), chưa có tag deployed hợp lệ"
+            else
+              echo "::error::Không xác định được mốc so sánh (không có tag deployed hợp lệ, push trước không còn). Áp lược đồ CSDL nếu cần, rồi chạy lại workflow bằng tay (Run workflow)."
+              exit 1
+            fi
+            changed=$(git diff --name-only "$BASE" "$GITHUB_SHA")
+            echo "Tệp đổi so với mốc $BASE:"; echo "$changed"
             # Lược đồ CSDL Neon không tự áp: dừng để áp tay trước, rồi chạy lại workflow bằng tay
             # (chạy tay bỏ qua rào này — bấm Run workflow nghĩa là đã áp lược đồ).
             if grep -qx 'vnu-trust/db/schema.sql' <<<"$changed"; then
@@ -651,3 +671,12 @@ jobs:
           code=$(curl -sS -X POST -o "$RUNNER_TEMP/vercel.json" -w '%{http_code}' "$HOOK")
           echo "HTTP $code: $(cat "$RUNNER_TEMP/vercel.json")"
           case "$code" in 2??) ;; *) echo "::error::Vercel từ chối hook (HTTP $code)"; exit 1;; esac
+
+      # Chạy khi Render và Vercel đều thành công (success() mặc định). Tag đẩy bằng GITHUB_TOKEN không kích hoạt workflow mới.
+      - name: Ghi mốc đã triển khai
+        if: steps.plan.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          git tag -f deployed "$GITHUB_SHA"
+          git push -f origin refs/tags/deployed
+          echo "Mốc deployed = $(git rev-parse --short refs/tags/deployed)"

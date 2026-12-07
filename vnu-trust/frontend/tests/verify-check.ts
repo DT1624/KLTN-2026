@@ -487,7 +487,13 @@ async function main() {
       return rb.overallValid === r.overallValid && JSON.stringify(rb.authenticByVcId) === JSON.stringify(r.authenticByVcId);
     };
     const expectName = async (label: string, a: ReturnType<typeof withApproval>, passed: boolean | null, detail: string) => {
-      const r = await run(a.s);
+      let r: ClientReport;
+      try { r = await run(a.s); } catch (e) {
+        // Ngoai le tu verifyPayload la ca FAIL co ten (khong de lot len catch cuoi bo); tra bao cao nen de cac noi goi khong nem tiep.
+        check(`ten don vi: ${label} => verifyPayload khong duoc nem loi`, false, String((e as Error)?.message ?? e));
+        const base = scenario(); base.payload = a.s.payload; base.world = { ...a.s.world, issuerInfo: undefined, approvals: undefined, calls: [] };
+        return await run(base);
+      }
       const c = nameCheck(r, a.s.vcs[0].id);
       check(`ten don vi: ${label} => passed=${passed}, detail dung nguyen van`,
         !!c && c.passed === passed && c.detail === detail && c.advisory === true && c.group === "issuer",

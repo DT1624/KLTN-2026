@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import _guard
 
 PKG = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "contracts-v2")
 S = "sources/status_list.move"
@@ -227,6 +228,7 @@ def eta(done, total, elapsed_sum):
 
 
 def main():
+    _guard.startup()   # contracts.py chi sua BAN SAO trong thu muc tam; van quet danh dau sot + don thu muc tam khi bi TERM/HUP/INT
     sys.stdout.reconfigure(line_buffering=True)
     args = [a for a in sys.argv[1:] if a != "--list"]
     chosen = shard([m for m in MUTATIONS if not args or m[0] in args])

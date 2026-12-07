@@ -3,15 +3,15 @@
 
   python3 tests/mutation/ui.py [u1 u2 u3 u4 u5]   (MUT_SHARD=i/n de chia manh cho CI)
 
-Moi dot bien: ghi sha256 truoc, sao luu nguyen ban vao .run/agent/90-6-bak/, thay chuoi (phai khop DUNG 1 cho),
+Moi dot bien: ghi sha256 truoc, sao luu nguyen ban vao .run/agent/mut-guard/ui/ (_guard.py: danh dau + khoi phuc khi bi giet), thay chuoi (phai khop DUNG 1 cho),
 chay `PHASES=3 P3_SEGS=<doan> ./tests/e2e-ui/run.sh`, doc ca HONG, khoi phuc tu ban sao luu va doi chieu sha256
 (khong dung git). Chay TUAN TU; run.sh dung cong co dinh 4180/4181/4182/4189.
 """
 import hashlib, os, re, shutil, subprocess, sys, time
+import _guard
 sys.stdout.reconfigure(line_buffering=True)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-BAK = os.path.join(ROOT, ".run/agent/90-6-bak")
 FE = "frontend/src/pages/"
 MUT = {
     # 92.8: u1/u2 cu (lap trang CSDL, chan khi lech count) da loi thoi: thu hoi lo nay la MOT giao dich va khong dung CSDL (spec F2).
@@ -116,6 +116,10 @@ MUT = {
     "y3": dict(file="frontend/src/components/PendingCredentials.tsx", phase="2", segs="S3-cho-nhan", expect=r"HONG S3\.0b",
                old="  catch { return null; }\n};\n\nconst addrKey", new='  catch { return "0x" + "00".repeat(32); } /* MUTATION y3: loi => khoa rac */\n};\n\nconst addrKey',
                why="loi lay khoa don vi cap => khoa rac (authentic=false) thay vi null (chua kiem duoc)"),
+    # 136.2: S4.3 phai co POST ghi lich su 2xx + dong 'Hop le' o /verifier. h1: giao dien khong con goi /record (POST thuong, khong ghi lich su) => S4.3 do.
+    "h1": dict(file="frontend/src/pages/Verify.tsx", phase="2", segs="S4-verifier-co-vi", expect=r"HONG S4\.3 ",
+               old='`/verify/share/${encodeURIComponent(t)}${canRecord ? "/record" : ""}`', new='`/verify/share/${encodeURIComponent(t)}${canRecord && false ? "/record" : ""}` /* MUTATION h1 */',
+               why="giao dien khong ghi lich su xac minh (khong goi /record)"),
     # 123 (T2/A12): the van bang tinh o verifyView.cardOf. z1: coi 'chua kiem xong' (null) la da xac thuc => the hien 'Don vi cap:' thay 'Don vi cap khai: (chua xac thuc)' (S5.1c2);
     # z2: mo ta khong cong theo xac thuc => chuoi hong van hien '... cap cho <ho ten>.' (S5.1c2); z3: bo mo ta khoi the => S4.21b do.
     "z1": dict(file="frontend/src/lib/verifyView.ts", phase="2", segs="S5-chuoi", expect=r"HONG S5\.1c2",
@@ -174,32 +178,50 @@ def sha(p):
     return hashlib.sha256(open(p, "rb").read()).hexdigest()
 
 def run(name):
-    m = MUT[name]; path = os.path.join(ROOT, m["file"] if m["file"].startswith("frontend/") else m["file"]); os.makedirs(BAK, exist_ok=True)
-    bak = os.path.join(BAK, f"{name}-" + os.path.basename(path))
-    shutil.copy2(path, bak); before = sha(path)
+    m = MUT[name]; path = os.path.join(ROOT, m["file"] if m["file"].startswith("frontend/") else m["file"])
+    before = sha(path)
     src = open(path, encoding="utf-8").read()
     if src.count(m["old"]) != 1:
         print(f"{name}: KHONG KHOP DUNG 1 CHO ({src.count(m['old'])}); bo qua"); return None
     log = os.path.join(ROOT, f".run/agent/90-6-mut-{name}.log")
-    try:
-        open(path, "w", encoding="utf-8").write(src.replace(m["old"], m["new"], 1))
+    with _guard.mutate("ui", path, src.replace(m["old"], m["new"], 1).encode("utf-8")):
         mutated = sha(path)
         ph = m.get("phase", "3")
         # Chi phase3.mjs co bo loc doan (P3_SEGS). phase1.mjs/phase2.mjs CHUA doc P1_SEGS/P2_SEGS nen muc pha 1/2 chay ca pha.
         # Dat UI_FULL=1 de chay ca pha 3 (bo loc doan) khi nghi ngo.
         segenv = {"P3_SEGS": m["segs"]} if ph == "3" and not os.environ.get("UI_FULL") else {}
         env = {**os.environ, "PHASES": ph, "P1_SEGS": "", "P2_SEGS": "", "P3_SEGS": "", **segenv}
-        p = subprocess.run(["./tests/e2e-ui/run.sh"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
+        p = _guard.run_group(["./tests/e2e-ui/run.sh"], cwd=ROOT, env=env, timeout=900)
         out = p.stdout + p.stderr
         open(log, "w").write(out)
         hong = [l[:420] for l in out.splitlines() if l.startswith("HONG")]
         red = p.returncode != 0 and any(re.search(m["expect"], l) for l in hong)
-    finally:
-        shutil.copy2(bak, path)
     after = sha(path)
     print(f"{name} ({m['why']}): exit={p.returncode} DO={'CO' if red else 'KHONG'} sha_truoc={before[:16]} sha_dotbien={mutated[:16]} sha_sau={after[:16]} khop={after == before}")
     for l in hong: print("   ", l)
     return red and after == before
+
+def baseline(names):
+    """Luot moc: chay run.sh tren ma GOC cho cac pha co muc trong manh hien tai (pha 3 loc theo hop cac segs); phai exit 0 va khong dong HONG,
+    neu khong thi in ra va exit 2 (dot bien khong co nghia khi moc da do). UI_NO_BASELINE=1 bo qua (CHI dung khi lap nhanh)."""
+    if os.environ.get("UI_NO_BASELINE", "").strip() not in ("", "0"):
+        print("Luot moc: BO QUA (UI_NO_BASELINE=1, chi dung khi lap nhanh)"); return
+    phases = sorted({MUT[n].get("phase", "3") for n in names})
+    segs = ",".join(dict.fromkeys(x for n in names if MUT[n].get("phase", "3") == "3" for x in MUT[n]["segs"].split(",")))
+    segenv = {"P3_SEGS": segs} if "3" in phases and not os.environ.get("UI_FULL") else {}
+    env = {**os.environ, "PHASES": " ".join(phases), "P1_SEGS": "", "P2_SEGS": "", "P3_SEGS": "", **segenv}
+    print(f"Luot moc: PHASES='{env['PHASES']}' P3_SEGS='{segenv.get('P3_SEGS', '')}' tren ma goc ...")
+    t = time.time()
+    p = _guard.run_group(["./tests/e2e-ui/run.sh"], cwd=ROOT, env=env, timeout=1800)
+    out = p.stdout + p.stderr
+    os.makedirs(os.path.join(ROOT, ".run/agent"), exist_ok=True)
+    open(os.path.join(ROOT, ".run/agent/90-6-mut-baseline.log"), "w").write(out)
+    hong = [l[:420] for l in out.splitlines() if l.startswith("HONG")]
+    if p.returncode != 0 or hong:
+        print(f"Luot moc DO: exit={p.returncode}, {len(hong)} dong HONG (log .run/agent/90-6-mut-baseline.log)")
+        for l in (hong or out.strip().splitlines()[-12:])[:12]: print("   ", l)
+        sys.exit(2)
+    print(f"Luot moc XANH: exit=0, khong HONG ({time.time() - t:.0f}s)")
 
 def shard(names):
     """MUT_SHARD=i/n (i tu 0): sap theo pha (on dinh), lay names[i::n]; khong dat => giu nguyen."""
@@ -214,13 +236,21 @@ def shard(names):
     return ordered[i::n]
 
 if __name__ == "__main__":
+    _guard.startup()
     allnames = sys.argv[1:] or list(MUT)
+    _unk = [n for n in allnames if n not in MUT]
+    if _unk:
+        print(f"KHONG CO muc: {', '.join(_unk)} (co: {' '.join(MUT)})"); sys.exit(2)
     names = shard(allnames)
     print(f"manh {os.environ.get('MUT_SHARD') or '-'}: {len(names)}/{len(allnames)} muc: {' '.join(names)}")
     if not names:
         shard_set = bool(os.environ.get("MUT_SHARD", "").strip())
         print("manh rong: khong co muc nao de chay" + (" (MUT_SHARD dat nhung manh khong co muc: sai n hoac ten khong ton tai -> that bai, khong coi la dat)" if shard_set else ""))
         sys.exit(1 if shard_set else 0)
+    bad_names = [n for n in names if n not in MUT]
+    if bad_names:
+        print(f"KHONG CO muc: {', '.join(bad_names)} (co: {' '.join(MUT)})"); sys.exit(2)
+    baseline(names)
     res = {}; T0 = time.time()
     for i, n in enumerate(names, 1):
         t = time.time(); res[n] = run(n); el = time.time() - t

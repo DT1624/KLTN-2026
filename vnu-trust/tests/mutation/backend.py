@@ -18,6 +18,7 @@ Loai test (bo test o tests/api/):
   flow/sec/tamper/ttl/inbox/gd5-Go, pin-Go : cac bo cung ten tren backend offline (pin: Pinata gia).
 """
 import hashlib, os, signal, subprocess, sys, time, urllib.request
+import _guard
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DB = "vnu_trust_mut"
@@ -427,12 +428,47 @@ def run_tests(kind):
 
 
 def main():
+    _guard.startup()
     sys.stdout.reconfigure(line_buffering=True)
     args = [a for a in sys.argv[1:] if a != "--list"]
     chosen = shard([m for m in MUTATIONS if not args or m[0] in args])
     if "--list" in sys.argv[1:]:
         print("\n".join(m[0] for m in chosen))
         return 0
+    started = ensure_db()
+    try:
+        return run(chosen)
+    finally:
+        if started:
+            # Chi tat khi CHINH script nay da bat; docker compose stop (khong down, khong -v): giu nguyen volume/CSDL.
+            subprocess.run(["docker", "compose", "stop"], cwd=ROOT, capture_output=True)
+            print("da tat lai Postgres", flush=True)
+
+
+def pg_ready():
+    r = subprocess.run(["docker", "exec", "vnu_trust_postgres", "pg_isready", "-U", "vnu_trust"], capture_output=True)
+    return r.returncode == 0
+
+
+def ensure_db():
+    """Postgres khong chay -> `docker compose up -d` trong ROOT, cho pg_isready <= 120 s. Tra ve True neu CHINH script nay vua bat.
+    Chi dung toi CSDL vnu_trust_mut (fresh_db/psql), khong bao gio xoa volume."""
+    if pg_ready():
+        return False
+    print("Postgres chua chay: bat bang docker compose up -d ...", flush=True)
+    r = subprocess.run(["docker", "compose", "up", "-d"], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"khong bat duoc Postgres (Docker chay chua?): {r.stderr.strip()[-300:]}")
+    for _ in range(120):
+        if pg_ready():
+            print("Postgres san sang", flush=True)
+            return True
+        time.sleep(1)
+    subprocess.run(["docker", "compose", "stop"], cwd=ROOT, capture_output=True)
+    sys.exit("Postgres khong san sang sau 120 s (da tat lai)")
+
+
+def run(chosen):
     kinds = sorted({m[1] for m in chosen})
     print("== Luot moc (chua sua) ==", flush=True)
     for k in kinds:
@@ -455,11 +491,8 @@ def main():
             spent += time.time() - t0
             bad += 1
             continue
-        try:
-            open(full, "w", encoding="utf-8").write(src.replace(old, new))
+        with _guard.mutate("backend", full, src.replace(old, new).encode("utf-8")):
             ok = run_tests(kind)
-        finally:
-            open(full, "w", encoding="utf-8").write(src)
         restored = sha(path) == before
         verdict = "KHONG-KHOI-DONG" if ok is None else ("SONG-SOT" if ok else "BI-BAT")
         bad += verdict != "BI-BAT" or not restored

@@ -287,7 +287,9 @@ try {
       const q1 = await visible(pg.getByText("Lưu văn bằng này vào két?"), 5000);
       const boxTitle1 = (await pg.getByRole("group", { name: "Xác nhận lưu văn bằng" }).locator("p").nth(1).innerText().catch(() => "")).trim();
       const hasConfirm1 = (await pg.getByRole("button", { name: "Xác nhận lưu", exact: true }).count()) === 1;
-      await pg.getByRole("button", { name: "Huỷ", exact: true }).first().click(); await sleep(500);
+      // Khong co khung (vd. 'Nhan vao ket' luu thang) thi khong bam 'Huy' (khong co nut) de S3.0d van duoc ghi va DO, khong ngat ca doan.
+      if (q1) await pg.getByRole("button", { name: "Huỷ", exact: true }).first().click({ timeout: 5000 }).catch(() => {});
+      await sleep(500);
       const gone1 = (await pg.getByText("Lưu văn bằng này vào két?").count()) === 0;
       const kept1 = ((await body(pg)).match(/(\d+) văn bằng trong két/) ?? [])[1];
       rec("S3.0d", "120 (d): 'Nhan vao ket' hien khung 'Luu van bang nay vao ket?' + 'Xac nhan luu'; 'Huy' => khung dong, van 0 van bang trong ket, van con 3 cho nhan",
@@ -298,7 +300,8 @@ try {
       await pg.getByRole("button", { name: /^Nhận tất cả văn bằng đạt kiểm tra \(3\)/ }).click();
       const q3 = await visible(pg.getByText("Lưu 3 văn bằng vào két?"), 5000);
       const hasConfirm3 = (await pg.getByRole("button", { name: "Xác nhận lưu 3 văn bằng", exact: true }).count()) === 1;
-      await pg.getByRole("button", { name: "Huỷ", exact: true }).first().click(); await sleep(500);
+      if (q3) await pg.getByRole("button", { name: "Huỷ", exact: true }).first().click({ timeout: 5000 }).catch(() => {});
+      await sleep(500);
       const kept3 = ((await body(pg)).match(/(\d+) văn bằng trong két/) ?? [])[1];
       rec("S3.0e", "120 (d): 'Nhan tat ca' hien khung 'Luu 3 van bang vao ket?' + 'Xac nhan luu 3 van bang'; 'Huy' => van 0 trong ket",
         "khung hien; nut 'Xac nhan luu 3 van bang'; sau Huy ket=0", `khung=${q3}; nutXacNhan=${hasConfirm3}; ket=${kept3}`, q3 && hasConfirm3 && kept3 === "0");
@@ -459,11 +462,19 @@ try {
     await H.relogin(A.V); await A.V.page.goto(links.M);
     // 85.6 (A2, dac ta doi 03/12/2026): mac dinh KHONG gui ban trinh bay len may chu, nen khong co /record. Muon co lich su
     // thi nguoi xac minh phai bat tuy chon "Gui ban trinh bay len may chu".
+    // 136.2: S4.3 tung do 1 lan (dong=0; hopLe=false) trong luot day du; 3 luot chay lai deu xanh (POST /record 200 ~260ms, truoc khi h2 hien).
+    // Nghi do cho CO DINH: spaGo + 1500ms chua du khi /verify/history con dang tai (Spinner => 0 tr). Doi co dieu kien <= 20s,
+    // dong thoi doi chieu phan hoi 2xx cua POST ghi lich su de ca khong xanh nham khi khong ghi. Ky vong khong doi.
+    const _net = []; const _onR = (r) => { if (/\/api\/verify\/(share\/[^/?]+\/record|history)/.test(r.url())) _net.push(`${r.request().method()} ${r.url().replace(/^.*\/api/, "").replace(/share\/[^/]+/, "share/<t>")} ${r.status()}`); };
+    A.V.page.on("response", _onR);
     await A.V.page.getByRole("checkbox").check();
     await A.V.page.getByRole("button", { name: "Xác minh", exact: true }).click(); await A.V.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh/ }).first().waitFor({ timeout: 60000 });
-    await sleep(2000); await spaGo(A.V.page, "/verifier"); await sleep(1500);
+    await sleep(2000); await spaGo(A.V.page, "/verifier");
+    await A.V.page.locator("tbody tr").filter({ hasText: "Hợp lệ" }).first().waitFor({ timeout: 20000 }).catch(() => {});
     const t = await body(A.V.page); const rows = await A.V.page.locator("tbody tr").count();
-    rec("S4.3", "verifier co vi mo lien ket roi xem /verifier: co lich su, ket qua 'Hop le'", ">=1 dong, 'Hop le'", `dong=${rows}; hopLe=${/Hợp lệ/.test(t)}`, rows >= 1 && /Hợp lệ/.test(t));
+    A.V.page.off("response", _onR);
+    const posted = _net.some((x) => /^POST .*\/record 2\d\d$/.test(x));
+    rec("S4.3", "verifier co vi mo lien ket roi xem /verifier: co lich su, ket qua 'Hop le'", ">=1 dong, 'Hop le', POST /record 2xx", `dong=${rows}; hopLe=${/Hợp lệ/.test(t)}; postGhiLichSu2xx=${posted}; mang=[${_net.join("; ")}]`, rows >= 1 && /Hợp lệ/.test(t) && posted);
     await inspect(A.V, "verifier-lich-su");
   });
 

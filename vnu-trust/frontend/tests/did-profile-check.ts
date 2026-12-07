@@ -238,7 +238,7 @@ const states = (c: Record<string, string>) => Object.values(c).join(",");
     r?.approvedAt === 1796480179 && r.version === 3 && r.vcTypeMask === 7 && r.status === 1 && r.expiresAt === 0 && r.approvedBy === good.grantedBy && r.delegationCid === "bafkreiejqg6xzm5lzsgkysvv4jys7sltv6ps3sleaccmswfljj3hwf7fmu", JSON.stringify(r));
   const rr = await readRoleRecord(SUBJ, fakeView({ role: REAL_ROOT }).fn);
   check("C0 địa chỉ ngắn của chuỗi (0xede7f6b3…) được đệm đủ 64 hex; cid '0x' ⇒ không có", rr?.approvedBy === "0x" + "0" + "ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3" && rr.delegationCid === undefined, rr?.approvedBy);
-  check("C0 abort 2006 (không có vai trò) ⇒ null", (await readRoleRecord(SUBJ, fakeView({ role: chainErr(400, ABORT_MSG) }).fn)) === null);
+  check("C0 abort 2006 (không có vai trò) ⇒ null", (await readRoleRecord(SUBJ, fakeView({ role: chainErr(400, ABORT_MSG) }).fn).catch((e) => "THROWN: " + String((e as Error)?.message ?? e))) === null);
   let thrown = "";
   try { await readRoleRecord(SUBJ, fakeView({ role: chainErr(400, "Không kết nối được fullnode") }).fn); } catch (e) { thrown = String((e as Error).message); }
   check("C0 lỗi 400 KHÔNG phải abort ⇒ ném (không nuốt thành 'không có vai trò')", thrown.includes("Không kết nối"), thrown);
