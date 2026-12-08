@@ -182,7 +182,9 @@ function applyOld(fn, args) {
     const mask = name === "approve_issuer" ? Number(args[1]) : name === "grant_admin" ? 0 : prev.mask;
     // Vong 140: kind de get_admins/get_issuers biet ban ghi thuoc danh sach nao (hop dong giu hai bang rieng).
     const kind = name === "grant_admin" || name === "revoke_admin" ? "admin" : name === "approve_issuer" ? "issuer" : (prev.kind ?? "issuer");
-    state.roles.set(a, { status: ROLE_FX[name], mask, kind, expires: name === "approve_issuer" ? Number(args[4] ?? 0) : (prev.expires ?? 0) });
+    // Vong 140b: ban ghi issuer tren chuoi that luon co mat na khac 0 (constants::is_valid_mask); dia chi chi nam trong
+    // state.issuers (actor dung san, chua co ban ghi) ma bi tam ngung/thu hoi thi giu mat na 1 nhu ban ghi suy ra.
+    state.roles.set(a, { status: ROLE_FX[name], mask: kind === "issuer" && !mask ? 1 : mask, kind, expires: name === "approve_issuer" ? Number(args[4] ?? 0) : (prev.expires ?? 0) });
   }
   // 92.8 (bai hoc #32): renew_issuer ap he qua vao trang thai gia (han moi), giu nguyen trang thai va mat na.
   if (mod === "authority" && name === "renew_issuer") {
