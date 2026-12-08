@@ -180,7 +180,9 @@ function applyOld(fn, args) {
     const a = norm(args[0]);
     const prev = state.roles.get(a) ?? { mask: 0 };
     const mask = name === "approve_issuer" ? Number(args[1]) : name === "grant_admin" ? 0 : prev.mask;
-    state.roles.set(a, { status: ROLE_FX[name], mask, expires: name === "approve_issuer" ? Number(args[4] ?? 0) : (prev.expires ?? 0) });
+    // Vong 140: kind de get_admins/get_issuers biet ban ghi thuoc danh sach nao (hop dong giu hai bang rieng).
+    const kind = name === "grant_admin" || name === "revoke_admin" ? "admin" : name === "approve_issuer" ? "issuer" : (prev.kind ?? "issuer");
+    state.roles.set(a, { status: ROLE_FX[name], mask, kind, expires: name === "approve_issuer" ? Number(args[4] ?? 0) : (prev.expires ?? 0) });
   }
   // 92.8 (bai hoc #32): renew_issuer ap he qua vao trang thai gia (han moi), giu nguyen trang thai va mat na.
   if (mod === "authority" && name === "renew_issuer") {
@@ -244,6 +246,40 @@ function view(fn, args) {
     case "did_registry::resolve_did_by_owner": {
       const o = state.owners.get(norm(args[0]));
       return o ? [hexOf(o.did), hexOf(o.cid), o.hash, state.ownerStatus.get(norm(args[0])) ?? 1, "1"] : null;
+    }
+    // Vong 140: danh sach vai tro doc tu chuoi. Dinh dang do tu fullnode that (09/12/2026): get_admins/get_issuers tra
+    // [[dia chi rut gon...]]; get_role tra [RoleRecord] (u64 la chuoi, status la so, vector<u8> la hex); get_dids_paginated
+    // tra [[DIDRecord...]] (did_string hex, owner rut gon, status so, u64 chuoi). Dia chi chi nam trong state.admins/issuers
+    // (actor dung san) chua co ban ghi state.roles thi suy ra ban ghi ACTIVE (mask 0 cho admin, 1 cho issuer).
+    case "authority::get_admins": return [[...new Set([...state.admins].map(norm).concat([...state.roles].filter(([, r]) => r.kind === "admin").map(([a]) => a)))].map(short)];
+    case "authority::get_issuers": return [[...new Set([...state.issuers].map(norm).concat([...state.roles].filter(([, r]) => r.kind !== "admin").map(([a]) => a)))].map(short)];
+    case "authority::get_role": {
+      const a = norm(args[0]);
+      const r = state.roles.get(a) ?? (state.admins.has(a) ? { status: 1, mask: 0 } : state.issuers.has(a) ? { status: 1, mask: 1 } : null);
+      if (!r) return null; // abort nhu chuoi that (owner_not_exists)
+      return [{ owner: short(a), version: "1", approved_by: short(r.approvedBy ?? CONTRACT), approved_at: String(r.approvedAt ?? 0), vc_type_mask: String(r.mask ?? 0),
+        delegation_vc_cid: "0x", delegation_vc_hash: "0x", expires_at: String(r.expires ?? 0), status: r.status, status_reason: r.reason ?? "0x", status_updated_at: "0" }];
+    }
+    // Vong 140b: moi ban ghi vai tro (ca phien ban cu) theo thu tu id, nhu fullnode that. Dia chi chi nam trong
+    // state.admins/issuers (actor dung san) thi suy ra ban ghi ACTIVE (mask 0 cho admin, 1 cho issuer).
+    case "authority::get_roles_paginated": {
+      const recs = [];
+      const rec = (a, r) => ({ owner: short(a), version: "1", approved_by: short(r.approvedBy ?? CONTRACT), approved_at: String(r.approvedAt ?? 0),
+        vc_type_mask: String(r.mask ?? 0), delegation_vc_cid: "0x", delegation_vc_hash: "0x", expires_at: String(r.expires ?? 0),
+        status: r.status, status_reason: r.reason ?? "0x", status_updated_at: "0" });
+      for (const [a, r] of state.roles) recs.push(rec(a, r));
+      for (const a of state.admins) if (state.roles.get(norm(a))?.kind !== "admin") recs.push(rec(norm(a), { status: 1, mask: 0 }));
+      for (const a of state.issuers) { const r = state.roles.get(norm(a)); if (!r || r.kind === "admin") recs.push(rec(norm(a), { status: 1, mask: 1 })); }
+      const start = num(args[0]), limit = num(args[1]);
+      if (!(limit > 0 && limit <= 200)) return null; // invalid_page
+      return [recs.slice(start, start + limit)];
+    }
+    case "did_registry::get_dids_paginated": {
+      const all = [...state.owners].map(([a, o], i) => ({ id: String(i), owner: short(a), did_string: hexOf(o.did), document_cid: hexOf(o.cid ?? ""),
+        document_hash: o.hash ?? "0x", status: state.ownerStatus.get(a) ?? 1, created_at: String(i), updated_at: String(i), version: "1", suspended_by: "0x0" }));
+      const start = num(args[0]), limit = num(args[1]);
+      if (!(limit > 0 && limit <= 200)) return null; // invalid_page
+      return [all.slice(start, start + limit)];
     }
     case "authority::get_info": {
       const r = state.roles.get(norm(args[0]));
@@ -1925,8 +1961,154 @@ async function roleUnify(side, base) {
   } finally { resetChain(); }
 }
 
+// ===== Vong 140 (09/12/2026): danh sach vai tro / DID doc tu CHUOI, loc theo trang thai, admin khong xem duoc admin =====
+// Truoc vong 140, /admin/issuers va /admin/admins lay danh sach tu CSDL chi muc (entities.role) va so dem lay authority::stats
+// (so TUNG cap): don vi bi thu hoi / het han / mat quyen theo cha bien mat hoac hien sai. Moi ca duoi day phai DO tren main cu
+// (tuyen /admin/roster chua co => 404; /admin/admins admin goi duoc => 200) va XANH tren ban sua.
+async function rosterCases(side, base) {
+  console.log(`\n=== ${side} danh sach vai tro tu chuoi (${base}) ===`);
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const relogin = async (a) => {
+    const ch = await call(base, "POST", "/auth/challenge", { address: a.address });
+    const signature = a.acct.sign(new TextEncoder().encode(ch.data.data.message)).toString();
+    const vf = await call(base, "POST", "/auth/verify", { address: a.address, nonce: ch.data.data.nonce, signature });
+    return vf.data?.data?.token;
+  };
+  const rootBefore = state.root;
+  try {
+    const admin = await actor(base, "admin", "admin");
+    const rt = await actor(base, "holder"); state.root = rt.address; rt.token = await relogin(rt);
+    // Dung trang thai tren chuoi gia: moi dia chi mot ly do mat quyen khac nhau.
+    const mk = async () => (await actor(base, "holder")).address;
+    const iAct = await mk(), iRev = await mk(), iExp = await mk(), iPar = await mk(), iSus = await mk(), iDid = await mk(), aRev = await mk();
+    const nowS = Math.floor(Date.now() / 1000);
+    state.issuers.add(iAct); state.roles.set(norm(iAct), { status: 1, mask: 1, kind: "issuer", expires: 0, approvedAt: nowS });
+    state.roles.set(norm(iRev), { status: 2, mask: 1, kind: "issuer", expires: 0, reason: hexOf("thu hoi kiem thu 140") });
+    state.roles.set(norm(iExp), { status: 1, mask: 1, kind: "issuer", expires: nowS - 3600 });
+    // ban ghi ACTIVE, DID con, do DON VI CAP iAct phe duyet (uy quyen), nhung is_active_issuer = false => mat quyen theo cha
+    state.roles.set(norm(iPar), { status: 1, mask: 1, kind: "issuer", expires: 0, approvedBy: iAct });
+    state.roles.set(norm(iSus), { status: 3, mask: 1, kind: "issuer", expires: 0 });
+    state.roles.set(norm(iDid), { status: 1, mask: 1, kind: "issuer", expires: 0 }); state.ownerStatus.set(norm(iDid), 2);
+    state.roles.set(norm(aRev), { status: 2, mask: 0, kind: "admin", expires: 0, reason: hexOf("thu hoi admin 140") });
+    await sleep(5200); // het dem 5 giay cua danh sach (cac ca truoc co the da tinh san)
+
+    const get = (path, tok) => call(base, "GET", path, null, tok);
+    // Tim mot dia chi qua moi trang cua mot bo loc (danh sach that co the dai hon 1 trang vi cac ca truoc).
+    const find = async (kind, status, addr, tok) => {
+      for (let off = 0; off < 5000; off += 100) {
+        const r = await get(`/admin/roster/${kind}?status=${status}&limit=100&offset=${off}`, tok);
+        if (r.status !== 200) return { status: r.status, error: err(r) };
+        const hit = r.data.data.items.find((x) => norm(x.address ?? x.owner) === norm(addr));
+        if (hit) return hit;
+        if (r.data.data.items.length < 100) return null;
+      }
+      return null;
+    };
+    const expect = [[iAct, "active"], [iRev, "revoked"], [iExp, "expired"], [iPar, "parent_lost"], [iSus, "suspended"], [iDid, "did_inactive"]];
+    for (const [a, st] of expect) {
+      const all = await find("issuers", "all", a, admin.token);
+      check(`${side} R140 don vi cap ${st}: co trong danh sach 'all' voi trang thai ${st} (la ${all?.status ?? "khong co"})`, all?.status === st, JSON.stringify(all)?.slice(0, 160));
+      const only = await find("issuers", st, a, admin.token);
+      check(`${side} R140 loc status=${st}: tim thay dung dia chi`, only?.status === st, JSON.stringify(only)?.slice(0, 120));
+    }
+    const rev = await find("issuers", "revoked", iRev, admin.token);
+    check(`${side} R140 ly do thu hoi doc tu chuoi (status_reason hex -> chu)`, rev?.reason === "thu hoi kiem thu 140", rev?.reason);
+    const act = await find("issuers", "active", iAct, admin.token);
+    check(`${side} R140 muc co ten tu chi muc: registered=true, label = ten dang ky`, act?.registered === true && act?.label === "Kiem thu giao dich", `${act?.registered} ${act?.label}`);
+
+    // Bo loc chi tra dung trang thai; dem khop tong.
+    const pg = await get(`/admin/roster/issuers?status=active&limit=100`, admin.token);
+    const items = pg.data?.data?.items ?? [];
+    check(`${side} R140 status=active: moi muc deu active (${items.length} muc)`, pg.status === 200 && items.length > 0 && items.every((x) => x.status === "active"), `${pg.status}`);
+    const c = pg.data?.data?.counts ?? {};
+    const sum = ["active", "suspended", "revoked", "expired", "parent_lost", "did_inactive"].reduce((n, k) => n + (c[k] ?? 0), 0);
+    check(`${side} R140 counts: tong cac trang thai = all (${sum} vs ${c.all}), total = counts.active`, sum === c.all && pg.data.data.total === c.active, JSON.stringify(c));
+    check(`${side} R140 so dang hoat dong KHAC so tung cap (co ban ghi thu hoi/het han)`, c.active < c.all, JSON.stringify(c));
+
+    // Phan trang: hai trang lien tiep khong trung nhau, tong khong doi.
+    const p0 = await get(`/admin/roster/issuers?limit=2&offset=0`, admin.token), p1 = await get(`/admin/roster/issuers?limit=2&offset=2`, admin.token);
+    const ids0 = (p0.data?.data?.items ?? []).map((x) => x.address), ids1 = (p1.data?.data?.items ?? []).map((x) => x.address);
+    check(`${side} R140 phan trang: 2 muc moi trang, khong trung, total nhu nhau`, ids0.length === 2 && ids1.length === 2 && !ids0.some((x) => ids1.includes(x)) && p0.data.data.total === p1.data.data.total, `${ids0} | ${ids1}`);
+
+    // Hop dong API: loai sai 404, status sai 400 (truoc khi doc chuoi), limit sai 400.
+    const bk = await get(`/admin/roster/khac`, admin.token);
+    check(`${side} R140 kind khong co -> 404`, bk.status === 404 && err(bk) === "Không có danh sách này", `${bk.status} ${err(bk)}`);
+    const bs = await get(`/admin/roster/issuers?status=dang-chay`, admin.token);
+    check(`${side} R140 status sai -> 400`, bs.status === 400 && err(bs).startsWith("status: phải là all hoặc một trong active, suspended, revoked, expired, parent_lost, did_inactive"), `${bs.status} ${err(bs)}`);
+    const bl = await get(`/admin/roster/issuers?limit=0`, admin.token);
+    check(`${side} R140 limit=0 -> 400`, bl.status === 400, `${bl.status} ${err(bl)}`);
+
+    // Quan tri vien: admin KHONG xem duoc (ca tuyen moi lan tuyen cu), root xem duoc kem ban ghi da thu hoi.
+    const fa = await get(`/admin/roster/admins`, admin.token);
+    check(`${side} R140 admin xem danh sach quan tri vien -> 403`, fa.status === 403 && err(fa) === "Chỉ quản trị gốc xem được danh sách quản trị viên", `${fa.status} ${err(fa)}`);
+    const fo = await get(`/admin/admins`, admin.token);
+    check(`${side} R140 admin goi tuyen cu /admin/admins -> 403`, fo.status === 403, `${fo.status} ${err(fo)}`);
+    const ro = await get(`/admin/admins`, rt.token);
+    check(`${side} R140 root goi tuyen cu /admin/admins -> 200`, ro.status === 200, `${ro.status} ${err(ro)}`);
+    const ar = await find("admins", "revoked", aRev, rt.token);
+    check(`${side} R140 root thay quan tri vien da thu hoi kem ly do`, ar?.status === "revoked" && ar?.reason === "thu hoi admin 140", JSON.stringify(ar)?.slice(0, 160));
+    const aa = await find("admins", "active", admin.address, rt.token);
+    check(`${side} R140 root thay quan tri vien dang hoat dong`, aa?.status === "active", JSON.stringify(aa)?.slice(0, 120));
+    const bsa = await get(`/admin/roster/admins?status=expired`, rt.token);
+    check(`${side} R140 admins khong co trang thai expired -> 400`, bsa.status === 400, `${bsa.status} ${err(bsa)}`);
+
+    // Vong 140b (loi production 09/12/2026): ban dau doc get_role/is_active_* cho TUNG dia chi, 4 luong song song => ~60 loi
+    // goi, fullnode cong khai tra 429, ca danh sach thanh loi. Rao: so loi goi view khi dung danh sach KHONG tang theo so don
+    // vi: chi vai loi goi gop (get_admins, get_issuers, get_root_admin, get_roles_paginated, get_dids_paginated) + is_active_issuer
+    // cho don vi do mot don vi cap khac phe duyet + has_active_did cho dia chi chua co DID trong danh sach.
+    {
+      // Dem moi loi goi view TRU has_active_did (fallback cho dia chi chua co DID trong danh sach get_dids_paginated: tren chuoi
+      // that moi don vi cap deu co DID nen = 0; o fullnode gia actor khong nam trong state.owners) va is_active_issuer (rieng ben duoi).
+      const SKIP = new Set(["by_hash", "has_active_did", "is_active_issuer"]);
+      const tot = () => [...state.calls.entries()].filter(([k]) => !SKIP.has(k)).reduce((n, [, v]) => n + v, 0);
+      const perRole = () => (state.calls.get("get_role") ?? 0) + (state.calls.get("is_active_admin") ?? 0);
+      await call(base, "POST", "/auth/challenge", { address: iAct }); // xoa dem danh sach
+      await new Promise((ok) => setTimeout(ok, 5200)); // het dem quyen 5 s cua middleware (is_active_admin cua chinh admin)
+      const b0 = tot(), r0 = perRole(), a0 = state.calls.get("is_active_issuer") ?? 0;
+      const lst = await get(`/admin/roster/issuers?status=all&limit=1`, admin.token);
+      const used = tot() - b0, nIss = lst.data?.data?.counts?.all ?? 0;
+      const delegated = [...state.roles.values()].filter((r) => r.kind !== "admin" && r.approvedBy && r.status === 1).length;
+      const activeCalls = (state.calls.get("is_active_issuer") ?? 0) - a0;
+      const extra = perRole() - r0 - 1; // tru 1 is_active_admin cua middleware cho chinh nguoi goi
+      check(`${side} R140b dung danh sach ${nIss} don vi: khong goi get_role/is_active_admin tung dia chi (${extra}); is_active_issuer chi cho don vi uy quyen (${activeCalls} <= ${delegated})`,
+        lst.status === 200 && nIss >= 10 && extra <= 0 && activeCalls <= delegated, `get_role+is_active_admin=${perRole() - r0}; is_active_issuer=${activeCalls}`);
+      check(`${side} R140b loi goi view gop (${used}) <= 6 + 2*so trang, KHONG tang theo so don vi (${nIss})`,
+        lst.status === 200 && used <= 6 + 2 * Math.ceil(Math.max(nIss, 1) / 200), `tong=${used}`);
+    }
+
+    // Tong quan + /stats: so dang hoat dong lay tu cung danh sach.
+    const ov = await get(`/admin/overview`, admin.token);
+    const ri = ov.data?.data?.roster?.issuers;
+    check(`${side} R140 tong quan: roster.issuers.active/total khop counts cua danh sach`, typeof ri?.active === "number" && typeof c.active === "number" && ri.active === c.active && ri.total === c.all, JSON.stringify(ri)?.slice(0, 200));
+    const st = await call(base, "GET", "/stats");
+    check(`${side} R140 /stats co activeIssuers, activeAdmins, activeDids la so`, ["activeIssuers", "activeAdmins", "activeDids"].every((k) => typeof st.data?.data?.[k] === "number"), JSON.stringify(st.data?.data)?.slice(0, 240));
+
+    // Xoa dem khi ghi: doi chuoi gia roi mot yeu cau GHI thanh cong => lan doc ke tiep thay ngay (khong cho 5 giay).
+    state.issuers.delete(iAct); state.roles.set(norm(iAct), { status: 2, mask: 1, kind: "issuer", expires: 0, reason: hexOf("doi sau ghi") });
+    await call(base, "POST", "/auth/challenge", { address: iAct });
+    const after = await find("issuers", "all", iAct, admin.token);
+    check(`${side} R140 sau mot yeu cau ghi thanh cong, danh sach doc lai chuoi ngay (iAct -> revoked)`, after?.status === "revoked", JSON.stringify(after)?.slice(0, 120));
+
+    // DID: danh sach tu get_dids_paginated, loc theo trang thai.
+    state.owners.set(norm(iDid), { did: `did:vnu:${norm(iDid)}`, cid: "", hash: "0x" });
+    await call(base, "POST", "/auth/challenge", { address: iDid });
+    const dd = await find("dids", "suspended", iDid, admin.token);
+    check(`${side} R140 DID bi khoa nam trong loc status=suspended`, dd?.status === "suspended" && dd?.did === `did:vnu:${norm(iDid)}`, JSON.stringify(dd)?.slice(0, 160));
+    const dall = await get(`/admin/roster/dids?limit=1`, admin.token);
+    const dc = dall.data?.data?.counts ?? {};
+    check(`${side} R140 DID counts: active+suspended+revoked = all`, (dc.active ?? 0) + (dc.suspended ?? 0) + (dc.revoked ?? 0) === dc.all && dc.all >= 1, JSON.stringify(dc));
+
+    // Chuoi khong tra loi => 502 (khong tra danh sach thieu ma trong nhu day du).
+    state.failHttp.add("get_issuers");
+    await call(base, "POST", "/auth/challenge", { address: iAct });
+    const down = await get(`/admin/roster/issuers`, admin.token);
+    check(`${side} R140 get_issuers loi -> 502`, down.status === 502, `${down.status} ${err(down)}`);
+    state.failHttp.delete("get_issuers");
+  } finally { state.root = rootBefore; state.failHttp.delete("get_issuers"); }
+}
+
 try {
-  for (const [side, base] of SIDES) { if (process.env.ONLY_ROLE_UNIFY !== "1") await run(side, base); await roleUnify(side, base); await renewCases(side, base); }
+  for (const [side, base] of SIDES) { if (process.env.ONLY_ROLE_UNIFY !== "1") await run(side, base); await roleUnify(side, base); await renewCases(side, base); await rosterCases(side, base); }
   for (const [key, v] of Object.entries(statuses)) {
     if (key === "__m3detail") {
       for (const [k, dv] of Object.entries(v)) if (dv.TS !== undefined && dv.Go !== undefined && dv.TS !== dv.Go) check(`doi chieu M-3 detail ${k}: TS=${dv.TS} Go=${dv.Go}`, false);

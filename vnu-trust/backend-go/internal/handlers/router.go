@@ -122,7 +122,10 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/admin/overview", onchain(a.AdminOverview, "admin", "admin", "root"))
 	mux.Handle("GET /api/admin/analytics", onchain(a.AdminAnalytics, "admin", "admin", "root"))
 	mux.Handle("GET /api/admin/issuers", onchain(a.AdminIssuers(), "admin", "admin", "root"))
-	mux.Handle("GET /api/admin/admins", onchain(a.AdminAdmins(), "admin", "admin", "root"))
+	// Vòng 140: danh sách quản trị viên chỉ root xem (admin không thao tác được lên admin khác).
+	mux.Handle("GET /api/admin/admins", onchain(a.AdminAdmins(), "admin", "root"))
+	// Danh sách đọc từ chuỗi, lọc theo trạng thái; kind=admins chỉ root (kiểm trong handler).
+	mux.Handle("GET /api/admin/roster/{kind}", onchain(a.AdminRoster, "admin", "admin", "root"))
 	mux.Handle("GET /api/admin/check/{address}", onchain(a.AdminCheckAddress, "admin", "admin", "root"))
 	mux.Handle("GET /api/admin/credentials/{vcId}", onchain(a.AdminCredential, "admin", "admin", "root"))
 	mux.Handle("POST /api/admin/credentials/{vcId}/revoke",
