@@ -1,22 +1,21 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { useWallet } from "../../hooks/useWallet";
 import { useAuthorityRoot, useChainTx } from "../../hooks/useChain";
 import { ENTRY, bytesArg, hashArg, u64Arg } from "../../lib/chain";
 import { sha3_256Hex } from "../../lib/wallet";
 import { VC_TYPES, maskLabel } from "../../lib/constants";
-import { Section, Alert, Mono, Badge, RoleStatusBadge, Spinner, Empty, Field } from "../../components/ui";
+import { Section, Alert, Mono, Field } from "../../components/ui";
 import TxProgress, { SignSheet } from "../../components/ChainTx";
-import Pager from "../../components/Pager";
-import { PAGE_SIZE } from "../../lib/pageSize";
-import type { RoleRow } from "./OverviewTab";
-
-/** Số đơn vị cấp bằng mỗi trang (limit gửi lên máy chủ). */
-const PAGE = PAGE_SIZE;
+import { TabBar, TabPanel, useTabs } from "../../components/Tabs";
+import { RoleRosterTable } from "../../components/RosterView";
+import { useRoster, type RosterRole, type RosterPage } from "../../lib/roster";
+import type { UseQueryResult } from "@tanstack/react-query";
 
 /**
- * Phê duyệt và quản lý đơn vị cấp bằng.
+ * Phê duyệt và quản lý đơn vị cấp bằng — hai tab con: danh sách (đọc từ chuỗi, lọc theo trạng thái) và
+ * phê duyệt mới.
  *
  * Quy tắc lấy thẳng từ `authority::approve_issuer`:
  *  - root và admin đang hoạt động đều phê duyệt được;
@@ -25,29 +24,28 @@ const PAGE = PAGE_SIZE;
  *  - issuer từng bị thu hồi thì phê duyệt lại được, bản ghi cũ giữ làm vết kiểm toán.
  */
 export default function IssuersTab() {
-  const [page, setPage] = useState(0);
-  const issuers = useQuery({
-    queryKey: ["admin", "issuers", page],
-    queryFn: () => api.get<RoleRow[]>(`/admin/issuers?limit=${PAGE}&offset=${page * PAGE}`),
-  });
-
+  const sub = useTabs([
+    { id: "don-vi", label: "Danh sách đơn vị" },
+    { id: "phe-duyet", label: "Phê duyệt mới" },
+  ], "muc");
   return (
     <div className="space-y-6">
-      <ApproveIssuerCard />
-      <Section title="Đơn vị cấp bằng"
-        description="Trạng thái đọc trực tiếp từ chuỗi, không phải từ vai trò khai trong ứng dụng.">
-        {issuers.isLoading && <Spinner />}
-        {!issuers.isLoading && !issuers.data?.length && page > 0 && (
-          <Alert tone="info">Không còn đơn vị cấp bằng ở trang này.</Alert>
-        )}
-        {!issuers.isLoading && !issuers.data?.length && page === 0 && (
-          <Empty title="Chưa có đơn vị cấp bằng nào"
-            hint="Phê duyệt đơn vị đầu tiên bằng biểu mẫu ở trên." />
-        )}
-        {!!issuers.data?.length && <IssuerTable rows={issuers.data} />}
-        <Pager page={page} hasNext={(issuers.data?.length ?? 0) >= PAGE} onPage={setPage} />
-      </Section>
+      <TabBar tabs={sub.visible} active={sub.active} onSelect={sub.select} />
+      {sub.active === "don-vi" && <TabPanel id="don-vi"><IssuerList /></TabPanel>}
+      {sub.active === "phe-duyet" && <TabPanel id="phe-duyet"><ApproveIssuerCard /></TabPanel>}
     </div>
+  );
+}
+
+function IssuerList() {
+  const [status, setStatus] = useState("active");
+  const [page, setPage] = useState(0);
+  const q = useRoster<RosterRole>("issuers", status, page);
+  return (
+    <Section title="Đơn vị cấp bằng"
+      description="Mọi đơn vị từng được phê duyệt trên chuỗi, kèm trạng thái thật và lý do mất quyền. Tên lấy từ hồ sơ trong ứng dụng.">
+      <IssuerTable q={q} status={status} onStatus={(s) => { setStatus(s); setPage(0); }} page={page} onPage={setPage} />
+    </Section>
   );
 }
 
@@ -183,6 +181,9 @@ function ApproveIssuerCard() {
 
 type IssuerStatus = "suspended" | "active" | "revoked";
 
+/** Tên hiển thị của một dòng; đơn vị chưa ghi danh trong ứng dụng thì dùng địa chỉ. */
+const nameOf = (r: RosterRole) => (r.registered && r.label ? r.label : r.address);
+
 function okTitle(s: IssuerStatus): string {
   if (s === "suspended") return "Đã tạm ngưng đơn vị";
   if (s === "active") return "Đã kích hoạt lại đơn vị";
@@ -190,13 +191,19 @@ function okTitle(s: IssuerStatus): string {
 }
 
 /** Bảng issuer kèm ba thao tác đổi trạng thái, mỗi thao tác là một giao dịch tự ký. */
-function IssuerTable({ rows }: { rows: RoleRow[] }) {
+function IssuerTable({ q, status, onStatus, page, onPage }: {
+  q: UseQueryResult<RosterPage<RosterRole>>;
+  status: string;
+  onStatus: (s: string) => void;
+  page: number;
+  onPage: (p: number) => void;
+}) {
   const qc = useQueryClient();
   const tx = useChainTx();
-  const [target, setTarget] = useState<RoleRow | null>(null);
+  const [target, setTarget] = useState<RosterRole | null>(null);
   const [reason, setReason] = useState("");
   const [lastStatus, setLastStatus] = useState<IssuerStatus>("suspended");
-  const [renewing, setRenewing] = useState<RoleRow | null>(null);
+  const [renewing, setRenewing] = useState<RosterRole | null>(null);
   const [newExpiry, setNewExpiry] = useState("");
   const [lastWasRenew, setLastWasRenew] = useState(false);
   const title = () => (lastWasRenew ? "Đã gia hạn đơn vị cấp bằng" : okTitle(lastStatus));
@@ -247,43 +254,29 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
 
   return (
     <>
-      <div className="overflow-x-auto">
-        <table className="table">
-          <thead>
-            <tr><th>Tên</th><th>DID</th><th>Trên chuỗi</th><th><span className="sr-only">Thao tác</span></th></tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.address}>
-                <td>{r.label}</td>
-                <td><Mono value={r.did} /></td>
-                <td>{r.activeOnChain
-                  ? <RoleStatusBadge status="active" />
-                  : <Badge tone="bad">Chưa có hoặc đã mất quyền</Badge>}</td>
-                <td className="text-right">
-                  <button type="button" className="btn-secondary"
-                    aria-label={`Đổi trạng thái của ${r.label}`}
-                    onClick={() => { setTarget(r); setReason(""); setRenewing(null); tx.reset(); }}>
-                    Đổi trạng thái
-                  </button>{" "}
-                  <button type="button" className="btn-secondary"
-                    aria-label={`Gia hạn của ${r.label}`}
-                    onClick={() => { setRenewing(r); setNewExpiry(""); setTarget(null); tx.reset(); }}>
-                    Gia hạn
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <RoleRosterTable kind="issuers" q={q} status={status} onStatus={onStatus} page={page} onPage={onPage}
+        emptyHint="Phê duyệt đơn vị ở tab con “Phê duyệt mới”."
+        actions={(r) => r.status === "revoked" ? null : (
+          <>
+            <button type="button" className="btn-secondary"
+              aria-label={`Đổi trạng thái của ${nameOf(r)}`}
+              onClick={() => { setTarget(r); setReason(""); setRenewing(null); tx.reset(); }}>
+              Đổi trạng thái
+            </button>{" "}
+            <button type="button" className="btn-secondary"
+              aria-label={`Gia hạn của ${nameOf(r)}`}
+              onClick={() => { setRenewing(r); setNewExpiry(""); setTarget(null); tx.reset(); }}>
+              Gia hạn
+            </button>
+          </>
+        )} />
 
       {renewing ? (
         <div className="mt-5">
           <SignSheet tx={tx}>
             <div className="space-y-4">
               <div>
-                <p>Gia hạn của <strong>{renewing.label}</strong></p>
+                <p>Gia hạn của <strong>{nameOf(renewing)}</strong></p>
                 <Mono value={renewing.address} />
               </div>
               <Field label="Hạn mới (giờ địa phương)" value={newExpiry} onChange={setNewExpiry}
@@ -305,7 +298,7 @@ function IssuerTable({ rows }: { rows: RoleRow[] }) {
           <SignSheet tx={tx}>
             <div className="space-y-4">
               <div>
-                <p>Đổi trạng thái của <strong>{target.label}</strong></p>
+                <p>Đổi trạng thái của <strong>{nameOf(target)}</strong></p>
                 <Mono value={target.address} />
               </div>
               <Field label="Lý do (ghi vào nhật ký kiểm toán)" value={reason} onChange={setReason}
