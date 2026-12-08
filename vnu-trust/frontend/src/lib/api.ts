@@ -156,9 +156,14 @@ export interface ShareToken {
 }
 
 export interface ChainStats {
+  /** Số địa chỉ TỪNG được cấp (authority::stats, không giảm khi thu hồi). */
   admins: number;
   issuers: number;
   dids: number;
+  /** Đang hoạt động, đọc từ danh sách trên chuỗi (vòng 140); null = không đọc được. */
+  activeAdmins?: number | null;
+  activeIssuers?: number | null;
+  activeDids?: number | null;
   credentials: number;
   chainId: number;
   ledgerVersion: string;

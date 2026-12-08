@@ -31,6 +31,10 @@ type API struct {
 	// Đệm 5 giây cho GET /status/{issuer}/{purpose}, dựng lười như stats.
 	statusOnce sync.Once
 	statusDocs *keyedCache
+
+	// Danh sách vai trò / DID đọc từ chuỗi (roster.go), dựng lười.
+	rosterOnce sync.Once
+	roster     *rosters
 }
 
 func New(cfg *config.Config, st *services.Store, cc *chain.Client, ip *services.IPFS) *API {
@@ -136,9 +140,25 @@ func (a *API) computeStats(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 
+	// Vòng 140: admins/issuers ở trên là số TỪNG được cấp (authority::stats, không giảm khi thu hồi);
+	// thêm số ĐANG hoạt động đọc từ danh sách trên chuỗi. null = không đọc được (không bịa 0).
+	var activeAdmins, activeIssuers, activeDids any
+	if s := a.rosterSummary(ctx, "admins", rosterStatsMaxAge); s != nil {
+		activeAdmins = s["active"]
+	}
+	if s := a.rosterSummary(ctx, "issuers", rosterStatsMaxAge); s != nil {
+		activeIssuers = s["active"]
+	}
+	if s := a.rosterSummary(ctx, "dids", rosterStatsMaxAge); s != nil {
+		activeDids = s["active"]
+	}
+
 	return map[string]any{
 		"admins":            admins,
 		"issuers":           issuers,
+		"activeAdmins":      activeAdmins,
+		"activeIssuers":     activeIssuers,
+		"activeDids":        activeDids,
 		"dids":              a.Chain.TotalDIDs(ctx),
 		"credentials":       credentials,
 		"credentialsSource": "db-index",
