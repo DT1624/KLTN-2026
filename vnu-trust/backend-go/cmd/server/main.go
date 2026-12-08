@@ -76,7 +76,7 @@ func run() error {
 	limiter.TrustProxyHops = cfg.TrustProxyHops
 	handler := middleware.SecurityHeaders(
 		middleware.CORS(cfg.FrontendOrigin,
-			middleware.Logger(limiter.Wrap(api.Routes()))))
+			middleware.Logger(limiter.Wrap(api.InvalidateRostersOnWrite(api.Routes())))))
 
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),

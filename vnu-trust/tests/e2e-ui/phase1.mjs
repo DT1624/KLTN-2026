@@ -113,9 +113,24 @@ async function overflow(page) {
   return page.evaluate(() => {
     const iw = window.innerWidth, px = document.documentElement.scrollWidth - iw;
     const off = [];
+    // vong 140: chi in DIEM BAT DAU tran (cha khong tran, cha khong tu cuon) de chi ra dung thu pham
+    const clipped = (el) => { const p = el.parentElement; if (!p || p === document.body) return false; return p.getBoundingClientRect().right > iw + 1 || ["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(p).overflowX); };
     if (px > 0) for (const el of document.querySelectorAll("body *")) {
       const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.right > iw + 1) { off.push(`${el.tagName.toLowerCase()}.${(typeof el.className === "string" ? el.className : "").trim().split(/\s+/).slice(0, 3).join(".")} right=${Math.round(r.right)} "${(el.textContent ?? "").trim().slice(0, 30)}"`); if (off.length >= 4) break; }
+      if (r.width > 0 && r.right > iw + 1 && !clipped(el)) { off.push(`${el.tagName.toLowerCase()}.${(typeof el.className === "string" ? el.className : "").trim().split(/\s+/).slice(0, 3).join(".")} right=${Math.round(r.right)} "${(el.textContent ?? "").trim().slice(0, 30)}"`); if (off.length >= 6) break; }
+    }
+    // vong 140: neu khong chi ra duoc phan tu nao, tim nhanh gay tran bang cach an tung nhanh (an roi hoan lai ngay)
+    if (px > 0 && off.length === 0) {
+      const over = () => document.documentElement.scrollWidth - iw > 0;
+      let node = document.body, path = [];
+      for (let depth = 0; depth < 40; depth++) {
+        let found = null;
+        for (const c of node.children) { const d = c.style.display; c.style.display = "none"; const ok = !over(); c.style.display = d; if (ok) { found = c; break; } }
+        if (!found) break;
+        path.push(`${found.tagName.toLowerCase()}.${(typeof found.className === "string" ? found.className : "").trim().split(/\s+/).slice(0, 4).join(".")}`);
+        node = found;
+      }
+      off.push("nhanh: " + path.slice(-4).join(" > ") + ` | "${(node.textContent ?? "").trim().slice(0, 40)}" w=${Math.round(node.getBoundingClientRect().width)} sw=${node.scrollWidth}`);
     }
     return { px, off };
   });
@@ -324,7 +339,7 @@ try {
   const rootAddr = (await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::authority::get_root_admin`, arguments: [] }) })).json())[0];
   rec("3.2", "khoi phuc root bang 12 tu ra dung dia chi root cua fullnode gia", "dia chi UI == get_root_admin", `ui=${addrR}; chain=${rootAddr}; landing=${rootUrl}`, addrR === rootAddr);
   await inspect(R, "account-root");
-  await spaGo(R.page, "/root"); await sleep(1500);
+  await spaGo(R.page, "/root?muc=cap-quyen"); await sleep(1500); // vong 140: cap quyen o tab con rieng
   const rootPage = await visible(R.page.getByText("Cấp quyền quản trị viên").first(), 10000);
   rec("3.3", "root vao duoc /root", "thay muc 'Cap quyen quan tri vien'", rootPage, rootPage);
   await inspect(R, "root-trang");
@@ -347,7 +362,7 @@ try {
   const hasAdminLink = await A.page.locator('a[href="/admin"]').count();
   rec("4.1", "A duoc cap admin, KHONG dang nhap lai van thay muc 'Quan tri' (dong bo vai tro khi lay lai tieu diem)", "co lien ket /admin trong thanh ben", `soLienKet=${hasAdminLink}`, hasAdminLink > 0);
   if (!hasAdminLink) await lockAndUnlock(A, "Admin A");
-  await spaGo(A.page, "/admin?tab=cap-bang"); await sleep(1200);
+  await spaGo(A.page, "/admin?tab=cap-bang&muc=phe-duyet"); await sleep(1200); // vong 140: tab con Phe duyet moi
   const adminOk = await visible(A.page.getByText("Phê duyệt đơn vị cấp bằng").first(), 10000);
   rec("4.2", "admin vao duoc /admin tab 'Don vi cap bang'", "thay muc 'Phe duyet don vi cap bang'", `${adminOk}; url=${A.page.url().replace(UI, "")}`, adminOk);
   await inspect(A, "admin-cap-bang");

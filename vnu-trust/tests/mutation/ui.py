@@ -172,6 +172,14 @@ MUT = {
                old="        if (!plain) {\n          try {\n            const o = await openRecord(r, wallet);",
                new="        if (false as boolean) { // MUTATION u4: khong giai ma van bang o trang khac\n          try {\n            const o = await openRecord(r, wallet);",
                why="chia se khong giai ma theo yeu cau van bang o trang khac"),
+    # Vong 140 (09/12/2026): admin KHONG thay quan tri vien (chi root); danh sach biet TONG nen khong co trang rong.
+    "w1": dict(file=FE + "admin/OverviewTab.tsx", segs="P9a", expect=r"HONG P9\.1",
+               old="    ...(isRoot ? [{", new="    ...(isRoot || true ? [{ // MUTATION w1: admin cung thay o quan tri vien",
+               why="Tong quan cua admin hien so quan tri vien (chi root duoc thay)"),
+    "w2": dict(file="frontend/src/components/RosterView.tsx", segs="P4", expect=r"HONG P4\.3",
+               old="hasNext={!!data && (page + 1) * PAGE_SIZE < data.total}",
+               new="hasNext={!!data && data.items.length >= PAGE_SIZE /* MUTATION w2: bo qua tong, doan theo so muc */}",
+               why="phan trang doan 'con trang sau' theo so muc thay vi tong may chu tra (trang rong)"),
 }
 
 def sha(p):
