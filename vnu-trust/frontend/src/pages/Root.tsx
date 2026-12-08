@@ -1,29 +1,18 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useAuthorityRoot, useChainTx, runWithReason } from "../hooks/useChain";
 import ReasonSelect from "../components/ReasonSelect";
 import { useTitle } from "../hooks/useTitle";
 import { ENTRY, bytesArg, reasonBody, reasonLabel } from "../lib/chain";
-import { Section, Alert, Mono, Spinner, Empty, Field, Row, RoleStatusBadge } from "../components/ui";
+import { Section, Alert, Mono, Spinner, Field, Row } from "../components/ui";
 import TxProgress, { SignSheet } from "../components/ChainTx";
-import GasPanel from "../components/GasPanel";
 import Rosette from "../components/Rosette";
-import Pager from "../components/Pager";
-import { PAGE_SIZE } from "../lib/pageSize";
-
-/** Số quản trị viên mỗi trang (limit gửi lên máy chủ). */
-const ADMINS_PAGE = PAGE_SIZE;
-
-interface RoleRow {
-  address: string;
-  did: string;
-  label: string;
-  createdAt: string;
-  activeOnChain: boolean;
-}
+import { TabBar, TabPanel, useTabs } from "../components/Tabs";
+import { RoleRosterTable } from "../components/RosterView";
+import { useRoster, type RosterRole } from "../lib/roster";
 
 function PageHead({ children }: { children?: ReactNode }) {
   return (
@@ -50,6 +39,11 @@ export default function Root() {
   useTitle("Quản trị gốc");
   const { wallet } = useWallet();
   const root = useAuthorityRoot();
+  const sub = useTabs([
+    { id: "quan-tri-vien", label: "Quản trị viên" },
+    { id: "cap-quyen", label: "Cấp quyền mới" },
+    { id: "quyen-goc", label: "Quyền gốc" },
+  ], "muc");
 
   if (root.isLoading) {
     return (
@@ -83,32 +77,37 @@ export default function Root() {
         </p>
       </PageHead>
 
-      <Section title="Quyền gốc hiện tại">
-        <div className="flex flex-wrap items-start gap-5">
-          {root.data.rootAdmin && <Rosette seed={root.data.rootAdmin} size={64} />}
-          <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3 flex-1 min-w-0">
-            <Row label="Quản trị gốc trên chuỗi">
-              {root.data.rootAdmin ? <Mono value={root.data.rootAdmin} truncate={false} /> : "Chưa có"}
-            </Row>
-            <Row label="Ví đang dùng">
-              <Mono value={wallet?.address ?? ""} truncate={false} />
-            </Row>
-            <Row label="Đang đề cử">
-              {root.data.pendingRoot
-                ? <Mono value={root.data.pendingRoot} truncate={false} />
-                : <span className="text-muted">Không có</span>}
-            </Row>
-            <Row label="Nguồn dữ liệu">
-              {root.data.source === "chain" ? "Đọc trực tiếp từ chuỗi" : "Chỉ mục cơ sở dữ liệu"}
-            </Row>
-          </dl>
-        </div>
-      </Section>
-
-      <GasPanel />
-      <GrantAdminCard />
-      <AdminListCard />
-      <RootTransferCard pendingRoot={root.data.pendingRoot} />
+      <TabBar tabs={sub.visible} active={sub.active} onSelect={sub.select} />
+      {sub.active === "quan-tri-vien" && <TabPanel id="quan-tri-vien"><AdminListCard /></TabPanel>}
+      {sub.active === "cap-quyen" && <TabPanel id="cap-quyen"><GrantAdminCard /></TabPanel>}
+      {sub.active === "quyen-goc" && (
+        <TabPanel id="quyen-goc">
+          <div className="space-y-6">
+            <Section title="Quyền gốc hiện tại">
+              <div className="flex flex-wrap items-start gap-5">
+                {root.data.rootAdmin && <Rosette seed={root.data.rootAdmin} size={64} />}
+                <dl className="grid gap-y-3 flex-1 min-w-0">
+                  <Row label="Quản trị gốc trên chuỗi">
+                    {root.data.rootAdmin ? <Mono value={root.data.rootAdmin} /> : "Chưa có"}
+                  </Row>
+                  <Row label="Ví đang dùng">
+                    <Mono value={wallet?.address ?? ""} />
+                  </Row>
+                  <Row label="Đang đề cử">
+                    {root.data.pendingRoot
+                      ? <Mono value={root.data.pendingRoot} />
+                      : <span className="text-muted">Không có</span>}
+                  </Row>
+                  <Row label="Nguồn dữ liệu">
+                    {root.data.source === "chain" ? "Đọc trực tiếp từ chuỗi" : "Chỉ mục cơ sở dữ liệu"}
+                  </Row>
+                </dl>
+              </div>
+            </Section>
+            <RootTransferCard pendingRoot={root.data.pendingRoot} />
+          </div>
+        </TabPanel>
+      )}
     </div>
   );
 }
@@ -165,12 +164,9 @@ function AdminListCard() {
   const tx = useChainTx();
   const [target, setTarget] = useState("");
   const [reason, setReason] = useState<number | null>(null);
-
+  const [status, setStatus] = useState("active");
   const [page, setPage] = useState(0);
-  const admins = useQuery({
-    queryKey: ["admin", "admins", "page", page],
-    queryFn: () => api.get<RoleRow[]>(`/admin/admins?limit=${ADMINS_PAGE}&offset=${page * ADMINS_PAGE}`),
-  });
+  const q = useRoster<RosterRole>("admins", status, page);
 
   const revoke = () => {
     if (reason === null) return;
@@ -191,46 +187,18 @@ function AdminListCard() {
   };
 
   return (
-    <Section title="Quản trị viên hiện có"
-      description="Thu hồi quyền có hiệu lực ngay trên chuỗi; bản ghi cũ vẫn giữ để truy vết.">
-      {admins.isLoading && <Spinner />}
-      {!admins.isLoading && !admins.data?.length && page === 0 && (
-        <Empty title="Chưa có quản trị viên nào"
-          hint="Cấp quyền cho quản trị viên đầu tiên bằng biểu mẫu ở trên." />
-      )}
-      {!admins.isLoading && !admins.data?.length && page > 0 && (
-        <Alert tone="info">Không còn quản trị viên ở trang này.</Alert>
-      )}
-
-      {!!admins.data?.length && (
-        <div className="overflow-x-auto">
-          <table className="table">
-            <thead>
-              <tr><th>Tên</th><th>Địa chỉ</th><th>Trên chuỗi</th><th></th></tr>
-            </thead>
-            <tbody>
-              {admins.data.map((r) => (
-                <tr key={r.address}>
-                  <td className="font-semibold">{r.label}</td>
-                  <td><Mono value={r.address} /></td>
-                  <td>{r.activeOnChain
-                    ? <RoleStatusBadge status="active" />
-                    : <RoleStatusBadge status="revoked" />}</td>
-                  <td className="text-right">
-                    {r.activeOnChain && (
-                      <button type="button" className="btn-quiet text-son"
-                        onClick={() => setTarget(r.address)}>
-                        Thu hồi quyền
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <Pager page={page} hasNext={(admins.data?.length ?? 0) >= ADMINS_PAGE} onPage={setPage} />
+    <Section title="Quản trị viên"
+      description="Mọi địa chỉ từng được cấp quyền quản trị viên trên chuỗi, kể cả đã thu hồi (kèm lý do). Thu hồi có hiệu lực ngay; bản ghi cũ vẫn giữ để truy vết.">
+      <RoleRosterTable kind="admins" q={q} status={status} onStatus={(s) => { setStatus(s); setPage(0); }}
+        page={page} onPage={setPage}
+        emptyHint="Cấp quyền cho quản trị viên ở tab con “Cấp quyền mới”."
+        actions={(r) => r.status === "active" ? (
+          <button type="button" className="btn-quiet text-son"
+            aria-label={`Thu hồi quyền quản trị viên của ${r.registered && r.label ? r.label : r.address}`}
+            onClick={() => { setTarget(r.address); setReason(null); tx.reset(); }}>
+            Thu hồi quyền
+          </button>
+        ) : null} />
 
       {(target || tx.step !== "idle") && (
         <SignSheet tx={tx} className="mt-5">

@@ -12,6 +12,9 @@ import {
 import TxProgress, { SignSheet } from "../../components/ChainTx";
 import Rosette from "../../components/Rosette";
 import DidProfileView from "../../components/DidProfileView";
+import { TabBar, TabPanel, useTabs } from "../../components/Tabs";
+import { DidRosterTable } from "../../components/RosterView";
+import { useRoster, type RosterDid } from "../../lib/roster";
 
 export interface RoleSnapshot {
   address: string;
@@ -36,13 +39,33 @@ export interface RoleSnapshot {
  * ký vai trò được khi tạo ví, còn quyền thì phải do hợp đồng cấp.
  */
 export default function IdentitiesTab() {
+  const sub = useTabs([
+    { id: "ds-did", label: "Danh sách DID" },
+    { id: "kiem-duyet", label: "Kiểm duyệt DID" },
+    { id: "tra-cuu", label: "Tra cứu" },
+    { id: "chuyen-vi", label: "Chuyển ví" },
+  ], "muc");
   return (
     <div className="space-y-6">
-      <CheckAddressCard />
-      <ModerateDidCard />
-      <MigrationCard />
-      <ResolveDidCard />
+      <TabBar tabs={sub.visible} active={sub.active} onSelect={sub.select} />
+      {sub.active === "ds-did" && <TabPanel id="ds-did"><DidList /></TabPanel>}
+      {sub.active === "kiem-duyet" && <TabPanel id="kiem-duyet"><ModerateDidCard /></TabPanel>}
+      {sub.active === "tra-cuu" && <TabPanel id="tra-cuu"><div className="space-y-6"><CheckAddressCard /><ResolveDidCard /></div></TabPanel>}
+      {sub.active === "chuyen-vi" && <TabPanel id="chuyen-vi"><MigrationCard /></TabPanel>}
     </div>
+  );
+}
+
+/** Mọi DID trên chuỗi (get_dids_paginated), lọc theo trạng thái, chia trang; tên lấy từ hồ sơ ứng dụng. */
+function DidList() {
+  const [status, setStatus] = useState("active");
+  const [page, setPage] = useState(0);
+  const q = useRoster<RosterDid>("dids", status, page);
+  return (
+    <Section title="Danh tính trên chuỗi"
+      description="Mọi DID đã đăng ký trên chuỗi, kể cả DID bị khoá hoặc thu hồi. Muốn khoá hoặc mở một DID, dùng tab con “Kiểm duyệt DID”.">
+      <DidRosterTable q={q} status={status} onStatus={(s) => { setStatus(s); setPage(0); }} page={page} onPage={setPage} />
+    </Section>
   );
 }
 

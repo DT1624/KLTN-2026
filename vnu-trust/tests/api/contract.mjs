@@ -119,6 +119,31 @@ for (const role of ["holder", "issuer", "admin", "root"]) {
 }
 for (const role of ["holder", "issuer"]) expect(`${role} vẫn bị chặn ở GET /admin/audit → 403`, await call("GET", "/admin/audit", null, who[role].token), 403);
 
+console.log("\n=== Vòng 140. Danh sách vai trò/DID (/admin/roster/{kind}) — mã, thông điệp, thứ tự kiểm ===");
+{
+  const R = (kind, qs, role) => call("GET", `/admin/roster/${kind}${qs}`, null, who[role].token);
+  // Thứ tự: loại danh sách (404) → quyền xem admins (403) → status (400) → limit/offset (400).
+  expect("kind lạ → 404 'Không có danh sách này'", await R("khac", "", "admin"), 404, /^Không có danh sách này$/);
+  expect("kind lạ + status sai → 404 (kiểm loại trước status)", await R("khac", "?status=x", "admin"), 404, /^Không có danh sách này$/);
+  expect("admin xem admins → 403 (trước kiểm status)", await R("admins", "?status=x", "admin"), 403, /^Chỉ quản trị gốc xem được danh sách quản trị viên$/);
+  expect("root xem admins → 200", await R("admins", "", "root"), 200);
+  expect("status sai → 400 (danh sách issuers)", await R("issuers", "?status=dang-chay", "admin"), 400, /^status: phải là all hoặc một trong active, suspended, revoked, expired, parent_lost, did_inactive$/);
+  expect("status rỗng → 400", await R("issuers", "?status=", "admin"), 400, /^status: phải là all hoặc một trong /);
+  expect("status DID sai → 400", await R("dids", "?status=expired", "admin"), 400, /^status: phải là all hoặc một trong active, suspended, revoked$/);
+  expect("status hợp lệ + limit=0 → 400 limit", await R("issuers", "?status=active&limit=0", "admin"), 400, /^limit: /);
+  expect("offset âm → 400", await R("dids", "?offset=-1", "admin"), 400, /^offset: /);
+  for (const role of ["holder", "issuer"]) expect(`${role} gọi /admin/roster/issuers → 403`, await R("issuers", "", role), 403);
+  expect("admin gọi tuyến cũ /admin/admins → 403 (chỉ root)", await call("GET", "/admin/admins", null, who.admin.token), 403, /^Yêu cầu vai trò: root$/);
+  // Offline: danh sách lấy từ chỉ mục (không bịa trạng thái khác "active"); issuer S3 phải có mặt.
+  const li = await R("issuers", "?status=active&limit=100", "admin");
+  const items = li.data?.data?.items ?? [];
+  check("offline: issuer vừa gieo có trong danh sách issuers, trạng thái active, có tên",
+    li.status === 200 && items.some((x) => x.address === who.issuer.address && x.status === "active" && x.label === "Tai khoan S3 issuer"), `HTTP ${li.status} ${items.length} mục`);
+  const ov = await call("GET", "/admin/overview", null, who.admin.token);
+  const ri = ov.data?.data?.roster?.issuers;
+  check("offline: /admin/overview có roster.issuers.active (số)", ov.status === 200 && typeof ri?.active === "number" && ri.active >= 1, JSON.stringify(ri));
+}
+
 console.log("\n=== GD5 E2. Đối soát khi offline ===");
 expect("GET /admin/reconcile (offline) → 409 'Đối soát cần chế độ on-chain'", await call("GET", "/admin/reconcile", null, who.admin.token), 409, /^Đối soát cần chế độ on-chain$/);
 

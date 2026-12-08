@@ -121,12 +121,12 @@ try {
     // nen nguoi phe duyet (root) phai co DID thi ten don vi moi kiem duoc (S4.17). Dac ta doi: truoc day root khong can DID.
     const rootDid = await H.registerDid(A.R);
     rec("S0.2a", "137.11: root dang ky DID truoc khi phe duyet (de bo xac minh co khoa kiem chu ky chung thu)", "register_did cua root thanh cong", String(rootDid), !!rootDid);
-    await spaGo(A.R.page, "/root");
+    await spaGo(A.R.page, "/root?muc=cap-quyen");
     await A.R.page.getByLabel("Địa chỉ ví").fill(ADDR.AD);
     await A.R.page.getByRole("button", { name: "Ký và cấp quyền quản trị viên" }).click();
     const g = await visible(A.R.page.getByText("Đã cấp quyền quản trị viên"), 40000);
     // root duyet B voi mask 1+8+16+32 (co bit uy quyen: chi root giao duoc)
-    await spaGo(A.R.page, "/admin?tab=cap-bang");
+    await spaGo(A.R.page, "/admin?tab=cap-bang&muc=phe-duyet");
     await A.R.page.getByLabel(/Địa chỉ ví đơn vị/).fill(ADDR.B);
     for (const bit of [8, 16, 32]) await A.R.page.getByLabel(new RegExp(MASK_LABELS[bit])).check();
     await A.R.page.getByLabel("Tên đơn vị").fill(B_NAME); await A.R.page.getByLabel("Mã đơn vị (tuỳ chọn)").fill(B_CODE); // 116 (A1)
@@ -806,13 +806,13 @@ try {
     await inspect(A.R, "root-thu-hoi-lo");
   });
   await seg("S7-admin-khong-co-nut-thu-hoi-DID", async () => {
-    await spaGo(A.AD.page, "/admin?tab=danh-tinh"); await sleep(800);
+    await spaGo(A.AD.page, "/admin?tab=danh-tinh&muc=kiem-duyet"); await sleep(800);
     const mod = (pg) => pg.locator("section").filter({ has: pg.getByRole("heading", { name: "Kiểm duyệt DID" }) }); // tab co nhieu truong 'Dia chi vi': chi lay the 'Kiem duyet DID'
     await mod(A.AD.page).getByLabel("Địa chỉ ví").fill(ADDR.H3);
     await mod(A.AD.page).getByRole("button", { name: "Tra DID" }).click(); await sleep(2000);
     const revokeBtn = await mod(A.AD.page).getByRole("button", { name: "Ký và thu hồi DID" }).count();
     const suspendBtn = await mod(A.AD.page).getByRole("button", { name: "Ký và khoá DID" }).count();
-    await spaGo(A.R.page, "/admin?tab=danh-tinh"); await sleep(800);
+    await spaGo(A.R.page, "/admin?tab=danh-tinh&muc=kiem-duyet"); await sleep(800);
     await mod(A.R.page).getByLabel("Địa chỉ ví").fill(ADDR.H3);
     await mod(A.R.page).getByRole("button", { name: "Tra DID" }).click(); await sleep(2000);
     const rootRevokeBtn = await mod(A.R.page).getByRole("button", { name: "Ký và thu hồi DID" }).count();
@@ -826,7 +826,7 @@ try {
     A.X = await H.newActor(browser, "X"); await H.createWallet(A.X, "P2 Issuer X"); ADDR.X = await H.myAddress(A.X.page);
     if (!(await H.registerDid(A.X))) throw new Error("DID X khong dang ky duoc");
     const e1 = soon(2), e2 = soon(30);
-    await spaGo(A.R.page, "/admin?tab=cap-bang");
+    await spaGo(A.R.page, "/admin?tab=cap-bang&muc=phe-duyet");
     await A.R.page.getByLabel(/Địa chỉ ví đơn vị/).fill(ADDR.X);
     await A.R.page.getByLabel(/Hạn uỷ quyền/).fill(e1.local);
     await A.R.page.getByLabel("Tên đơn vị").fill("Viện Trần Nhân Tông (đơn vị cấp ngắn hạn)"); // 116 (A1)

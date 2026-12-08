@@ -130,11 +130,11 @@ try {
   });
   await seg("S0-root", async () => {
     A.R = await H.newActor(browser, "R"); await H.restoreWallet(A.R, ROOT_MNEMONIC.split(" ")); ADDR.R = await H.myAddress(A.R.page);
-    await spaGo(A.R.page, "/root");
+    await spaGo(A.R.page, "/root?muc=cap-quyen");
     await A.R.page.getByLabel("Địa chỉ ví").fill(ADDR.AD);
     await A.R.page.getByRole("button", { name: "Ký và cấp quyền quản trị viên" }).click();
     const g = await visible(A.R.page.getByText("Đã cấp quyền quản trị viên"), 40000);
-    await spaGo(A.R.page, "/admin?tab=cap-bang");
+    await spaGo(A.R.page, "/admin?tab=cap-bang&muc=phe-duyet");
     await A.R.page.getByLabel(/Địa chỉ ví đơn vị/).fill(ADDR.B);
     await A.R.page.getByLabel(/Chứng chỉ ngắn hạn/).check();
     await A.R.page.getByLabel("Tên đơn vị").fill("Trường Đại học Kinh tế (pha 3)"); // 116 (A1)
@@ -248,54 +248,50 @@ try {
     await A.H3.ctx.close();
   });
 
-  // ======================= P4: admin nhieu muc (dac ta 101: 12 muc/trang, truoc day 50) =======================
+  // ======================= P4: admin nhieu muc (dac ta 101: 12 muc/trang) =======================
+  // Vong 140: danh sach doc tu chuoi qua GET /admin/roster/{kind}?status=&limit=&offset= tra {items,total,counts}. May chu
+  // tra TONG nen giao dien biet so trang: 60 muc => "Trang x/5"; dung 12 muc => khong co nut Trang sau (khong con trang rong).
   await seg("P4-admin-phan-trang", async () => {
-    const mkRows = (n) => Array.from({ length: n }, (_, i) => ({ address: "0x" + (i + 1).toString(16).padStart(64, "0"), did: "did:vnu:0x" + (i + 1).toString(16).padStart(64, "0"), label: `Muc mau ${String(i).padStart(3, "0")}`, createdAt: new Date(Date.now() - i * 1000).toISOString(), activeOnChain: true }));
+    const mkRows = (n) => Array.from({ length: n }, (_, i) => ({ address: "0x" + (i + 1).toString(16).padStart(64, "0"), status: "active",
+      approvedBy: "0x" + "1".padStart(64, "0"), approvedByLabel: "", approvedAt: 1796000000 - i, statusUpdatedAt: 0, expiresAt: 0, vcTypeMask: 1,
+      reason: "", version: 1, label: `Muc mau ${String(i).padStart(3, "0")}`, did: "", registered: true }));
     const mock = async (page, re, getTotal, urls) => {
       await page.route(re, (route) => {
         const u = new URL(route.request().url()); urls.push(u.search);
         const limit = Number(u.searchParams.get("limit") ?? 12), off = Number(u.searchParams.get("offset") ?? 0);
-        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: mkRows(getTotal()).slice(off, off + limit) }) });
+        const all = mkRows(getTotal());
+        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { items: all.slice(off, off + limit), total: all.length, counts: { all: all.length, active: all.length } } }) });
       });
     };
     const textOf = async (page, re) => re.test(await body(page));
-    for (const [what, actor, url, re, label, emptyMsg] of [
-      ["don vi cap", "AD", "/admin?tab=cap-bang", /\/api\/admin\/issuers\?/, "Đơn vị cấp bằng", /Không còn đơn vị cấp bằng ở trang này/],
-      ["quan tri vien", "R", "/root", /\/api\/admin\/admins\?/, "Quản trị viên hiện có", /Không còn quản trị viên ở trang này/],
+    for (const [what, actor, url, re] of [
+      ["don vi cap", "AD", "/admin?tab=cap-bang", /\/api\/admin\/roster\/issuers\?/],
+      ["quan tri vien", "R", "/root", /\/api\/admin\/roster\/admins\?/],
     ]) {
       const page = A[actor].page; let total = 60; const urls = [];
       await mock(page, re, () => total, urls);
       await spaGo(page, url); await sleep(2500);
-      // chi dem bang cua phan dang xet: bang co chua 'Muc mau'
       const tbl = page.locator("table").filter({ hasText: "Muc mau" });
       const r1 = await tbl.locator("tbody tr").count();
-      const has0 = await textOf(page, /Muc mau 000/); const has12 = await textOf(page, /Muc mau 012/);
+      const has0 = await textOf(page, /Muc mau 000/); const has12 = await textOf(page, /Muc mau 012/); const pg1 = await textOf(page, /Trang 1\/5/);
       await page.getByRole("button", { name: /Trang sau/ }).first().click({ timeout: 4000 }).catch(() => {}); await sleep(1500);
       const r2 = await tbl.locator("tbody tr").count();
       const has12b = await textOf(page, /Muc mau 012/), has23 = await textOf(page, /Muc mau 023/), has24 = await textOf(page, /Muc mau 024/), has0b = await textOf(page, /Muc mau 000/);
       for (let i = 0; i < 3; i++) { await page.getByRole("button", { name: /Trang sau/ }).first().click({ timeout: 4000 }).catch(() => {}); await sleep(900); }
       const r5 = await tbl.locator("tbody tr").count();
       const has59 = await textOf(page, /Muc mau 059/), has48 = await textOf(page, /Muc mau 048/);
-      rec(`P4.${what === "don vi cap" ? 1 : 2}`, `admin: nhieu ${what} (60 muc, page.route), 12 muc/trang (dac ta 101): trang 1 co 12, trang 2 co 12 (012..023), trang 5 co 048..059`,
-        "trang 1: 12 hang, co muc 000, khong co 012; trang 2: 12 hang, co 012 va 023, khong 000 va 024; trang 5: 12 hang, co 048 va 059; yeu cau dung limit=12&offset=0/12/48",
-        `${r1}/${r2}/${r5} hang; t1(000=${has0},012=${has12}); t2(000=${has0b},012=${has12b},023=${has23},024=${has24}); t5(048=${has48},059=${has59}); url=${JSON.stringify(urls)}`,
-        r1 === 12 && !has12 && has0 && r2 === 12 && has12b && has23 && !has24 && !has0b && r5 === 12 && has48 && has59
-          && urls.some((s) => /limit=12&offset=0/.test(s)) && urls.some((s) => /limit=12&offset=12/.test(s)) && urls.some((s) => /limit=12&offset=48/.test(s)));
-      // Trang cuoi rong: dung 12 muc => trang 2 rong nhung van quay lai duoc.
+      const lastOff = await page.getByRole("button", { name: /Trang sau/ }).first().isDisabled().catch(() => false);
+      rec(`P4.${what === "don vi cap" ? 1 : 2}`, `admin: nhieu ${what} (60 muc, page.route /admin/roster), 12 muc/trang: trang 1 co 12 (Trang 1/5), trang 2 co 012..023, trang 5 co 048..059 va het Trang sau`,
+        "trang 1: 12 hang, 000, khong 012, 'Trang 1/5'; trang 2: 12 hang, 012+023, khong 000/024; trang 5: 12 hang, 048+059, nut Trang sau tat; yeu cau status=active&limit=12&offset=0/12/48",
+        `${r1}/${r2}/${r5} hang; t1(000=${has0},012=${has12},1/5=${pg1}); t2(000=${has0b},012=${has12b},023=${has23},024=${has24}); t5(048=${has48},059=${has59},sauTat=${lastOff}); url=${JSON.stringify(urls)}`,
+        r1 === 12 && !has12 && has0 && pg1 && r2 === 12 && has12b && has23 && !has24 && !has0b && r5 === 12 && has48 && has59 && lastOff
+          && urls.some((s) => /status=active&limit=12&offset=0/.test(s)) && urls.some((s) => /limit=12&offset=12/.test(s)) && urls.some((s) => /limit=12&offset=48/.test(s)));
       total = 12;
-      await page.reload(); await sleep(2500); // tai lai de ve trang 1 (spaGo cung tuyen khong dat lai trang)
-      const nextBtn = page.getByRole("button", { name: /Trang sau/ }).first();
-      const hasPager = await nextBtn.isVisible().catch(() => false);
-      await nextBtn.click({ timeout: 5000 }).catch(() => {}); await sleep(1500);
-      const emptyShown = await textOf(page, emptyMsg);
-      const prev = page.getByRole("button", { name: /Trang trước/ }).first();
-      const prevOn = await prev.isEnabled().catch(() => false);
-      await prev.click({ timeout: 5000 }).catch(() => {}); await sleep(1500);
-      const rBack = await tbl.locator("tbody tr").count();
-      rec(`P4.${what === "don vi cap" ? 3 : 4}`, `admin: ${what} dung 12 muc => trang 2 rong, van quay lai duoc`,
-        "co nut Trang sau; trang 2 bao 'Khong con ... o trang nay'; Trang truoc bat; quay lai thay 12 hang",
-        `pager=${hasPager}; thongBaoRong=${emptyShown}; truocBat=${prevOn}; quayLai=${rBack} hang`,
-        hasPager && emptyShown && prevOn && rBack === 12);
+      await page.reload(); await sleep(2500);
+      const hasPager = await page.getByRole("button", { name: /Trang sau/ }).first().isVisible().catch(() => false);
+      const rOnly = await tbl.locator("tbody tr").count();
+      rec(`P4.${what === "don vi cap" ? 3 : 4}`, `admin: ${what} dung 12 muc => 1 trang, khong hien nut Trang sau (may chu tra tong)`,
+        "12 hang, khong co Pager", `hang=${rOnly}; pager=${hasPager}`, rOnly === 12 && !hasPager);
       await page.unroute(re);
     }
   });
@@ -462,24 +458,19 @@ try {
   });
 
   await seg("P9a-tong-quan-quan-tri-vien", async () => {
-    // Dac ta 101 muc 10: bang quan tri vien o Tong quan goi ?limit=12&offset=, co Pager; sang trang thi offset=12.
-    const page = A.AD.page, urls = [], re = /\/api\/admin\/admins\?/;
-    await mockList(page, re, mkNamed("Muc qtv", 30), urls, 100);
-    // TASK 136.5: trang AD dang o /admin (Tong quan, du lieu react-query da co). Neu chi pushState sang ?tab=tong-quan thi
-    // khong co request moi khi truoc do da chay doan dai (P1-ket/P2...) => url=[] (loc doan cho ket qua khac loc ca pha 3).
-    // Roi sang tab khac roi tro lai de Tong quan gan lai va goi /api/admin/admins qua mock.
+    // Vong 140: admin KHONG xem danh sach quan tri vien (chi root, o /root). Tong quan cua admin khong goi /admin/admins
+    // hay /admin/roster/admins, khong co o "Quan tri vien dang hoat dong"; co o "Don vi cap bang dang hoat dong" doc tu chuoi.
+    const page = A.AD.page, urls = [];
+    const hook = (r) => { if (/\/api\/admin\/(admins|roster\/admins)/.test(r.url())) urls.push(r.url()); };
+    page.on("request", hook);
     await spaGo(page, "/admin?tab=danh-tinh"); await sleep(1500);
-    await spaGo(page, "/admin?tab=tong-quan"); await sleep(2500);
-    const tbl = page.locator("table").filter({ hasText: "Muc qtv" });
-    const r1 = await tbl.locator("tbody tr").count(); const pg1 = await pagerTxt(page);
-    const clicked = await tryClick(nextBtn(page)); await sleep(1500);
-    const r2 = await tbl.locator("tbody tr").count(); const t2 = await body(page);
-    const first = urls[0] ?? "";
-    rec("P9.1", "OverviewTab: bang quan tri vien 12 muc/trang (dac ta 101): goi limit=12&offset=0, co Pager, sang trang 2 goi offset=12 va hien Muc qtv 012",
-      "trang 1: 12 hang + Pager; goi dau limit=12&offset=0; trang 2: 12 hang, co 'Muc qtv 012', khong 'Muc qtv 000', goi offset=12",
-      `trang1=${r1} hang; pager='${pg1}'; bamSau=${clicked}; trang2=${r2} hang; co012=${/Muc qtv 012/.test(t2)}; co000=${/Muc qtv 000/.test(t2)}; url=${JSON.stringify(urls)}`,
-      r1 === 12 && pg1 !== "(khong co Pager)" && /limit=12&offset=0/.test(first) && clicked && r2 === 12 && /Muc qtv 012/.test(t2) && !/Muc qtv 000/.test(t2) && urls.some((x) => /limit=12&offset=12/.test(x)));
-    await page.unroute(re);
+    await spaGo(page, "/admin?tab=tong-quan"); await sleep(3000);
+    const t = await body(page);
+    page.off("request", hook);
+    rec("P9.1", "OverviewTab cua admin: khong goi danh sach quan tri vien, khong co o 'Quan tri vien dang hoat dong'; co o 'Don vi cap bang dang hoat dong'",
+      "0 yeu cau /admin/admins|roster/admins; khong co chu 'Quản trị viên đang hoạt động'; co 'Đơn vị cấp bằng đang hoạt động'",
+      `yeuCau=${JSON.stringify(urls)}; qtv=${/Quản trị viên đang hoạt động/.test(t)}; donVi=${/Đơn vị cấp bằng đang hoạt động/.test(t)}`,
+      urls.length === 0 && !/Quản trị viên đang hoạt động/.test(t) && /Đơn vị cấp bằng đang hoạt động/.test(t));
   });
 
   await seg("P9b-verify-15-van-bang", async () => {

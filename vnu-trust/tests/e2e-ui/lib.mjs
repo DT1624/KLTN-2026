@@ -118,7 +118,8 @@ export function createHarness(phase) {
   };
   const overflow = (page) => page.evaluate(() => {
     const iw = window.innerWidth, px = document.documentElement.scrollWidth - iw, off = [];
-    if (px > 0) for (const el of document.querySelectorAll("body *")) { const r = el.getBoundingClientRect(); if (r.width > 0 && r.right > iw + 1) { off.push(`${el.tagName.toLowerCase()}.${(typeof el.className === "string" ? el.className : "").trim().split(/\s+/).slice(0, 3).join(".")} right=${Math.round(r.right)} "${(el.textContent ?? "").trim().slice(0, 30)}"`); if (off.length >= 4) break; } }
+    const clipped = (el) => { const p = el.parentElement; if (!p || p === document.body) return false; return p.getBoundingClientRect().right > iw + 1 || ["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(p).overflowX); }; // vong 140: chi in DIEM BAT DAU tran (cha khong tran, cha khong tu cuon) de chi ra dung thu pham
+    if (px > 0) for (const el of document.querySelectorAll("body *")) { const r = el.getBoundingClientRect(); if (r.width > 0 && r.right > iw + 1 && !clipped(el)) { off.push(`${el.tagName.toLowerCase()}.${(typeof el.className === "string" ? el.className : "").trim().split(/\s+/).slice(0, 3).join(".")} right=${Math.round(r.right)} "${(el.textContent ?? "").trim().slice(0, 30)}"`); if (off.length >= 6) break; } }
     return { px, off };
   });
   H.inspect = async (a, name, o = {}) => {

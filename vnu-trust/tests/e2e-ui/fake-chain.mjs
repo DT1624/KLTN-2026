@@ -402,6 +402,23 @@ const VIEWS = {
   "authority::get_pending_root": () => [short(S.d.pending)],
   "authority::get_delegator": ([a]) => { const id = S.d.parent.get(full(a)); if (id === undefined) return [short(ZERO)]; return [short([...S.d.issuers.values()].flat().find((r) => r.id === id).owner)]; },
   "authority::stats": () => [String(S.d.admins.size), String(S.d.issuers.size)],
+  // Vong 140: danh sach vai tro / DID cho trang quan tri (dinh dang do tu fullnode that 09/12/2026: vector<address> rut gon;
+  // DIDRecord voi did_string hex, owner rut gon, status so, u64 chuoi). get_admins/get_issuers giu MOI dia chi tung co vai tro.
+  // Vong 140b: moi ban ghi vai tro (ca phien ban cu) theo thu tu id, cung hinh dang get_role.
+  "authority::get_roles_paginated": ([start, limit]) => {
+    start = Number(start); limit = Number(limit); if (!(limit > 0 && limit <= 200)) A("authority", 2016);
+    const all = [...S.d.admins.values(), ...S.d.issuers.values()].flat().sort((a, b) => a.id - b.id);
+    return [all.slice(start, start + limit).map((r) => ({ owner: short(r.owner), version: String(r.version), approved_by: short(r.approved_by),
+      approved_at: String(r.approved_at), vc_type_mask: String(r.vc_type_mask), delegation_vc_cid: r.delegation_vc_cid, delegation_vc_hash: r.delegation_vc_hash,
+      expires_at: String(r.expires_at), status: r.status, status_reason: r.status_reason, status_updated_at: String(r.status_updated_at) }))];
+  },
+  "authority::get_admins": () => [[...S.d.admins.keys()].map(short)],
+  "authority::get_issuers": () => [[...S.d.issuers.keys()].map(short)],
+  "did_registry::get_dids_paginated": ([start, limit]) => {
+    start = Number(start); limit = Number(limit); if (!(limit > 0 && limit <= 200)) A("did_registry", 2016);
+    const all = [...S.d.dids.values()].sort((a, b) => a.id - b.id);
+    return [all.slice(start, start + limit).map((x) => ({ ...x, id: String(x.id), owner: short(x.owner), created_at: String(x.created_at), updated_at: String(x.updated_at), version: String(x.version), suspended_by: short(x.suspended_by) }))];
+  },
   // Vong 121: struct RoleRecord NGUYEN HINH nhu fullnode that (dich thuc vong 121: u64 la chuoi, status la so, dia chi rut gon, vector<u8> la hex).
   // Giong get_info: admin con song thi tra ban ghi admin, nguoc lai ban ghi issuer; khong co -> abort 2006.
   "authority::get_role": ([a]) => {
