@@ -291,28 +291,6 @@ MUTATIONS = [
     ('G-di-pv-len', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
      'if len(pv) > 100 {',
      'if false {'),   # TestVerifyRejects 'proofValue > 100 ky tu' (B1)
-    # Vong 140 (09/12/2026): danh sach vai tro / DID doc tu chuoi (chain/roster.go, handlers/roster.go). Moi rao mot ca
-    # tx-binding R140 (mock) hoac contract.mjs "Vong 140" (offline) phai do. Chay nhanh rieng nhom nay:
-    #   ONLY_ROLE_UNIFY=1 python3 tests/mutation/backend.py G-roster-parent-lost G-roster-expired ...
-    ("G-roster-parent-lost", "mock-Go", "backend-go/internal/chain/roster.go",
-     "\t\treturn RosterDIDInactive, nil\n\t}\n\treturn RosterParentLost, nil", "\t\treturn RosterDIDInactive, nil\n\t}\n\treturn RosterActive, nil"),
-    ("G-roster-expired", "mock-Go", "backend-go/internal/chain/roster.go",
-     "if exp := atoi64(r.ExpiresAt); exp != 0 && exp <= now {", "if exp := atoi64(r.ExpiresAt); false && exp != 0 && exp <= now {"),
-    ("G-roster-list-err", "mock-Go", "backend-go/internal/chain/roster.go",
-     "\traw, err := c.viewStrict(ctx, msgRoleUnreadable, fn)\n\tif err != nil {\n\t\treturn nil, err\n\t}",
-     "\traw, err := c.viewStrict(ctx, msgRoleUnreadable, fn)\n\tif err != nil {\n\t\treturn []string{}, nil\n\t}"),
-    ("G-roster-filter", "mock-Go", "backend-go/internal/handlers/roster.go",
-     'if want == "all" || status(it) == want {', "if true {"),
-    ("G-roster-active-is-total", "mock-Go", "backend-go/internal/handlers/roster.go",
-     'return map[string]any{"active": counts["active"], "total": counts["all"]', 'return map[string]any{"active": counts["all"], "total": counts["all"]'),
-    ("G-roster-no-invalidate", "mock-Go", "backend-go/internal/handlers/roster.go",
-     "\t\tif rec.status < 400 {\n\t\t\tro := a.rosters()", "\t\tif false && rec.status < 400 {\n\t\t\tro := a.rosters()"),
-    ("G-roster-admins-open", "contract-Go", "backend-go/internal/handlers/roster.go",
-     'if c := middleware.ClaimsFrom(r.Context()); c == nil || c.Role != "root" {', 'if c := middleware.ClaimsFrom(r.Context()); c == nil {'),
-    ("G-roster-status-unchecked", "contract-Go", "backend-go/internal/handlers/roster.go",
-     'if r.URL.Query().Has("status") && status != "all" && !contains(chain.RosterStatuses[kind], status) {', "if false {"),
-    ("G-roster-old-admins-open", "contract-Go", "backend-go/internal/handlers/router.go",
-     'mux.Handle("GET /api/admin/admins", onchain(a.AdminAdmins(), "admin", "root"))', 'mux.Handle("GET /api/admin/admins", onchain(a.AdminAdmins(), "admin", "admin", "root"))'),
 ]
 
 

@@ -114,12 +114,10 @@ export default function Home() {
         ) : (
           <Ledger
             items={[
-              // Vòng 140: số ĐANG hoạt động (đọc từ chuỗi), kèm tổng từng cấp ở dòng phụ. Trước đây chỉ có tổng
-              // từng cấp, không giảm khi thu hồi, nên trang chủ ghi 35 đơn vị trong khi chỉ 7 còn hoạt động.
-              activeItem("DID đang hoạt động", stats.data!.activeDids, stats.data!.dids, "Tổng trên chuỗi"),
-              { label: "Văn bằng đã cấp", value: stats.data!.credentials },
-              activeItem("Đơn vị cấp bằng đang hoạt động", stats.data!.activeIssuers, stats.data!.issuers, "Từng được phê duyệt"),
-              activeItem("Quản trị viên đang hoạt động", stats.data!.activeAdmins, stats.data!.admins, "Từng được cấp"),
+              { label: "Danh tính", value: stats.data!.dids },
+              { label: "Văn bằng", value: stats.data!.credentials },
+              { label: "Đơn vị cấp bằng", value: stats.data!.issuers },
+              { label: "Quản trị viên", value: stats.data!.admins },
             ]}
           />
         )}
@@ -235,9 +233,4 @@ function LookupCard({ data }: { data: LookupResult }) {
       )}
     </section>
   );
-}
-
-/** Ô số liệu "đang hoạt động" kèm tổng; thiếu số đang hoạt động (chuỗi không trả lời) thì ghi "—". */
-function activeItem(label: string, active: number | null | undefined, total: number, totalWord: string) {
-  return { label, value: typeof active === "number" ? active : "—", hint: `${totalWord}: ${total}` };
 }

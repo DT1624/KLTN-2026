@@ -1,8 +1,12 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
+import { PAGE_SIZE } from "../../lib/pageSize";
+import Pager from "../../components/Pager";
 import { useAuthorityRoot, useMe } from "../../hooks/useChain";
-import { Section, Ledger, Spinner, Mono, Alert } from "../../components/ui";
+import { Section, Ledger, Spinner, Mono, Badge, RoleStatusBadge, Empty, Alert } from "../../components/ui";
+import GasPanel from "../../components/GasPanel";
 import { StatusBar, MonthlyBars, BarList, ValidityMeter, type MonthPoint } from "../../components/charts";
 
 interface Analytics {
@@ -15,14 +19,18 @@ interface Analytics {
   verifications: { total: number; valid: number };
 }
 
-/** {đang hoạt động, tổng, theo trạng thái}; null = không đọc được chuỗi. */
-export type RosterSummary = { active: number; total: number; byStatus: Record<string, number> } | null;
-
 export interface Overview {
   onChain: { admins: number; issuers: number; rootAdmin: string | null };
   inApp: Record<string, number>;
   issuerDrift: number;
-  roster?: { admins: RosterSummary; issuers: RosterSummary; dids: RosterSummary };
+}
+
+export interface RoleRow {
+  address: string;
+  did: string;
+  label: string;
+  createdAt: string;
+  activeOnChain: boolean;
 }
 
 /** Tổng quan: số liệu trên chuỗi đối chiếu với chỉ mục ứng dụng, và tình trạng ví đang dùng. */
@@ -37,6 +45,12 @@ export default function OverviewTab() {
     queryKey: ["admin", "analytics"],
     queryFn: () => api.get<Analytics>("/admin/analytics"),
   });
+  const [adminPage, setAdminPage] = useState(0);
+  const admins = useQuery({
+    queryKey: ["admin", "admins", adminPage],
+    queryFn: () => api.get<RoleRow[]>(`/admin/admins?limit=${PAGE_SIZE}&offset=${adminPage * PAGE_SIZE}`),
+  });
+
   if (ov.isLoading) return <Spinner label="Đang tải bảng điều khiển…" />;
 
   const on = me.data?.onChain;
@@ -56,7 +70,24 @@ export default function OverviewTab() {
         </Alert>
       )}
 
-      {ov.data && <RosterLedger roster={ov.data.roster} isRoot={!!root.data?.callerIsRoot} />}
+      {ov.data && (
+        <div className="space-y-6">
+          <Ledger items={[
+            { label: "Quản trị viên trên chuỗi", value: ov.data.onChain.admins },
+            { label: "Đơn vị cấp bằng trên chuỗi", value: ov.data.onChain.issuers },
+            { label: "Đơn vị cấp bằng trong ứng dụng", value: ov.data.inApp.issuer ?? 0 },
+            { label: "Người học", value: ov.data.inApp.holder ?? 0 },
+          ]} />
+
+          {ov.data.issuerDrift !== 0 && (
+            <Alert tone="warn" title="Số liệu lệch nhau">
+              Trên chuỗi có {ov.data.onChain.issuers} đơn vị cấp bằng nhưng ứng dụng mới ghi danh{" "}
+              {ov.data.inApp.issuer ?? 0}. Chênh {ov.data.issuerDrift}. Thường do đơn vị được cấp
+              quyền trực tiếp trên chuỗi mà chưa đăng ký trong ứng dụng.
+            </Alert>
+          )}
+        </div>
+      )}
 
       {stats.data && (
         <div className="grid lg:grid-cols-2 gap-4">
@@ -87,12 +118,12 @@ export default function OverviewTab() {
       <Section title="Quản trị gốc"
         description="Địa chỉ giữ quyền cao nhất. Chỉ địa chỉ này cấp và thu hồi được quyền quản trị viên.">
         {root.data?.rootAdmin
-          ? <Mono value={root.data.rootAdmin} />
+          ? <Mono value={root.data.rootAdmin} truncate={false} />
           : <p className="text-sm text-muted">Không đọc được (chế độ không nối chuỗi)</p>}
         {root.data?.pendingRoot && (
           <div className="mt-3">
             <Alert tone="warn" title="Đang có đề cử chuyển quyền gốc">
-              <Mono value={root.data.pendingRoot} />
+              <Mono value={root.data.pendingRoot} truncate={false} />
               <p className="mt-1">Quyền chưa đổi cho tới khi chính địa chỉ đó ký nhận.</p>
             </Alert>
           </div>
@@ -104,48 +135,35 @@ export default function OverviewTab() {
         )}
       </Section>
 
-    </div>
-  );
-}
+      <GasPanel />
 
-/**
- * Số liệu vai trò và DID theo trạng thái THẬT trên chuỗi (vòng 140). Trước đây ô "trên chuỗi" là bộ đếm
- * từng cấp (không giảm khi thu hồi) đặt cạnh số ghi danh trong ứng dụng, kèm cảnh báo "lệch" giải thích
- * sai nguyên nhân. Quản trị viên chỉ hiện với quản trị gốc (admin không quản lý admin khác).
- */
-function RosterLedger({ roster, isRoot }: { roster: Overview["roster"]; isRoot: boolean }) {
-  const fmt = (s: RosterSummary | undefined) => (s ? s.active : "—");
-  const hint = (s: RosterSummary | undefined, parts: [string, string][], totalWord: string) => {
-    if (!s) return "Chuỗi không trả lời; thử lại sau.";
-    const rest = parts.map(([k, l]) => (s.byStatus[k] ? `${s.byStatus[k]} ${l}` : "")).filter(Boolean);
-    return `${totalWord} ${s.total}` + (rest.length ? ` · ${rest.join(" · ")}` : "");
-  };
-  const items = [
-    ...(isRoot ? [{
-      label: "Quản trị viên đang hoạt động",
-      value: fmt(roster?.admins),
-      hint: hint(roster?.admins, [["revoked", "đã thu hồi"], ["did_inactive", "DID bị khoá"]], "Từng được cấp:"),
-    }] : []),
-    {
-      label: "Đơn vị cấp bằng đang hoạt động",
-      value: fmt(roster?.issuers),
-      hint: hint(roster?.issuers, [["suspended", "tạm ngưng"], ["expired", "hết hạn"], ["parent_lost", "mất quyền theo đơn vị uỷ quyền"], ["did_inactive", "DID bị khoá"], ["revoked", "đã thu hồi"]], "Từng được phê duyệt:"),
-    },
-    {
-      label: "DID đang hoạt động",
-      value: fmt(roster?.dids),
-      hint: hint(roster?.dids, [["suspended", "bị khoá"], ["revoked", "đã thu hồi"]], "Tổng trên chuỗi:"),
-    },
-  ];
-  return (
-    <div className="space-y-3">
-      <Ledger items={items} />
-      <p className="text-sm text-muted">
-        Đọc trực tiếp từ chuỗi. Danh sách đầy đủ, lọc theo trạng thái: tab{" "}
-        <Link className="link" to="/admin?tab=cap-bang">Đơn vị cấp bằng</Link>, tab{" "}
-        <Link className="link" to="/admin?tab=danh-tinh">Danh tính</Link>
-        {isRoot && <>, trang <Link className="link" to="/root">Quản trị gốc</Link></>}.
-      </p>
+      <Section title="Quản trị viên"
+        description="Cấp và thu hồi quyền quản trị viên là việc của quản trị gốc, ở trang quản trị gốc.">
+        {admins.isLoading && <Spinner />}
+        {!admins.isLoading && !admins.data?.length && <Empty title="Chưa có quản trị viên nào" />}
+        {!!admins.data?.length && (
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr><th>Tên</th><th>DID</th><th>Ghi danh</th><th>Trên chuỗi</th></tr>
+              </thead>
+              <tbody>
+                {admins.data.map((r) => (
+                  <tr key={r.address}>
+                    <td>{r.label}</td>
+                    <td><Mono value={r.did} /></td>
+                    <td>{new Date(r.createdAt).toLocaleDateString("vi-VN")}</td>
+                    <td>{r.activeOnChain
+                      ? <RoleStatusBadge status="active" />
+                      : <Badge tone="bad">Chưa có hoặc đã mất quyền</Badge>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Pager page={adminPage} hasNext={(admins.data?.length ?? 0) >= PAGE_SIZE} onPage={setAdminPage} />
+      </Section>
     </div>
   );
 }

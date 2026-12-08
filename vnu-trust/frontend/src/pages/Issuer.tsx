@@ -18,6 +18,7 @@ import {
 import { Section, StatusBadge, RoleStatusBadge, Alert, Spinner, Empty, Mono, Ledger, Field, Badge, Row } from "../components/ui";
 import { TabBar, TabPanel, useTabs } from "../components/Tabs";
 import TxProgress, { SignSheet } from "../components/ChainTx";
+import GasPanel from "../components/GasPanel";
 import Pager from "../components/Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
 import ReviewPanel from "../components/ReviewPanel";
@@ -150,7 +151,10 @@ export default function Issuer() {
 
       {active === "cap" && (
         <TabPanel id="cap">
-          <IssueCard />
+          <div className="space-y-6">
+            <GasPanel compact />
+            <IssueCard />
+          </div>
         </TabPanel>
       )}
       {active === "da-cap" && <TabPanel id="da-cap"><IssuedList onNew={() => select("cap")} /></TabPanel>}

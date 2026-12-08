@@ -25,13 +25,6 @@ func (a *API) AdminOverview(w http.ResponseWriter, r *http.Request) error {
 		},
 		"inApp":       inApp,
 		"issuerDrift": issuers - inApp["issuer"],
-		// Vòng 140: số liệu theo trạng thái thật trên chuỗi (giao diện mới chỉ dùng phần này;
-		// onChain/inApp/issuerDrift giữ cho bản giao diện cũ trong lúc chuyển giao).
-		"roster": map[string]any{
-			"admins":  a.rosterSummary(ctx, "admins", rosterAdminMaxAge),
-			"issuers": a.rosterSummary(ctx, "issuers", rosterAdminMaxAge),
-			"dids":    a.rosterSummary(ctx, "dids", rosterAdminMaxAge),
-		},
 	})
 	return nil
 }

@@ -204,34 +204,3 @@ func (s *Store) SetDIDStatusByAddress(ctx context.Context, address, status strin
 		  WHERE e.id = d.entity_id AND e.address = $1 AND d.status <> 'revoked'`, address, status)
 	return err
 }
-
-// EntityLabel là phần chỉ mục dùng để gắn tên vào danh sách đọc từ chuỗi.
-type EntityLabel struct {
-	Label string
-	DID   string
-	Role  string
-}
-
-// LabelsByAddresses trả tên hiển thị theo địa chỉ cho các địa chỉ có trong chỉ mục.
-// Địa chỉ không có hàng nào thì vắng mặt trong kết quả ("chưa ghi danh trong ứng dụng").
-func (s *Store) LabelsByAddresses(ctx context.Context, addrs []string) (map[string]EntityLabel, error) {
-	out := map[string]EntityLabel{}
-	if len(addrs) == 0 {
-		return out, nil
-	}
-	rows, err := s.DB.Pool.Query(ctx,
-		`SELECT address, label, did, role::text FROM entities WHERE address = ANY($1)`, addrs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var a string
-		var l EntityLabel
-		if err := rows.Scan(&a, &l.Label, &l.DID, &l.Role); err != nil {
-			return nil, err
-		}
-		out[a] = l
-	}
-	return out, rows.Err()
-}

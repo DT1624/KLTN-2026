@@ -1,9 +1,8 @@
-import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type AuditVerifyResponse, type ReconcileResponse } from "../../lib/api";
 import { AUDIT_GROUPS, auditMeta, type AuditGroup } from "../../lib/constants";
-import { Section, Badge, Mono, Spinner, Empty, Alert } from "../../components/ui";
+import { Section, Badge, Mono, Spinner, Empty, Alert, Row } from "../../components/ui";
 import Pager from "../../components/Pager";
 import { PAGE_SIZE } from "../../lib/pageSize";
 import { SplitPane } from "../../components/Tabs";
@@ -174,25 +173,25 @@ export default function AuditTab() {
               <p className="text-muted">Chọn một dòng trong nhật ký để xem chi tiết.</p>
             ) : (
               <dl className="space-y-3">
-                <StackRow label="Hành động">
+                <Row label="Hành động">
                   <Badge tone={auditMeta(selected.action).tone}>
                     {auditMeta(selected.action).label}
                   </Badge>
                   <p className="hex mt-1">{selected.action}</p>
-                </StackRow>
-                <StackRow label="Thời điểm">
+                </Row>
+                <Row label="Thời điểm">
                   {new Date(selected.created_at).toLocaleString("vi-VN")}
-                </StackRow>
-                <StackRow label="Người thực hiện"><Mono value={selected.actor} /></StackRow>
+                </Row>
+                <Row label="Người thực hiện"><Mono value={selected.actor} /></Row>
                 {selected.target && (
-                  <StackRow label="Đối tượng"><Mono value={selected.target} /></StackRow>
+                  <Row label="Đối tượng"><Mono value={selected.target} /></Row>
                 )}
                 {selected.detail && (
-                  <StackRow label="Dữ liệu kèm theo">
-                    <pre className="hex bg-tint rounded-ctrl p-3 whitespace-pre-wrap break-all max-w-full">
+                  <Row label="Dữ liệu kèm theo">
+                    <pre className="hex bg-tint rounded-ctrl p-3 overflow-x-auto whitespace-pre-wrap">
                       {JSON.stringify(selected.detail, null, 2)}
                     </pre>
-                  </StackRow>
+                  </Row>
                 )}
               </dl>
             )}
@@ -243,18 +242,5 @@ export default function AuditTab() {
         <Pager page={page} hasNext={rows.length >= PAGE} onPage={(p) => { setPage(p); setSelected(null); }} />
       </Section>
     </SplitPane>
-  );
-}
-
-/**
- * Dòng nhãn — giá trị xếp dọc cho khung chi tiết hẹp bên cạnh (22rem): `Row` dành 12rem cho nhãn nên
- * địa chỉ và JSON bị tràn viền ở khung này (vòng 140).
- */
-function StackRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-sm text-muted">{label}</dt>
-      <dd className="mt-0.5 min-w-0 break-words">{children}</dd>
-    </div>
   );
 }
