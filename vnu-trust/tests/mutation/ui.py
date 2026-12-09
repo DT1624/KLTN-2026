@@ -279,6 +279,15 @@ MUT = {
                 old="  if (!q.data || !q.data.held) return null;",
                 new="  if (!q.data) return null; // MUTATION q11: bo kiem held",
                 why="lo khong bi tam giu van hien 'Lo dang bi tam giu'"),
+    # 144 (gop y video demo; tren main ten w1/w2): v144a: o loai van bang bo loc theo mat na (S1.4 do); v144b: nut ky khong xet loi nam (S2.2b do: nam 8 so van ky duoc).
+    "v144a": dict(file=FE + "Issuer.tsx", phase="2", segs="S1-loai-theo-quyen", expect=r"HONG S1\.4",
+               old="{allowed.types.map((t) => <option key={t.bit} value={t.bit}>{t.label}</option>)}",
+               new="{ISSUABLE_VC_TYPES.map((t) => <option key={t.bit} value={t.bit}>{t.label}</option>)} {/* MUTATION w1 */}",
+               why="o loai van bang lai du 5 loai"),
+    "v144b": dict(file="frontend/src/lib/vcBuild.ts", phase="2", segs="S2-ca-am", expect=r"HONG S2\.2b",
+               old='if (kind === "degree") {\n    const y = r.year.trim();',
+               new='if (false) { // MUTATION w2\n    const y = r.year.trim();',
+               why="bo kiem nam 4 chu so"),
 }
 
 def sha(p):

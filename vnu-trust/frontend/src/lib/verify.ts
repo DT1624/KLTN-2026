@@ -323,6 +323,17 @@ export function statusReader(
   };
 }
 
+/**
+ * Két: chuỗi chưa trả lời được trạng thái của `unknown` văn bằng (có đủ gốc Merkle + chỉ số) ⇒ tự hỏi lại sau bao lâu.
+ * `fetches` = số lần đã hỏi xong (dataUpdateCount). Giãn cách tăng dần, tối đa 3 lần thử lại rồi dừng (còn nút "Kiểm lại").
+ * Nút công khai hay trả 429 ngay sau một giao dịch (pha 8 demo 09/12: cả 3 văn bằng "Chưa kiểm được" 15 s sau khi cấp lại).
+ */
+export const STATUS_RETRY_MS = [5_000, 15_000, 30_000] as const;
+export function statusRetryDelay(unknown: number, fetches: number): number | false {
+  if (unknown <= 0 || fetches < 1 || fetches > STATUS_RETRY_MS.length) return false;
+  return STATUS_RETRY_MS[fetches - 1]!;
+}
+
 export async function verifyPayload(
   p: SharePayload, views: ChainViews, now: number = Date.now(),
   ctx?: { verifierDid?: string; seenChallenges?: Map<string, number> | Set<string> },

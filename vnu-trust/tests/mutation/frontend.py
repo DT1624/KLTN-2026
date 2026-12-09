@@ -349,6 +349,13 @@ M = [
  # 143.7 (F7 recoverIssued): a: 404 (phong bi da het han giu) bi tinh la loi thay vi "missing"; b: bo qua kiem "da co trong ket" (goi API cho ca van bang da co).
  ("v143_a_recover_404_is_failed", "recoverIssued.ts", "recover-issued", [("if (e instanceof ApiError && e.status === 404) out.missing.push(c.vc_id);", "if (false as boolean) out.missing.push(c.vc_id);")]),
  ("v143_b_recover_no_skip_held", "recoverIssued.ts", "recover-issued", [('if (await vault.get("issuer", c.vc_id)) continue;', "")]),
+ # 144 (gop y video demo): a: bo loc theo mat na (o chon lai du 5 loai); b: mat na loc ra rong thi tra rong (o chon trong);
+ # c: nam dien san lai nam hien tai; d: bo kiem 4 chu so (lot "20262026"); e: het luot thu lai van hen gio (hoi chuoi mai mai).
+ ("v144_a_no_mask_filter", "constants.ts", "issue-form-check", [("const types = ISSUABLE_VC_TYPES.filter((t) => (mask & t.bit) !== 0);", "const types = ISSUABLE_VC_TYPES;")]),
+ ("v144_b_empty_list", "constants.ts", "issue-form-check", [("return types.length ? { types, filtered: true } : { types: ISSUABLE_VC_TYPES, filtered: false };", "return { types, filtered: true };")]),
+ ("v144_c_year_prefilled", "vcBuild.ts", "issue-form-check", [('faculty: "", year: "", classification: ""', 'faculty: "", year: String(new Date().getFullYear()), classification: ""')]),
+ ("v144_d_no_year_check", "vcBuild.ts", "issue-form-check", [("if (kind === \"degree\") {\n    const y = r.year.trim();", "if (false) {\n    const y = r.year.trim();")]),
+ ("v144_e_retry_forever", "verify.ts", "issue-form-check", [("if (unknown <= 0 || fetches < 1 || fetches > STATUS_RETRY_MS.length) return false;", "if (unknown <= 0 || fetches < 1) return false;")]),
 ]
 
 # Dau hieu ca TRUOT that, lay tu ma nguon cac bo frontend/tests/*.ts: dong (sau strip) bat dau "FAIL " (vault, inbox, vc-crypto, did-profile,
