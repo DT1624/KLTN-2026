@@ -38,7 +38,7 @@ export interface RecipientForm {
 
 export const emptyRecipient = (): RecipientForm => ({
   holderAddress: "", holderDid: "", fullName: "",
-  dateOfBirth: "", studentId: "", major: "", faculty: "", year: String(new Date().getFullYear()), classification: "",
+  dateOfBirth: "", studentId: "", major: "", faculty: "", year: "", classification: "",
   gpa: "", totalCredits: "", courses: "",
   certificateName: "", result: "",
 });
@@ -54,6 +54,11 @@ export function recipientProblem(kind: VcKind, r: RecipientForm): string | null 
   if (!/^0x[0-9a-fA-F]{1,64}$/.test(r.holderAddress.trim())) return "Địa chỉ ví người nhận chưa đúng dạng 0x…";
   if (r.holderDid.trim().length < 8) return "Thiếu DID người nhận";
   if (REQUIRED[kind].some((k) => r[k].trim() === "")) return "Còn trường bắt buộc chưa điền";
+  // Năm tốt nghiệp: đúng 4 chữ số, 1950..năm sau (chặn gõ đè kiểu "20262026").
+  if (kind === "degree") {
+    const y = r.year.trim();
+    if (!/^\d{4}$/.test(y) || Number(y) < 1950 || Number(y) > new Date().getFullYear() + 1) return "Năm tốt nghiệp phải là 4 chữ số (ví dụ 2026)";
+  }
   return null;
 }
 

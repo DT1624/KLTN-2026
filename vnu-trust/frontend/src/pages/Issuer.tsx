@@ -10,7 +10,8 @@ import { vcIdHash } from "../lib/vcid";
 import { leafOf, buildTree } from "../lib/merkle";
 import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg, reasonProblem, REASON_MAX_BYTES, reasonBytes, explorerTxUrl } from "../lib/chain";
 import { chainViews } from "../lib/verify";
-import { ISSUABLE_VC_TYPES, maskLabel } from "../lib/constants";
+import { ISSUABLE_VC_TYPES, VC_TYPE_DELEGATION, issuableTypesFor, maskLabel } from "../lib/constants";
+import { readRoleRecord } from "../lib/didProfile";
 import {
   buildCredential, emptyRecipient, recipientProblem, recipientFromSubject, vcKindOf,
   type RecipientForm, type VcKind,
@@ -518,7 +519,7 @@ function RecipientFields({ kind, row, onChange, hintAddress }: {
           {f("studentId", "Mã sinh viên", { placeholder: "21020123" })}
           {f("major", "Ngành", { placeholder: "Công nghệ thông tin" })}
           {f("faculty", "Khoa hoặc trường", { placeholder: "Trường Đại học Công nghệ" })}
-          {f("year", "Năm tốt nghiệp")}
+          {f("year", "Năm tốt nghiệp", { placeholder: String(new Date().getFullYear()) })}
           {f("classification", "Xếp loại", { placeholder: "Giỏi" })}
         </>
       )}
@@ -567,6 +568,17 @@ function IssueCard() {
   const [badRecipients, setBadRecipients] = useState<number[]>([]);
 
   const [vcType, setVcType] = useState<number>(1);
+  // Chỉ hiện loại văn bằng đơn vị được phép cấp (mặt nạ trên chuỗi). Trước đây ô chọn liệt kê đủ 5 loại và mặc định
+  // "Bằng cử nhân" kể cả với đơn vị chỉ được cấp chứng chỉ ⇒ giao dịch bị chuỗi từ chối. Không đọc được ⇒ hiện đủ.
+  const myRole = useQuery({
+    queryKey: ["issuer", "my-role", wallet?.address],
+    queryFn: () => readRoleRecord(wallet!.address),
+    enabled: !!wallet && live, staleTime: 60_000, retry: 2,
+  });
+  const allowed = issuableTypesFor(myRole.data ? myRole.data.vcTypeMask : null);
+  useEffect(() => {
+    if (!allowed.types.some((t) => t.bit === vcType)) setVcType(allowed.types[0]!.bit);
+  }, [allowed.types, vcType]);
   // Để trống = văn bằng vĩnh viễn. Hợp lý với bằng tốt nghiệp, nhưng bảng điểm và
   // chứng chỉ vi mô thì nên có hạn (F-09). Một hạn chung cho cả lô.
   const [expiresAt, setExpiresAt] = useState("");
@@ -709,8 +721,13 @@ function IssueCard() {
               <label className="label" htmlFor="vt">Loại văn bằng (cả lô)</label>
               <select id="vt" className="input" value={vcType} disabled={tx.busy}
                 onChange={(e) => setVcType(Number(e.target.value))}>
-                {ISSUABLE_VC_TYPES.map((t) => <option key={t.bit} value={t.bit}>{t.label}</option>)}
+                {allowed.types.map((t) => <option key={t.bit} value={t.bit}>{t.label}</option>)}
               </select>
+              <p className="text-sm text-muted mt-1">
+                {allowed.filtered
+                  ? `Chỉ hiện loại đơn vị được phép cấp trên chuỗi: ${maskLabel(myRole.data!.vcTypeMask & ~VC_TYPE_DELEGATION)}.`
+                  : myRole.isLoading ? "Đang đọc quyền cấp trên chuỗi…" : "Chuỗi sẽ từ chối loại văn bằng ngoài quyền của đơn vị."}
+              </p>
             </div>
             <Field label="Hạn dùng (để trống = vĩnh viễn)" value={expiresAt} type="datetime-local"
               onChange={setExpiresAt}

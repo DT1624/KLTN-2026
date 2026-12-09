@@ -10,7 +10,7 @@ import { openRecord, sealPresentation, type OpenedCredential } from "../lib/vcSt
 import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
 import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
 import { downloadVaultBackup } from "../lib/backup";
-import { chainViews, presentationPayload, statusReader, type ChainViews, type SharePayload } from "../lib/verify";
+import { chainViews, presentationPayload, statusReader, statusRetryDelay, STATUS_RETRY_MS, type ChainViews, type SharePayload } from "../lib/verify";
 import { vaultTitle } from "../lib/vcDisplay";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
 import { explorerTxUrl } from "../lib/chain";
@@ -140,7 +140,17 @@ export default function Holder() {
       return out;
     },
     enabled: pageRecords.length > 0, staleTime: 30_000,
+    // Chuỗi không trả lời (429, treo) hay chỉ số chưa ghi nhận ⇒ tự hỏi lại vài lần, giãn cách; không coi là còn hiệu lực.
+    refetchInterval: (q) => statusRetryDelay(checkableUnknown(q.state.data), q.state.dataUpdateCount),
   });
+  /** Số văn bằng có đủ gốc + chỉ số mà chuỗi chưa cho biết trạng thái. */
+  function checkableUnknown(m: Map<string, EffectiveStatus> | undefined): number {
+    if (!m) return 0;
+    return pageRecords.filter((r) => r.meta.merkleRoot && r.meta.statusIndex != null && m.get(r.vcId) === "unknown").length;
+  }
+  const statusRetrying = statusRetryDelay(
+    checkableUnknown(statuses.data), qc.getQueryState(["holder", "status", curPage, ids])?.dataUpdateCount ?? 0,
+  ) !== false;
   const statusOf = (id: string): EffectiveStatus => statuses.data?.get(id) ?? "unknown";
 
   // ---------- Hộp thư + công tắc giữ hộ ----------
@@ -507,7 +517,14 @@ export default function Holder() {
                             ? "Đang kiểm tra trạng thái trên chuỗi…"
                             : !c.merkle_root || c.status_index == null
                               ? "Bản ghi thiếu gốc Merkle hoặc chỉ số trạng thái nên không kiểm được trên chuỗi (không phải là còn hiệu lực)."
-                              : "Nút chuỗi không trả lời lúc này (không phải là còn hiệu lực). Thử tải lại sau."}
+                              : statuses.isFetching
+                                ? "Đang hỏi lại chuỗi…"
+                                : statusRetrying
+                                  ? `Nút chuỗi chưa trả lời (không phải là còn hiệu lực). Tự hỏi lại sau ít giây (tối đa ${STATUS_RETRY_MS.length} lần).`
+                                  : "Nút chuỗi không trả lời lúc này (không phải là còn hiệu lực)."}
+                          {!statuses.isFetching && c.merkle_root && c.status_index != null && (
+                            <> <button type="button" className="link" onClick={() => void statuses.refetch()}>Kiểm lại trạng thái</button></>
+                          )}
                         </p>
                       )}
                       {!selectable && st !== "unknown" && (

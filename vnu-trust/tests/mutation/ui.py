@@ -237,6 +237,15 @@ MUT = {
                old='action === "reinstate" ? ENTRY.statusReinstate : ENTRY.statusSuspend',
                new='ENTRY.statusSuspend /* MUTATION q7: kich hoat lai ky nham ham tam ngung */',
                why="kich hoat lai ky status_list::suspend"),
+    # 144 (gop y video demo): w1: o loai van bang bo loc theo mat na (S1.4 do); w2: nut ky khong xet loi nam (S2.2b do: nam 8 so van ky duoc).
+    "w1": dict(file=FE + "Issuer.tsx", phase="2", segs="S1-loai-theo-quyen", expect=r"HONG S1\.4",
+               old="{allowed.types.map((t) => <option key={t.bit} value={t.bit}>{t.label}</option>)}",
+               new="{ISSUABLE_VC_TYPES.map((t) => <option key={t.bit} value={t.bit}>{t.label}</option>)} {/* MUTATION w1 */}",
+               why="o loai van bang lai du 5 loai"),
+    "w2": dict(file="frontend/src/lib/vcBuild.ts", phase="2", segs="S2-ca-am", expect=r"HONG S2\.2b",
+               old='if (kind === "degree") {\n    const y = r.year.trim();',
+               new='if (false) { // MUTATION w2\n    const y = r.year.trim();',
+               why="bo kiem nam 4 chu so"),
 }
 
 def sha(p):
