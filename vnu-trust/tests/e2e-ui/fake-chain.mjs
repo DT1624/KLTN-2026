@@ -41,11 +41,12 @@ const freshData = () => ({
   nextRoleId: 0, root: ROOT, pending: ZERO,
   roots: new Map(), rootCount: 0,            // goc Merkle (hex) -> ban ghi
   lists: new Map(),                          // issuer -> {used,revoked,suspended:Set, ...}
+  held: new Map(),                           // root_hold: goc (hex) -> {by, at, code}
 });
 const S = {
   d: freshData(), version: 1000, accounts: new Map(), txs: new Map(), log: [],
   unsupported: new Set(), faucetMints: 0, viewCalls: {}, // viewCalls: ten view -> so lan goi (76.1: kiem ben xac minh khong goi get_status)
-  ctl: { failViews: false, hangViews: false, hangMs: 30000, badEncode: false, failTx: false, roleVersionSkew: 0, coded: true },
+  ctl: { failViews: false, hangViews: false, hangMs: 30000, badEncode: false, failTx: false, roleVersionSkew: 0, coded: true, rootHold: false },
 };
 const acct = (a) => { a = full(a); if (!S.accounts.has(a)) S.accounts.set(a, { seq: 0, balance: 0n, exists: false }); return S.accounts.get(a); };
 const now = () => Math.floor(Date.now() / 1000);
@@ -355,6 +356,24 @@ const FN = {
     out.push(ev("status_list", "StatusChangedEvent", { issuer: short(r.issuer), action: 0, changed, skipped, reason, by: short(s), at: String(now()) }));
     return out;
   },
+  // root_hold (143.17): suspend_root(admin, goc, ma 0..8) / reinstate_root(admin, goc); thu tu kiem theo root_hold.move.
+  "root_hold::suspend_root"(s, [root, code]) {
+    root = String(root).toLowerCase(); code = Number(code);
+    if (!Number.isInteger(code) || code < 0 || code > 8) A("errors", 3032);
+    if (adminError(s) !== OK) A("authority", 1002);
+    const r = S.d.roots.get(root); if (!r) A("vc_anchor", 3018);
+    if (r.revoked) A("vc_anchor", 3019);
+    if (S.d.held.has(root)) A("root_hold", 3040);
+    S.d.held.set(root, { by: s, at: now(), code });
+    return [ev("root_hold", "RootSuspendedEvent", { root, by: short(s), reason_code: code, at: String(now()) })];
+  },
+  "root_hold::reinstate_root"(s, [root]) {
+    root = String(root).toLowerCase();
+    if (adminError(s) !== OK) A("authority", 1002);
+    if (!S.d.held.has(root)) A("root_hold", 3041);
+    S.d.held.delete(root);
+    return [ev("root_hold", "RootReinstatedEvent", { root, by: short(s), at: String(now()) })];
+  },
   "status_list::revoke"(s, [i, ix, r]) { return statusChange(s, i, ix, r, 0); },
   "status_list::suspend"(s, [i, ix, r]) { return statusChange(s, i, ix, r, 1); },
   "status_list::reinstate"(s, [i, ix, r]) { return statusChange(s, i, ix, r, 2); },
@@ -366,6 +385,8 @@ const FN = {
 // ctl.coded=false => goi CHUA co cac ham *_coded (module van co): fullnode tra dung thong diep that "could not find entry function by".
 // Cac module moi root_hold / trust_window / verifier_view thi KHONG co o ca hai che do (giong production luc do: "Module ... can't be found").
 const MISSING_MODULES = new Set(["root_hold", "trust_window", "verifier_view"]);
+// 143.17: ctl.rootHold=true => goi CO module root_hold (CO TRANG THAI: S.d.held); mac dinh false giu hanh vi cu (module thieu).
+const isMissingMod = (mod) => MISSING_MODULES.has(mod) && !(mod === "root_hold" && S.ctl.rootHold === true);
 const CODED_OF = ["authority::revoke_admin", "authority::suspend_issuer", "authority::reactivate_issuer", "authority::revoke_issuer",
   "authority::admin_suspend_did", "authority::admin_reactivate_did", "authority::admin_revoke_did", "vc_anchor::admin_revoke_root",
   "status_list::revoke", "status_list::suspend", "status_list::reinstate"];
@@ -381,7 +402,7 @@ for (const legacy of CODED_OF) {
 const MISSING_PREFIX = "could not find entry function by 0x" + CONTRACT_HEX() + "::";
 function CONTRACT_HEX() { return CONTRACT.replace(/^0x/, "").toLowerCase(); }
 const lookupFn = (mod, name) => {
-  if (MISSING_MODULES.has(mod)) return { missing: `Module ModuleId { address: ${CONTRACT_HEX()}, name: Identifier("${mod}") } can't be found` };
+  if (isMissingMod(mod)) return { missing: `Module ModuleId { address: ${CONTRACT_HEX()}, name: Identifier("${mod}") } can't be found` };
   if (name.endsWith("_coded") && S.ctl.coded === false) return { missing: MISSING_PREFIX + mod + "::" + name };
   return { f: FN[`${mod}::${name}`] };
 };
@@ -390,6 +411,7 @@ const lookupFn = (mod, name) => {
 const roleTuple = (r) => [short(r.approved_by), String(r.vc_type_mask), r.delegation_vc_cid, r.delegation_vc_hash, String(r.expires_at), r.status];
 const bitmap = (set) => { const b = Buffer.alloc(16384); for (const i of set) b[i >> 3] |= 128 >> (i % 8); return "0x" + b.toString("hex"); };
 const VIEWS = {
+  "root_hold::is_root_suspended": ([root]) => { const h = S.d.held.get(String(root).toLowerCase()); return h ? [true, short(h.by), String(h.at), h.code] : [false, short(ZERO), "0", 0]; },
   "did_registry::has_active_did": ([a]) => [didActive(a)],
   "did_registry::resolve_did_by_owner": ([a]) => { const x = S.d.dids.get(full(a)); if (!x) A("did_registry", 2006); return [x.did_string, x.document_cid, x.document_hash, x.status, String(x.version)]; },
   "did_registry::resolve_did": ([h]) => { const x = [...S.d.dids.values()].find((y) => y.did_string === String(h).toLowerCase()); if (!x) A("did_registry", 2002); return [x.did_string, x.document_cid, x.document_hash, x.status, String(x.version)]; },
@@ -473,6 +495,12 @@ const server = http.createServer(async (req, res) => {
       S.d.rootCount++;
       return send(res, 200, { ok: true, count: b.indices.length });
     }
+    // 143.17: gieo truc tiep mot lo dang bi tam giu (nhu suspend_root thanh cong, khong kiem quyen).
+    if (req.method === "POST" && p === "/__hold") {
+      const b = JSON.parse(await readBody(req)); const root = String(b.root).toLowerCase();
+      if (b.held === false) S.d.held.delete(root); else S.d.held.set(root, { by: S.d.root, at: now(), code: Number(b.code ?? 0) });
+      return send(res, 200, { ok: true, held: S.d.held.size });
+    }
     let m;
     if (req.method === "GET" && (m = p.match(/^\/accounts\/(0x[0-9a-fA-F]+)$/))) {
       const a = acct(m[1]); if (!a.exists) return send(res, 404, { message: "Account not found", error_code: "account_not_found" });
@@ -492,7 +520,7 @@ const server = http.createServer(async (req, res) => {
       if (S.ctl.failViews) return send(res, 500, { message: "mock: fullnode loi noi bo (failViews)", error_code: "internal_error" });
       if (addr !== CONTRACT) return send(res, 400, { message: "wrong module address", error_code: "module_not_found" });
       S.viewCalls[`${mod}::${name}`] = (S.viewCalls[`${mod}::${name}`] ?? 0) + 1;
-      if (MISSING_MODULES.has(mod)) return send(res, 400, { message: lookupFn(mod, name).missing, error_code: "invalid_input", vm_error_code: null }); // thong diep THAT cua fullnode, khong tinh la "unsupported"
+      if (isMissingMod(mod)) return send(res, 400, { message: lookupFn(mod, name).missing, error_code: "invalid_input", vm_error_code: null }); // thong diep THAT cua fullnode, khong tinh la "unsupported"
       const f = VIEWS[`${mod}::${name}`];
       if (!f) { S.unsupported.add("view " + mod + "::" + name); return send(res, 400, { message: `MOCK_UNSUPPORTED view ${mod}::${name}`, error_code: "function_not_found" }); }
       try { return send(res, 200, f(b.arguments ?? [])); }

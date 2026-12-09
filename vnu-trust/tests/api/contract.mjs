@@ -12,7 +12,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { seedRole } from "../lib/seed.mjs";
+import { seedRole, sqlTest } from "../lib/seed.mjs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
 import { issueBatch, plainVp, fakeTx, canonical, sha3 } from "../lib/v2.mjs";
 import { didDoc, profileOf, multibaseOf } from "../lib/did-doc.mjs";
@@ -448,6 +448,180 @@ console.log("\n=== POST /did/update (hồ sơ DID; kiểm rẻ → đắt, chế
   const lock = await call("POST", "/did/self-status", { status: "suspended", txHash: fakeTx() }, u.token);
   check("tiền đề: chủ DID tự khoá (offline) → 200", lock.status === 200 && lock.data?.data?.status === "suspended", `HTTP ${lock.status} "${msgOf(lock).slice(0, 80)}"`);
   expect("B3: DID đang suspended → 400 'trạng thái \"suspended\"' (trước kiểm phiên bản)", await upd(good, { expectedVersion: 5 }), 400, /^DID trên chuỗi đang ở trạng thái "suspended"$/);
+}
+
+
+// ===================================================================================================================
+// Vòng 143 (đặc tả .run/143/SPEC.md B1, B2, B3, B5). Backend offline: trạng thái theo CSDL + hạn; chuỗi không tham gia.
+// Gieo trạng thái bằng SQL vào CSDL KIỂM THỬ (sqlTest từ chối vnu_trust). Số kỳ vọng suy ra từ cách GIEO, không đọc từ mã.
+// ===================================================================================================================
+console.log("\n=== R143. B1 số liệu hết hạn: /issuer/stats, /admin/analytics, lọc ?status, topIssuers ===");
+const r143ids = (r) => (Array.isArray(r.data?.data) ? r.data.data.map((x) => x.vc_id).sort() : null);
+const r143all = async (path, tok) => { // đọc hết các trang (limit=100) của một tuyến trả mảng
+  const out = [];
+  for (let off = 0; off < 5000; off += 100) {
+    const r = await call("GET", `${path}${path.includes("?") ? "&" : "?"}limit=100&offset=${off}`, null, tok);
+    if (r.status !== 200 || !Array.isArray(r.data?.data)) return null;
+    out.push(...r.data.data);
+    if (r.data.data.length < 100) break;
+  }
+  return out;
+};
+const r143set = (a) => JSON.stringify([...a].sort());
+{
+  const holder = await actor("holder", "Nguoi hoc R143");
+  const I1 = await actor("issuer", "Don vi R143 thong ke");
+  const an0 = await call("GET", "/admin/analytics", null, who.admin.token);
+  const maxTop = Math.max(0, ...(an0.data?.data?.topIssuers ?? []).map((x) => x.count));
+  const fillers = Math.max(0, maxTop + 1 - 6); // đủ để I1 nằm trong top 5 (thứ tự count giảm dần)
+  const A = await issueBatch(call, API, I1, holder, 6);
+  check("R143 B1 tiền đề: cấp lô 6 văn bằng → 201", A.r.status === 201, `HTTP ${A.r.status} "${msgOf(A.r).slice(0, 80)}"`);
+  let F = null;
+  if (fillers > 0) {
+    F = await issueBatch(call, API, I1, holder, fillers);
+    check(`R143 B1 tiền đề: cấp thêm ${fillers} văn bằng (để đơn vị vào top 5; đơn vị đứng đầu hiện có ${maxTop})`, F.r.status === 201 && fillers <= 256, `HTTP ${F.r.status} "${msgOf(F.r).slice(0, 80)}"`);
+  }
+  const [v0, v1, v2, v3, v4, v5] = A.b.vcIds;
+  const an1 = await call("GET", "/admin/analytics", null, who.admin.token); // sau khi cấp, trước khi gieo trạng thái
+  // v0 giữ active; v1 suspended; v2 revoked; v3 active nhưng hết hạn; v4 revoked + hết hạn; v5 suspended + hết hạn.
+  // Luật (khớp effectiveStatuses): HẾT HẠN thắng mọi trạng thái khác ⇒ v3, v4, v5 đều là expired.
+  sqlTest(`UPDATE credentials SET status='suspended' WHERE vc_id IN ('${v1}','${v5}');
+           UPDATE credentials SET status='revoked' WHERE vc_id IN ('${v2}','${v4}');
+           UPDATE credentials SET expires_at = now() - interval '1 hour' WHERE vc_id IN ('${v3}','${v4}','${v5}')`);
+  const nF = fillers;
+  const st = await call("GET", "/issuer/stats", null, I1.token);
+  const sd = st.data?.data ?? {};
+  check("R143 B1 /issuer/stats: expired = 3 (v3, v4, v5; hết hạn thắng thu hồi/tạm ngưng)", st.status === 200 && sd.expired === 3, `expired=${sd.expired}`);
+  check(`R143 B1 /issuer/stats: active = ${1 + nF} (v0 + ${nF} cấp thêm; KHÔNG tính văn bằng hết hạn), suspended = 1, revoked = 1, total = ${6 + nF}`,
+    sd.active === 1 + nF && sd.suspended === 1 && sd.revoked === 1 && sd.total === 6 + nF, JSON.stringify({ a: sd.active, s: sd.suspended, r: sd.revoked, e: sd.expired, t: sd.total }));
+  const an2 = await call("GET", "/admin/analytics", null, who.admin.token);
+  const c1 = an1.data?.data?.credentials ?? {}, c2 = an2.data?.data?.credentials ?? {};
+  check("R143 B1 /admin/analytics: so với trước khi gieo, expired +3, active −5, suspended +1, revoked +1, total không đổi",
+    an2.status === 200 && c2.expired - c1.expired === 3 && c2.active - c1.active === -5 && c2.suspended - c1.suspended === 1 && c2.revoked - c1.revoked === 1 && c2.total === c1.total,
+    `Δexpired=${c2.expired - c1.expired} Δactive=${c2.active - c1.active} Δsuspended=${c2.suspended - c1.suspended} Δrevoked=${c2.revoked - c1.revoked} Δtotal=${c2.total - c1.total}`);
+  // Lọc ?status (trên tuyến issuer): expired trả đúng 3; active/suspended/revoked LOẠI văn bằng hết hạn.
+  const only = async (s) => (await r143all(`/issuer/credentials?status=${s}`, I1.token))?.map((x) => x.vc_id).sort();
+  const gotExp = await only("expired");
+  check("R143 B1 ?status=expired trả đúng {v3, v4, v5}", r143set(gotExp ?? []) === r143set([v3, v4, v5]), `trả ${gotExp?.length} mục`);
+  const gotSus = await only("suspended");
+  check("R143 B1 ?status=suspended trả đúng {v1} (v5 đã hết hạn nên không tính)", r143set(gotSus ?? []) === r143set([v1]), `trả ${JSON.stringify(gotSus?.map((x) => x.slice(-6)))}`);
+  const gotRev = await only("revoked");
+  check("R143 B1 ?status=revoked trả đúng {v2} (v4 đã hết hạn nên không tính)", r143set(gotRev ?? []) === r143set([v2]), `trả ${JSON.stringify(gotRev?.map((x) => x.slice(-6)))}`);
+  const gotAct = await only("active");
+  const wantAct = [v0, ...(F?.b.vcIds ?? [])];
+  check(`R143 B1 ?status=active trả đúng ${wantAct.length} mục (v0 + cấp thêm), KHÔNG có v3 hết hạn`, r143set(gotAct ?? []) === r143set(wantAct) && !(gotAct ?? []).includes(v3), `trả ${gotAct?.length} mục, có v3: ${(gotAct ?? []).includes(v3)}`);
+  // Mục topIssuers: revoked/suspended đếm theo cùng luật; v2 là revoked duy nhất còn hiệu lực, v1 là suspended duy nhất.
+  const mine = (an2.data?.data?.topIssuers ?? []).find((x) => x.did === I1.did);
+  check(`R143 B1 topIssuers: đơn vị có mặt với count = ${6 + nF}, revoked = 1, suspended = 1`, !!mine && mine.count === 6 + nF && mine.revoked === 1 && mine.suspended === 1, JSON.stringify(mine ?? "không có trong top 5"));
+  check("R143 B1 topIssuers: giữ nguyên did, label, count và tối đa 5 mục", (an2.data?.data?.topIssuers ?? []).length <= 5 && !!mine && mine.label === "Don vi R143 thong ke", JSON.stringify(mine));
+
+  console.log("\n=== R143. B5 /issuer/stats: unclaimed, roleExpiresAt (offline) ===");
+  // v0 đã được người học xác nhận nhận (ack) ⇒ không tính; v1 (tạm ngưng, chưa ack) tính; v2, v3, v4, v5 (thu hồi / hết hạn) không tính;
+  // các văn bằng cấp thêm đều active, chưa ack ⇒ tính. Kỳ vọng = 1 + số cấp thêm.
+  const ack = await call("POST", `/inbox/${A.b.seals[0].inboxTag}/ack`, { ackSecret: A.b.seals[0].ackSecret, keep: false });
+  check("R143 B5 tiền đề: ack văn bằng v0 → 200", ack.status === 200, `HTTP ${ack.status} "${msgOf(ack).slice(0, 80)}"`);
+  const st2 = await call("GET", "/issuer/stats", null, I1.token);
+  check(`R143 B5 unclaimed = ${1 + nF} (tạm ngưng chưa nhận + ${nF} đang hiệu lực chưa nhận; bỏ v0 đã nhận, thu hồi, hết hạn)`, st2.data?.data?.unclaimed === 1 + nF, `unclaimed=${JSON.stringify(st2.data?.data?.unclaimed)}`);
+  check("R143 B5 offline: roleExpiresAt có mặt và là null (không đọc chuỗi, không làm hỏng 200)", st2.status === 200 && st2.data?.data && "roleExpiresAt" in st2.data.data && st2.data.data.roleExpiresAt === null, `roleExpiresAt=${JSON.stringify(st2.data?.data?.roleExpiresAt)}`);
+  const holderStat = await call("GET", "/issuer/stats", null, holder.token);
+  check("R143 B5 holder gọi /issuer/stats vẫn 403", holderStat.status === 403, `HTTP ${holderStat.status}`);
+}
+
+console.log("\n=== R143. B2 xem theo lô: /issuer/batches, /admin/issuers/{addr}/batches, ?merkleRoot= ===");
+{
+  const holder = await actor("holder", "Nguoi hoc R143 lo");
+  const I2 = await actor("issuer", "Don vi R143 theo lo");
+  const I3 = await actor("issuer", "Don vi R143 khac");
+  const now = Date.now();
+  const at = (msAgo) => (body) => body.items.forEach((it, i) => { it.issuedAt = new Date(now - msAgo + i * 1000).toISOString(); });
+  const txA = fakeTx(), txB = fakeTx(), txC = fakeTx();
+  const A = await issueBatch(call, API, I2, holder, 4, { txHash: txA, mut: at(3 * 3600e3) }); // cũ nhất
+  const B = await issueBatch(call, API, I2, holder, 2, { txHash: txB, mut: at(2 * 3600e3) });
+  const C = await issueBatch(call, API, I2, holder, 1, { txHash: txC, mut: at(1 * 3600e3) }); // mới nhất
+  const X = await issueBatch(call, API, I3, holder, 1, { mut: at(1800e3) }); // của đơn vị khác
+  check("R143 B2 tiền đề: cấp ba lô (4+2+1) cho I2 và một lô cho I3 → 201", [A, B, C, X].every((o) => o.r.status === 201), [A, B, C, X].map((o) => o.r.status).join("/"));
+  const [a0, a1, a2, a3] = A.b.vcIds, [b0] = B.b.vcIds;
+  // Lô A: a0 active, a1 suspended, a2 hết hạn (cả thu hồi), a3 revoked. Lô B: b0 revoked, b1 active. Lô C: active.
+  sqlTest(`UPDATE credentials SET status='suspended' WHERE vc_id = '${a1}';
+           UPDATE credentials SET status='revoked' WHERE vc_id IN ('${a2}','${a3}','${b0}');
+           UPDATE credentials SET expires_at = now() - interval '1 hour' WHERE vc_id = '${a2}'`);
+  const lab = (await call("GET", "/issuer/stats", null, I2.token)).data?.data?.byType?.find((x) => x.vcType === 1)?.label; // nguồn độc lập trong cùng API
+  const L = await call("GET", "/issuer/batches", null, I2.token);
+  const items = L.data?.data?.items ?? [];
+  check("R143 B2 /issuer/batches → 200, { items, total } với total = 3", L.status === 200 && Array.isArray(L.data?.data?.items) && L.data.data.total === 3 && items.length === 3, `HTTP ${L.status} total=${L.data?.data?.total} n=${items.length}`);
+  check("R143 B2 sắp xếp theo thời điểm cấp mới nhất trước: [C, B, A]", JSON.stringify(items.map((x) => x.merkleRoot)) === JSON.stringify([C.b.root, B.b.root, A.b.root]), items.map((x) => x.merkleRoot?.slice(0, 10)).join(","));
+  const cof = (x) => x?.counts ?? {};
+  const cnt = (o, active, suspended, expired, revoked, unknown) => JSON.stringify([o.active, o.suspended, o.expired, o.revoked, o.unknown]) === JSON.stringify([active, suspended, expired, revoked, unknown]);
+  check("R143 B2 counts lô A (4 VC): active 1, suspended 1, expired 1 (hết hạn thắng thu hồi), revoked 1, unknown 0", cnt(cof(items[2]), 1, 1, 1, 1, 0), JSON.stringify(cof(items[2])));
+  check("R143 B2 counts lô B (2 VC): active 1, suspended 0, expired 0, revoked 1, unknown 0", cnt(cof(items[1]), 1, 0, 0, 1, 0), JSON.stringify(cof(items[1])));
+  check("R143 B2 counts lô C (1 VC): active 1, còn lại 0", cnt(cof(items[0]), 1, 0, 0, 0, 0), JSON.stringify(cof(items[0])));
+  check("R143 B2 counts chỉ có đúng 5 khoá active, suspended, expired, revoked, unknown", JSON.stringify(Object.keys(cof(items[2])).sort()) === JSON.stringify(["active", "expired", "revoked", "suspended", "unknown"]), JSON.stringify(Object.keys(cof(items[2]))));
+  const sample = (ids) => [...ids].sort()[0];
+  check("R143 B2 mục lô A: count 4, vcType 1, label theo loại (khớp byType), anchorTxHash = giao dịch cấp, sampleVcId = mã nhỏ nhất",
+    items[2]?.count === 4 && items[2].vcType === 1 && items[2].label === lab && !!lab && items[2].anchorTxHash === txA && items[2].sampleVcId === sample(A.b.vcIds),
+    JSON.stringify({ ...items[2], counts: undefined }));
+  const minIssued = new Date(now - 3 * 3600e3).toISOString();
+  check("R143 B2 issuedAt của lô A = min(issued_at) = thời điểm item đầu (ISO, so theo mili giây)", Math.abs(Date.parse(items[2]?.issuedAt) - Date.parse(minIssued)) < 1, `${items[2]?.issuedAt} vs ${minIssued}`);
+  check("R143 B2 mục lô B/C: count 2/1, anchorTxHash đúng, sampleVcId đúng", items[1]?.count === 2 && items[1].anchorTxHash === txB && items[1].sampleVcId === sample(B.b.vcIds) && items[0]?.count === 1 && items[0].anchorTxHash === txC && items[0].sampleVcId === sample(C.b.vcIds), JSON.stringify([items[1]?.count, items[1]?.anchorTxHash === txB, items[0]?.count]));
+  // Phân trang
+  const P0 = await call("GET", "/issuer/batches?limit=2&offset=0", null, I2.token), P1 = await call("GET", "/issuer/batches?limit=2&offset=2", null, I2.token);
+  check("R143 B2 limit=2: trang 1 = [C, B], trang 2 = [A], total luôn 3", JSON.stringify(P0.data?.data?.items?.map((x) => x.merkleRoot)) === JSON.stringify([C.b.root, B.b.root]) && JSON.stringify(P1.data?.data?.items?.map((x) => x.merkleRoot)) === JSON.stringify([A.b.root]) && P0.data.data.total === 3 && P1.data.data.total === 3,
+    `${P0.data?.data?.items?.length}/${P1.data?.data?.items?.length} total ${P0.data?.data?.total}/${P1.data?.data?.total}`);
+  expect("R143 B2 limit=21 (trần 20) → 400 nhắc limit", await call("GET", "/issuer/batches?limit=21", null, I2.token), 400, /limit/);
+  expect("R143 B2 limit=20 → 200", await call("GET", "/issuer/batches?limit=20", null, I2.token), 200);
+  expect("R143 B2 limit=0 → 400 nhắc limit", await call("GET", "/issuer/batches?limit=0", null, I2.token), 400, /limit/);
+  expect("R143 B2 offset=-1 → 400 nhắc offset", await call("GET", "/issuer/batches?offset=-1", null, I2.token), 400, /offset/);
+  expect("R143 B2 khoá truy vấn lạ → 400 'Tham số không được nhận: thua'", await call("GET", "/issuer/batches?thua=1", null, I2.token), 400, /Tham số không được nhận: thua/);
+  expect("R143 B2 holder gọi /issuer/batches → 403", await call("GET", "/issuer/batches", null, holder.token), 403);
+  // Chỉ thấy lô của mình
+  const L3 = await call("GET", "/issuer/batches", null, I3.token);
+  check("R143 B2 issuer khác chỉ thấy lô của mình: I3 total 1, đúng gốc của I3, không lẫn gốc I2", L3.status === 200 && L3.data?.data?.total === 1 && L3.data.data.items?.[0]?.merkleRoot === X.b.root && L3.data.data.items[0].counts?.active === 1, JSON.stringify(L3.data?.data?.items?.map((x) => x.merkleRoot?.slice(0, 10))));
+  const newcomer = await actor("issuer", "Don vi R143 chua cap");
+  const L0 = await call("GET", "/issuer/batches", null, newcomer.token);
+  check("R143 B2 đơn vị chưa cấp gì → 200, items là mảng rỗng (không phải null), total 0", L0.status === 200 && Array.isArray(L0.data?.data?.items) && L0.data.data.items.length === 0 && L0.data.data.total === 0, JSON.stringify(L0.data?.data));
+  // Tuyến quản trị
+  const AD = await call("GET", `/admin/issuers/${I2.address}/batches`, null, who.admin.token);
+  check("R143 B2 /admin/issuers/{addr}/batches: admin xem được, nội dung giống tuyến issuer", AD.status === 200 && JSON.stringify(AD.data?.data) === JSON.stringify(L.data?.data), `HTTP ${AD.status} "${msgOf(AD).slice(0, 80)}"`);
+  const ADp = await call("GET", `/admin/issuers/${I2.address}/batches?limit=1&offset=1`, null, who.admin.token);
+  check("R143 B2 tuyến admin phân trang: limit=1&offset=1 → 1 mục = lô B, total 3", ADp.status === 200 && ADp.data?.data?.items?.length === 1 && ADp.data.data.items[0].merkleRoot === B.b.root && ADp.data.data.total === 3, JSON.stringify(ADp.data?.data?.items?.map((x) => x.merkleRoot?.slice(0, 10))));
+  expect("R143 B2 tuyến admin limit=21 → 400 nhắc limit", await call("GET", `/admin/issuers/${I2.address}/batches?limit=21`, null, who.admin.token), 400, /limit/);
+  expect("R143 B2 tuyến admin khoá lạ → 400", await call("GET", `/admin/issuers/${I2.address}/batches?thua=1`, null, who.admin.token), 400, /Tham số không được nhận: thua/);
+  expect("R143 B2 tuyến admin địa chỉ sai → 400 'địa chỉ ví không hợp lệ'", await call("GET", "/admin/issuers/khong-phai-dia-chi/batches", null, who.admin.token), 400, /địa chỉ ví không hợp lệ/);
+  expect("R143 B2 tuyến admin địa chỉ ngắn 0x12 + hex lẻ → 400", await call("GET", "/admin/issuers/0xzz/batches", null, who.admin.token), 400, /địa chỉ ví không hợp lệ/);
+  expect("R143 B2 issuer gọi tuyến admin → 403", await call("GET", `/admin/issuers/${I2.address}/batches`, null, I2.token), 403);
+  expect("R143 B2 holder gọi tuyến admin → 403", await call("GET", `/admin/issuers/${I2.address}/batches`, null, holder.token), 403);
+  const ADe = await call("GET", `/admin/issuers/${newcomer.address}/batches`, null, who.admin.token);
+  check("R143 B2 tuyến admin: địa chỉ chưa cấp gì → 200, items [] total 0", ADe.status === 200 && Array.isArray(ADe.data?.data?.items) && ADe.data.data.items.length === 0 && ADe.data.data.total === 0, JSON.stringify(ADe.data?.data));
+
+  // /issuer/credentials?merkleRoot=
+  const MR = (root, extra = "") => call("GET", `/issuer/credentials?merkleRoot=${root}${extra}`, null, I2.token);
+  const mrB = await MR(B.b.root);
+  check("R143 B2 /issuer/credentials?merkleRoot=<lô B> → đúng 2 văn bằng của lô B", mrB.status === 200 && r143set(r143ids(mrB) ?? []) === r143set(B.b.vcIds), `HTTP ${mrB.status} n=${r143ids(mrB)?.length}`);
+  const mrA = await MR(A.b.root, "&status=suspended");
+  check("R143 B2 ?merkleRoot=<lô A>&status=suspended → đúng {a1}", mrA.status === 200 && r143set(r143ids(mrA) ?? []) === r143set([a1]), `n=${r143ids(mrA)?.length}`);
+  const mrAe = await MR(A.b.root, "&status=expired");
+  check("R143 B2 ?merkleRoot=<lô A>&status=expired → đúng {a2}", mrAe.status === 200 && r143set(r143ids(mrAe) ?? []) === r143set([a2]), `n=${r143ids(mrAe)?.length}`);
+  const mrAp = await MR(A.b.root, "&limit=3&offset=3");
+  check("R143 B2 ?merkleRoot=<lô A>&limit=3&offset=3 → 1 mục (lọc kết hợp phân trang)", mrAp.status === 200 && r143ids(mrAp)?.length === 1, `n=${r143ids(mrAp)?.length}`);
+  const mrX = await MR(X.b.root);
+  check("R143 B2 ?merkleRoot=<gốc của đơn vị khác> → [] (chỉ trong VC của chính issuer)", mrX.status === 200 && Array.isArray(mrX.data?.data) && mrX.data.data.length === 0, `n=${mrX.data?.data?.length}`);
+  for (const bad of ["xyz", "0x1234", `0x${"AB".repeat(32)}`, "ab".repeat(32)])
+    expect(`R143 B2 ?merkleRoot=${bad.slice(0, 10)}… sai hình dạng → 400 'merkleRoot: phải là 0x + 64 ký tự hex chữ thường'`, await MR(bad), 400, /^merkleRoot: phải là 0x \+ 64 ký tự hex chữ thường$/);
+
+  console.log("\n=== R143. B3 kích hoạt lại theo lô (offline) ===");
+  const admB = (body) => call("POST", "/admin/credentials/batch", body, who.admin.token);
+  const body = (action, ids) => ({ action, vcIds: ids, reason: "R143 mo lai", txHash: fakeTx() });
+  expect("R143 B3 admin action lạ → 400 thông điệp MỚI", await admB(body("xoa", [a0])), 400, /^action: phải là suspend, revoke hoặc reinstate$/);
+  expect("R143 B3 issuer cha /issuer/review/batch action=reinstate → 400 thông điệp CŨ", await call("POST", "/issuer/review/batch", body("reinstate", [a0]), I2.token), 400, /^action: phải là suspend hoặc revoke$/);
+  // a0 active ⇒ bỏ qua; a1 suspended ⇒ đổi; a3 revoked ⇒ bỏ qua (hợp đồng: reinstate chỉ áp lên văn bằng đang tạm ngưng, chưa thu hồi).
+  const rb = await admB(body("reinstate", [a0, a1, a3]));
+  const d = rb.data?.data ?? {};
+  check("R143 B3 reinstate [a0 active, a1 suspended, a3 revoked] → 200: changed [a1], skipped [a0, a3], stale []",
+    rb.status === 200 && r143set(d.changed ?? []) === r143set([a1]) && r143set(d.skipped ?? []) === r143set([a0, a3]) && (d.stale ?? []).length === 0, `HTTP ${rb.status} "${msgOf(rb).slice(0, 80)}" ${JSON.stringify(d)}`);
+  const g1 = await call("GET", `/admin/credentials/${encodeURIComponent(a1)}`, null, who.admin.token);
+  check("R143 B3 sau reinstate: a1 có trạng thái active trong chỉ mục; a3 vẫn revoked", g1.data?.data?.status === "active" && (await call("GET", `/admin/credentials/${encodeURIComponent(a3)}`, null, who.admin.token)).data?.data?.status === "revoked", `a1=${g1.data?.data?.status}`);
+  const rb2 = await admB(body("reinstate", [a0, a1]));
+  check("R143 B3 reinstate lần hai (không còn văn bằng tạm ngưng) → 200, changed rỗng, skipped cả hai", rb2.status === 200 && (rb2.data?.data?.changed ?? ["x"]).length === 0 && r143set(rb2.data?.data?.skipped ?? []) === r143set([a0, a1]), `HTTP ${rb2.status} ${JSON.stringify(rb2.data?.data)}`);
 }
 
 const failed = rows.filter((r) => !r.ok);

@@ -136,13 +136,14 @@ export function Ledger({ items }: { items: { label: string; value: ReactNode; hi
   const cols = items.length <= 1 ? "grid-cols-1 sm:max-w-sm"
     : items.length === 2 ? "grid-cols-2"
     : items.length === 3 ? "grid-cols-2 lg:grid-cols-3"
+    : items.length === 5 ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
     : "grid-cols-2 lg:grid-cols-4";
   return (
     <dl className={`grid ${cols} gap-4`}>
       {items.map((it, i) => (
         <div key={`${i}-${it.label}`} className="sheet p-4 min-w-0">
           <dt className="text-sm text-muted">{it.label}</dt>
-          <dd className="mt-1 text-2xl font-bold tabular-nums text-ink">{it.value}</dd>
+          <dd className="mt-1 text-2xl font-bold tabular-nums text-ink">{typeof it.value === "number" ? it.value.toLocaleString("vi-VN") : it.value}</dd>
           {it.hint && <dd className="mt-1 text-xs text-muted">{it.hint}</dd>}
         </div>
       ))}

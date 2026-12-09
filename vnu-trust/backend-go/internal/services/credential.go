@@ -160,12 +160,87 @@ func (s *Store) listVCsPage(ctx context.Context, where string, limit, offset int
 	return s.listVCsOrdered(ctx, where, order, all...)
 }
 
-// VCsByIssuer — status rỗng là mọi trạng thái. Phân trang limit/offset.
-func (s *Store) VCsByIssuer(ctx context.Context, did, status string, limit, offset int) ([]db.Credential, error) {
+// effStatusSQL là trạng thái đếm của một hàng: hết hạn thắng mọi trạng thái khác (khớp
+// effectiveStatuses ở tầng handler). prefix là tiền tố bảng ("" hoặc "c.").
+func effStatusSQL(prefix string) string {
+	return `(CASE WHEN ` + prefix + `expires_at IS NOT NULL AND ` + prefix + `expires_at <= now() THEN 'expired' ELSE ` +
+		prefix + `status::text END)`
+}
+
+// VCsByIssuer — status rỗng là mọi trạng thái (lọc theo trạng thái ĐẾM: expired = đã hết hạn;
+// active/suspended/revoked loại văn bằng đã hết hạn). merkleRoot rỗng là mọi lô. Phân trang limit/offset.
+func (s *Store) VCsByIssuer(ctx context.Context, did, status, merkleRoot string, limit, offset int) ([]db.Credential, error) {
+	where := "issuer_did = $1"
+	args := []any{did}
 	if status != "" {
-		return s.listVCsPage(ctx, "issuer_did = $1 AND status = $2", limit, offset, did, status)
+		args = append(args, status)
+		where += " AND " + effStatusSQL("") + " = $" + strconv.Itoa(len(args))
 	}
-	return s.listVCsPage(ctx, "issuer_did = $1", limit, offset, did)
+	if merkleRoot != "" {
+		args = append(args, merkleRoot)
+		where += " AND merkle_root = $" + strconv.Itoa(len(args))
+	}
+	return s.listVCsPage(ctx, where, limit, offset, args...)
+}
+
+// BatchGroup là một lô (cùng gốc Merkle) của một đơn vị cấp, chưa kèm số đếm theo trạng thái.
+type BatchGroup struct {
+	MerkleRoot   string    `json:"merkleRoot"`
+	VCType       int       `json:"vcType"`
+	Label        string    `json:"label"`
+	Count        int       `json:"count"`
+	IssuedAt     time.Time `json:"issuedAt"`
+	AnchorTxHash *string   `json:"anchorTxHash"`
+	SampleVCID   string    `json:"sampleVcId"`
+}
+
+// BatchGroups: một trang lô của đơn vị cấp (byAddress: khoá là địa chỉ, ngược lại là DID), mới nhất
+// trước, kèm tổng số lô. Hàng không có gốc Merkle (gói cũ) bị bỏ.
+func (s *Store) BatchGroups(ctx context.Context, byAddress bool, key string, limit, offset int) ([]BatchGroup, int, error) {
+	col := "issuer_did"
+	if byAddress {
+		col = "issuer_address"
+	}
+	var total int
+	if err := s.DB.Pool.QueryRow(ctx,
+		`SELECT count(DISTINCT merkle_root) FROM credentials WHERE `+col+` = $1 AND merkle_root IS NOT NULL`,
+		key).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.DB.Pool.Query(ctx,
+		`SELECT merkle_root, min(vc_type), count(*), min(issued_at), min(anchor_tx_hash), min(vc_id)
+		   FROM credentials WHERE `+col+` = $1 AND merkle_root IS NOT NULL
+		  GROUP BY merkle_root ORDER BY min(issued_at) DESC, merkle_root LIMIT $2 OFFSET $3`,
+		key, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []BatchGroup{}
+	for rows.Next() {
+		var g BatchGroup
+		if err := rows.Scan(&g.MerkleRoot, &g.VCType, &g.Count, &g.IssuedAt, &g.AnchorTxHash, &g.SampleVCID); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, g)
+	}
+	return out, total, rows.Err()
+}
+
+// VCsOfRoots: mọi văn bằng của các lô trong trang (MỘT truy vấn) — đầu vào của số đếm theo trạng thái.
+func (s *Store) VCsOfRoots(ctx context.Context, roots []string) ([]db.Credential, error) {
+	return s.listVCsOrdered(ctx, "merkle_root = ANY($1)", "vc_id", roots)
+}
+
+// UnclaimedCount: số văn bằng của đơn vị cấp còn phong bì chưa được người học nhận (delivered_at
+// NULL) và đang hiệu lực hoặc tạm ngưng (không tính đã thu hồi, hết hạn).
+func (s *Store) UnclaimedCount(ctx context.Context, issuerDID string) (int, error) {
+	var n int
+	err := s.DB.Pool.QueryRow(ctx,
+		`SELECT count(*) FROM credentials c JOIN vc_envelopes e ON e.vc_id = c.vc_id
+		  WHERE c.issuer_did = $1 AND e.delivered_at IS NULL
+		    AND `+effStatusSQL("c.")+` IN ('active', 'suspended')`, issuerDID).Scan(&n)
+	return n, err
 }
 
 // SaveVCItem là một văn bằng trong lô cấp (gói v2): chuỗi chỉ biết gốc Merkle và chỉ số;
@@ -386,6 +461,10 @@ type IssuerCount struct {
 	DID   string  `json:"did"`
 	Label *string `json:"label"`
 	Count int     `json:"count"`
+
+	// Số văn bằng thu hồi / tạm ngưng của đơn vị (hết hạn thắng, như số đếm trạng thái).
+	Revoked   int `json:"revoked"`
+	Suspended int `json:"suspended"`
 }
 
 // CredentialBreakdown đếm VC theo trạng thái, theo tháng (12 tháng gần nhất) và
@@ -402,7 +481,7 @@ func (s *Store) CredentialBreakdown(ctx context.Context, issuerDID string) (map[
 
 	status := map[string]int{"active": 0, "suspended": 0, "expired": 0, "revoked": 0}
 	total := 0
-	if err := s.scanCounts(ctx, `SELECT status::text, count(*) FROM credentials `+where+` GROUP BY status`,
+	if err := s.scanCounts(ctx, `SELECT `+effStatusSQL("")+`, count(*) FROM credentials `+where+` GROUP BY 1`,
 		args, func(k string, n int) { status[k] = n; total += n }); err != nil {
 		return nil, err
 	}
@@ -430,7 +509,9 @@ func (s *Store) CredentialBreakdown(ctx context.Context, issuerDID string) (map[
 
 // TopIssuers trả 5 đơn vị cấp nhiều văn bằng nhất.
 func (s *Store) TopIssuers(ctx context.Context) ([]IssuerCount, error) {
-	rows, err := s.DB.Pool.Query(ctx, `SELECT c.issuer_did, e.label, count(*)
+	rows, err := s.DB.Pool.Query(ctx, `SELECT c.issuer_did, e.label, count(*),
+		       count(*) FILTER (WHERE `+effStatusSQL("c.")+` = 'revoked'),
+		       count(*) FILTER (WHERE `+effStatusSQL("c.")+` = 'suspended')
 		  FROM credentials c LEFT JOIN entities e ON e.did = c.issuer_did
 		 GROUP BY c.issuer_did, e.label ORDER BY count(*) DESC, c.issuer_did LIMIT 5`)
 	if err != nil {
@@ -440,7 +521,7 @@ func (s *Store) TopIssuers(ctx context.Context) ([]IssuerCount, error) {
 	out := []IssuerCount{}
 	for rows.Next() {
 		var ic IssuerCount
-		if err := rows.Scan(&ic.DID, &ic.Label, &ic.Count); err != nil {
+		if err := rows.Scan(&ic.DID, &ic.Label, &ic.Count, &ic.Revoked, &ic.Suspended); err != nil {
 			return nil, err
 		}
 		out = append(out, ic)

@@ -346,6 +346,9 @@ M = [
  ("ee8_statusof_held_before_revoked", "verify.ts", "verify-check", [("  c = pick((x) => x.passed === false && (x.name === \"Văn bằng chưa bị thu hồi\" || x.name === \"Gốc Merkle chưa bị thu hồi\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n", ""), ("  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n", "  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n  c = pick((x) => x.passed === false && (x.name === \"Văn bằng chưa bị thu hồi\" || x.name === \"Gốc Merkle chưa bị thu hồi\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n")]),
  ("ee9_bundle_holder_arg_is_issuer", "verify.ts", "verify-bitstring-check", [("views.getVerifyBundle!(issuer, holderAddr, root)", "views.getVerifyBundle!(issuer, issuer, root)")]),
  ("ee10_bundle_no_arg_shape_check", "verify.ts", "verify-bitstring-check", [("      || !ADDR_RE.test(issuer) || !ADDR_RE.test(holderAddr) || !ROOT_RE.test(root)) return;", "      ) return;")]),
+ # 143.7 (F7 recoverIssued): a: 404 (phong bi da het han giu) bi tinh la loi thay vi "missing"; b: bo qua kiem "da co trong ket" (goi API cho ca van bang da co).
+ ("v143_a_recover_404_is_failed", "recoverIssued.ts", "recover-issued", [("if (e instanceof ApiError && e.status === 404) out.missing.push(c.vc_id);", "if (false as boolean) out.missing.push(c.vc_id);")]),
+ ("v143_b_recover_no_skip_held", "recoverIssued.ts", "recover-issued", [('if (await vault.get("issuer", c.vc_id)) continue;', "")]),
 ]
 
 # Dau hieu ca TRUOT that, lay tu ma nguon cac bo frontend/tests/*.ts: dong (sau strip) bat dau "FAIL " (vault, inbox, vc-crypto, did-profile,

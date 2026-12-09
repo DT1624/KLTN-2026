@@ -122,6 +122,7 @@ step_frontend() {
   run "Xác minh: nhiều mục chờ nhận, cầu dao, đệm theo đơn vị" "cd '$ROOT/frontend' && $TSX tests/pending-scale-check.ts | tee \$FULL | tail -1"
   # Két, hộp thư, chia sẻ
   run "Két văn bằng"                                   "cd '$ROOT/frontend' && $TSX tests/vault-check.ts | tee \$FULL | tail -1"       # GĐ1
+  run "Khôi phục người nhận cho đơn vị cấp"            "cd '$ROOT/frontend' && $TSX tests/recover-issued.ts | tee \$FULL | tail -1"    # vòng 143
   run "Hộp thư mù: quét, mở, xác nhận"                 "cd '$ROOT/frontend' && $TSX tests/inbox-check.ts | tee \$FULL | tail -1"       # GĐ4
   run "QR chia sẻ quét lại đúng liên kết"              "cd '$ROOT/frontend' && $TSX tests/qr-share-check.ts | tee \$FULL | tail -1"    # vòng 99
   # Gọi fullnode

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -44,6 +45,12 @@ type effective struct {
 // Hàng không có chỉ số (dữ liệu gói v1) lấy trạng thái trong CSDL, nguồn "db". Không đệm.
 // Giống backend TypeScript (vc.service.ts effectiveStatuses).
 func (a *API) effectiveStatuses(ctx context.Context, rows []*db.Credential) map[string]effective {
+	return a.effectiveStatusesOpt(ctx, rows, true)
+}
+
+// effectiveStatusesOpt: withRoots=false bỏ get_root và luật "gốc thu hồi" (chỉ đọc dải bit);
+// dùng cho danh sách lô, nơi đếm theo lô không cần tra từng gốc.
+func (a *API) effectiveStatusesOpt(ctx context.Context, rows []*db.Credential, withRoots bool) map[string]effective {
 	out := make(map[string]effective, len(rows))
 	live := []*db.Credential{}
 	now := time.Now()
@@ -97,19 +104,21 @@ func (a *API) effectiveStatuses(ctx context.Context, rows []*db.Credential) map[
 		lists[issuers[i]] = p
 		mu.Unlock()
 	})
-	forEachLimit(len(roots), 8, func(i int) {
-		if rec := a.Chain.GetRoot(ctx, roots[i]); rec != nil {
-			mu.Lock()
-			rootRevoked[roots[i]] = rec.Revoked
-			mu.Unlock()
-		}
-	})
+	if withRoots {
+		forEachLimit(len(roots), 8, func(i int) {
+			if rec := a.Chain.GetRoot(ctx, roots[i]); rec != nil {
+				mu.Lock()
+				rootRevoked[roots[i]] = rec.Revoked
+				mu.Unlock()
+			}
+		})
+	}
 
 	for _, vc := range live {
 		idx := *vc.StatusIndex
 		l := lists[vc.IssuerAddress]
 		rootKnown, rootRev := true, false // gốc rỗng (hàng không có merkle_root): coi là chưa thu hồi
-		if vc.MerkleRoot != nil && *vc.MerkleRoot != "" {
+		if withRoots && vc.MerkleRoot != nil && *vc.MerkleRoot != "" {
 			rootRev, rootKnown = rootRevoked[*vc.MerkleRoot]
 		}
 		var status string
@@ -170,15 +179,118 @@ func (a *API) IssuerStats(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// Vòng 143 (B5): số văn bằng người học chưa nhận (chỉ mục CSDL) và hạn uỷ quyền của chính đơn vị.
+	unclaimed, err := a.Store.UnclaimedCount(r.Context(), c.DID)
+	if err != nil {
+		return err
+	}
+	stats["unclaimed"] = unclaimed
+	// roleExpiresAt: MỘT lời gọi get_info; 0 = không hạn; offline hoặc chuỗi lỗi ⇒ null, không làm hỏng 200.
+	var roleExpiresAt any
+	if !a.Chain.Offline() {
+		if info := a.Chain.RoleInfo(r.Context(), c.Address); info != nil {
+			roleExpiresAt = info.ExpiresAt
+		}
+	}
+	stats["roleExpiresAt"] = roleExpiresAt
 	httpx.OK(w, http.StatusOK, withTypeLabels(stats))
+	return nil
+}
+
+// batchPageParams: như pageParams nhưng cho tuyến theo lô: limit mặc định 10, trần 20 (mỗi lô kéo theo
+// mọi văn bằng của nó để tính trạng thái). Khoá lạ → 400 trước khi kiểm limit/offset.
+func batchPageParams(r *http.Request) (limit, offset int, err error) {
+	for k := range r.URL.Query() {
+		if k != "limit" && k != "offset" {
+			return 0, 0, httpx.BadRequest("Tham số không được nhận: %s", k)
+		}
+	}
+	if limit, err = queryInt(r, "limit", 10, 1, 20); err != nil {
+		return 0, 0, err
+	}
+	if offset, err = queryInt(r, "offset", 0, 0, math.MaxInt32); err != nil {
+		return 0, 0, err
+	}
+	return limit, offset, nil
+}
+
+// batchItem là một lô kèm số văn bằng theo trạng thái hiệu lực.
+type batchItem struct {
+	services.BatchGroup
+	Counts map[string]int `json:"counts"`
+}
+
+// batchPage dựng trang lô: một truy vấn lấy mọi văn bằng của các lô trong trang, rồi MỘT lượt
+// effectiveStatusesOpt (≤ 2 get_status_list mỗi đơn vị, không get_root; không tăng
+// theo tổng số lô). Không đọc được chuỗi ⇒ văn bằng vào "unknown", không 5xx.
+func (a *API) batchPage(ctx context.Context, byAddress bool, key string, limit, offset int) (map[string]any, error) {
+	groups, total, err := a.Store.BatchGroups(ctx, byAddress, key, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]batchItem, len(groups))
+	pos := make(map[string]int, len(groups))
+	roots := make([]string, len(groups))
+	for i, g := range groups {
+		g.Label = vcTypeLabel(g.VCType)
+		items[i] = batchItem{BatchGroup: g, Counts: map[string]int{"active": 0, "suspended": 0, "expired": 0, "revoked": 0, "unknown": 0}}
+		pos[g.MerkleRoot] = i
+		roots[i] = g.MerkleRoot
+	}
+	if len(roots) > 0 {
+		rows, err := a.Store.VCsOfRoots(ctx, roots)
+		if err != nil {
+			return nil, err
+		}
+		ptrs := make([]*db.Credential, len(rows))
+		for i := range rows {
+			ptrs[i] = &rows[i]
+		}
+		// Không đọc get_root: hợp đồng v2 lật bit thu hồi mọi chỉ số khi admin_revoke_root
+		// (vc_anchor.move), nên dải bit đã đủ để đếm theo lô.
+		effs := a.effectiveStatusesOpt(ctx, ptrs, false)
+		for _, vc := range ptrs {
+			i, ok := pos[*vc.MerkleRoot]
+			if !ok {
+				continue
+			}
+			st := effs[vc.VCID].Status
+			if _, known := items[i].Counts[st]; !known {
+				st = "unknown"
+			}
+			items[i].Counts[st]++
+		}
+	}
+	return map[string]any{"items": items, "total": total}, nil
+}
+
+// IssuerBatches: các lô do chính đơn vị cấp đã cấp, mới nhất trước.
+func (a *API) IssuerBatches(w http.ResponseWriter, r *http.Request) error {
+	c := middleware.ClaimsFrom(r.Context())
+	limit, offset, err := batchPageParams(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.batchPage(r.Context(), false, c.DID, limit, offset)
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, http.StatusOK, out)
 	return nil
 }
 
 func (a *API) IssuerCredentials(w http.ResponseWriter, r *http.Request) error {
 	c := middleware.ClaimsFrom(r.Context())
-	limit, offset, err := pageParams(r, "status")
+	limit, offset, err := pageParams(r, "status", "merkleRoot")
 	if err != nil {
 		return err
+	}
+	merkleRoot := ""
+	if r.URL.Query().Has("merkleRoot") {
+		merkleRoot = r.URL.Query().Get("merkleRoot")
+		if !reLowerRoot.MatchString(merkleRoot) {
+			return httpx.BadRequest("merkleRoot: phải là 0x + 64 ký tự hex chữ thường")
+		}
 	}
 	// Bộ lọc ?status trước đây bị BỎ QUA ở bản Go (bản TS có lọc) — L-05.
 	status := r.URL.Query().Get("status")
@@ -187,7 +299,7 @@ func (a *API) IssuerCredentials(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return httpx.BadRequest("status: phải là active, suspended, expired hoặc revoked")
 	}
-	rows, err := a.Store.VCsByIssuer(r.Context(), c.DID, status, limit, offset)
+	rows, err := a.Store.VCsByIssuer(r.Context(), c.DID, status, merkleRoot, limit, offset)
 	if err != nil {
 		return err
 	}

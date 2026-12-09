@@ -236,5 +236,17 @@ func (a *API) rosterSummary(ctx context.Context, kind string, maxAge time.Durati
 	default:
 		counts = rosterCounts(snap.Issuers, func(e chain.RosterEntry) string { return e.Status }, kind)
 	}
-	return map[string]any{"active": counts["active"], "total": counts["all"], "byStatus": counts}
+	out := map[string]any{"active": counts["active"], "total": counts["all"], "byStatus": counts}
+	if kind == "issuers" {
+		// Đơn vị còn hiệu lực sắp hết hạn uỷ quyền (≤ 30 ngày), tính trên ảnh chụp sẵn có: không thêm lời gọi chuỗi.
+		limit := time.Now().Add(30 * 24 * time.Hour).Unix()
+		soon := 0
+		for _, e := range snap.Issuers {
+			if e.Status == "active" && e.ExpiresAt > 0 && e.ExpiresAt <= limit {
+				soon++
+			}
+		}
+		out["expiringSoon"] = soon
+	}
+	return out
 }

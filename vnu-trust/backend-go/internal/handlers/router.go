@@ -82,6 +82,7 @@ func (a *API) Routes() http.Handler {
 	// --- Issuer ---
 	mux.Handle("GET /api/issuer/stats", role(a.IssuerStats, "issuer"))
 	mux.Handle("GET /api/issuer/credentials", role(a.IssuerCredentials, "issuer"))
+	mux.Handle("GET /api/issuer/batches", role(a.IssuerBatches, "issuer"))
 	mux.Handle("GET /api/issuer/credentials/{vcId}", role(a.IssuerCredential, "issuer"))
 	mux.Handle("GET /api/issuer/credentials/{vcId}/envelope", role(a.IssuerEnvelope, "issuer"))
 	// N chỉ số trạng thái ngẫu nhiên chưa dùng cho lô cấp mới (gợi ý; chỉ requireAuth + vai trò issuer).
@@ -144,6 +145,8 @@ func (a *API) Routes() http.Handler {
 	// C2/C3/P4.2 (nâng cấp 13/11): xem xét theo lô, nối liên kết cấp lại, chuyển ví.
 	mux.Handle("GET /api/admin/issuers/{address}/credentials",
 		onchain(a.AdminIssuerCredentials, "admin", "admin", "root"))
+	mux.Handle("GET /api/admin/issuers/{address}/batches",
+		onchain(a.AdminIssuerBatches, "admin", "admin", "root"))
 	mux.Handle("POST /api/admin/credentials/batch", onchain(a.AdminBatch, "admin", "admin", "root"))
 	mux.Handle("POST /api/admin/batches/{root}/revoke", onchain(a.AdminRevokeRoot, "admin", "admin", "root"))
 	mux.Handle("POST /api/admin/identity-migrations", onchain(a.AdminRecordMigration, "admin", "admin", "root"))

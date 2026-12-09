@@ -432,6 +432,33 @@ MUTATIONS = [
      'if r.URL.Query().Has("status") && status != "all" && !contains(chain.RosterStatuses[kind], status) {', "if false {"),
     ("G-roster-old-admins-open", "contract-Go", "backend-go/internal/handlers/router.go",
      'mux.Handle("GET /api/admin/admins", onchain(a.AdminAdmins(), "admin", "root"))', 'mux.Handle("GET /api/admin/admins", onchain(a.AdminAdmins(), "admin", "admin", "root"))'),
+    # Vong 143 (B2 lo theo trang, B3 kich hoat lai theo lo, B4 het han uy quyen, B5 roleExpiresAt): moi rao mot dot bien.
+    ("G-r143-expired-case", "contract-Go", "backend-go/internal/services/credential.go",
+     "expires_at <= now() THEN 'expired'", "expires_at <= now() AND false THEN 'expired'"),   # dem trang thai: het han thang
+    # B2': trang lo KHONG goi get_root (effectiveStatusesOpt withRoots=false); chi tiet van goi (withRoots=true).
+    ("G-r143-batch-per-vc-calls", "mock-Go", "backend-go/internal/handlers/credential.go",
+     "a.effectiveStatusesOpt(ctx, ptrs, false)", "a.effectiveStatusesOpt(ctx, ptrs, true)"),   # trang lo goi lai get_root
+    ("G-r143-detail-no-root", "mock-Go", "backend-go/internal/handlers/credential.go",
+     "return a.effectiveStatusesOpt(ctx, rows, true)", "return a.effectiveStatusesOpt(ctx, rows, false)"),   # chi tiet mat luat goc thu hoi
+    ("G-r143-parent-reinstate", "mock-Go", "backend-go/internal/handlers/review.go",
+     "parseBatchBody(r, !parent)", "parseBatchBody(r, true)"),
+    ("G-r143-canapply-active", "unit-Go", "backend-go/internal/handlers/review.go",
+     '\tif target == "active" {\n\t\treturn vc.Status == "suspended"', '\tif target == "active" {\n\t\treturn vc.Status == "suspended" || vc.Status == "active"'),
+    ("G-r143-reinstate-action1", "mock-Go", "backend-go/internal/handlers/review.go",
+     "want = chain.ActionReinstate", "want = chain.ActionSuspend"),
+    # 143.17 (ghep main vao dev): lo reinstate + reasonCode phai doi giao dich reinstate_coded; chon suspend_coded => tx-binding 'rc-batch-rein-ok' (reinstate_coded) do.
+    ("G-r143-rein-coded-suspendfn", "mock-Go", "backend-go/internal/handlers/review.go",
+     "fn = a.Chain.EntryStatusReinstateCoded()", "fn = a.Chain.EntryStatusSuspendCoded()"),
+    ("G-r143-expiring-30d", "mock-Go", "backend-go/internal/handlers/roster.go",
+     "e.ExpiresAt > 0 && e.ExpiresAt <= limit {", "e.ExpiresAt > 0 && e.ExpiresAt <= limit*1000 {"),
+    ("G-r143-roleexp-500", "mock-Go", "backend-go/internal/handlers/credential.go",
+     "info := a.Chain.RoleInfo(r.Context(), c.Address); info != nil {\n\t\t\troleExpiresAt = info.ExpiresAt\n\t\t}",
+     "info := a.Chain.RoleInfo(r.Context(), c.Address); info != nil {\n\t\t\troleExpiresAt = info.ExpiresAt\n\t\t} else {\n\t\t\treturn context.DeadlineExceeded\n\t\t}"),
+    ("G-r143-admin-batches-addr", "pagination-Go", "backend-go/internal/handlers/review.go",
+     'func (a *API) AdminIssuerBatches(w http.ResponseWriter, r *http.Request) error {\n\taddr, err := httpx.Address(r.PathValue("address"), "address")\n\tif err != nil {\n\t\treturn err\n\t}\n',
+     'func (a *API) AdminIssuerBatches(w http.ResponseWriter, r *http.Request) error {\n\taddr := r.PathValue("address")\n\tvar err error\n'),
+    ("G-r143-batch-limit-cap", "pagination-Go", "backend-go/internal/handlers/credential.go",
+     'queryInt(r, "limit", 10, 1, 20)', 'queryInt(r, "limit", 10, 1, 1000)'),
 ]
 
 
@@ -523,7 +550,7 @@ def stop(p):
 
 
 SCRIPTS = {"flow": "full-flow.mjs", "sec": "security-regression.mjs", "tamper": "tamper-check.mjs", "ttl": "share-ttl.mjs",
-           "inbox": "inbox.mjs", "gd5": "gd5.mjs", "contract": "contract.mjs"}
+           "inbox": "inbox.mjs", "gd5": "gd5.mjs", "contract": "contract.mjs", "pagination": "pagination.mjs"}
 TESTS = os.path.join(ROOT, "tests")
 
 

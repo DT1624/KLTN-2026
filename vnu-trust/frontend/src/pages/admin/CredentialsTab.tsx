@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Credential } from "../../lib/api";
+import { api, type BatchPage, type Credential } from "../../lib/api";
+import BatchTable from "../../components/BatchTable";
+import Pager from "../../components/Pager";
+import RootHoldNote from "../../components/RootHoldNote";
 import { useAuthorityRoot, useChainTx, runWithReason } from "../../hooks/useChain";
 import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg, reasonBody, reasonLabel, isFunctionMissing, explorerTxUrl } from "../../lib/chain";
 import { Section, Alert, Mono, Field, Row, StatusBadge, Badge } from "../../components/ui";
@@ -8,6 +11,69 @@ import ReasonSelect from "../../components/ReasonSelect";
 import TxProgress, { SignSheet } from "../../components/ChainTx";
 import Rosette from "../../components/Rosette";
 import ReviewPanel from "../../components/ReviewPanel";
+
+/** Trần một lô — khớp MAX_BATCH_ITEMS của hợp đồng. */
+const LOT_MAX = 256;
+/** Số lô mỗi trang (máy chủ chặn limit > 20). */
+const LOT_PAGE = 10;
+
+/** Mã văn bằng của một lô trong chỉ mục (lặp trang tới hết, tối đa LOT_MAX). */
+async function batchVcIds(issuerAddr: string, root: string): Promise<string[]> {
+  const ids: string[] = [];
+  const base = `/admin/issuers/${issuerAddr.toLowerCase()}/credentials?merkleRoot=${root.toLowerCase()}`;
+  while (ids.length < LOT_MAX) {
+    const rows = await api.get<Credential[]>(`${base}&limit=100&offset=${ids.length}`);
+    ids.push(...rows.map((r) => r.vc_id));
+    if (rows.length < 100) break;
+  }
+  return ids.slice(0, LOT_MAX);
+}
+
+/** Admin: các lô của một đơn vị cấp, kèm lối tắt sang thao tác cả lô và bảng xem xét. */
+function IssuerLots({ onOperate, onReview }: {
+  onOperate: (sampleVcId: string) => void;
+  onReview: (address: string, root: string) => void;
+}) {
+  const [address, setAddress] = useState("");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const [openRoot, setOpenRoot] = useState<string | null>(null);
+  const valid = /^0x[0-9a-fA-F]{64}$/.test(address.trim());
+  const q = useQuery({
+    queryKey: ["admin", "issuer-batches", query, page],
+    queryFn: () => api.get<BatchPage>(`/admin/issuers/${query}/batches?limit=${LOT_PAGE}&offset=${page * LOT_PAGE}`),
+    enabled: !!query,
+  });
+  return (
+    <Section title="Các lô của một đơn vị" description="Mỗi lô là một gốc Merkle đã neo; số trạng thái đọc từ chuỗi, chưa gồm trạng thái tạm giữ cả lô (hiện khi mở lô).">
+      <form className="flex flex-col sm:flex-row gap-3 sm:items-end"
+        onSubmit={(e) => { e.preventDefault(); setQuery(address.trim().toLowerCase()); setPage(0); }}>
+        <div className="flex-1">
+          <Field label="Địa chỉ đơn vị cấp bằng" value={address} onChange={setAddress} mono required placeholder="0x…" />
+        </div>
+        <button className="btn-secondary sm:w-44" type="submit" disabled={!valid}>Xem các lô</button>
+      </form>
+      {q.isLoading && <p className="mt-4 text-sm text-muted">Đang tải…</p>}
+      {q.error && <div className="mt-4"><Alert tone="bad" title="Không đọc được các lô">{(q.error as Error).message}</Alert></div>}
+      {q.data && q.data.items.length === 0 && <p className="mt-4 text-sm text-muted">Đơn vị này chưa có lô văn bằng nào.</p>}
+      {q.data && q.data.items.length > 0 && (
+        <div className="mt-4">
+          <BatchTable items={q.data.items}
+            actions={(b) => (
+              <>
+                <button type="button" className="btn-quiet" onClick={() => { setOpenRoot(b.merkleRoot); onOperate(b.sampleVcId); }}>Thao tác cả lô</button>
+                <button type="button" className="btn-quiet" onClick={() => { setOpenRoot(b.merkleRoot); onReview(query, b.merkleRoot); }}>Mở trong bảng xem xét</button>
+              </>
+            )}
+            // Trạng thái tạm giữ chỉ đọc cho lô vừa mở/thao tác (1 lời gọi chuỗi), không đọc cho cả trang.
+            below={(b) => (openRoot === b.merkleRoot ? <RootHoldNote root={b.merkleRoot} /> : null)} />
+          <Pager page={page} pages={Math.max(1, Math.ceil(q.data.total / LOT_PAGE))}
+            hasNext={(page + 1) * LOT_PAGE < q.data.total} onPage={setPage} />
+        </div>
+      )}
+    </Section>
+  );
+}
 
 /**
  * Cưỡng chế đổi trạng thái văn bằng — dùng khi có gian lận hoặc quyết định hành chính.
@@ -149,10 +215,24 @@ export default function CredentialsTab() {
       const { ok: r } = await runWithReason(tx, {
         coded: { fn: ENTRY.statusSuspendCoded, args: async () => [issuerAddr, await loadIndices(), code] },
         legacy: { fn: ENTRY.statusSuspend, args: async () => [issuerAddr, await loadIndices(), bytesArg(reasonLabel(code))] },
-        index: async () => {
+        index: async (out, coded) => {
+          // B6: giao dịch đã lên chuỗi; ghi chỉ mục để cột trạng thái không lệch chuỗi. Lỗi ở đây KHÔNG làm hỏng
+          // giao dịch, nhưng phải báo rõ (không im lặng).
+          try {
+            const ids = await batchVcIds(issuerAddr, root);
+            if (!ids.length) throw new Error("không tìm thấy văn bằng nào của lô trong chỉ mục");
+            await api.post("/admin/credentials/batch", { action: "suspend", vcIds: ids, ...reasonBody(code, coded), txHash: out.hash });
+          } catch (e) {
+            setBatchNote({
+              tone: "bad",
+              text: `Giao dịch tạm ngưng đã thành công trên chuỗi, nhưng chưa ghi được chỉ mục dịch vụ (${(e as Error).message}). `
+                + "Trạng thái trong danh sách có thể lệch cho tới khi đồng bộ lại.",
+            });
+          }
           setReason(null);
           find.mutate({ refresh: true, id: vc.vc_id });
           qc.invalidateQueries({ queryKey: ["admin"] });
+          qc.invalidateQueries({ queryKey: ["review"] });
           return true;
         },
       });
@@ -199,9 +279,25 @@ export default function CredentialsTab() {
     }
   };
 
+  // F5: lối tắt từ bảng lô sang khối "Tra văn bằng" và bảng xem xét.
+  const lookupRef = useRef<HTMLDivElement>(null);
+  const reviewRef = useRef<HTMLDivElement>(null);
+  const [preset, setPreset] = useState<{ address: string; merkleRoot: string; n: number } | null>(null);
+  const operateLot = (sampleVcId: string) => {
+    setVcId(sampleVcId);
+    find.mutate({ id: sampleVcId });
+    lookupRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const reviewLot = (address: string, merkleRoot: string) => {
+    setPreset({ address, merkleRoot, n: Date.now() });
+    reviewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
     <div className="space-y-6">
-      <ReviewPanel mode="admin" />
+      <div ref={reviewRef}><ReviewPanel mode="admin" preset={preset} /></div>
+      <IssuerLots onOperate={operateLot} onReview={reviewLot} />
+      <div ref={lookupRef}>
       <Section title="Tra văn bằng" description="Nhập mã văn bằng để xem trạng thái và thao tác.">
         <form className="flex flex-col sm:flex-row gap-3 sm:items-end"
           onSubmit={(e) => { e.preventDefault(); find.mutate({}); }}>
@@ -380,6 +476,7 @@ export default function CredentialsTab() {
           </>
         )}
       </Section>
+      </div>
     </div>
   );
 }
