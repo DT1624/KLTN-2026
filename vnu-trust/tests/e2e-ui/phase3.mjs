@@ -43,6 +43,10 @@ const A = {}, ADDR = {}, WORDS = {};
 function sql(text) {
   execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", DB_USER, DB], { input: text, encoding: "utf8" });
 }
+// 143.7: truy van CSDL cach ly (-At: chi gia tri, cot ngan boi '|'); nguon doc lap voi giao dien va voi tuyen dich vu.
+function sqlq(text) {
+  return execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-At", "-v", "ON_ERROR_STOP=1", "-U", DB_USER, DB], { input: text, encoding: "utf8" }).trim();
+}
 const postJson = async (p, b) => { const r = await fetch(CHAIN + p, { method: "POST", body: JSON.stringify(b) }); if (!r.ok) throw new Error(`${p}: ${r.status} ${await r.text()}`); return r.json(); };
 const rhex = (n) => "0x" + crypto.randomBytes(n).toString("hex");
 const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
@@ -553,7 +557,8 @@ try {
     const b = await seedAdminBatch({ chainCount: 30, dbRows: 30 });
     const page = A.AD.page;
     await spaGo(page, "/admin?tab=van-bang"); await sleep(1200);
-    await page.getByLabel(/^Địa chỉ đơn vị cấp bằng/).fill(b.issuer);
+    // 143.7: dac ta 143 F5 them khoi "Cac lo cua mot don vi" co o cung nhan "Dia chi don vi cap bang" tren cung tab => chi gioi han vao bang xem xet (khoi co o "Goc Merkle"); hanh vi P9c khong doi.
+    await page.locator("section", { has: page.getByLabel(/^Gốc Merkle của lô/) }).getByLabel(/^Địa chỉ đơn vị cấp bằng/).fill(b.issuer);
     await page.getByRole("button", { name: "Mở danh sách" }).click();
     const boxes = page.locator('input[type="checkbox"][aria-label^="Chọn văn bằng chỉ số"]');
     await boxes.first().waitFor({ timeout: 20000 }).catch(() => {});
@@ -741,7 +746,10 @@ try {
     }
     // --- F: Issuer khong con tieu de 'Tinh trang van bang da cap'
     {
-      const page = A.B.page; await spaGo(page, "/issuer"); const charts = await visible(page.getByRole("heading", { name: "Văn bằng cấp theo tháng" }), 20000); await sleep(800);
+      const page = A.B.page; await spaGo(page, "/issuer");
+      // 143.7: dac ta 143 F1 chuyen cum so lieu (gom bieu do thang) sang tab "Van bang da cap"; tieu de giu nguyen => bam tab roi moi doc.
+      await page.getByRole("tab", { name: /^Văn bằng đã cấp/ }).click();
+      const charts = await visible(page.getByRole("heading", { name: "Văn bằng cấp theo tháng" }), 20000); await sleep(800);
       const gone = await page.getByRole("heading", { name: "Tình trạng văn bằng đã cấp" }).count();
       rec("R141.9", "/issuer: co bieu do theo thang (du lieu da tai), khong con tieu de 'Tinh trang van bang da cap'", "bieu do hien; 0 tieu de", `bieuDo=${charts}; tieuDe=${gone}`, charts && gone === 0);
     }
@@ -754,6 +762,289 @@ try {
       rec("R141.10", "Ledger 2 muc (Tong quan, admin thuong) o 1440: hai the phu >= 90% be rong luoi", "2 the; tong rong >= 0.9 * rong luoi", JSON.stringify(g), !!g && g.n === 2 && g.sum >= 0.9 * g.dl);
       await page.setViewportSize({ width: 1280, height: 800 });
     }
+  });
+  // ======================= R143: vong 143 (thong ke theo lo, khoi phuc nguoi nhan, kich hoat lai, bieu do ban phim) =======================
+  // Dac ta .run/143/SPEC.md (F1-F7, B6). Ky vong so lay tu CSDL cach ly (SQL) va tu chuoi gia, khong lay tu chinh giao dien.
+  // Doan R143a..g doc lap nhau (chi can S0 + P1-gieo); R143b/c/g dung chung lo 3 van bang gieo o R143a nen R143a dat truoc.
+  const num = (t) => Number(String(t).replace(/[^\d]/g, ""));
+  const R143 = {};
+  const effCase = "CASE WHEN expires_at IS NOT NULL AND expires_at <= now() THEN 'expired' ELSE status::text END";
+  const bCounts = () => {
+    const rows = sqlq(`SELECT ${effCase} AS s, count(*) FROM credentials WHERE issuer_address = ${q(ADDR.B)} GROUP BY 1;`).split("\n").filter(Boolean).map((l) => l.split("|"));
+    const m = Object.fromEntries(rows.map(([k, v]) => [k, Number(v)]));
+    const g = (k) => m[k] ?? 0;
+    return { active: g("active"), suspended: g("suspended"), expired: g("expired"), revoked: g("revoked"), total: Object.values(m).reduce((a, b) => a + b, 0) };
+  };
+  const ledgerOf = (page) => page.evaluate(() => {
+    const dl = [...document.querySelectorAll("dl")].find((d) => /Tổng đã cấp/.test(d.textContent)); if (!dl) return null;
+    const cards = [...dl.children];
+    return { cards: cards.map((c) => ({ label: c.querySelector("dt")?.textContent.trim(), value: c.querySelector("dd")?.textContent.trim(), top: Math.round(c.getBoundingClientRect().top), w: Math.round(c.getBoundingClientRect().width) })),
+      dlw: Math.round(dl.getBoundingClientRect().width) };
+  });
+  const issuerTab = (page, name) => page.getByRole("tab", { name }).click();
+
+  await seg("R143a-issuer-so-lieu-trong-tab-da-cap", async () => {
+    const pg = A.B.page; await H.relogin(A.B);
+    // 3 van bang moi (1 lo, nguoi nhan = H, chi so 7000..7002): moi nhat cua B, phong bi con cho nhan (delivered_at NULL)
+    R143.seed = seedHolderVault(WORDS.B.join(" "), WORDS.H.join(" "), 3, 7000, "Q", false);
+    await postJson("/v1/__seed", R143.seed.chain);
+    await spaGo(pg, "/issuer"); await visible(pg.getByRole("tab", { name: /^Văn bằng đã cấp/ }), 20000); await sleep(1500);
+    const onCap = { tong: await pg.getByText("Tổng đã cấp").count(), hetHan: await pg.getByText("Hết hạn", { exact: true }).count(), thang: await pg.getByRole("heading", { name: "Văn bằng cấp theo tháng" }).count(), nguon: await pg.getByText(/^Số liệu theo chỉ mục dịch vụ/).count() };
+    rec("R143.1a", "/issuer tab mac dinh 'Cap van bang moi': KHONG co cum so lieu (Ledger, bieu do thang, ghi nguon) — F1",
+      "0 'Tong da cap'; 0 'Het han'; 0 tieu de 'Van bang cap theo thang'; 0 dong 'So lieu theo chi muc'", JSON.stringify(onCap),
+      onCap.tong === 0 && onCap.hetHan === 0 && onCap.thang === 0 && onCap.nguon === 0);
+    await issuerTab(pg, /^Văn bằng đã cấp/); await visible(pg.getByText("Tổng đã cấp"), 20000); await sleep(800);
+    const led = await ledgerOf(pg); const want = bCounts();
+    const labels = (led?.cards ?? []).map((c) => c.label); const vals = (led?.cards ?? []).map((c) => num(c.value));
+    const wantVals = [want.active, want.suspended, want.expired, want.revoked, want.total];
+    const sameRow = !!led && led.cards.every((c) => c.top === led.cards[0].top) && led.cards.reduce((a, c) => a + c.w, 0) >= 0.9 * led.dlw;
+    rec("R143.1b", "tab 'Van bang da cap': Ledger 5 o dung thu tu (co 'Het han'), gia tri = dem CSDL (B1: het han thang), 1 hang o 1280",
+      "nhan = [Con hieu luc, Tam ngung, Het han, Da thu hoi, Tong da cap]; gia tri khop SQL; 5 the cung hang, phu >= 90% be rong",
+      `nhan=${JSON.stringify(labels)}; gia tri=${JSON.stringify(vals)}; sql=${JSON.stringify(wantVals)}; cungHang=${sameRow}`,
+      JSON.stringify(labels) === JSON.stringify(["Còn hiệu lực", "Tạm ngưng", "Hết hạn", "Đã thu hồi", "Tổng đã cấp"]) && JSON.stringify(vals) === JSON.stringify(wantVals) && want.total >= 3 && sameRow);
+    const unc = Number(sqlq(`SELECT count(*) FROM credentials c JOIN vc_envelopes e ON e.vc_id = c.vc_id WHERE c.issuer_address = ${q(ADDR.B)} AND e.delivered_at IS NULL AND c.status IN ('active','suspended') AND (c.expires_at IS NULL OR c.expires_at > now());`));
+    const uncTxt = (await body(pg)).match(/Người học chưa nhận: ([\d.]+)/)?.[1] ?? "(khong thay)";
+    const src = await pg.getByText(/^Số liệu theo chỉ mục dịch vụ; trạng thái từng văn bằng trong danh sách đọc từ chuỗi\.$/).count();
+    const chart = await pg.getByRole("heading", { name: "Văn bằng cấp theo tháng" }).count();
+    rec("R143.1c", "tab 'Van bang da cap': 'Nguoi hoc chua nhan: N' (B5: N = phong bi chua giao, dem SQL), dong ghi nguon, bieu do thang",
+      "N khop SQL va >= 3; 1 dong ghi nguon; 1 tieu de bieu do", `ui=${uncTxt}; sql=${unc}; nguon=${src}; bieuDo=${chart}`, num(uncTxt) === unc && unc >= 3 && src === 1 && chart === 1);
+    await inspect(A.B, "r143-issuer-da-cap");
+  });
+
+  await seg("R143b-issuer-theo-lo", async () => {
+    const pg = A.B.page; await H.relogin(A.B);
+    if (!R143.seed) { R143.seed = seedHolderVault(WORDS.B.join(" "), WORDS.H.join(" "), 3, 7000, "Q", false); await postJson("/v1/__seed", R143.seed.chain); }
+    await spaGo(pg, "/issuer?tab=da-cap"); await visible(pg.getByRole("button", { name: "Theo lô", exact: true }), 20000);
+    const pressed = async (n) => await pg.getByRole("button", { name: n, exact: true }).getAttribute("aria-pressed");
+    const p0 = [await pressed("Từng văn bằng"), await pressed("Theo lô")];
+    await pg.getByRole("button", { name: "Theo lô", exact: true }).click();
+    await visible(pg.getByRole("columnheader", { name: "Số văn bằng" }), 20000); await sleep(800);
+    const p1 = [await pressed("Từng văn bằng"), await pressed("Theo lô")];
+    const uiRows = await pg.evaluate(() => [...document.querySelectorAll("table")].find((t) => /Số văn bằng/.test(t.textContent))
+      ? [...[...document.querySelectorAll("table")].find((t) => /Số văn bằng/.test(t.textContent)).querySelectorAll("tbody > tr")].filter((r) => r.children.length === 5)
+        .map((r) => ({ root: r.children[0].querySelector("span.hex")?.title, count: r.children[2].textContent.trim(), status: r.children[3].textContent.trim(), btn: r.children[4].textContent.trim() })) : []);
+    const sqlRows = sqlq(`SELECT merkle_root, count(*) FROM credentials WHERE issuer_address = ${q(ADDR.B)} AND merkle_root IS NOT NULL GROUP BY merkle_root ORDER BY min(issued_at) DESC, merkle_root LIMIT 10;`).split("\n").filter(Boolean).map((l) => l.split("|"));
+    const same = uiRows.length === sqlRows.length && sqlRows.every(([r, c], i) => uiRows[i].root === r && num(uiRows[i].count) === Number(c));
+    rec("R143.2a", "'Theo lo': nut aria-pressed doi; bang lo dung thu tu (cap moi nhat truoc) va dung SO VAN BANG moi lo (SQL)",
+      "truoc [true,false] sau [false,true]; moi dong (goc, so VB) khop SQL, dong dau = lo vua gieo (3 van bang, '3 hieu luc')",
+      `pressed ${JSON.stringify(p0)} -> ${JSON.stringify(p1)}; ui=${JSON.stringify(uiRows.map((r) => [r.root.slice(0, 10), r.count]))}; sql=${JSON.stringify(sqlRows.map(([r, c]) => [r.slice(0, 10), c]))}; dong1=${uiRows[0]?.status}`,
+      JSON.stringify(p0) === JSON.stringify(["true", "false"]) && JSON.stringify(p1) === JSON.stringify(["false", "true"]) && same && uiRows.length >= 2
+      && uiRows[0].root === R143.seed.chain.root && num(uiRows[0].count) === 3 && uiRows[0].status === "3 hiệu lực" && uiRows[0].btn === "Xem");
+    const first = pg.locator("tbody > tr", { has: pg.locator(`span.hex[title="${R143.seed.chain.root}"]`) });
+    await first.getByRole("button", { name: "Xem", exact: true }).click(); await sleep(1500);
+    const innerT = () => pg.locator("table:not(:has(table))", { has: pg.getByRole("columnheader", { name: "Người nhận" }) });
+    const sub = innerT();
+    const nSub = await sub.locator("tbody tr").count();
+    const idx = await sub.locator("tbody tr td.hex").allInnerTexts();
+    const closeTxt = (await first.getByRole("button").last().innerText()).trim();
+    await first.getByRole("button", { name: "Đóng", exact: true }).click(); await sleep(500);
+    const nAfter = await innerT().count();
+    rec("R143.2b", "'Theo lo' > 'Xem' mo danh sach cua DUNG lo (3 chi so 7000..7002); nut doi 'Dong' va dong lai duoc",
+      "3 dong; chi so [7000,7001,7002]; nut 'Dong'; sau 'Dong' 0 bang con", `dong=${nSub}; chiSo=${JSON.stringify([...idx].sort())}; nut='${closeTxt}'; sauDong=${nAfter}`,
+      nSub === 3 && JSON.stringify([...idx].map((x) => x.trim()).sort()) === JSON.stringify(["7000", "7001", "7002"]) && closeTxt === "Đóng" && nAfter === 0);
+    await inspect(A.B, "r143-issuer-theo-lo");
+  });
+
+  await seg("R143c-issuer-khoi-phuc-nguoi-nhan", async () => {
+    const pg = A.B.page; await H.relogin(A.B);
+    if (!R143.seed) { R143.seed = seedHolderVault(WORDS.B.join(" "), WORDS.H.join(" "), 3, 7000, "Q", false); await postJson("/v1/__seed", R143.seed.chain); }
+    // Xoa ket cua issuer tren thiet bi (IndexedDB), nap lai trang
+    await pg.evaluate(() => new Promise((res) => { const r = indexedDB.deleteDatabase("vnu-trust-vault"); r.onsuccess = r.onerror = r.onblocked = () => res(0); setTimeout(() => res(0), 3000); }));
+    const envReqs = []; const onReq = (r) => { if (/\/api\/issuer\/credentials\/[^/]+\/envelope/.test(r.url())) envReqs.push(r.url()); }; pg.on("request", onReq);
+    await pg.goto(UI + "/issuer?tab=da-cap"); await visible(pg.getByText("Tổng đã cấp"), 30000); await sleep(2500);
+    const rowsN = await pg.locator("table.table tbody tr").count();
+    const empty = await pg.getByText("chưa có trên thiết bị", { exact: true }).count();
+    const oldTxt = await pg.getByText("không có trên thiết bị này").count();
+    const alertN = num((await body(pg)).match(/(\d+) văn bằng chưa có người nhận trên thiết bị này/)?.[1] ?? "-1");
+    const hasBtns = (await pg.getByRole("button", { name: "Khôi phục từ máy chủ" }).count()) === 1 && (await pg.getByText("Nhập tệp sao lưu két").count()) === 1;
+    rec("R143.3a", "Ket issuer tren thiet bi trong (IndexedDB da xoa): o nguoi nhan ghi 'chua co tren thiet bi' (khong con 'khong co tren thiet bi nay'), Alert dem dung + 2 nut (F7)",
+      "so o trong = so dong; Alert N = so dong; 0 chuoi cu; nut 'Khoi phuc tu may chu' + 'Nhap tep sao luu ket'",
+      `dong=${rowsN}; oTrong=${empty}; alert=${alertN}; chuoiCu=${oldTxt}; nut=${hasBtns}`, rowsN >= 3 && empty === rowsN && alertN === rowsN && oldTxt === 0 && hasBtns);
+    await inspect(A.B, "r143-khoi-phuc-truoc", { noMobile: true });
+    await pg.getByRole("button", { name: "Khôi phục từ máy chủ" }).click();
+    await visible(pg.getByText(/Đã khôi phục \d+/), 60000); await sleep(1000);
+    const msg = (await pg.getByText(/^Đã khôi phục \d+/).first().innerText()).trim();
+    const restored = num(msg.match(/^Đã khôi phục (\d+)/)?.[1] ?? "-1");
+    // 3 van bang vua gieo: chi so 7000..7002, nguoi nhan = DID cua vi H (lay tu vi tao qua giao dien, doc lap voi seed)
+    const cells = await pg.evaluate(() => [...document.querySelectorAll("table.table tbody tr")].map((r) => ({ idx: r.querySelector("td.hex")?.textContent.trim(), who: r.children[1].querySelector("span.hex")?.title ?? "", txt: r.children[1].textContent.trim() })));
+    const mine = cells.filter((c) => ["7000", "7001", "7002"].includes(c.idx));
+    const stillEmpty = await pg.getByText("chưa có trên thiết bị", { exact: true }).count();
+    const sorted = envReqs.length;
+    rec("R143.3b", "'Khoi phuc tu may chu': giai ma phong bi, o nguoi nhan hien DID DUNG cua nguoi hoc (did:vnu:<vi H>), goi phong bi tuan tu MOT lan moi van bang thieu",
+      "thong bao 'Da khoi phuc X' voi X = so dong thieu (404/loi = 0); 3 van bang gieo co DID = did:vnu:<H>; so loi goi envelope = so dong thieu; con trong = N - X",
+      `thongBao='${msg.slice(0, 160)}'; X=${restored}; mine=${JSON.stringify(mine.map((m) => [m.idx, m.who.slice(0, 18)]))}; envelopeReqs=${sorted}; conTrong=${stillEmpty}`,
+      restored >= 3 && /^Đã khôi phục \d+\.?$/.test(msg) && mine.length === 3 && mine.every((m) => m.who === `did:vnu:${ADDR.H}`) && sorted === rowsN && stillEmpty === rowsN - restored);
+    pg.off("request", onReq);
+    await pg.reload(); await visible(pg.getByText("Tổng đã cấp"), 30000); await sleep(2500);
+    const after = await pg.evaluate(() => [...document.querySelectorAll("table.table tbody tr")].filter((r) => ["7000", "7001", "7002"].includes(r.querySelector("td.hex")?.textContent.trim())).map((r) => r.children[1].querySelector("span.hex")?.title ?? ""));
+    rec("R143.3c", "Sau khi nap lai trang, nguoi nhan da khoi phuc van con (da cat vao ket, khong chi trong bo nho)", "3 van bang gieo van co did:vnu:<H>",
+      JSON.stringify(after.map((x) => x.slice(0, 18))), after.length === 3 && after.every((x) => x === `did:vnu:${ADDR.H}`));
+    await inspect(A.B, "r143-khoi-phuc-sau");
+  });
+
+  await seg("R143d-admin-tong-quan-can-xu-ly", async () => {
+    const pg = A.AD.page; await H.relogin(A.AD);
+    const ovRe = /\/api\/admin\/overview/;
+    const wait = pg.waitForResponse((r) => ovRe.test(r.url()) && r.status() === 200, { timeout: 30000 });
+    await pg.goto(UI + "/admin?tab=tong-quan"); // nap moi: bo nho dem react-query khong che mat phan hoi that
+    const ov = (await (await wait).json()).data; // phan hoi dang {success, data} await visible(pg.getByRole("heading", { name: "Cần xử lý" }), 20000); await sleep(800);
+    const s = ov.roster?.issuers; const exp = [[s?.expiringSoon ?? 0, "đơn vị sắp hết hạn uỷ quyền (≤ 30 ngày)"], [s?.byStatus?.suspended ?? 0, "đơn vị đang tạm ngưng"], [s?.byStatus?.parent_lost ?? 0, "đơn vị mất quyền theo đơn vị uỷ quyền"]].filter(([n]) => n > 0).map(([n, t]) => `${n} ${t}`);
+    const sec = pg.locator("section", { has: pg.getByRole("heading", { name: "Cần xử lý" }) });
+    const lines = await sec.locator("li").allInnerTexts();
+    const noWork = await sec.getByText("Không có việc cần xử lý.").count();
+    rec("R143.4a", "Tong quan admin (du lieu that): khoi 'Can xu ly' liet ke dung cac dong co so > 0 tu /admin/overview, hoac 'Khong co viec can xu ly.'",
+      "cac dong = suy ra tu roster.issuers (expiringSoon, byStatus.suspended, byStatus.parent_lost); rong thi co dong 'Khong co viec'", `ui=${JSON.stringify(lines)}; ky vong=${JSON.stringify(exp)}; khongViec=${noWork}`,
+      JSON.stringify(lines.map((x) => x.trim())) === JSON.stringify(exp) && (exp.length ? noWork === 0 : noWork === 1));
+    // Du lieu gia lap (page.route): ep 2 don vi sap het han + 1 tam ngung de kiem noi dung + lien ket
+    let ovHits = 0, ovShape = "", ovLog = [], ovOut = "";
+    await pg.route(ovRe, async (route) => {
+      ovHits++; ovLog.push(route.request().method()); const r = await route.fetch(); const j = await r.json(); const d = j.data; ovShape = JSON.stringify(d.roster?.issuers ?? null).slice(0, 120);
+      d.roster = d.roster ?? {}; const base = d.roster.issuers ?? { active: 1, total: 1, byStatus: {} }; // roster.issuers co the null (chuoi gia chua doc duoc)
+      d.roster.issuers = { ...base, expiringSoon: 2, byStatus: { ...(base.byStatus ?? {}), suspended: 1, parent_lost: 0 } };
+      // giu tieu de CORS cua phan hoi that (giao dien :4180 goi API :4181), bo content-length/encoding vi than doi
+      ovOut = JSON.stringify(d.roster).slice(0, 200);
+      const hd = { ...r.headers() }; delete hd["content-length"]; delete hd["content-encoding"];
+      await route.fulfill({ status: 200, headers: hd, contentType: "application/json", body: JSON.stringify(j) });
+    });
+    const ovSeen = []; pg.on("response", async (r) => { if (ovRe.test(r.url())) ovSeen.push(r.request().method() + " " + r.status() + " " + (await r.text().catch(() => "?")).slice(0, 220)); });
+    await pg.goto(UI + "/admin?tab=tong-quan"); await visible(pg.getByRole("heading", { name: "Cần xử lý" }), 20000); await sleep(1500);
+    const l2 = await sec.locator("li a").evaluateAll((as) => as.map((a) => ({ t: a.textContent.trim(), h: a.getAttribute("href") })));
+    const no2 = await sec.getByText("Không có việc cần xử lý.").count();
+    const dbgSec = (await sec.innerText().catch(() => "(khong co section)")).replace(/\s+/g, " ").slice(0, 160); const dbgSeen = await pg.evaluate(async () => { try { const t = localStorage.length + "/" + sessionStorage.length; return t; } catch (e) { return String(e); } });
+    rec("R143.4b", "'Can xu ly' voi so lieu ep (2 sap het han, 1 tam ngung): 2 dong dung chu, moi dong la lien ket toi /admin?tab=cap-bang, khong co dong 'Khong co viec'",
+      "['2 don vi sap het han uy quyen (<= 30 ngay)', '1 don vi dang tam ngung']; href cap-bang; 0 'Khong co viec'", `${JSON.stringify(l2)}; khongViec=${no2}; chanDuoc=${ovHits} ${ovLog}; gui=${ovOut}; roster.issuers goc=${ovShape}; muc='${dbgSec}'; storage=${dbgSeen}; thay=${JSON.stringify(ovSeen)}`,
+      l2.length === 2 && l2[0].t === "2 đơn vị sắp hết hạn uỷ quyền (≤ 30 ngày)" && l2[1].t === "1 đơn vị đang tạm ngưng" && l2.every((x) => /tab=cap-bang/.test(x.h ?? "")) && no2 === 0);
+    await pg.locator("section", { has: pg.getByRole("heading", { name: "Cần xử lý" }) }).getByRole("link").first().click(); await sleep(800);
+    rec("R143.4c", "bam dong 'Can xu ly' dan toi tab cap-bang", "URL co tab=cap-bang", pg.url(), /tab=cap-bang/.test(pg.url()));
+    await pg.unroute(ovRe);
+    await pg.goto(UI + "/admin?tab=tong-quan"); await visible(pg.getByRole("heading", { name: "Cần xử lý" }), 20000); await sleep(1500);
+    const heads = await pg.getByRole("heading", { level: 3 }).allInnerTexts();
+    const h4 = await pg.getByRole("heading", { name: "Theo loại văn bằng", level: 4 }).count();
+    const need = ["Lượt xác minh được ghi nhận", "Đơn vị cấp nhiều văn bằng nhất"];
+    rec("R143.4d", "Tong quan: the 'Luot xac minh duoc ghi nhan', 'Don vi cap nhieu van bang nhat', h4 'Theo loai van bang' (F3, F4b/c)", "du 2 tieu de h3 + 1 h4; khong con 'Ket qua xac minh'",
+      `h3=${JSON.stringify(heads)}; h4=${h4}`, need.every((n) => heads.includes(n)) && !heads.includes("Kết quả xác minh") && h4 === 1);
+    await inspect(A.AD, "r143-tong-quan");
+  });
+
+  await seg("R143e-admin-lo-tam-ngung-kich-hoat-lai", async () => {
+    const page = A.AD.page; await H.relogin(A.AD);
+    const b = await seedAdminBatch({ chainCount: 5, dbRows: 5 });
+    const dbStatus = () => Object.fromEntries(sqlq(`SELECT status::text, count(*) FROM credentials WHERE merkle_root = ${q(b.root)} GROUP BY 1;`).split("\n").filter(Boolean).map((l) => l.split("|")));
+    const posts = []; const onReq = (r) => { if (r.method() === "POST" && /\/admin\/credentials\/batch$/.test(r.url())) posts.push(JSON.parse(r.postData() ?? "{}")); }; page.on("request", onReq);
+    // --- (f) B6: 'Tam ngung ca lo' -> giao dich + POST /admin/credentials/batch {suspend} -> cot status trong CSDL = suspended
+    await lookupAdmin(A.AD, b.ids[0]);
+    await page.getByLabel(/^Lý do \(bắt buộc/).fill("Ra soat lo R143");
+    const kb = page.getByLabel(/Gõ lại 8 ký tự đầu/); if (await kb.count()) await kb.fill(b.root.slice(2, 10));
+    const nSus0 = (await txAll("status_list::suspend", ADDR.AD)).length;
+    await page.getByRole("button", { name: /tạm ngưng cả lô/i }).first().click();
+    const okUi = await visible(page.getByText(/Đã tạm ngưng cả lô/i), 60000);
+    let st = {}; for (let i = 0; i < 30; i++) { st = dbStatus(); if (st.suspended === "5") break; await sleep(500); }
+    const susTx = (await txAll("status_list::suspend", ADDR.AD)).slice(nSus0).filter((l) => l.success);
+    const post = posts.find((p) => p.action === "suspend");
+    const txKnown = post ? (await (await fetch(CHAIN + "/v1/transactions/by_hash/" + post.txHash)).json().catch(() => ({}))).success === true : false;
+    rec("R143.6", "B6: 'Tam ngung ca lo' ghi CHI MUC: sau giao dich, giao dien POST /admin/credentials/batch {action:suspend, vcIds, reason, txHash}; CSDL: 5 van bang 'suspended'",
+      "1 tx suspend 5 chi so; POST suspend dung 5 ma cua lo, reason, txHash = ma tx; SQL status={suspended:5}",
+      `ui=${okUi}; tx=${susTx.length}; post=${post ? JSON.stringify({ n: post.vcIds?.length, reason: post.reason, tx: String(post.txHash).slice(0, 12) }) : "khong co"}; sql=${JSON.stringify(st)}`,
+      okUi && susTx.length === 1 && !!post && JSON.stringify([...post.vcIds].sort()) === JSON.stringify([...b.ids].sort()) && post.reason === "Ra soat lo R143" && /^0x[0-9a-f]{64}$/.test(post.txHash) && txKnown && JSON.stringify(st) === JSON.stringify({ suspended: "5" }));
+    // --- (e) bang lo cua don vi -> 'Mo trong bang xem xet'
+    await spaGo(page, "/admin?tab=van-bang"); await sleep(1200);
+    const lots = page.locator("section", { has: page.getByRole("heading", { name: "Các lô của một đơn vị" }) });
+    await lots.getByLabel(/^Địa chỉ đơn vị cấp bằng/).fill(b.issuer);
+    await lots.getByRole("button", { name: "Xem các lô" }).click();
+    const row = lots.locator("tbody > tr", { has: page.locator(`span.hex[title="${b.root}"]`) });
+    await row.waitFor({ timeout: 20000 }).catch(() => {}); await sleep(500);
+    const cells = (await row.count()) ? await row.first().locator("td").allInnerTexts() : [];
+    const acts = (await row.count()) ? (await row.first().getByRole("button").allInnerTexts()).filter((x) => x.trim()) : [];
+    rec("R143.5a", "Admin > 'Cac lo cua mot don vi' > 'Xem cac lo': dong lo co dung so van bang (5) va tinh trang doc tu chuoi ('5 tam ngung'), co 2 nut",
+      "so VB '5'; tinh trang '5 tam ngung'; nut ['Thao tac ca lo','Mo trong bang xem xet']", `cells=${JSON.stringify(cells.map((c) => c.trim().slice(0, 40)))}; nut=${JSON.stringify(acts.map((x) => x.trim()))}`,
+      cells.length === 5 && cells[2].trim() === "5" && cells[3].trim() === "5 tạm ngưng" && JSON.stringify(acts.map((x) => x.trim())) === JSON.stringify(["Thao tác cả lô", "Mở trong bảng xem xét"]));
+    await row.first().getByRole("button", { name: "Mở trong bảng xem xét" }).click(); await sleep(1500);
+    const review = page.locator("section", { has: page.getByLabel(/^Gốc Merkle của lô/) });
+    const addrV = await review.getByLabel(/^Địa chỉ đơn vị cấp bằng/).inputValue(); const rootV = await review.getByLabel(/^Gốc Merkle của lô/).inputValue();
+    const boxes = review.locator('input[type="checkbox"][aria-label^="Chọn văn bằng chỉ số"]');
+    await boxes.first().waitFor({ timeout: 20000 }).catch(() => {}); await sleep(800);
+    const nBox = await boxes.count();
+    rec("R143.5b", "'Mo trong bang xem xet' do san dia chi don vi + goc Merkle vao bang xem xet va mo danh sach 5 van bang cua lo", "dia chi = don vi; goc = goc lo; 5 hop chon", `addr=${addrV === b.issuer}; goc=${rootV === b.root}; hop=${nBox}`, addrV === b.issuer && rootV === b.root && nBox === 5);
+    // chon 2 van bang dau (dang tam ngung) -> kich hoat lai 2
+    const idxAt = async (i) => Number(((await boxes.nth(i).getAttribute("aria-label")) ?? "").match(/(\d+)$/)?.[1]);
+    const first2 = [await idxAt(0), await idxAt(1)]; await boxes.nth(0).check(); await boxes.nth(1).check();
+    await review.getByLabel(/^Lý do \(ghi lên chuỗi/).fill("Kich hoat lai 2 R143");
+    const rein = (n) => review.getByRole("button", { name: `Ký và kích hoạt lại ${n} văn bằng`, exact: true });
+    const nRei0 = (await txAll("status_list::reinstate", ADDR.AD)).length;
+    const enabled2 = await visible(rein(2), 10000) && await rein(2).isEnabled();
+    await rein(2).click();
+    const ok2 = await visible(page.getByText("Đã kích hoạt lại 2 văn bằng"), 60000);
+    let rt = []; for (let i = 0; i < 30 && !rt.length; i++) { rt = (await txAll("status_list::reinstate", ADDR.AD)).slice(nRei0).filter((l) => l.success); if (!rt.length) await sleep(500); }
+    const idxSent = rt.flatMap(argIdx).sort((x, y) => x - y);
+    let st2 = {}; for (let i = 0; i < 30; i++) { st2 = dbStatus(); if (st2.active === "2") break; await sleep(500); }
+    const m2 = await meta(b.issuer);
+    const post2 = posts.find((p) => p.action === "reinstate");
+    rec("R143.5c", "Kich hoat lai 2 van bang tam ngung (admin): tx status_list::reinstate dung 2 chi so da chon; chuoi suspended 5->3; CSDL 2 active + 3 suspended (B3); POST action=reinstate",
+      "nut 'Ky va kich hoat lai 2 van bang' bat; UI 'Da kich hoat lai 2 van bang'; 1 tx reinstate chi so = 2 da chon; get_list_meta.suspended=3; SQL {active:2,suspended:3}",
+      `nutBat=${enabled2}; ui=${ok2}; tx=${rt.length}; gui=${JSON.stringify(idxSent)}; chon=${JSON.stringify([...first2].sort((x, y) => x - y))}; suspendedChuoi=${m2[3]}; sql=${JSON.stringify(st2)}; post=${post2?.action}/${post2?.vcIds?.length}`,
+      enabled2 && ok2 && rt.length === 1 && JSON.stringify(idxSent) === JSON.stringify([...first2].sort((x, y) => x - y)) && m2[3] === "3" && st2.active === "2" && st2.suspended === "3" && post2?.vcIds?.length === 2);
+    // chon lan (2 hieu luc + 3 tam ngung): nut kich hoat lai KHOA + loi giai thich
+    await page.getByRole("button", { name: /^Chọn tối đa/ }).click(); await sleep(500);
+    const mixedBtn = review.getByRole("button", { name: /^Ký và kích hoạt lại \d+ văn bằng$/ });
+    const mixedTxt = (await mixedBtn.innerText()).trim(); const mixedDis = await mixedBtn.isDisabled();
+    const mixedHint = await page.getByText("Kích hoạt lại chỉ áp dụng khi mọi văn bằng đã chọn đang tạm ngưng.").count();
+    rec("R143.5d", "Chon lan (2 hieu luc + 3 tam ngung): nut 'Ky va kich hoat lai 5 van bang' bi KHOA kem dong giai thich (F6: chi mo khi moi muc chon dang tam ngung)",
+      "nhan '...lai 5 van bang'; disabled; 1 dong giai thich", `nhan='${mixedTxt}'; disabled=${mixedDis}; giaiThich=${mixedHint}`, mixedTxt === "Ký và kích hoạt lại 5 văn bằng" && mixedDis && mixedHint === 1);
+    await page.getByRole("button", { name: "Bỏ chọn", exact: true }).click(); await sleep(300);
+    await page.getByRole("button", { name: "Chọn các văn bằng đang tạm ngưng" }).click(); await sleep(500);
+    const chosen3 = (await body(page)).match(/đã chọn\s*(\d+)/)?.[1];
+    const nRei1 = (await txAll("status_list::reinstate", ADDR.AD)).length;
+    const en3 = await visible(rein(3), 5000) && await rein(3).isEnabled();
+    if (en3) await rein(3).click();
+    const ok3 = en3 && await visible(page.getByText("Đã kích hoạt lại 3 văn bằng"), 60000);
+    let rt3 = []; for (let i = 0; i < 30 && !rt3.length; i++) { rt3 = (await txAll("status_list::reinstate", ADDR.AD)).slice(nRei1).filter((l) => l.success); if (!rt3.length) await sleep(500); }
+    const left = [0, 1, 2, 3, 4].filter((x) => !first2.includes(x));
+    let st3 = {}; for (let i = 0; i < 30; i++) { st3 = dbStatus(); if (st3.active === "5") break; await sleep(500); }
+    const m3 = await meta(b.issuer);
+    rec("R143.5e", "'Chon cac van bang dang tam ngung' chi chon 3 muc tam ngung; 'Ky va kich hoat lai 3 van bang' -> tx dung 3 chi so con lai; trang thai ve hieu luc (chuoi suspended=0, CSDL 5 active)",
+      "da chon 3; tx reinstate chi so = 3 con lai; UI 'Da kich hoat lai 3 van bang'; get_list_meta.suspended=0; SQL {active:5}",
+      `daChon=${chosen3}; ui=${ok3}; gui=${JSON.stringify(rt3.flatMap(argIdx).sort((x, y) => x - y))}; conLai=${JSON.stringify(left)}; suspendedChuoi=${m3[3]}; sql=${JSON.stringify(st3)}`,
+      chosen3 === "3" && ok3 && rt3.length === 1 && JSON.stringify(rt3.flatMap(argIdx).sort((x, y) => x - y)) === JSON.stringify(left) && m3[3] === "0" && JSON.stringify(st3) === JSON.stringify({ active: "5" }));
+    // bang lo cap nhat: '5 hieu luc'
+    await lots.getByRole("button", { name: "Xem các lô" }).click().catch(() => {}); await sleep(1500);
+    const cells2 = (await row.count()) ? await row.first().locator("td").allInnerTexts() : [];
+    rec("R143.5f", "Bang lo sau khi kich hoat lai: tinh trang ve '5 hieu luc' (doc lai tu chuoi)", "'5 hieu luc'", JSON.stringify(cells2.map((c) => c.trim().slice(0, 30))), cells2.length === 5 && cells2[3].trim() === "5 hiệu lực");
+    // Thao tac ca lo: tra sampleVcId vao khoi 'Tra van bang'
+    await row.first().getByRole("button", { name: "Thao tác cả lô" }).click(); await sleep(1500);
+    const idShown = await page.getByLabel("Mã văn bằng").inputValue();
+    rec("R143.5g", "'Thao tac ca lo' dien ma van bang mau cua lo vao khoi 'Tra van bang'", "o 'Ma van bang' co 1 trong 5 ma cua lo", idShown, b.ids.includes(idShown));
+    page.off("request", onReq);
+    await inspect(A.AD, "r143-admin-lo");
+  });
+
+  await seg("R143g-bieu-do-thang-ban-phim", async () => {
+    const pg = A.B.page; await H.relogin(A.B);
+    if (!R143.seed) { R143.seed = seedHolderVault(WORDS.B.join(" "), WORDS.H.join(" "), 3, 7000, "Q", false); await postJson("/v1/__seed", R143.seed.chain); }
+    await spaGo(pg, "/issuer?tab=da-cap"); const grp = pg.getByRole("group", { name: "Số văn bằng theo tháng" }); await visible(grp, 20000); await sleep(800);
+    const btns = grp.getByRole("button"); const n = await btns.count();
+    const labels = await btns.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
+    const status = () => pg.locator('[role="status"]').filter({ hasText: /văn bằng$|tháng đang diễn ra/ }).first().innerText();
+    const monthNow = String(new Date().getMonth() + 1).padStart(2, "0") + "/" + new Date().getFullYear();
+    const cntNow = Number(sqlq(`SELECT count(*) FROM credentials WHERE issuer_address = ${q(ADDR.B)} AND date_trunc('month', issued_at AT TIME ZONE 'Asia/Ho_Chi_Minh') = date_trunc('month', now() AT TIME ZONE 'Asia/Ho_Chi_Minh');`));
+    rec("R143.7a", "Bieu do thang: 12 cot la <button> co aria-label '<MM/YYYY>: N van bang'; cot cuoi (thang nay) co N = so van bang cap trong thang (SQL)",
+      "12 nut trong nhom 'So van bang theo thang'; nhan dung dang; nhan cuoi = '<thang nay>: <N> van bang'", `n=${n}; dau='${labels[0]}'; cuoi='${labels[n - 1]}'; sql=${cntNow}`,
+      n === 12 && labels.every((l) => /^\d{2}\/\d{4}: [\d.]+ văn bằng$/.test(l)) && labels[n - 1] === `${monthNow}: ${cntNow.toLocaleString("vi-VN")} văn bằng` && cntNow >= 3);
+    const dflt = await status();
+    await btns.first().focus(); await sleep(200);
+    const s1 = await status(); const m1 = labels[0].split(":")[0];
+    await pg.keyboard.press("Tab"); await sleep(200);
+    const act = await pg.evaluate(() => document.activeElement?.getAttribute("aria-label")); const s2 = await status();
+    const pressed2 = await pg.evaluate(() => [...document.querySelectorAll('[aria-label="Số văn bằng theo tháng"] button')].map((b) => b.getAttribute("aria-pressed")));
+    rec("R143.7b", "Tab toi mot cot (khong can chuot): focus doi dong hien thi sang thang cua cot do; aria-pressed theo cot dang chon",
+      "mac dinh = thang nay '(thang dang dien ra)'; focus cot 1 -> dong hien '<thang 1>:'; Tab -> focus cot 2 va dong hien '<thang 2>:'; chi cot 2 pressed",
+      `macDinh='${dflt}'; s1='${s1}'; activeAfterTab='${act}'; s2='${s2}'; pressed=${JSON.stringify(pressed2)}`,
+      dflt.includes(monthNow) && dflt.includes("(tháng đang diễn ra)") && s1.startsWith(m1 + ":") && !s1.includes("tháng đang diễn ra") && act === labels[1] && s2.startsWith(labels[1].split(":")[0] + ":") && pressed2.filter((x) => x === "true").length === 1 && pressed2[1] === "true");
+    await pg.keyboard.press("Tab"); await pg.keyboard.press("Enter"); await sleep(200);
+    const s3 = await status(); const act3 = await pg.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+    rec("R143.7c", "Enter tren cot dang focus giu dong hien thi o cot do", "dong hien '<thang 3>:' tuong ung cot dang focus", `focus='${act3}'; dong='${s3}'`, act3 === labels[2] && s3.startsWith(labels[2].split(":")[0] + ":"));
+    await btns.last().focus(); await sleep(200);
+    const s4 = await status();
+    rec("R143.7d", "Focus cot cuoi: dong hien co '(thang dang dien ra)' va so van bang = SQL", "co '(thang dang dien ra)'; so = SQL", `dong='${s4}'; sql=${cntNow}`, s4.includes("(tháng đang diễn ra)") && num(s4.split(":")[1]) === cntNow);
   });
 } finally {
   H.report({ phase: 3 });

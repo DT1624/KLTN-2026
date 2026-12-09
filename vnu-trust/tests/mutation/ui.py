@@ -91,7 +91,7 @@ MUT = {
                why="noi dung hien ca khi chua kiem xong don vi cap (chuoi khong tra loi)"),
     # 116 (A1/A2). w1: go viec hien ten don vi o Verify.tsx (S4.17 phai do); w2: go muc "Nguoi xuat trinh" (S4.18 phai do).
     # 120: w1 old/new theo ma moi (dong "Don vi cap: <ten> · ma <code>" cua the; ten chi khi issuerName co) => S4.17/S4.21 do.
-    "w1": dict(file=FE + "Verify.tsx", phase="2", segs="S4-tham-khao-dat", expect=r"HONG S4\.(17|21)",
+    "w1b": dict(file=FE + "Verify.tsx", phase="2", segs="S4-tham-khao-dat", expect=r"HONG S4\.(17|21)",
                old="                    {card.issuerLine.name\n                      ? <>", new="                    {false && card.issuerLine.name\n                      ? <>",
                why="the van bang khong hien ten/ma don vi cap (chi hien DID)"),
     "w2": dict(file=FE + "Verify.tsx", phase="2", segs="S4-tham-khao-dat", expect=r"HONG S4\.18",
@@ -201,6 +201,42 @@ MUT = {
                old='<h3 className="text-base font-semibold mb-3">Văn bằng cấp theo tháng</h3>',
                new='<h3 className="text-base font-semibold mb-3">Tình trạng văn bằng đã cấp</h3> {/* MUTATION r6: tieu de cu tro lai */}',
                why="tieu de 'Tinh trang van bang da cap' xuat hien lai (va mat bieu do theo thang)"),
+    # Vong 143 (TASK 143.7): moi rao moi mot dot bien; ca bat o cac doan R143a..g cua pha 3. Ten q1..q7 (u1..u4 da dung cho dot bien khac).
+    # q1 (F7): khoi phuc khong cat vao ket => thong bao van "Da khoi phuc N" nhung o nguoi nhan van trong (R143.3b do).
+    "q1": dict(file="frontend/src/lib/recoverIssued.ts", segs="R143c", expect=r"HONG R143\.3b",
+               old='      await vault.put("issuer", c.vc_id, r.envelope, {',
+               new='      if (false as boolean) await vault.put("issuer", c.vc_id, r.envelope, { // MUTATION q1: khong cat vao ket',
+               why="recoverIssued khong goi vault.put: o nguoi nhan van 'chua co tren thiet bi'"),
+    # q2 (B6): tam ngung ca lo khong ghi chi muc => cot status trong CSDL lech chuoi (R143.6 do).
+    "q2": dict(file=FE + "admin/CredentialsTab.tsx", segs="R143e", expect=r"HONG R143\.6",
+               old='            await api.post("/admin/credentials/batch", { action: "suspend", vcIds: ids, reason: why, txHash: out.hash });',
+               new='            if (false as boolean) await api.post("/admin/credentials/batch", { action: "suspend", vcIds: ids, reason: why, txHash: out.hash }); // MUTATION q2',
+               why="tam ngung ca lo khong POST ghi chi muc (B6)"),
+    # q3 (F6): nut kich hoat lai bo dieu kien "moi muc chon dang tam ngung" (chi con can co muc chon) => chon lan van bam duoc (R143.5d do).
+    "q3": dict(file="frontend/src/components/ReviewPanel.tsx", segs="R143e", expect=r"HONG R143\.5d",
+               old="disabled={!allSuspended || tooMany || mixed || !!reasonErr || tx.busy}",
+               new="disabled={!chosen.length || tooMany || mixed || !!reasonErr || tx.busy} /* MUTATION q3: bo dieu kien moi muc dang tam ngung */",
+               why="nut kich hoat lai mo khi chon lan (khong chi van bang tam ngung)"),
+    # q4 (F1): cum so lieu quay lai tab mac dinh 'Cap van bang moi' (R143.1a do).
+    "q4": dict(file=FE + "Issuer.tsx", segs="R143a", expect=r"HONG R143\.1a",
+               old='        <TabPanel id="cap">\n          <IssueCard />',
+               new='        <TabPanel id="cap">\n          {stats.data && <IssuerStatsBlock stats={stats.data} />} {/* MUTATION q4: thong ke quay lai tab Cap van bang */}\n          <IssueCard />',
+               why="thong ke issuer hien lai o tab 'Cap van bang moi'"),
+    # q5 (F2): Ledger 5 muc bo lop 5 cot => 5 the khong cung hang o 1280 (R143.1b do).
+    "q5": dict(file="frontend/src/components/ui.tsx", segs="R143a", expect=r"HONG R143\.1b",
+               old='items.length === 5 ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"',
+               new='items.length === 5 ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-3" /* MUTATION q5 */',
+               why="Ledger 5 muc chi 3 cot o 1280 (xuong 2 hang)"),
+    # q6 (F3): cot bieu do khong doi dong hien thi khi focus ban phim (R143.7b do).
+    "q6": dict(file="frontend/src/components/charts.tsx", segs="R143g", expect=r"HONG R143\.7b",
+               old="onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onClick={() => setHover(i)}",
+               new="onMouseEnter={() => setHover(i)} onClick={() => setHover(i)} /* MUTATION q6: bo onFocus */",
+               why="cot bieu do thang khong theo focus ban phim"),
+    # q7 (F6): nut 'Ky va kich hoat lai' ky ham tam ngung thay vi kich hoat lai (R143.5c do).
+    "q7": dict(file="frontend/src/components/ReviewPanel.tsx", segs="R143e", expect=r"HONG R143\.5c",
+               old='action === "reinstate" ? ENTRY.statusReinstate : ENTRY.statusSuspend',
+               new='ENTRY.statusSuspend /* MUTATION q7: kich hoat lai ky nham ham tam ngung */',
+               why="kich hoat lai ky status_list::suspend"),
 }
 
 def sha(p):

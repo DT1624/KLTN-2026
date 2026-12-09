@@ -26,8 +26,9 @@ const (
 	// PurposeUsed: bitstring "đã dùng" (mọi chỉ số đã cấp, bất kể trạng thái) — L-1.
 	PurposeUsed = 2
 	// StatusChangedEvent.action.
-	ActionRevoke  = 0
-	ActionSuspend = 1
+	ActionRevoke    = 0
+	ActionSuspend   = 1
+	ActionReinstate = 2
 )
 
 // Tên hàm entry và view — đối chiếu đúng ABI đã deploy. Gom về một chỗ vì đây

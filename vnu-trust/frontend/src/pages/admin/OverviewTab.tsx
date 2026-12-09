@@ -11,12 +11,12 @@ interface Analytics {
     byMonth: MonthPoint[];
     byType: { vcType: number; label: string; count: number }[];
   };
-  topIssuers: { did: string; label: string | null; count: number }[];
+  topIssuers: { did: string; label: string | null; count: number; revoked?: number; suspended?: number }[];
   verifications: { total: number; valid: number };
 }
 
 /** {đang hoạt động, tổng, theo trạng thái}; null = không đọc được chuỗi. */
-export type RosterSummary = { active: number; total: number; byStatus: Record<string, number> } | null;
+export type RosterSummary = { active: number; total: number; byStatus: Record<string, number>; expiringSoon?: number } | null;
 
 export interface Overview {
   onChain: { admins: number; issuers: number; rootAdmin: string | null };
@@ -58,29 +58,40 @@ export default function OverviewTab() {
 
       {ov.data && <RosterLedger roster={ov.data.roster} isRoot={!!root.data?.callerIsRoot} />}
 
+      {ov.data && <TodoBlock roster={ov.data.roster} />}
+
       {stats.data && (
+        <div className="space-y-3">
         <div className="grid lg:grid-cols-2 gap-4">
           <div className="sheet p-5 min-w-0">
             <h3 className="text-base font-semibold">Văn bằng cấp theo tháng</h3>
-            <p className="text-sm text-muted mb-3">Tổng {stats.data.credentials.total} văn bằng trong hệ thống</p>
+            <p className="text-sm text-muted mb-3">Tổng {stats.data.credentials.total.toLocaleString("vi-VN")} văn bằng trong hệ thống</p>
             <MonthlyBars data={stats.data.credentials.byMonth} />
           </div>
           <div className="sheet p-5 min-w-0">
-            <h3 className="text-base font-semibold mb-3">Kết quả xác minh</h3>
-            <ValidityMeter {...stats.data.verifications} />
+            <h3 className="text-base font-semibold mb-3">Lượt xác minh được ghi nhận</h3>
+            <ValidityMeter {...stats.data.verifications} countFirst />
+            <p className="mt-3 text-sm text-muted">
+              Chỉ tính lượt bên xác minh đã đăng nhập mở liên kết chia sẻ; kết luận do máy chủ tính, chỉ để tham khảo.
+            </p>
           </div>
           <div className="sheet p-5 min-w-0">
             <h3 className="text-base font-semibold mb-3">Tình trạng văn bằng</h3>
             <StatusBar counts={stats.data.credentials} />
-            <div className="mt-6">
-              <BarList items={stats.data.credentials.byType.map((t) => ({ key: String(t.vcType), label: t.label, count: t.count }))} />
-            </div>
+            <h4 className="mt-6 mb-3 text-sm font-semibold text-ink">Theo loại văn bằng</h4>
+            <BarList items={stats.data.credentials.byType.map((t) => ({ key: String(t.vcType), label: t.label, count: t.count }))} />
           </div>
           <div className="sheet p-5 min-w-0">
-            <h3 className="text-base font-semibold mb-3">Đơn vị cấp nhiều nhất</h3>
+            <h3 className="text-base font-semibold mb-3">Đơn vị cấp nhiều văn bằng nhất</h3>
             <BarList empty="Chưa đơn vị nào cấp văn bằng."
-              items={stats.data.topIssuers.map((i) => ({ key: i.did, label: i.label ?? i.did, count: i.count }))} />
+              items={stats.data.topIssuers.map((i) => ({
+                key: i.did,
+                label: (i.label ?? i.did) + (i.revoked ? ` · ${i.revoked.toLocaleString("vi-VN")} thu hồi` : ""),
+                count: i.count,
+              }))} />
           </div>
+        </div>
+        <p className="text-sm text-muted">Số liệu theo chỉ mục dịch vụ; trạng thái từng văn bằng trong danh sách đọc từ chuỗi.</p>
         </div>
       )}
 
@@ -105,6 +116,32 @@ export default function OverviewTab() {
       </Section>
 
     </div>
+  );
+}
+
+/**
+ * Khối "Cần xử lý": chỉ liệt kê dòng có số > 0, lấy từ ảnh chụp danh sách đơn vị cấp đã có (không thêm lời gọi chuỗi).
+ * Cố ý KHÔNG dùng <dl>/Ledger để số thẻ trong RosterLedger không đổi.
+ */
+function TodoBlock({ roster }: { roster: Overview["roster"] }) {
+  const s = roster?.issuers;
+  const lines = [
+    { n: s?.expiringSoon ?? 0, text: "đơn vị sắp hết hạn uỷ quyền (≤ 30 ngày)" },
+    { n: s?.byStatus?.suspended ?? 0, text: "đơn vị đang tạm ngưng" },
+    { n: s?.byStatus?.parent_lost ?? 0, text: "đơn vị mất quyền theo đơn vị uỷ quyền" },
+  ].filter((l) => l.n > 0);
+  return (
+    <Section title="Cần xử lý">
+      {lines.length === 0 ? <p className="text-sm text-muted">Không có việc cần xử lý.</p> : (
+        <ul className="space-y-1.5">
+          {lines.map((l) => (
+            <li key={l.text}>
+              <Link className="link" to="/admin?tab=cap-bang">{l.n.toLocaleString("vi-VN")} {l.text}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
 

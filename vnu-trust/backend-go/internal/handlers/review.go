@@ -45,12 +45,18 @@ type batchBody struct {
 	TxHash string   `json:"txHash"`
 }
 
-func parseBatchBody(r *http.Request) (*batchBody, string, error) {
+// parseBatchBody: allowReinstate chỉ bật ở tuyến admin (kích hoạt lại là quyền của admin); tuyến
+// issuer cha vẫn chỉ nhận suspend | revoke, thông điệp cũ, ngay ở bước hình dạng.
+func parseBatchBody(r *http.Request, allowReinstate bool) (*batchBody, string, error) {
 	var b batchBody
 	if err := httpx.DecodeJSON(r, &b); err != nil {
 		return nil, "", err
 	}
-	if b.Action != "suspend" && b.Action != "revoke" {
+	if allowReinstate {
+		if b.Action != "suspend" && b.Action != "revoke" && b.Action != "reinstate" {
+			return nil, "", httpx.BadRequest("action: phải là suspend, revoke hoặc reinstate")
+		}
+	} else if b.Action != "suspend" && b.Action != "revoke" {
 		return nil, "", httpx.BadRequest("action: phải là suspend hoặc revoke")
 	}
 	if len(b.VCIDs) < 1 || len(b.VCIDs) > chain.MaxBatchItems {
@@ -84,6 +90,10 @@ func canApply(vc *db.Credential, target string) bool {
 	}
 	if target == "revoked" {
 		return true
+	}
+	// Kích hoạt lại chỉ áp lên văn bằng đang tạm ngưng.
+	if target == "active" {
+		return vc.Status == "suspended"
 	}
 	return vc.Status == "active"
 }
@@ -124,8 +134,11 @@ func (a *API) batchChangedIndices(tx *chain.Transaction, issuerAddr, action stri
 		return nil, httpx.BadRequest("Giao dịch không phát StatusChangedEvent")
 	}
 	want := int64(chain.ActionSuspend)
-	if action == "revoke" {
+	switch action {
+	case "revoke":
 		want = chain.ActionRevoke
+	case "reinstate":
+		want = chain.ActionReinstate
 	}
 	got, gotOK := anyToInt(ev["action"])
 	evIssuer, err := chain.NormalizeAddress(evString(ev, "issuer"))
@@ -148,7 +161,7 @@ func (a *API) batchChangedIndices(tx *chain.Transaction, issuerAddr, action stri
 // thái hiện tại trên chuỗi (409 nếu cả lô đã cũ) → ghi.
 func (a *API) batchChange(parent bool) httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		b, txHash, err := parseBatchBody(r)
+		b, txHash, err := parseBatchBody(r, !parent)
 		if err != nil {
 			return err
 		}
@@ -203,10 +216,13 @@ func (a *API) batchChange(parent bool) httpx.Handler {
 
 		// Hợp đồng đòi chỉ số TĂNG DẦN NGHIÊM NGẶT; giao diện sắp xếp giống hệt.
 		sort.SliceStable(rows, func(i, j int) bool { return *rows[i].StatusIndex < *rows[j].StatusIndex })
-		target := map[string]string{"suspend": "suspended", "revoke": "revoked"}[b.Action]
+		target := map[string]string{"suspend": "suspended", "revoke": "revoked", "reinstate": "active"}[b.Action]
 		fn := a.Chain.EntryStatusSuspend()
-		if b.Action == "revoke" {
+		switch b.Action {
+		case "revoke":
 			fn = a.Chain.EntryStatusRevoke()
+		case "reinstate":
+			fn = a.Chain.EntryStatusReinstate()
 		}
 		indices := make([]int64, len(rows))
 		for i := range rows {
@@ -261,8 +277,11 @@ func (a *API) batchChange(parent bool) httpx.Handler {
 			}
 		}
 		action := services.AuditVCSuspend
-		if b.Action == "revoke" {
+		switch b.Action {
+		case "revoke":
 			action = services.AuditVCRevoke
+		case "reinstate":
+			action = services.AuditVCReinstate
 		}
 		for _, id := range res.Changed {
 			id := id
@@ -380,6 +399,24 @@ func (a *API) AdminIssuerCredentials(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	httpx.OK(w, http.StatusOK, a.withEffective(r.Context(), rows))
+	return nil
+}
+
+// AdminIssuerBatches: các lô của một đơn vị cấp (vòng 143, B2) — địa chỉ sai ⇒ 400 trước mọi truy vấn.
+func (a *API) AdminIssuerBatches(w http.ResponseWriter, r *http.Request) error {
+	addr, err := httpx.Address(r.PathValue("address"), "address")
+	if err != nil {
+		return err
+	}
+	limit, offset, err := batchPageParams(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.batchPage(r.Context(), true, addr, limit, offset)
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, http.StatusOK, out)
 	return nil
 }
 

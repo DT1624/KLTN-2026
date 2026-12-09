@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type BatchCheckResponse, type Credential } from "../lib/api";
+import { api, type BatchCheckResponse, type BatchPage, type Credential } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useChainTx, useMe, useChainMode } from "../hooks/useChain";
 import { useTitle } from "../hooks/useTitle";
@@ -23,7 +23,9 @@ import { PAGE_SIZE } from "../lib/pageSize";
 import ReviewPanel from "../components/ReviewPanel";
 import { ProfileUpdateBanner } from "../components/DidProfileView";
 import { openRecord, sealCredential } from "../lib/vcStore";
-import { openVault, type VaultRecord } from "../lib/vault";
+import { openVault, type VaultBackupFile, type VaultRecord } from "../lib/vault";
+import { recoverIssued } from "../lib/recoverIssued";
+import BatchTable from "../components/BatchTable";
 import type { VcEnvelope } from "../lib/vcCrypto";
 import { MonthlyBars, BarList, type MonthPoint } from "../components/charts";
 import {
@@ -70,6 +72,51 @@ interface Stats {
   active: number; suspended: number; expired: number; revoked: number; total: number;
   byMonth: MonthPoint[];
   byType: { vcType: number; label: string; count: number }[];
+  /** Văn bằng còn phong bì chưa được người học nhận (dịch vụ cũ không có trường này). */
+  unclaimed?: number;
+  /** Giây Unix hạn uỷ quyền của chính đơn vị; 0 = không hạn; null/thiếu = không đọc được. */
+  roleExpiresAt?: number | null;
+}
+
+/** Cụm số liệu của đơn vị cấp, đặt ngay trên danh sách văn bằng đã cấp. */
+function IssuerStatsBlock({ stats }: { stats: Stats }) {
+  const exp = stats.roleExpiresAt;
+  const daysLeft = typeof exp === "number" && exp > 0 ? (exp * 1000 - Date.now()) / 86_400_000 : null;
+  const expDate = typeof exp === "number" && exp > 0 ? new Date(exp * 1000).toLocaleDateString("vi-VN") : "";
+  return (
+    <div className="space-y-4">
+      <Ledger items={[
+        { label: "Còn hiệu lực", value: stats.active },
+        { label: "Tạm ngưng", value: stats.suspended },
+        { label: "Hết hạn", value: stats.expired },
+        { label: "Đã thu hồi", value: stats.revoked },
+        { label: "Tổng đã cấp", value: stats.total },
+      ]} />
+      {(stats.unclaimed ?? 0) > 0 && (
+        <p className="text-sm text-ink-2">Người học chưa nhận: {stats.unclaimed!.toLocaleString("vi-VN")}</p>
+      )}
+      {daysLeft !== null && daysLeft <= 30 && (
+        <Alert tone="warn" title={`Uỷ quyền cấp bằng của bạn ${daysLeft <= 0 ? "đã hết hạn" : "hết hạn"} ngày ${expDate}`}>
+          Liên hệ quản trị viên để gia hạn trước khi uỷ quyền hết hiệu lực.
+        </Alert>
+      )}
+      {daysLeft !== null && daysLeft > 30 && <p className="text-sm text-ink-2">Uỷ quyền cấp bằng có hiệu lực đến ngày {expDate}.</p>}
+      {exp === 0 && <p className="text-sm text-ink-2">Uỷ quyền cấp bằng: không thời hạn.</p>}
+      {stats.total > 0 && (
+        <div className="grid lg:grid-cols-2 gap-4">
+          <div className="sheet p-5 min-w-0">
+            <h3 className="text-base font-semibold mb-3">Văn bằng cấp theo tháng</h3>
+            <MonthlyBars data={stats.byMonth} />
+          </div>
+          <div className="sheet p-5 min-w-0">
+            <h3 className="text-base font-semibold mb-3">Theo loại văn bằng</h3>
+            <BarList items={stats.byType.map((t) => ({ key: String(t.vcType), label: t.label, count: t.count }))} />
+          </div>
+        </div>
+      )}
+      <p className="text-sm text-muted">Số liệu theo chỉ mục dịch vụ; trạng thái từng văn bằng trong danh sách đọc từ chuỗi.</p>
+    </div>
+  );
 }
 
 /**
@@ -119,29 +166,6 @@ export default function Issuer() {
 
       <PendingIndexPanel />
 
-      {stats.data && (
-        <>
-          <Ledger items={[
-            { label: "Còn hiệu lực", value: stats.data.active },
-            { label: "Tạm ngưng", value: stats.data.suspended },
-            { label: "Đã thu hồi", value: stats.data.revoked },
-            { label: "Tổng đã cấp", value: stats.data.total },
-          ]} />
-          {stats.data.total > 0 && (
-            <div className="grid lg:grid-cols-2 gap-4">
-              <div className="sheet p-5 min-w-0">
-                <h3 className="text-base font-semibold mb-3">Văn bằng cấp theo tháng</h3>
-                <MonthlyBars data={stats.data.byMonth} />
-              </div>
-              <div className="sheet p-5 min-w-0">
-                <h3 className="text-base font-semibold mb-3">Theo loại văn bằng</h3>
-                <BarList items={stats.data.byType.map((t) => ({ key: String(t.vcType), label: t.label, count: t.count }))} />
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
       <TabBar tabs={visible} active={active} onSelect={select} />
 
       {active === "cap" && (
@@ -149,7 +173,14 @@ export default function Issuer() {
           <IssueCard />
         </TabPanel>
       )}
-      {active === "da-cap" && <TabPanel id="da-cap"><IssuedList onNew={() => select("cap")} /></TabPanel>}
+      {active === "da-cap" && (
+        <TabPanel id="da-cap">
+          <div className="space-y-6">
+            {stats.data && <IssuerStatsBlock stats={stats.data} />}
+            <IssuedList onNew={() => select("cap")} />
+          </div>
+        </TabPanel>
+      )}
       {active === "uy-quyen" && <TabPanel id="uy-quyen"><DelegationPanel /></TabPanel>}
     </div>
   );
@@ -755,6 +786,167 @@ function IssueCard() {
 /** Số văn bằng đã cấp mỗi trang (limit gửi lên máy chủ). */
 const ISSUED_PAGE = PAGE_SIZE;
 
+/** Số lô mỗi trang (máy chủ chặn limit > 20). */
+const BATCH_PAGE = Math.min(PAGE_SIZE, 20);
+
+/** Chuyển giữa xem từng văn bằng và xem theo lô. */
+function ViewToggle({ view, onChange }: { view: "doc" | "lo"; onChange: (v: "doc" | "lo") => void }) {
+  const opts: ["doc" | "lo", string][] = [["doc", "Từng văn bằng"], ["lo", "Theo lô"]];
+  return (
+    <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Cách xem văn bằng đã cấp">
+      {opts.map(([k, label]) => (
+        <button key={k} type="button" className={view === k ? "btn-primary" : "btn-secondary"}
+          aria-pressed={view === k} onClick={() => onChange(k)}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * F7: máy chủ không biết người nhận, nên két trống (đổi máy) thì cột "Người nhận" trống. Khôi phục lấy lại phong bì
+ * từ máy chủ (còn tới 30 ngày sau khi người học nhận) hoặc nhập tệp sao lưu két.
+ */
+function RecoverBar({ rows, holderOf }: { rows: Credential[]; holderOf: Map<string, string> | null }) {
+  const { wallet } = useWallet();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "warn" | "bad"; text: string } | null>(null);
+  const missing = holderOf ? rows.filter((c) => !holderOf.has(c.vc_id)) : [];
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["issuer", "vault"] });
+    window.dispatchEvent(new Event("vnu-vault"));
+  };
+
+  const recover = async () => {
+    if (!wallet || busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await recoverIssued(missing, wallet);
+      const lost = r.missing.length;
+      const bad = r.failed.map((x) => `${x.vcId}: ${x.reason}`).join("; ");
+      setMsg({
+        tone: r.failed.length ? "warn" : lost ? "warn" : "ok",
+        text: `Đã khôi phục ${r.restored.length}`
+          + (lost ? `; ${lost} văn bằng máy chủ không còn phong bì (người học đã nhận quá 30 ngày) — chỉ lấy lại được từ tệp sao lưu két` : "")
+          + (r.failed.length ? `; ${r.failed.length} văn bằng không khôi phục được (${bad})` : "") + ".",
+      });
+      refresh();
+    } catch (e) {
+      setMsg({ tone: "bad", text: `Không khôi phục được: ${(e as Error).message}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const importFile = async (f: File | undefined) => {
+    if (!wallet || !f) return;
+    try {
+      let file: VaultBackupFile;
+      try {
+        file = JSON.parse(await f.text()) as VaultBackupFile;
+      } catch {
+        throw new Error("Tệp không phải tệp sao lưu két VNU-Trust (không đọc được nội dung).");
+      }
+      const r = await openVault(wallet).importBackup(file);
+      const why = r.rejected.map((x) => `${x.vcId}: ${x.reason}`).join("; ");
+      setMsg({
+        tone: r.rejected.length ? "warn" : "ok",
+        text: `Đã nhập ${r.imported} văn bằng, từ chối ${r.rejected.length}.${why ? ` Lý do: ${why}` : ""}`,
+      });
+      refresh();
+    } catch (e) {
+      setMsg({ tone: "bad", text: `Không nhập được tệp: ${(e as Error).message}` });
+    }
+  };
+
+  if (!missing.length && !msg) return null;
+  return (
+    <div className="mb-4 space-y-3">
+      {missing.length > 0 && (
+        <Alert tone="info" title={`${missing.length} văn bằng chưa có người nhận trên thiết bị này`}>
+          <p>Máy chủ không biết người nhận; thông tin này chỉ nằm trong két trên thiết bị đã cấp.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-secondary" disabled={busy || !wallet} onClick={() => void recover()}>
+              {busy ? "Đang khôi phục…" : "Khôi phục từ máy chủ"}
+            </button>
+            <label className="btn-secondary cursor-pointer">
+              Nhập tệp sao lưu két
+              <input type="file" accept=".vnuvault,application/json" className="sr-only"
+                onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ""; }} />
+            </label>
+          </div>
+        </Alert>
+      )}
+      {msg && <Alert tone={msg.tone} title="Khôi phục người nhận">{msg.text}</Alert>}
+    </div>
+  );
+}
+
+/** Xem văn bằng đã cấp theo lô: bảng lô, nút "Xem" mở danh sách văn bằng của lô ngay dưới dòng. */
+function IssuedBatches({ holderOf }: { holderOf: Map<string, string> | null }) {
+  const [page, setPage] = useState(0);
+  const [open, setOpen] = useState<string | null>(null);
+  const q = useQuery({
+    queryKey: ["issuer", "batches", page],
+    queryFn: () => api.get<BatchPage>(`/issuer/batches?limit=${BATCH_PAGE}&offset=${page * BATCH_PAGE}`),
+  });
+  if (q.isLoading) return <Spinner />;
+  if (q.error) return <Alert tone="bad" title="Không đọc được danh sách lô">{(q.error as Error).message}</Alert>;
+  const d = q.data;
+  if (!d || (d.items.length === 0 && page === 0)) return <Empty title="Chưa có lô văn bằng nào" />;
+  const pages = Math.max(1, Math.ceil(d.total / BATCH_PAGE));
+  return (
+    <div className="space-y-4">
+      <BatchTable items={d.items}
+        actions={(b) => (
+          <button type="button" className="btn-quiet" aria-expanded={open === b.merkleRoot}
+            onClick={() => setOpen(open === b.merkleRoot ? null : b.merkleRoot)}>
+            {open === b.merkleRoot ? "Đóng" : "Xem"}
+          </button>
+        )}
+        below={(b) => (open === b.merkleRoot ? <BatchVcs root={b.merkleRoot} holderOf={holderOf} /> : null)} />
+      <Pager page={page} pages={pages} hasNext={(page + 1) * BATCH_PAGE < d.total} onPage={setPage} />
+    </div>
+  );
+}
+
+/** Danh sách văn bằng của một lô (lọc theo gốc Merkle, chỉ trong văn bằng của chính đơn vị). */
+function BatchVcs({ root, holderOf }: { root: string; holderOf: Map<string, string> | null }) {
+  const [page, setPage] = useState(0);
+  const q = useQuery({
+    queryKey: ["issuer", "credentials", "lo", root, page],
+    queryFn: () => api.get<Credential[]>(`/issuer/credentials?merkleRoot=${root}&limit=${ISSUED_PAGE}&offset=${page * ISSUED_PAGE}`),
+  });
+  if (q.isLoading) return <Spinner />;
+  if (q.error) return <Alert tone="bad" title="Không mở được lô">{(q.error as Error).message}</Alert>;
+  const rows = q.data ?? [];
+  return (
+    <div className="space-y-3">
+      <RecoverBar rows={rows} holderOf={holderOf} />
+      <div className="overflow-x-auto">
+        <table className="table">
+          <thead><tr><th>Chỉ số trạng thái</th><th>Người nhận</th><th>Ngày cấp</th><th>Trạng thái</th></tr></thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.vc_id}>
+                <td className="hex">{c.status_index ?? "không có"}</td>
+                <td>
+                  {holderOf?.get(c.vc_id)
+                    ? <Mono value={holderOf.get(c.vc_id)!} />
+                    : <span className="text-sm text-muted">chưa có trên thiết bị</span>}
+                </td>
+                <td>{new Date(c.issued_at).toLocaleDateString("vi-VN")}</td>
+                <td><StatusBadge status={c.effective?.status ?? c.status} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pager page={page} hasNext={rows.length >= ISSUED_PAGE} onPage={setPage} />
+    </div>
+  );
+}
+
 /** Danh sách văn bằng đã cấp, kèm thao tác tạm ngưng / thu hồi tự ký. */
 function IssuedList({ onNew }: { onNew: () => void }) {
   const qc = useQueryClient();
@@ -777,6 +969,7 @@ function IssuedList({ onNew }: { onNew: () => void }) {
     enabled: !!wallet, retry: false,
   });
   const holderOf = new Map<string, string>((held.data ?? []).map((r: VaultRecord) => [r.vcId, r.meta.holderDid]));
+  const [view, setView] = useState<"doc" | "lo">("doc");
 
   const act = (k: "revoke" | "suspend") => {
     // Chỉ số bắt đầu từ 0: kiểm `== null`, không kiểm truthy (chỉ số 0 là falsy).
@@ -798,6 +991,14 @@ function IssuedList({ onNew }: { onNew: () => void }) {
     });
   };
 
+  if (view === "lo") {
+    return (
+      <Section title="Văn bằng đã cấp">
+        <ViewToggle view={view} onChange={setView} />
+        <IssuedBatches holderOf={held.isSuccess ? holderOf : null} />
+      </Section>
+    );
+  }
   if (list.isLoading) return <Spinner />;
   if (!list.data?.length && page > 0) {
     return (
@@ -819,6 +1020,8 @@ function IssuedList({ onNew }: { onNew: () => void }) {
 
   return (
     <Section title="Văn bằng đã cấp">
+      <ViewToggle view={view} onChange={setView} />
+      <RecoverBar rows={list.data} holderOf={held.isSuccess ? holderOf : null} />
       <div className="overflow-x-auto">
         <table className="table">
           <thead>
@@ -838,7 +1041,7 @@ function IssuedList({ onNew }: { onNew: () => void }) {
                 <td>
                   {holderOf.get(c.vc_id)
                     ? <Mono value={holderOf.get(c.vc_id)!} />
-                    : <span className="text-sm text-muted">không có trên thiết bị này</span>}
+                    : <span className="text-sm text-muted">chưa có trên thiết bị</span>}
                 </td>
                 <td className="hex">{c.status_index ?? "không có"}</td>
                 <td>{new Date(c.issued_at).toLocaleDateString("vi-VN")}</td>

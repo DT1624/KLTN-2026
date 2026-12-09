@@ -14,3 +14,11 @@ export function seedRole(address, role, dbName = process.env.DB_NAME ?? "vnu_tru
     { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
   if (out !== "1") throw new Error(`seedRole: khong co thuc the ${address}`);
 }
+
+// Vong 143: chay mot cau SQL tren CSDL KIEM THU (tra ve dau ra dang -qAt). Dung de gieo trang thai ma API khong cho dat truc tiep
+// (vd. expires_at trong qua khu, status 'suspended' ma khong qua giao dich). Tu choi CSDL dev `vnu_trust`.
+export function sqlTest(sql, dbName = process.env.DB_NAME ?? "vnu_trust_test") {
+  if (dbName === "vnu_trust") throw new Error("sqlTest: tu choi ghi vao CSDL dev vnu_trust");
+  return execFileSync("docker", ["exec", "-i", PG, "psql", "-U", process.env.DB_USER ?? "vnu_trust",
+    "-d", dbName, "-v", "ON_ERROR_STOP=1", "-qAtc", sql], { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+}

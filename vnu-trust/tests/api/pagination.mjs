@@ -166,6 +166,49 @@ for (const [qs, key] of [["?limit=101", "limit"], ["?limit=-1", "limit"], ["?lim
   check(`review ${qs} => 400 nhac ${key} (kiem tham so truoc kiem quyen: re truoc, dat sau)`, r.status === 400 && msg(r).includes(key), errOf(r));
 }
 
+
+// ---- Vong 143 (B2): hai tuyen xem theo lo tra { items, total }; mac dinh limit 10, tran 20 (KHAC tran 100 cua cac tuyen khac) ----
+console.log("\n--- R143: /issuer/batches va /admin/issuers/{addr}/batches ---");
+for (const [name, path, tok] of [
+  ["GET /issuer/batches", "/issuer/batches", issuer.token],
+  ["GET /admin/issuers/{addr}/batches", `/admin/issuers/${issuer.address}/batches`, admin.token],
+]) {
+  const g = (qs) => call("GET", path + (qs ? "?" + qs : ""), null, tok);
+  const items = (r) => r.data?.data?.items;
+  const roots = (r) => (items(r) ?? []).map((x) => x.merkleRoot);
+  const full = await g("limit=20");
+  check(`R143 ${name}: limit=20 => 200, dung 2 lo (3 + 2 van bang), total 2`, full.status === 200 && items(full)?.length === 2 && full.data.data.total === 2 && JSON.stringify(items(full).map((x) => x.count).sort()) === "[2,3]", errOf(full));
+  check(`R143 ${name}: hai lo la lo A va lo B da cap`, JSON.stringify(roots(full).sort()) === JSON.stringify([A.b.root, B.b.root].sort()), roots(full).join(","));
+  const p0 = await g("limit=1&offset=0"), p1 = await g("limit=1&offset=1"), p2 = await g("limit=1&offset=2");
+  check(`R143 ${name}: limit=1 cho trang 1/1/0 muc, total luon 2, ghep lai == limit=20`,
+    items(p0)?.length === 1 && items(p1)?.length === 1 && items(p2)?.length === 0 && [p0, p1, p2].every((r) => r.data?.data?.total === 2) && JSON.stringify([...roots(p0), ...roots(p1)]) === JSON.stringify(roots(full)),
+    `${items(p0)?.length}/${items(p1)?.length}/${items(p2)?.length}`);
+  const def = await g("");
+  check(`R143 ${name}: mac dinh 200, <= 10 muc`, def.status === 200 && Array.isArray(items(def)) && items(def).length <= 10, errOf(def));
+  const t21 = await g("limit=21");
+  check(`R143 ${name}: limit=21 (tran 20) => 400 nhac limit`, t21.status === 400 && /limit/.test(msg(t21)), errOf(t21));
+  const t100 = await g("limit=100");
+  check(`R143 ${name}: limit=100 (tran cua tuyen khac) => 400 nhac limit`, t100.status === 400 && /limit/.test(msg(t100)), errOf(t100));
+  for (const bad of ["limit=0", "limit=-1", "limit=abc", "offset=-1", "offset=abc", "offset=2147483648"]) {
+    const r = await g(bad), key = bad.split("=")[0];
+    check(`R143 ${name}: ?${bad} => 400 nhac ${key}`, r.status === 400 && msg(r).includes(key), errOf(r));
+  }
+  const edge = await g("offset=2147483647");
+  check(`R143 ${name}: offset=2147483647 (MaxInt32) => 200, items rong, total van 2`, edge.status === 200 && Array.isArray(items(edge)) && items(edge).length === 0 && edge.data.data.total === 2, errOf(edge));
+  const unk = await g("thua=1");
+  check(`R143 ${name}: khoa truy van la => 400 nhac khoa`, unk.status === 400 && /thua/.test(msg(unk)), errOf(unk));
+  const unk2 = await g("limit=2&thua=1");
+  check(`R143 ${name}: khoa la di kem limit hop le => 400`, unk2.status === 400 && /thua/.test(msg(unk2)), errOf(unk2));
+}
+{
+  const r = await call("GET", "/admin/issuers/khong-phai-dia-chi/batches", null, admin.token);
+  check("R143 /admin/issuers/{addr}/batches: dia chi sai => 400 'dia chi vi khong hop le' (kiem truoc truy van)", r.status === 400 && /địa chỉ ví không hợp lệ/.test(msg(r)), errOf(r));
+  const f = await call("GET", `/admin/issuers/${issuer.address}/batches`, null, issuer.token);
+  check("R143 /admin/issuers/{addr}/batches: issuer goi => 403", f.status === 403, errOf(f));
+  const h = await call("GET", "/issuer/batches", null, holder.token);
+  check("R143 /issuer/batches: holder goi => 403", h.status === 403, errOf(h));
+}
+
 const failed = rows.filter((r) => !r.ok);
 console.log(`\n${rows.length - failed.length}/${rows.length} PASS` +
   (failed.length ? `  — ${failed.length} FAIL:\n  ${failed.map((f) => f.name).join("\n  ")}` : "  — phan trang dung dac ta S2"));
