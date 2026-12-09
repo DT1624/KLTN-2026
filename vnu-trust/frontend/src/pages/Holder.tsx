@@ -9,7 +9,7 @@ import { sha3_256Hex } from "../lib/wallet";
 import { openRecord, sealPresentation, type OpenedCredential } from "../lib/vcStore";
 import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
 import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
-import { markBackup } from "../lib/backup";
+import { downloadVaultBackup } from "../lib/backup";
 import { chainViews, presentationPayload, statusReader, type ChainViews, type SharePayload } from "../lib/verify";
 import { vaultTitle } from "../lib/vcDisplay";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
@@ -77,6 +77,7 @@ export default function Holder() {
   useTitle("Văn bằng của tôi");
   const { wallet } = useWallet();
   const qc = useQueryClient();
+  const [pendingCount, setPendingCount] = useState(0);
   const [picked, setPicked] = useState<string[]>([]);
   const [ttl, setTtl] = useState(3600);
   const [qr, setQr] = useState<{ url: string; link: string; expiresAt: string; token: string } | null>(null);
@@ -209,12 +210,7 @@ export default function Holder() {
   const downloadVault = async () => {
     if (!vault || !wallet) return;
     try {
-      const file = await vault.exportBackup();
-      const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
-      const a = document.createElement("a");
-      a.href = url; a.download = `vnu-trust-van-bang-${wallet.address.slice(0, 10)}.vnuvault`;
-      a.click(); URL.revokeObjectURL(url);
-      markBackup(wallet.address, "vaultAt");
+      await downloadVaultBackup(vault, wallet.address);
       setVaultMsg({ tone: "ok", text: "Đã tải tệp sao lưu văn bằng. Hãy cất tệp này ở nơi an toàn." });
     } catch (e) {
       setVaultMsg({ tone: "bad", text: `Không tạo được tệp sao lưu: ${(e as Error).message}` });
@@ -453,7 +449,7 @@ export default function Holder() {
         </p>
       </header>
 
-      {wallet && vault && <PendingCredentials wallet={wallet} vault={vault} />}
+      {wallet && vault && <PendingCredentials wallet={wallet} vault={vault} onCount={setPendingCount} />}
 
       {list.length > 0 && (
         <Ledger items={[
@@ -464,7 +460,9 @@ export default function Holder() {
       )}
 
       {records.length === 0 ? (
-        <Empty title="Chưa có văn bằng nào trên thiết bị này"
+        pendingCount > 0 ? (
+          <p className="text-sm text-muted">Két chưa có văn bằng. Bấm Nhận vào két ở mục chờ nhận phía trên.</p>
+        ) : <Empty title="Chưa có văn bằng nào trên thiết bị này"
           hint="Khi đơn vị đào tạo cấp văn bằng cho DID của bạn, văn bằng về qua hộp thư, nằm ở mục chờ nhận để bạn xem và nhận vào đây. Đổi máy thì nhập tệp sao lưu ở phần Két bên dưới."
           action={<Link to="/account" className="btn-secondary">Xem DID của tôi</Link>} />
       ) : (

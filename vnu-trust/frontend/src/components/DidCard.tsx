@@ -157,7 +157,7 @@ export default function DidCard() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Mono value={wallet.did} truncate={false} />
+          <Mono value={wallet.did} />
           {registered
             ? <Badge tone="ok">Đã đăng ký</Badge>
             : <Badge tone="warn">Chưa đăng ký</Badge>}
@@ -211,7 +211,7 @@ export default function DidCard() {
               <Row label="Vai trò">{roleLabel(st.profile.role)}</Row>
               <Row label="Được cấp bởi">
                 <span className="inline-flex flex-wrap items-center gap-2">
-                  <Mono value={st.profile.grantedBy} truncate={false} />
+                  <Mono value={st.profile.grantedBy} />
                   <span className="text-sm text-muted">({roleLabel(st.profile.grantedByRole)})</span>
                 </span>
               </Row>

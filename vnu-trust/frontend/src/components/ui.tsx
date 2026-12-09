@@ -132,8 +132,13 @@ export function Stat({ label, value, hint }: { label: string; value: ReactNode; 
 
 /** Lưới thẻ số liệu. */
 export function Ledger({ items }: { items: { label: string; value: ReactNode; hint?: string }[] }) {
+  // Lớp lưới theo số mục (chuỗi tĩnh để Tailwind thấy): thẻ không chỉ chiếm nửa hàng khi ít mục.
+  const cols = items.length <= 1 ? "grid-cols-1 sm:max-w-sm"
+    : items.length === 2 ? "grid-cols-2"
+    : items.length === 3 ? "grid-cols-2 lg:grid-cols-3"
+    : "grid-cols-2 lg:grid-cols-4";
   return (
-    <dl className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <dl className={`grid ${cols} gap-4`}>
       {items.map((it, i) => (
         <div key={`${i}-${it.label}`} className="sheet p-4 min-w-0">
           <dt className="text-sm text-muted">{it.label}</dt>
@@ -202,7 +207,9 @@ export function Mono({ value, truncate = true }: { value: string; truncate?: boo
   const shown = truncate && value.length > 22 ? `${value.slice(0, 10)}…${value.slice(-8)}` : value;
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 max-w-full">
-      <span className="hex" title={value}>{shown}</span>
+      {/* Giá trị + nút chép đi liền nhau; chỉ dòng "Đã chép" được xuống dòng */}
+      <span className={truncate ? "inline-flex items-center gap-2 whitespace-nowrap" : "inline-flex items-center gap-2 min-w-0"}>
+      <span className={truncate ? "hex" : "hex min-w-0 break-all"} title={value}>{shown}</span>
       <button
         type="button"
         aria-label={"Sao chép " + value}
@@ -214,6 +221,7 @@ export function Mono({ value, truncate = true }: { value: string; truncate?: boo
       >
         <IconCopy />
       </button>
+      </span>
       <span aria-live="polite" className="text-sm text-muted">{copied === "ok" ? "Đã chép" : copied === "fail" ? "Không chép được, hãy bôi đen để chép" : ""}</span>
     </span>
   );

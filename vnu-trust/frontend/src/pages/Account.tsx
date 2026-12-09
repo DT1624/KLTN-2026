@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getBackup, markBackup, backupNeed, CHECK_EVERY_DAYS } from "../lib/backup";
-import { previewFromMnemonic } from "../lib/wallet";
+import { getBackup, markBackup, backupNeed, downloadVaultBackup, CHECK_EVERY_DAYS } from "../lib/backup";
+import { previewFromMnemonic, exportKeystore } from "../lib/wallet";
 import { isValidMnemonic, normalizeMnemonic } from "../lib/mnemonic";
 import { Link } from "react-router-dom";
 import { useWallet } from "../hooks/useWallet";
@@ -101,20 +101,6 @@ export default function Account() {
       <SelfLockCard />
 
       {root.data?.callerIsPendingRoot && <AcceptRootCard />}
-
-      <Section title="Đi tới">
-        <ul className="space-y-2">
-          <li><Link className="link" to="/holder">Văn bằng của tôi</Link></li>
-          {(on?.isActiveIssuer || serverRole === "issuer") && (
-            <li><Link className="link" to="/issuer">Đơn vị cấp bằng</Link></li>
-          )}
-          <li><Link className="link" to="/verifier">Lịch sử xác minh của tôi</Link></li>
-          {(on?.isActiveAdmin || serverRole === "admin" || serverRole === "root") && (
-            <li><Link className="link" to="/admin">Quản trị</Link></li>
-          )}
-          {root.data?.callerIsRoot && <li><Link className="link" to="/root">Quản trị gốc</Link></li>}
-        </ul>
-      </Section>
     </div>
   );
 }
@@ -264,6 +250,10 @@ function BackupCard() {
   const [result, setResult] = useState<"ok" | "bad" | "invalid" | null>(null);
   const [, bump] = useState(0);
   const [latestVaultAt, setLatestVaultAt] = useState<string | null>(null);
+  const [vaultCount, setVaultCount] = useState<number | null>(null);
+  const [dlErr, setDlErr] = useState("");
+  const [vaultDlErr, setVaultDlErr] = useState("");
+  const [vaultDlOk, setVaultDlOk] = useState(false);
   useEffect(() => {
     const f = () => bump((n) => n + 1);
     window.addEventListener("vnu-backup", f);
@@ -277,6 +267,10 @@ function BackupCard() {
       openVault(wallet).latestStoredAt()
         .catch(() => null)
         .then((t) => { if (alive) setLatestVaultAt(t); });
+      // Số văn bằng trong két người giữ; két không đọc được thì bỏ dòng số.
+      openVault(wallet).list("holder")
+        .then((l) => l.length, () => null)
+        .then((n) => { if (alive) setVaultCount(n); });
     };
     load();
     window.addEventListener("vnu-backup", load);
@@ -292,6 +286,31 @@ function BackupCard() {
   const need = backupNeed(wallet.address, Date.now(), latestVaultAt);
   const fmt = (d?: string) => (d ? new Date(d).toLocaleDateString("vi-VN") : "chưa");
 
+  // Tệp khoá vẫn mã hoá bằng mật khẩu ví; chỉ đóng gói rồi tải xuống.
+  const downloadKeystore = async () => {
+    setDlErr("");
+    try {
+      const blob = await exportKeystore(wallet.address);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `vnu-trust-${wallet.address.slice(0, 8)}.json`;
+      a.click(); URL.revokeObjectURL(url);
+      markBackup(wallet.address, "keystoreAt");
+    } catch (e) {
+      setDlErr(`Không tải được tệp khoá: ${(e as Error).message}`);
+    }
+  };
+
+  const downloadVault = async () => {
+    setVaultDlErr(""); setVaultDlOk(false);
+    try {
+      await downloadVaultBackup(openVault(wallet), wallet.address);
+      setVaultDlOk(true);
+    } catch (e) {
+      setVaultDlErr(`Không tạo được tệp sao lưu văn bằng: ${(e as Error).message}`);
+    }
+  };
+
   const check = () => {
     const p = normalizeMnemonic(phrase);
     if (!isValidMnemonic(p)) { setResult("invalid"); return; }
@@ -304,19 +323,24 @@ function BackupCard() {
   return (
     <div id="sao-luu">
       <Section title="Sao lưu ví" description="Mất khoá là mất tài khoản, và không đọc được văn bằng của chính mình (nội dung đã mã hoá).">
+        <h3 className="text-base font-semibold mb-3">Sao lưu khoá (giữ quyền điều khiển ví)</h3>
         <dl className="grid sm:grid-cols-3 gap-3 text-sm">
           <div><dt className="label">Đã xác nhận chép 12 từ</dt><dd className="font-semibold">{fmt(st.mnemonicAt)}</dd></div>
           <div><dt className="label">Đã tải tệp sao lưu</dt><dd className="font-semibold">{fmt(st.keystoreAt)}</dd></div>
           <div><dt className="label">Lần kiểm tra 12 từ gần nhất</dt><dd className="font-semibold">{fmt(st.checkedAt)}</dd></div>
         </dl>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" className="btn-secondary" onClick={() => { void downloadKeystore(); }}>
+            Tải tệp khoá (.json)
+          </button>
+        </div>
+        {dlErr && <div className="mt-3"><Alert tone="bad">{dlErr}</Alert></div>}
+        <p className="mt-3 text-sm text-muted max-w-prose">
+          Tệp khoá đã mã hoá bằng mật khẩu ví: khôi phục trên máy khác cần tệp này và đúng mật khẩu. 12 từ khôi phục chỉ hiện một lần lúc tạo ví; chép trên giấy thì kiểm tra lại ở ô dưới.
+        </p>
         {need === "backup" && (
           <div className="mt-3"><Alert tone="bad" title="Chưa có cách khôi phục nào trên máy này">
-            Tải tệp sao lưu ở trang <Link className="link" to="/wallet">Ví</Link>, hoặc kiểm tra 12 từ bên dưới nếu bạn đã chép.
-          </Alert></div>
-        )}
-        {need === "vault" && (
-          <div className="mt-3"><Alert tone="warn" title="Văn bằng mới chưa nằm trong tệp sao lưu">
-            Bạn có văn bằng mới chưa nằm trong tệp sao lưu. Vào <Link className="link" to="/holder">Văn bằng của tôi</Link> để tải tệp sao lưu văn bằng.
+            Tải tệp khoá ở nút trên, hoặc kiểm tra 12 từ bên dưới nếu bạn đã chép.
           </Alert></div>
         )}
         {need === "check" && (
@@ -335,6 +359,28 @@ function BackupCard() {
           {result === "bad" && <div className="mt-3"><Alert tone="bad" title="Không khớp">12 từ hợp lệ nhưng sinh ra một ví khác. Tờ giấy có thể chép sai thứ tự hoặc sai từ.</Alert></div>}
           {result === "invalid" && <div className="mt-3"><Alert tone="bad" title="Cụm từ không hợp lệ">Kiểm tra lại chính tả và đủ 12 từ.</Alert></div>}
         </div>
+
+        <h3 className="text-base font-semibold mt-6 mb-3">Sao lưu văn bằng (nội dung trong két)</h3>
+        {vaultCount !== null && (
+          <p className="text-sm">{vaultCount} văn bằng trong két trên thiết bị này.</p>
+        )}
+        <p className="mt-1 text-sm text-muted max-w-prose">
+          Tệp .vnuvault chỉ nhập lại được vào đúng ví này; két trống thì chưa cần.
+        </p>
+        {need === "vault" && (
+          <div className="mt-3"><Alert tone="warn" title="Văn bằng mới chưa nằm trong tệp sao lưu">
+            Bạn có văn bằng mới chưa nằm trong tệp sao lưu. Tải tệp sao lưu văn bằng ở nút bên dưới.
+          </Alert></div>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" className="btn-secondary" disabled={vaultCount === 0}
+            onClick={() => { void downloadVault(); }}>
+            Tải tệp sao lưu văn bằng (.vnuvault)
+          </button>
+          <Link className="link text-sm" to="/holder">Nhập tệp sao lưu văn bằng ở trang Văn bằng của tôi</Link>
+        </div>
+        {vaultDlErr && <div className="mt-3"><Alert tone="bad">{vaultDlErr}</Alert></div>}
+        {vaultDlOk && <p role="status" className="mt-3 text-sm">Đã tải tệp sao lưu văn bằng. Hãy cất tệp này ở nơi an toàn.</p>}
       </Section>
     </div>
   );
