@@ -1732,6 +1732,155 @@ async function run(side, base) {
     state.rl.clear();
   }
 
+  // ===== Vong 143 (09/12/2026): xem theo lo (dem loi goi chuoi), kich hoat lai theo lo, han uy quyen cua don vi =====
+  // Dac ta .run/143/SPEC.md B2, B3, B5. Moi ca phai DO tren ma cu (tuyen /issuer/batches chua co => 404; action reinstate => 400).
+  {
+    const dbq = (q) => {
+      if (DBN === "vnu_trust") throw new Error("tu choi doi CSDL dev vnu_trust");
+      return execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-Atc", q]).toString().trim();
+    };
+    const r1 = await actor(base, "issuer", "issuer");
+    const nowMs = Date.now();
+    const atMs = (msAgo) => (body) => body.items.forEach((it, i) => { it.issuedAt = new Date(nowMs - msAgo + i * 1000).toISOString(); });
+    const mkB = async (n, msAgo) => { const bb = await makeBatch(r1, hA, n); const rr = await post(bb, anchor(bb), atMs(msAgo)); if (rr.status !== 201) throw new Error(`R143 cap lo ${n} loi ${rr.status}: ${err(rr)}`); track(bb); return bb; };
+    // --- B2: ba lo voi trang thai TREN CHUOI khac nhau ---
+    const L1 = await mkB(4, 3 * 3600e3), L2 = await mkB(1, 2 * 3600e3), L3 = await mkB(1, 1 * 3600e3);
+    getList(r1.address).suspended.add(L1.indices[1]);                  // L1[1]: bit tam ngung tren chuoi (CSDL van 'active')
+    getList(r1.address).revoked.add(L1.indices[2]);                    // L1[2]: bit thu hoi tren chuoi
+    dbq(`UPDATE credentials SET expires_at = now() - interval '1 hour' WHERE vc_id = '${L1.vcIds[3]}'`); // L1[3]: het han (theo CSDL)
+    state.roots.get(L2.root).revoked = true;                           // L2: goc bi admin thu hoi tren chuoi
+    // B2' (dac ta doi sau 143.9, do fullnode that: 2 + N loi goi, 4-9 s cho 10-20 lo): danh sach LO chi doc dai bit, KHONG goi get_root.
+    // Hop dong that lat bit thu hoi moi chi so khi admin_revoke_root (vc_anchor.move:209 -> revoke_batch_for_root), nen bit du;
+    // fake-chain (admin_revoke_root o tren) mo phong dung hang vi nay, vay L2 phai co bit thu hoi nhu chuoi that.
+    for (const i of state.roots.get(L2.root).indices ?? []) getList(r1.address).revoked.add(i);
+    const cnts = (it) => JSON.stringify([it?.counts?.active, it?.counts?.suspended, it?.counts?.expired, it?.counts?.revoked, it?.counts?.unknown]);
+    const calls = (k) => state.calls.get(k) ?? 0;
+    const fresh143 = () => { state.rl.clear(); state.calls.clear(); };
+    const bget = (path, tok = r1.token) => call(base, "GET", path, null, tok);
+
+    fresh143();
+    let pg = await bget("/issuer/batches?limit=2&offset=0");
+    let its = pg.data?.data?.items ?? [];
+    check(`${side} R143 B2 /issuer/batches limit=2: 200, 2 muc = [L3, L2] (moi nhat truoc), total 3`, pg.status === 200 && JSON.stringify(its.map((x) => x.merkleRoot)) === JSON.stringify([L3.root, L2.root]) && pg.data.data.total === 3, `${pg.status} ${err(pg)} ${its.length}`);
+    check(`${side} R143 B2 counts theo CHUOI: L3 active 1; L2 (goc bi thu hoi) revoked 1`, cnts(its[0]) === "[1,0,0,0,0]" && cnts(its[1]) === "[0,0,0,1,0]", `${cnts(its[0])} ${cnts(its[1])}`);
+    check(`${side} R143 B2' trang 2 lo: get_status_list trong [1,2] va get_root == 0 (do duoc ${calls("get_status_list")}/${calls("get_root")})`,
+      pg.status === 200 && calls("get_status_list") >= 1 && calls("get_status_list") <= 2 && calls("get_root") === 0, `status_list=${calls("get_status_list")} root=${calls("get_root")}`);
+    fresh143();
+    pg = await bget("/issuer/batches?limit=2&offset=2");
+    its = pg.data?.data?.items ?? [];
+    check(`${side} R143 B2 trang 2 (offset 2) = [L1]; counts L1 theo chuoi: active 1, suspended 1, expired 1 (CSDL), revoked 1, unknown 0`, pg.status === 200 && its.length === 1 && its[0].merkleRoot === L1.root && cnts(its[0]) === "[1,1,1,1,0]", `${pg.status} ${its.length} ${cnts(its[0])}`);
+    check(`${side} R143 B2' trang 1 lo (3 lo, limit=2, offset 2): get_root == 0 (do duoc ${calls("get_root")}), get_status_list trong [1,2] (${calls("get_status_list")})`, pg.status === 200 && calls("get_root") === 0 && calls("get_status_list") >= 1 && calls("get_status_list") <= 2, `root=${calls("get_root")} list=${calls("get_status_list")}`);
+    // Tang tong so lo len 15: so loi goi cua cung mot trang KHONG duoc tang (bai hoc #34).
+    for (let k = 0; k < 12; k++) await mkB(1, (4 + k) * 3600e3);
+    fresh143();
+    pg = await bget("/issuer/batches?limit=2&offset=0");
+    check(`${side} R143 B2 15 lo: total 15, trang dau van [L3, L2]`, pg.status === 200 && pg.data?.data?.total === 15 && JSON.stringify((pg.data.data.items ?? []).map((x) => x.merkleRoot)) === JSON.stringify([L3.root, L2.root]), `${pg.status} total=${pg.data?.data?.total}`);
+    check(`${side} R143 B2' 15 lo, limit=2: get_status_list trong [1,2] va get_root == 0, KHONG tang theo tong so lo (do duoc ${calls("get_status_list")}/${calls("get_root")})`,
+      pg.status === 200 && calls("get_status_list") >= 1 && calls("get_status_list") <= 2 && calls("get_root") === 0, `status_list=${calls("get_status_list")} root=${calls("get_root")}`);
+    fresh143();
+    const pgd = await bget("/issuer/batches?limit=20&offset=0");
+    check(`${side} R143 B2' 15 lo, limit=20 (ca 15 lo): get_status_list trong [1,2] va get_root == 0 (KHONG phu thuoc so lo)`, pgd.status === 200 && pgd.data?.data?.items?.length === 15 && calls("get_status_list") >= 1 && calls("get_status_list") <= 2 && calls("get_root") === 0, `n=${pgd.data?.data?.items?.length} list=${calls("get_status_list")} root=${calls("get_root")}`);
+    // Tuyen admin: cung ket qua, cung gioi han loi goi.
+    fresh143();
+    const adm = await bget(`/admin/issuers/${r1.address}/batches?limit=2&offset=0`, admin.token);
+    check(`${side} R143 B2 /admin/issuers/{addr}/batches: giong tuyen issuer (cung 2 lo dau), get_status_list <= 2, get_root == 0 (B2')`,
+      adm.status === 200 && JSON.stringify(adm.data?.data) === JSON.stringify(pg.data?.data) && calls("get_status_list") <= 2 && calls("get_status_list") >= 1 && calls("get_root") === 0,
+      `${adm.status} ${err(adm)} list=${calls("get_status_list")} root=${calls("get_root")}`);
+    // Chuoi loi => 200, muc vao unknown (khong 5xx).
+    state.failViews.add("get_status_list"); fresh143();
+    pg = await bget("/issuer/batches?limit=1&offset=2"); // 1 muc o vi tri 3 theo moi nhat truoc = L1 (nhung L1 nam sau L3, L2: offset 2 la L1)
+    its = pg.data?.data?.items ?? [];
+    state.failViews.delete("get_status_list");
+    check(`${side} R143 B2 get_status_list loi => 200; lo L1: 3 van bang con han vao unknown, 1 het han (CSDL) van expired`, pg.status === 200 && its[0]?.merkleRoot === L1.root && cnts(its[0]) === "[0,0,1,0,3]", `${pg.status} ${err(pg)} ${cnts(its[0])}`);
+    state.failViews.add("get_root"); fresh143();
+    pg = await bget("/issuer/batches?limit=2&offset=0");
+    its = pg.data?.data?.items ?? [];
+    state.failViews.delete("get_root");
+    // B2': trang lo khong goi get_root nen get_root loi khong anh huong: dung trang thai theo bit (L3 active, L2 revoked qua bit).
+    check(`${side} R143 B2' get_root loi => trang lo van dung trang thai theo bit (L3 active, L2 revoked), khong goi get_root (do duoc ${calls("get_root")})`, pg.status === 200 && its[0]?.merkleRoot === L3.root && cnts(its[0]) === "[1,0,0,0,0]" && cnts(its[1]) === "[0,0,0,1,0]" && calls("get_root") === 0, `${pg.status} ${err(pg)} ${cnts(its[0])} ${cnts(its[1])} get_root=${calls("get_root")}`);
+    // Lo loc ?merkleRoot= tren tuyen issuer (chuoi that: trang thai hieu luc)
+    const mr = await bget(`/issuer/credentials?merkleRoot=${L1.root}`);
+    const effOf = (id) => (mr.data?.data ?? []).find((x) => x.vc_id === id)?.effective?.status;
+    check(`${side} R143 B2 /issuer/credentials?merkleRoot=<L1>: 4 muc, trang thai hieu luc [active, suspended, revoked, expired]`,
+      mr.status === 200 && mr.data?.data?.length === 4 && JSON.stringify(L1.vcIds.map(effOf)) === JSON.stringify(["active", "suspended", "revoked", "expired"]), `${mr.status} ${JSON.stringify(L1.vcIds.map(effOf))}`);
+    // Rao chong bo nham get_root o duong CHI TIET: danh sach VC (khong phai danh sach lo) van gom get_root (B2' chi doi danh sach lo).
+    fresh143();
+    const mrd = await bget(`/issuer/credentials?merkleRoot=${L2.root}`);
+    check(`${side} R143 B2' /issuer/credentials?merkleRoot= (chi tiet) VAN goi get_root >= 1 (do duoc ${calls("get_root")}) va L2 revoked`, mrd.status === 200 && calls("get_root") >= 1 && (mrd.data?.data ?? []).every((x) => x.effective?.status === "revoked") && (mrd.data?.data ?? []).length === 1, `${mrd.status} ${err(mrd)} get_root=${calls("get_root")}`);
+    // quyen: issuer khac vao tuyen admin => 403, dung vai tro
+    const no403 = await bget(`/admin/issuers/${r1.address}/batches`, r1.token);
+    check(`${side} R143 B2 issuer goi tuyen admin batches => 403`, no403.status === 403, `${no403.status} ${err(no403)}`);
+
+    // --- B5: han uy quyen (RoleInfo = authority::get_info, MOT loi goi) ---
+    {
+      const T = Math.floor(Date.now() / 1000) + 20 * 86400;
+      state.roles.set(norm(r1.address), { status: 1, mask: 1, kind: "issuer", expires: T });
+      fresh143();
+      const rs = await bget("/issuer/stats");
+      check(`${side} R143 B5 /issuer/stats: roleExpiresAt = han tren chuoi (${T}), dung 1 loi goi get_info (${calls("get_info")})`, rs.status === 200 && rs.data?.data?.roleExpiresAt === T && calls("get_info") === 1, `${rs.status} ${err(rs)} roleExpiresAt=${rs.data?.data?.roleExpiresAt} get_info=${calls("get_info")}`);
+      state.roles.set(norm(r1.address), { status: 1, mask: 1, kind: "issuer", expires: 0 });
+      const rs0 = await bget("/issuer/stats");
+      check(`${side} R143 B5 han 0 tren chuoi (khong han) => roleExpiresAt = 0 (khac null)`, rs0.status === 200 && rs0.data?.data?.roleExpiresAt === 0, `roleExpiresAt=${JSON.stringify(rs0.data?.data?.roleExpiresAt)}`);
+      state.failViews.add("get_info");
+      const rsF = await bget("/issuer/stats");
+      state.failViews.delete("get_info");
+      check(`${side} R143 B5 chuoi loi (get_info abort) => 200 va roleExpiresAt null, cac so lieu khac van co`, rsF.status === 200 && rsF.data?.data && "roleExpiresAt" in rsF.data.data && rsF.data.data.roleExpiresAt === null && typeof rsF.data.data.total === "number", `${rsF.status} ${err(rsF)} ${JSON.stringify(rsF.data?.data?.roleExpiresAt)}`);
+      state.failHttp.add("get_info");
+      const rsH = await bget("/issuer/stats");
+      state.failHttp.delete("get_info");
+      check(`${side} R143 B5 fullnode tra 500 cho get_info => 200 va roleExpiresAt null`, rsH.status === 200 && rsH.data?.data?.roleExpiresAt === null, `${rsH.status} ${err(rsH)}`);
+      state.roles.delete(norm(r1.address));
+    }
+
+    // --- B3: kich hoat lai theo lo, giao dich status_list::reinstate ---
+    {
+      const bR = await makeBatch(r1, hA, 3);
+      r = await post(bR, anchor(bR)); track(bR);
+      const [c0, c1, c2] = bR.vcIds, [j0, j1, j2] = bR.indices;
+      const RS = "mo lai theo lo";
+      const args = (idx, reason = RS) => [short(r1.address), idx.map(String), hexOf(reason)];
+      const B = (action, ids, txHash, reason = RS) => ({ action, vcIds: ids, reason, txHash });
+      const post143 = (body) => call(base, "POST", "/admin/credentials/batch", body, admin.token);
+      const statusOf = async (id) => (await call(base, "GET", `/admin/credentials/${encodeURIComponent(id)}`, null, admin.token)).data?.data?.status;
+      r = await post143(B("suspend", [c0, c1, c2], tx(admin.address, "status_list::suspend", args([j0, j1, j2])), RS));
+      check(`${side} R143 B3 tien de: tam ngung 3 van bang theo lo -> 200 (3 doi)`, r.status === 200 && r.data?.data?.changed?.length === 3, `${r.status} ${err(r)}`);
+      // Tu choi (moi ca dung giao dich dry => khong lam lech trang thai); thong diep phai dung BUOC.
+      r = await post143(B("reinstate", [c0, c1, c2], tx(admin.address, "status_list::suspend", args([j0, j1, j2]), { dry: true })));
+      check(`${side} R143 B3 action reinstate nhung giao dich suspend -> 400 'goi ham'`, no(r, "gọi hàm"), `${r.status} ${err(r)}`);
+      r = await post143(B("reinstate", [c0, c1, c2], tx(admin.address, "status_list::reinstate", args([j0, j1]), { dry: true })));
+      check(`${side} R143 B3 chi so trong giao dich khac danh sach -> 400 (tham so thu 2)`, no(r, "Tham số thứ 2"), `${r.status} ${err(r)}`);
+      r = await post143(B("reinstate", [c0, c1, c2], tx(admin.address, "status_list::reinstate", args([j0, j1, j2], "ly do khac"), { dry: true })));
+      check(`${side} R143 B3 ly do khac ly do tren chuoi -> 400 (tham so thu 3)`, no(r, "Tham số thứ 3"), `${r.status} ${err(r)}`);
+      r = await post143(B("reinstate", [c0, c1, c2], tx(admin.address, "status_list::reinstate", args([j0, j1, j2]), { dry: true, events: [] })));
+      check(`${side} R143 B3 giao dich khong phat StatusChangedEvent -> 400`, no(r, "StatusChangedEvent"), `${r.status} ${err(r)}`);
+      const rev = (over) => [ev("StatusChangedEvent", "status_list", { issuer: short(r1.address), action: 2, changed: [String(j0)], skipped: [], reason: hexOf(RS), by: short(admin.address), at: "0", ...over })];
+      for (const [label, over] of [["action 1 (suspend)", { action: 1 }], ["action 0 (revoke)", { action: 0 }], ["issuer khac", { issuer: short(other.address) }]]) {
+        r = await post143(B("reinstate", [c0, c1, c2], tx(admin.address, "status_list::reinstate", args([j0, j1, j2]), { dry: true, events: rev(over) })));
+        check(`${side} R143 B3 su kien ${label} cho yeu cau reinstate -> 400 'StatusChangedEvent khong khop'`, no(r, "StatusChangedEvent không khớp"), `${r.status} ${err(r)}`);
+      }
+      // Thanh cong: ca 3 dang tam ngung tren chuoi.
+      const txRe = tx(admin.address, "status_list::reinstate", args([j0, j1, j2]));
+      r = await post143(B("reinstate", [c0, c1, c2], txRe));
+      let d = r.data?.data ?? {};
+      check(`${side} R143 B3 reinstate hop le: 200, doi 3 van bang, khong bo qua, khong stale`, r.status === 200 && JSON.stringify([...(d.changed ?? [])].sort()) === JSON.stringify([c0, c1, c2].sort()) && (d.skipped ?? []).length === 0 && (d.stale ?? []).length === 0, `${r.status} ${err(r)} ${JSON.stringify(d)}`);
+      check(`${side} R143 B3 chi muc: ca 3 van bang tro lai active; chuoi gia da xoa bit tam ngung`, (await statusOf(c0)) === "active" && (await statusOf(c1)) === "active" && (await statusOf(c2)) === "active" && ![j0, j1, j2].some((i) => getList(r1.address).suspended.has(i)), `${await statusOf(c0)}`);
+      // Phat lai giao dich reinstate CU sau khi chuoi da tam ngung lai => moi muc stale => 409.
+      r = await post143(B("suspend", [c0, c1, c2], tx(admin.address, "status_list::suspend", args([j0, j1, j2]))));
+      check(`${side} R143 B3 tien de: tam ngung lai 3 van bang -> 200`, r.status === 200 && r.data?.data?.changed?.length === 3, `${r.status} ${err(r)}`);
+      r = await post143(B("reinstate", [c0, c1, c2], txRe));
+      check(`${side} R143 B3 phat lai giao dich reinstate CU khi chuoi dang tam ngung lai (toan stale) -> 409 'giao dich da cu'`, conflictWith(r, "giao dịch đã cũ"), `${r.status} ${err(r)}`);
+      // Mot phan bo qua: j2 duoc kich hoat lai rieng, roi giao dich reinstate [j0,j1,j2] chi doi j0, j1 (j2 khong con tam ngung => hop dong bo qua).
+      r = await post143(B("reinstate", [c2], tx(admin.address, "status_list::reinstate", args([j2]))));
+      check(`${side} R143 B3 tien de: kich hoat lai rieng c2 -> 200`, r.status === 200 && r.data?.data?.changed?.[0] === c2, `${r.status} ${err(r)}`);
+      r = await post143(B("reinstate", [c0, c1, c2], tx(admin.address, "status_list::reinstate", args([j0, j1, j2]))));
+      d = r.data?.data ?? {};
+      check(`${side} R143 B3 reinstate co muc bi hop dong bo qua: changed [c0,c1], skipped [c2]`, r.status === 200 && JSON.stringify([...(d.changed ?? [])].sort()) === JSON.stringify([c0, c1].sort()) && JSON.stringify(d.skipped) === JSON.stringify([c2]), `${r.status} ${err(r)} ${JSON.stringify(d)}`);
+      // Tuyen issuer cha khong nhan reinstate (kiem o buoc hinh dang, truoc moi truy van, ke ca khi nguoi goi khong phai cha).
+      r = await call(base, "POST", "/issuer/review/batch", B("reinstate", [c0], rnd()), issuer2.token);
+      check(`${side} R143 B3 /issuer/review/batch action reinstate -> 400 thong diep cu (khong phai 403, khong cham chuoi)`, r.status === 400 && err(r) === "action: phải là suspend hoặc revoke", `${r.status} ${err(r)}`);
+    }
+  }
+
 }
 
 
@@ -2107,8 +2256,55 @@ async function rosterCases(side, base) {
   } finally { state.root = rootBefore; state.failHttp.delete("get_issuers"); }
 }
 
+// ===== Vong 143 B4: /admin/overview roster.issuers.expiringSoon = so don vi ACTIVE co 0 < expiresAt <= now + 30 ngay =====
+// So lieu tinh tren anh chup san co: KHONG them loi goi chuoi (so sanh voi lan do truoc khi gieo them don vi).
+async function r143Roster(side, base) {
+  console.log(`\n=== ${side} R143 B4 don vi sap het han uy quyen (${base}) ===`);
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const admin = await actor(base, "admin", "admin");
+  const mk = async () => (await actor(base, "holder")).address;
+  const get = (path) => call(base, "GET", path, null, admin.token);
+  const nowS = Math.floor(Date.now() / 1000);
+  const SKIP = new Set(["by_hash", "has_active_did", "is_active_issuer", "is_active_admin"]);
+  const tot = () => [...state.calls.entries()].filter(([k]) => !SKIP.has(k)).reduce((n, [, v]) => n + v, 0);
+  const overview = async () => {
+    await call(base, "POST", "/auth/challenge", { address: admin.address }); // xoa dem danh sach (yeu cau ghi)
+    await sleep(300);
+    const b = tot();
+    const ov = await get("/admin/overview");
+    return { ov, used: tot() - b, ri: ov.data?.data?.roster?.issuers };
+  };
+  const before = await overview();
+  check(`${side} R143 B4 tien de: /admin/overview 200 va roster.issuers co expiringSoon la so (hien ${JSON.stringify(before.ri?.expiringSoon)})`,
+    before.ov.status === 200 && typeof before.ri?.expiringSoon === "number", `${before.ov.status} ${JSON.stringify(before.ri)?.slice(0, 200)}`);
+  const base0 = before.ri?.expiringSoon;
+  // Chuoi gia: moi dia chi mot hoan canh. Chi iSoon va iEdge duoc tinh (active, 0 < han <= 30 ngay).
+  const iSoon = await mk(), iEdge = await mk(), iFar = await mk(), iNever = await mk(), iPast = await mk(), iRevSoon = await mk(), iSusSoon = await mk();
+  const D = 86400;
+  state.roles.set(norm(iSoon), { status: 1, mask: 1, kind: "issuer", expires: nowS + 10 * D });
+  state.roles.set(norm(iEdge), { status: 1, mask: 1, kind: "issuer", expires: nowS + 30 * D - 3600 }); // con 29 ngay 23 gio
+  state.roles.set(norm(iFar), { status: 1, mask: 1, kind: "issuer", expires: nowS + 30 * D + 3600 });   // vua qua 30 ngay: khong tinh
+  state.roles.set(norm(iNever), { status: 1, mask: 1, kind: "issuer", expires: 0 });                      // khong han: khong tinh
+  state.roles.set(norm(iPast), { status: 1, mask: 1, kind: "issuer", expires: nowS - 3600 });             // da het han => trang thai expired: khong tinh
+  state.roles.set(norm(iRevSoon), { status: 2, mask: 1, kind: "issuer", expires: nowS + 5 * D });         // da thu hoi: khong tinh
+  state.roles.set(norm(iSusSoon), { status: 3, mask: 1, kind: "issuer", expires: nowS + 5 * D });         // dang tam ngung: khong tinh
+  for (const a of [iSoon, iEdge, iFar, iNever]) state.issuers.add(a); // is_active_issuer = true cho cac don vi con hieu luc
+  const after = await overview();
+  check(`${side} R143 B4 expiringSoon tang dung 2 (chi iSoon 10 ngay va iEdge 29 ngay 23 gio; ${base0} -> ${after.ri?.expiringSoon})`,
+    typeof base0 === "number" && after.ov.status === 200 && after.ri?.expiringSoon === base0 + 2, `${after.ov.status} ${JSON.stringify(after.ri)?.slice(0, 220)}`);
+  check(`${side} R143 B4 active/total van khop danh sach (roster.issuers.active = counts.active)`, after.ov.status === 200 && after.ri?.active === (await get("/admin/roster/issuers?limit=1")).data?.data?.counts?.active, JSON.stringify(after.ri)?.slice(0, 160));
+  check(`${side} R143 B4 KHONG them loi goi chuoi khi them 7 don vi (${before.used} -> ${after.used})`, after.ov.status === 200 && after.used <= before.used, `truoc ${before.used}, sau ${after.used}`);
+  // Chuoi khong doc duoc => summary null nhu cu (khong bia 0).
+  state.failHttp.add("get_issuers");
+  await call(base, "POST", "/auth/challenge", { address: admin.address });
+  const down = await get("/admin/overview");
+  state.failHttp.delete("get_issuers");
+  check(`${side} R143 B4 get_issuers loi => /admin/overview 200 va roster.issuers null (khong bia expiringSoon)`, down.status === 200 && down.data?.data?.roster?.issuers === null, `${down.status} ${JSON.stringify(down.data?.data?.roster?.issuers)}`);
+  for (const a of [iSoon, iEdge, iFar, iNever, iPast, iRevSoon, iSusSoon]) { state.roles.delete(norm(a)); state.issuers.delete(a); }
+}
+
 try {
-  for (const [side, base] of SIDES) { if (process.env.ONLY_ROLE_UNIFY !== "1") await run(side, base); await roleUnify(side, base); await renewCases(side, base); await rosterCases(side, base); }
+  for (const [side, base] of SIDES) { if (process.env.ONLY_ROLE_UNIFY !== "1") await run(side, base); await roleUnify(side, base); await renewCases(side, base); await rosterCases(side, base); await r143Roster(side, base); }
   for (const [key, v] of Object.entries(statuses)) {
     if (key === "__m3detail") {
       for (const [k, dv] of Object.entries(v)) if (dv.TS !== undefined && dv.Go !== undefined && dv.TS !== dv.Go) check(`doi chieu M-3 detail ${k}: TS=${dv.TS} Go=${dv.Go}`, false);

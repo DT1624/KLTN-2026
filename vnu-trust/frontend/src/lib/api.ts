@@ -115,6 +115,14 @@ export interface Credential {
   batch?: { root: string; count: number; revoked: boolean | null; revokedAt: number | null } | null;
 }
 
+/** Một lô văn bằng (cùng gốc Merkle): GET /issuer/batches và /admin/issuers/{address}/batches. */
+export interface BatchSummary {
+  merkleRoot: string; vcType: number; label: string; count: number; issuedAt: string;
+  anchorTxHash: string | null; sampleVcId: string;
+  counts: { active: number; suspended: number; expired: number; revoked: number; unknown: number };
+}
+export interface BatchPage { items: BatchSummary[]; total: number }
+
 export interface Presentation {
   vp_id: string;
   holder_did: string;
