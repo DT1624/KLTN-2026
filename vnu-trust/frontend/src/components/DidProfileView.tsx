@@ -205,7 +205,7 @@ export default function DidProfileView({ document, did }: { document: unknown; d
         </Row>
         <Row label="Được cấp bởi">
           <span className="inline-flex flex-wrap items-center gap-2">
-            {grantedBy ? <Mono value={grantedBy} truncate={false} /> : "Không rõ"}
+            {grantedBy ? <Mono value={grantedBy} /> : "Không rõ"}
             {profile.grantedByRole && <span className="text-sm text-muted">({roleLabel(str(profile.grantedByRole))})</span>}
             <CheckBadge state={c?.grantedBy} />
           </span>

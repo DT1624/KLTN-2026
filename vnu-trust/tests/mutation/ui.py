@@ -204,6 +204,27 @@ MUT = {
                old="hasNext={!!data && (page + 1) * PAGE_SIZE < data.total}",
                new="hasNext={!!data && data.items.length >= PAGE_SIZE /* MUTATION w2: bo qua tong, doan theo so muc */}",
                why="phan trang doan 'con trang sau' theo so muc thay vi tong may chu tra (trang rong)"),
+    # Hotfix 141 (hotfix/bo-cuc-141): moi rao mot dot bien; ca bat o doan R141 cua pha 3.
+    "r1": dict(file=FE + "Account.tsx", segs="R141", expect=r"HONG R141\.1",
+               old="            Tải tệp khoá (.json)\n", new="            Tải tệp khoá {/* MUTATION r1: doi nhan nut */}\n",
+               why="nut 'Tai tep khoa (.json)' o /account doi nhan => khong tim thay"),
+    "r2": dict(file="frontend/src/components/ui.tsx", segs="R141", expect=r"HONG R141\.8",
+               old='truncate ? "inline-flex items-center gap-2 whitespace-nowrap" : "inline-flex items-center gap-2 min-w-0"',
+               new='truncate ? "inline-flex flex-wrap items-center gap-2" : "inline-flex items-center gap-2 min-w-0" /* MUTATION r2: bo whitespace-nowrap */',
+               why="Mono bo whitespace-nowrap: nut chep xuong dong rieng trong o hep"),
+    "r3": dict(file=FE + "Holder.tsx", segs="R141", expect=r"HONG R141\.6",
+               old="        pendingCount > 0 ? (", new="        pendingCount > 0 && false ? ( // MUTATION r3: luon hien Empty",
+               why="ket trong luon hien the 'Chua co van bang' du con van bang cho nhan"),
+    "r4": dict(file="frontend/src/components/Layout.tsx", segs="R141", expect=r"HONG R141\.5",
+               old='    if (!loc.hash || loc.hash.includes("=")) return;', new='    if (true as boolean) return; // MUTATION r4: khong cuon toi neo',
+               why="bo cuon toi neo #id khi dieu huong trong ung dung"),
+    "r5": dict(file="frontend/src/components/ui.tsx", segs="R141", expect=r"HONG R141\.10",
+               old='items.length === 2 ? "grid-cols-2"', new='items.length === 2 ? "grid-cols-2 lg:grid-cols-4" /* MUTATION r5 */',
+               why="Ledger 2 muc lai chi chiem nua hang o 1440"),
+    "r6": dict(file=FE + "Issuer.tsx", segs="R141", expect=r"HONG R141\.9",
+               old='<h3 className="text-base font-semibold mb-3">Văn bằng cấp theo tháng</h3>',
+               new='<h3 className="text-base font-semibold mb-3">Tình trạng văn bằng đã cấp</h3> {/* MUTATION r6: tieu de cu tro lai */}',
+               why="tieu de 'Tinh trang van bang da cap' xuat hien lai (va mat bieu do theo thang)"),
 }
 
 def sha(p):

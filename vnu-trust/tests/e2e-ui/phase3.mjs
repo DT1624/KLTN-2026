@@ -691,6 +691,122 @@ try {
     }
     await inspect(A.AD, "p10-goi-chua-ho-tro");
   });
+
+  // ======================= R141: sua bo cuc giao dien (hotfix/bo-cuc-141) =======================
+  // Dac ta: A/H tai tep khoa + tep sao luu van bang o /account, /wallet khoa khong con nut 'Tai tep sao luu'; B bo muc 'Di toi';
+  // C DID + 'Duoc cap boi' rut gon; D Mono giu gia tri + nut chep cung dong; E ket trong + van bang cho nhan => khong the Empty;
+  // F bo tieu de 'Tinh trang van bang da cap'; G Ledger 2 muc phu du hang o 1440; neo /account#sao-luu cuon toi the Sao luu.
+  await seg("R141-bo-cuc", async () => {
+    const R = "R141";
+    const dlFile = async (page, name, wait = 15000) => {
+      const [d] = await Promise.all([page.waitForEvent("download", { timeout: wait }), page.getByRole("button", { name }).click()]);
+      const f = path.join(OUT, `r141-${Date.now()}-${d.suggestedFilename()}`); await d.saveAs(f);
+      const txt = fs.readFileSync(f, "utf8"); fs.rmSync(f, { force: true }); return { name: d.suggestedFilename(), txt };
+    };
+    const ddOf = (page, label) => page.locator("dt", { hasText: label }).first().locator("xpath=following-sibling::dd[1]");
+    const HN = await H.newActor(browser, "R141-H"); const wordsN = await H.createWallet(HN, "R141 Holder");
+    await H.registerDid(HN); const addrN = await H.myAddress(HN.page); const pg = HN.page;
+    // --- A/H1: the 'Sao luu vi' khi vi dang mo, ket trong
+    await spaGo(pg, "/account");
+    const keyBtn = pg.getByRole("button", { name: "Tải tệp khoá (.json)" });
+    const hasKeyBtn = await visible(keyBtn, 10000);
+    const before = hasKeyBtn ? (await ddOf(pg, "Đã tải tệp sao lưu").innerText()).trim() : "(khong co nut)";
+    let ks = { name: "", txt: "" }, ksAddr = "", dlErr = "";
+    if (hasKeyBtn) { try { ks = await dlFile(pg, "Tải tệp khoá (.json)"); ksAddr = String(JSON.parse(ks.txt).address ?? ""); } catch (e) { dlErr = String(e.message).split("\n")[0]; } }
+    await sleep(400);
+    const after = hasKeyBtn ? (await ddOf(pg, "Đã tải tệp sao lưu").innerText()).trim() : "";
+    rec("R141.1", "/account the 'Sao luu vi' (vi dang mo): nut 'Tai tep khoa (.json)' -> tai .json co address = vi; o 'Da tai tep sao luu' chua -> ngay",
+      "co nut; truoc='chua'; tep .json co address=vi; sau la ngay (khac 'chua')",
+      `nut=${hasKeyBtn}; truoc='${before}'; tep=${ks.name}; address=${ksAddr.slice(0, 12)}; sau='${after}'; loi=${dlErr}`,
+      hasKeyBtn && before === "chưa" && /\.json$/.test(ks.name) && ksAddr.toLowerCase() === addrN.toLowerCase() && after !== "chưa" && /\d/.test(after));
+    // --- B: khong con Section 'Di toi'
+    const diToi = await pg.getByRole("heading", { name: "Đi tới" }).count();
+    const taiAcc = await pg.getByRole("heading", { name: "Sao lưu ví" }).count();
+    rec("R141.2", "/account khong con muc 'Di toi' (the Sao luu vi van con)", "0 tieu de 'Di toi'; 1 tieu de 'Sao luu vi'", `diToi=${diToi}; saoLuu=${taiAcc}`, diToi === 0 && taiAcc === 1);
+    // --- C: DID rut gon
+    const didInfo = await pg.evaluate(() => [...document.querySelectorAll("span.hex[title^='did:vnu:']")].map((e) => ({ shown: e.textContent, title: e.title,
+      copy: !!e.parentElement.querySelector("button[aria-label^='Sao chép did:vnu:']") })));
+    const d0 = didInfo[0];
+    rec("R141.3a", "DidCard: DID hien rut gon (title day du, co nut 'Sao chep ...')", "text ngan hon title, co '…', co nut chep",
+      JSON.stringify(didInfo).slice(0, 200), !!d0 && d0.shown.includes("…") && d0.shown.length < d0.title.length && d0.copy);
+    // --- vi da khoa ket trong: nut van bang disabled
+    const vbBtn = pg.getByRole("button", { name: /^Tải tệp sao lưu văn bằng \(\.vnuvault\)/ });
+    const zero = await visible(pg.getByText(/^0 văn bằng trong két trên thiết bị này/), 10000);
+    const vbDis = (await vbBtn.count()) === 1 && (await vbBtn.isDisabled());
+    rec("R141.4a", "Sao luu van bang: ket trong => nut 'Tai tep sao luu van bang (.vnuvault)' disabled", "thay '0 van bang trong ket'; nut ton tai va disabled", `soKet0=${zero}; nutDisabled=${vbDis}`, zero && vbDis);
+    // --- neo #sao-luu
+    // Dieu huong TRONG ung dung (pushState, khong tai lai trang): trinh duyet khong tu cuon toi neo, Layout phai lam viec do.
+    await spaGo(pg, "/holder"); await sleep(1200); await pg.evaluate(() => window.scrollTo(0, 0));
+    await spaGo(pg, "/account#sao-luu"); await sleep(1500);
+    const anc = await pg.evaluate(() => { const e = document.getElementById("sao-luu"); if (!e) return null; const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight, sy: Math.round(scrollY) }; });
+    rec("R141.5", "/account#sao-luu (dieu huong trong ung dung): <=1.5 s sau khi vao, the Sao luu nam trong khung nhin (da cuon)", "#sao-luu co top >=0 va < chieu cao khung; scrollY > 0",
+      JSON.stringify(anc), !!anc && anc.top >= 0 && anc.top < anc.vh && anc.sy > 0);
+    // --- E: ket trong + van bang cho nhan => khong the 'Chua co van bang nao tren thiet bi nay'
+    const seedN = seedHolderVault(WORDS.B.join(" "), wordsN.join(" "), 2, 3000, "R", false);
+    await postJson("/v1/__seed", seedN.chain);
+    await pg.goto(UI + "/holder");
+    const pend = await visible(pg.getByText(/^Văn bằng chờ nhận \(\d+\)/), 60000); await sleep(2500);
+    const emptyCard = await pg.getByText("Chưa có văn bằng nào trên thiết bị này").count();
+    const hint = await pg.getByText(/Két chưa có văn bằng\. Bấm Nhận vào két/).count();
+    rec("R141.6", "/holder: ket trong + van bang cho nhan => khong co the 'Chua co van bang nao tren thiet bi nay'", "co muc cho nhan; 0 the Empty; 1 dong goi y 'Ket chua co van bang'",
+      `choNhan=${pend}; empty=${emptyCard}; goiY=${hint}`, pend && emptyCard === 0 && hint === 1);
+    // --- H2: sau khi nhan vao ket: nut van bang bat, tai duoc .vnuvault
+    const accepted = await acceptPending(pg, 90000); await sleep(1000);
+    await spaGo(pg, "/account");
+    const two = await visible(pg.getByText(/^2 văn bằng trong két trên thiết bị này/), 15000);
+    const vbEn = (await vbBtn.count()) === 1 && (await vbBtn.isEnabled());
+    let vb = { name: "", txt: "" }, vbOk = false, vbErr = "";
+    if (vbEn) { try { vb = await dlFile(pg, /^Tải tệp sao lưu văn bằng \(\.vnuvault\)/, 20000); vbOk = typeof JSON.parse(vb.txt) === "object"; } catch (e) { vbErr = String(e.message).split("\n")[0]; } }
+    const okMsg = await visible(pg.getByText("Đã tải tệp sao lưu văn bằng."), 5000);
+    rec("R141.4b", "Sao luu van bang: ket co 2 van bang => nut bat; bam => tai tep .vnuvault (JSON hop le) + thong bao",
+      "2 van bang; nut enabled; tep *.vnuvault; JSON hop le; co thong bao 'Da tai tep sao luu van bang'",
+      `nhan=${accepted}; soKet2=${two}; nutBat=${vbEn}; tep=${vb.name}; json=${vbOk}; tb=${okMsg}; loi=${vbErr}`,
+      accepted && two && vbEn && /\.vnuvault$/.test(vb.name) && vbOk && okMsg);
+    // --- A/H3: /wallet (vi da khoa) khong con nut 'Tai tep sao luu'
+    await pg.getByRole("button", { name: "Khoá ví" }).first().click(); await sleep(600);
+    await pg.goto(UI + "/wallet"); const openBtn = await visible(pg.getByRole("button", { name: "Mở ví", exact: true }), 10000);
+    const oldBtn = await pg.getByRole("button", { name: /Tải tệp sao lưu/ }).count();
+    rec("R141.7", "/wallet (vi da khoa, tab Mo vi): co nut 'Mo vi', KHONG con nut 'Tai tep sao luu'", "thay 'Mo vi'; 0 nut /Tai tep sao luu/", `moVi=${openBtn}; nutTai=${oldBtn}`, openBtn && oldBtn === 0);
+    await HN.ctx.close();
+    // --- D: Mono cung dong trong bang don vi cap, cot 'Nguoi cap quyen' (cua so hep de the hien loi xuong dong)
+    {
+      const page = A.AD.page; await page.setViewportSize({ width: 1100, height: 800 });
+      await spaGo(page, "/admin?tab=cap-bang"); await sleep(2500);
+      const rows = await page.evaluate(() => {
+        const th = [...document.querySelectorAll("th")].findIndex((t) => t.textContent.trim() === "Người cấp quyền"); if (th < 0) return null;
+        return [...document.querySelectorAll("tbody tr")].map((tr) => { const td = tr.children[th]; const v = td?.querySelector("span.hex"); const b = td?.querySelector("button[aria-label^='Sao chép']");
+          return v && b ? { dy: Math.abs(b.getBoundingClientRect().top - v.getBoundingClientRect().top), shown: v.textContent } : null; }).filter(Boolean);
+      });
+      rec("R141.8", "Mono trong bang don vi cap (cot 'Nguoi cap quyen', cua so 1100): gia tri rut gon + nut chep cung dong", "co >=1 hang; chenh top < 8px moi hang",
+        rows ? JSON.stringify(rows).slice(0, 160) : "khong thay cot", !!rows && rows.length >= 1 && rows.every((r) => r.dy < 8 && r.shown.includes("…")));
+      await page.setViewportSize({ width: 1280, height: 800 });
+    }
+    // --- C (tiep): 'Duoc cap boi' trong DidCard cua don vi cap B cung rut gon
+    {
+      const page = A.B.page; await H.relogin(A.B); // B moi duoc root duyet: dang nhap lai de vai tro = issuer (S0 chua lam)
+      await spaGo(page, "/account");
+      if (await visible(page.getByRole("button", { name: "Cập nhật hồ sơ DID" }), 15000)) { await page.getByRole("button", { name: "Cập nhật hồ sơ DID" }).click(); await visible(page.getByText("Đã cập nhật hồ sơ DID"), 40000); }
+      await visible(page.getByText("Được cấp bởi"), 20000); await sleep(800);
+      const gb = await page.evaluate(() => { const dt = [...document.querySelectorAll("dt")].find((d) => d.textContent.trim() === "Được cấp bởi"); const dd = dt?.nextElementSibling; const v = dd?.querySelector("span.hex");
+        return v ? { shown: v.textContent, title: v.title, copy: !!dd.querySelector("button[aria-label^='Sao chép 0x']") } : null; });
+      rec("R141.3b", "DidCard: 'Duoc cap boi' hien rut gon (title day du, co nut 'Sao chep ...')", "text co '…', ngan hon title, co nut chep", JSON.stringify(gb), !!gb && gb.shown.includes("…") && gb.shown.length < gb.title.length && gb.copy);
+    }
+    // --- F: Issuer khong con tieu de 'Tinh trang van bang da cap'
+    {
+      const page = A.B.page; await spaGo(page, "/issuer"); const charts = await visible(page.getByRole("heading", { name: "Văn bằng cấp theo tháng" }), 20000); await sleep(800);
+      const gone = await page.getByRole("heading", { name: "Tình trạng văn bằng đã cấp" }).count();
+      rec("R141.9", "/issuer: co bieu do theo thang (du lieu da tai), khong con tieu de 'Tinh trang van bang da cap'", "bieu do hien; 0 tieu de", `bieuDo=${charts}; tieuDe=${gone}`, charts && gone === 0);
+    }
+    // --- G: Ledger 2 muc phu du hang o 1440 (admin thuong: Tong quan co 2 the)
+    {
+      const page = A.AD.page; await page.setViewportSize({ width: 1440, height: 900 });
+      await spaGo(page, "/admin?tab=tong-quan"); await visible(page.getByText("Đơn vị cấp bằng đang hoạt động"), 20000); await sleep(1200);
+      const g = await page.evaluate(() => { const dl = [...document.querySelectorAll("dl")].find((d) => /Đơn vị cấp bằng đang hoạt động/.test(d.textContent)); if (!dl) return null;
+        const cards = [...dl.children]; return { n: cards.length, sum: Math.round(cards.reduce((a, c) => a + c.getBoundingClientRect().width, 0)), dl: Math.round(dl.getBoundingClientRect().width) }; });
+      rec("R141.10", "Ledger 2 muc (Tong quan, admin thuong) o 1440: hai the phu >= 90% be rong luoi", "2 the; tong rong >= 0.9 * rong luoi", JSON.stringify(g), !!g && g.n === 2 && g.sum >= 0.9 * g.dl);
+      await page.setViewportSize({ width: 1280, height: 800 });
+    }
+  });
 } finally {
   H.report({ phase: 3 });
   await browser.close();

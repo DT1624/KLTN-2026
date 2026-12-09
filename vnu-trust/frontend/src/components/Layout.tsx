@@ -24,6 +24,24 @@ export default function Layout() {
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
 
+  // React Router không tự cuộn tới neo (#id); nội dung tải sau nên thử lại tối đa ~1 s.
+  // Bỏ qua hash dạng "k=..." của liên kết chia sẻ (chứa "=") để không đụng tới nó.
+  useEffect(() => {
+    if (!loc.hash || loc.hash.includes("=")) return;
+    let id: string;
+    try { id = decodeURIComponent(loc.hash.slice(1)); } catch { return; }
+    if (!id) return;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = () => {
+      const el = document.getElementById(id);
+      if (el) { el.scrollIntoView({ block: "start" }); return; }
+      if (++tries < 10) timer = setTimeout(attempt, 100);
+    };
+    attempt();
+    return () => { if (timer) clearTimeout(timer); };
+  }, [loc.pathname, loc.hash]);
+
   // Vai trò trong ví chỉ quyết định menu; quyền thật vẫn do hợp đồng nói. Riêng
   // mục quản trị gốc bám theo `callerIsRoot` đọc từ chuỗi, vì root có thể vừa
   // được chuyển sang một ví mà ví đó vẫn đang khai vai trò cũ.

@@ -27,7 +27,7 @@ import { ProfileUpdateBanner } from "../components/DidProfileView";
 import { openRecord, sealCredential } from "../lib/vcStore";
 import { openVault, type VaultRecord } from "../lib/vault";
 import type { VcEnvelope } from "../lib/vcCrypto";
-import { StatusBar, MonthlyBars, BarList, type MonthPoint } from "../components/charts";
+import { MonthlyBars, BarList, type MonthPoint } from "../components/charts";
 import {
   postIndexWithPending, listPending, retryPending, removePending, bodyBytes, MAX_BODY_BYTES, type PendingIndex,
 } from "../lib/pendingIndex";
@@ -130,7 +130,7 @@ export default function Issuer() {
             { label: "Tổng đã cấp", value: stats.data.total },
           ]} />
           {stats.data.total > 0 && (
-            <div className="grid lg:grid-cols-3 gap-4">
+            <div className="grid lg:grid-cols-2 gap-4">
               <div className="sheet p-5 min-w-0">
                 <h3 className="text-base font-semibold mb-3">Văn bằng cấp theo tháng</h3>
                 <MonthlyBars data={stats.data.byMonth} />
@@ -138,10 +138,6 @@ export default function Issuer() {
               <div className="sheet p-5 min-w-0">
                 <h3 className="text-base font-semibold mb-3">Theo loại văn bằng</h3>
                 <BarList items={stats.data.byType.map((t) => ({ key: String(t.vcType), label: t.label, count: t.count }))} />
-              </div>
-              <div className="sheet p-5 min-w-0">
-                <h3 className="text-base font-semibold mb-3">Tình trạng văn bằng đã cấp</h3>
-                <StatusBar counts={stats.data} />
               </div>
             </div>
           )}
