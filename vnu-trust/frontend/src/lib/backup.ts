@@ -11,6 +11,8 @@
  * Trạng thái là tiện ích THEO TỪNG MÁY nên để ở localStorage; mọi lần đọc/ghi đều bọc
  * try/catch (chế độ riêng tư, bộ nhớ bị chặn) và thiếu dữ liệu thì coi như chưa sao lưu.
  */
+import type { Vault } from "./vault";
+
 export interface BackupState { mnemonicAt?: string; keystoreAt?: string; checkedAt?: string; vaultAt?: string }
 
 const KEY = (address: string) => `vnu-backup:${address.toLowerCase()}`;
@@ -34,6 +36,16 @@ export function markBackup(address: string, field: keyof BackupState): void {
   } catch {
     /* bộ nhớ trình duyệt bị chặn — chỉ mất lời nhắc, không mất gì khác */
   }
+}
+
+/** Tải tệp sao lưu két (.vnuvault) rồi đánh dấu đã sao lưu; dùng chung cho Holder và Account. */
+export async function downloadVaultBackup(vault: Vault, address: string): Promise<void> {
+  const file = await vault.exportBackup();
+  const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = `vnu-trust-van-bang-${address.slice(0, 10)}.vnuvault`;
+  a.click(); URL.revokeObjectURL(url);
+  markBackup(address, "vaultAt");
 }
 
 export type BackupNeed = "none" | "check" | "backup" | "vault";

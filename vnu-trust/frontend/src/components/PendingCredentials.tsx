@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { UnlockedWallet } from "../lib/wallet";
@@ -41,7 +41,9 @@ const addrKey = (a: string) => "0x" + a.replace(/^0x/i, "").toLowerCase().padSta
  * đơn vị cấp, gốc Merkle (lô) có trên chuỗi và do đúng đơn vị neo, chỉ số thuộc lô, trạng thái hiệu lực.
  * Chỉ nhận được khi nội dung xác thực (toàn vẹn + đơn vị cấp đạt); không giải mã được / không khớp thì chỉ xoá.
  */
-export default function PendingCredentials({ wallet, vault }: { wallet: UnlockedWallet; vault: Vault }) {
+export default function PendingCredentials({ wallet, vault, onCount }: {
+  wallet: UnlockedWallet; vault: Vault; onCount?: (n: number) => void;
+}) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
@@ -59,6 +61,8 @@ export default function PendingCredentials({ wallet, vault }: { wallet: Unlocked
   });
   const recs: VaultRecord[] = pending.data ?? [];
   const ids = recs.map((r) => r.vcId).join(",");
+  // Báo số mục chờ lên trang cha (để ẩn thẻ "chưa có văn bằng" thừa khi còn mục chờ nhận).
+  useEffect(() => { onCount?.(recs.length); }, [recs.length, onCount]);
 
   // Giải mã + đối chiếu với siêu dữ liệu (hash nội dung, DID của mình, bằng chứng Merkle) — chỉ trên máy.
   const opened = useQuery({

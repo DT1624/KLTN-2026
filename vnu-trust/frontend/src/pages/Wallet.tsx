@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
 import { buildWallet, buildImported, persistWallet, restoreFromMnemonic, previewFromMnemonic,
-  unlockWallet, listKeystores, exportKeystore, importKeystoreFile, deleteKeystore,
+  unlockWallet, listKeystores, importKeystoreFile, deleteKeystore,
   checkPassphraseStrength, type Role, type UnlockedWallet } from "../lib/wallet";
 import { isValidMnemonic, normalizeMnemonic } from "../lib/mnemonic";
 import MnemonicPanel from "../components/MnemonicPanel";
@@ -166,19 +166,6 @@ function UnlockPanel({ keystores, onUnlock, onAdopt, onDeleted, onEmpty }: {
       <div className="flex flex-wrap items-center gap-3">
         <button className="btn-primary" disabled={busy || !pass}>
           {busy ? "Đang mở…" : "Mở ví"}
-        </button>
-        <button type="button" className="btn-secondary"
-          onClick={async () => {
-            const ks = keystores.find((k) => k.address === selected);
-            if (!ks) return;
-            const blob = await exportKeystore(selected);
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url; a.download = `vnu-trust-${ks.label}-${selected.slice(0, 8)}.json`;
-            a.click(); URL.revokeObjectURL(url);
-            markBackup(selected, "keystoreAt"); // P4.3
-          }}>
-          Tải tệp sao lưu
         </button>
         <button type="button" className="btn-quiet !text-son"
           onClick={async () => {
