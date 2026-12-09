@@ -21,7 +21,7 @@ async function fillRecipient(page, i, kind, addr, name) {
   const fs_ = page.locator("fieldset", { hasText: `Người nhận ${i + 1}` });
   const f = (label, v) => fs_.getByLabel(label).first().fill(v);
   await f("Địa chỉ ví người nhận", addr); await f("DID người nhận", did(addr)); await f("Họ và tên", name);
-  if (kind === "degree") { await f("Ngày sinh", "2000-01-31"); await f("Mã sinh viên", "21020123"); await f("Ngành", "Công nghệ thông tin"); await f("Khoa hoặc trường", "Trường Đại học Công nghệ"); await f("Xếp loại", "Giỏi"); }
+  if (kind === "degree") { await f("Ngày sinh", "2000-01-31"); await f("Mã sinh viên", "21020123"); await f("Ngành", "Công nghệ thông tin"); await f("Khoa hoặc trường", "Trường Đại học Công nghệ"); await f("Năm tốt nghiệp", "2024"); await f("Xếp loại", "Giỏi"); }  // 144: nam khong con dien san
   if (kind === "transcript") { await f("Mã sinh viên", "21020123"); await f("Điểm trung bình", "3.42"); await f("Tổng số tín chỉ", "136"); }
   if (kind === "micro") { await f("Tên chứng chỉ", "An toàn thông tin cơ bản"); await f("Kết quả", "Đạt"); }
 }
@@ -149,6 +149,20 @@ try {
     await H.relogin(A.C); const u = new URL(A.C.page.url()).pathname;
     rec("S1.3", "C (sub-issuer) dang nhap lai => /issuer", "/issuer", u, u === "/issuer"); await inspect(A.C, "issuer-C");
   });
+  // 144 (gop y video demo): o loai van bang chi hien loai don vi duoc phep tren chuoi; mac dinh la loai dau tien duoc phep.
+  await seg("S1-loai-theo-quyen", async () => {
+    const opts = async (a, want) => {
+      await spaGo(a.page, "/issuer"); await tab(a.page, "Cấp văn bằng mới");
+      let got = "";
+      for (let i = 0; i < 30 && got !== want; i++) { got = (await a.page.locator("#vt option").evaluateAll((os) => os.map((o) => o.value))).join(","); if (got !== want) await sleep(500); }
+      return { got, sel: await a.page.locator("#vt").inputValue(), note: await a.page.locator("#vt").locator("xpath=..").innerText() };
+    };
+    const b = await opts(A.B, "1,8,16"), c = await opts(A.C, "1");
+    rec("S1.4", "o loai van bang theo mat na tren chuoi: B (57) thay cu nhan/bang diem/chung chi, khong thac si/tien si/uy quyen; C (1) chi cu nhan, chon san",
+      "B: 1,8,16; C: 1, dang chon 1; co dong 'Chỉ hiện loại đơn vị được phép cấp'",
+      `B=${b.got}; C=${c.got} chon=${c.sel}; ghiChu=${/Chỉ hiện loại đơn vị được phép cấp/.test(c.note)}`,
+      b.got === "1,8,16" && c.got === "1" && c.sel === "1" && /Chỉ hiện loại đơn vị được phép cấp/.test(c.note));
+  });
 
   // ======================= S2 cap van bang =======================
   await seg("S2-ca-am", async () => {
@@ -167,6 +181,12 @@ try {
     await A.B.page.locator("fieldset").getByLabel("Ngành").fill("");
     const dis = await signIssue(A.B).isDisabled(); const hint = await body(A.B.page);
     rec("S2.2", "thieu truong bat buoc: nut ky tat + noi ro", "disabled + 'Con truong bat buoc chua dien'", `disabled=${dis}; noi=${/Còn trường bắt buộc chưa điền/.test(hint)}`, dis && /Còn trường bắt buộc chưa điền/.test(hint));
+    // 144: nam tot nghiep go de thanh 8 chu so (demo 09/12 "20262026") => nut ky tat + noi ro
+    await A.B.page.locator("fieldset").getByLabel("Ngành").fill("CNTT");
+    await A.B.page.locator("fieldset").getByLabel("Năm tốt nghiệp").fill("20262026");
+    const disY = await signIssue(A.B).isDisabled(); const hintY = await body(A.B.page);
+    rec("S2.2b", "nam tot nghiep '20262026': nut ky tat + noi ro", "disabled + 'Năm tốt nghiệp phải là 4 chữ số'", `disabled=${disY}; noi=${/Năm tốt nghiệp phải là 4 chữ số/.test(hintY)}`, disY && /Năm tốt nghiệp phải là 4 chữ số/.test(hintY));
+    await A.B.page.locator("fieldset").getByLabel("Năm tốt nghiệp").fill("2024");
     // (c) DID khai khong khop dia chi
     await A.B.page.locator("fieldset").getByLabel("Ngành").fill("CNTT");
     await A.B.page.locator("fieldset").getByLabel("DID người nhận").fill("did:vnu:0x1234");

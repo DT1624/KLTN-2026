@@ -25,6 +25,17 @@ export const ISSUABLE_VC_TYPES = VC_TYPES.filter((t) => !t.rootOnly);
 
 export const VC_TYPE_DELEGATION = 32;
 
+/**
+ * Loại văn bằng hiện ở ô chọn của trang cấp, theo mặt nạ quyền trên chuỗi của đơn vị.
+ * `mask` null (chưa đọc được / chế độ không chuỗi) hoặc không có bit cấp được nào (ví vừa là quản trị viên: get_role
+ * trả bản ghi quản trị) ⇒ hiện đủ, để chuỗi tự từ chối; không bao giờ ẩn hết các loại vì không đọc được.
+ */
+export function issuableTypesFor(mask: number | null | undefined): { types: VcTypeDef[]; filtered: boolean } {
+  if (mask == null) return { types: ISSUABLE_VC_TYPES, filtered: false };
+  const types = ISSUABLE_VC_TYPES.filter((t) => (mask & t.bit) !== 0);
+  return types.length ? { types, filtered: true } : { types: ISSUABLE_VC_TYPES, filtered: false };
+}
+
 /** Gộp các bit thành nhãn đọc được. */
 export function maskLabel(mask: number): string {
   const parts = VC_TYPES.filter((t) => (mask & t.bit) !== 0).map((t) => t.label);
