@@ -87,6 +87,9 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/issuer/credentials/{vcId}/envelope", role(a.IssuerEnvelope, "issuer"))
 	// N chỉ số trạng thái ngẫu nhiên chưa dùng cho lô cấp mới (gợi ý; chỉ requireAuth + vai trò issuer).
 	mux.Handle("GET /api/issuer/status-list/free", role(a.IssuerStatusFree, "issuer"))
+	// Bản dải bit trạng thái do đơn vị cấp ký; quyền trên chuỗi kiểm trong handler, sau các phép kiểm rẻ.
+	mux.Handle("GET /api/issuer/status-list/signed", role(a.SignedStatusState, "issuer"))
+	mux.Handle("POST /api/issuer/status-list/signed", role(a.PublishSignedStatus, "issuer"))
 	mux.Handle("POST /api/issuer/credentials", onchain(a.IssueCredential, "issuer", "issuer"))
 	// H-1: kiểm khô — cùng middleware như tuyến thật, chạy các phép kiểm trước bước xác minh giao dịch.
 	mux.Handle("POST /api/issuer/credentials/check", onchain(a.CheckIssueCredential, "issuer", "issuer"))

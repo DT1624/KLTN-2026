@@ -88,6 +88,19 @@ func (k *keyedCache) Get(ctx context.Context, key string) (map[string]any, error
 	return v, nil
 }
 
+// Invalidate bỏ giá trị đệm của một khoá; lượt tính đang chạy được chờ xong rồi mới bỏ.
+func (k *keyedCache) Invalidate(key string) {
+	k.mu.Lock()
+	e := k.entries[key]
+	k.mu.Unlock()
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	e.valid = false
+	e.mu.Unlock()
+}
+
 // isoMillis là định dạng của Date.prototype.toISOString.
 func isoMillis(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 
@@ -98,11 +111,7 @@ func isoMillis(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.
 func (a *API) loadStatusData(ctx context.Context, key string) (map[string]any, error) {
 	parts := strings.Split(key, "|")
 	addr, purposeName := parts[0], parts[1]
-	purpose := chain.PurposeRevoke
-	if purposeName == "suspension" {
-		purpose = chain.PurposeSuspend
-	}
-	bits := a.Chain.GetStatusList(ctx, addr, purpose)
+	bits := a.Chain.GetStatusList(ctx, addr, chainPurpose(purposeName))
 	meta := a.Chain.GetListMeta(ctx, addr)
 	ent, _ := a.Store.EntityByAddress(ctx, addr)
 	if bits == nil {
@@ -136,7 +145,17 @@ func (a *API) loadStatusData(ctx context.Context, key string) (map[string]any, e
 		"issuerDid":   issuer,
 		"version":     version,
 		"updatedAt":   updatedAt,
+		// Bản ký khớp ĐÚNG dải bit vừa đọc, đệm cùng một mục: bản ký không bao giờ cũ hơn bản không ký.
+		"signed": a.servableSignedStatus(ctx, ent, purposeName, bits),
 	}, nil
+}
+
+// statusCache là đệm 5 giây của GET /status, dựng ở lần dùng đầu.
+func (a *API) statusCache() *keyedCache {
+	a.statusOnce.Do(func() {
+		a.statusDocs = newKeyedCache(5*time.Second, a.loadStatusData)
+	})
+	return a.statusDocs
 }
 
 // statusDocument dựng BitstringStatusListCredential KHÔNG ký (chuỗi là nguồn sự thật, chữ ký
@@ -184,8 +203,9 @@ func (a *API) requestOrigin(r *http.Request) string {
 
 // StatusList: công khai, danh sách trạng thái của một issuer kiểu W3C Bitstring Status List —
 // URL mà credentialStatus.statusListCredential của VC trỏ tới. purpose = revocation |
-// suspension (khác → 400). Trả THẲNG tài liệu BitstringStatusListCredential không ký, KHÔNG
-// bọc trong phong bì {success,data}, để bên xác minh bất kỳ đọc được theo chuẩn.
+// suspension (khác → 400). Trả THẲNG tài liệu BitstringStatusListCredential, KHÔNG bọc trong
+// phong bì {success,data}, để bên xác minh bất kỳ đọc được theo chuẩn: bản do đơn vị cấp ký nếu
+// còn hạn và khớp dải bit trên chuỗi (status_signed.go), không thì bản không ký.
 func (a *API) StatusList(w http.ResponseWriter, r *http.Request) error {
 	issuer, err := httpx.Address(r.PathValue("issuer"), "issuer")
 	if err != nil {
@@ -195,15 +215,16 @@ func (a *API) StatusList(w http.ResponseWriter, r *http.Request) error {
 	if purpose != "revocation" && purpose != "suspension" {
 		return httpx.BadRequest("purpose phải là \"revocation\" hoặc \"suspension\"")
 	}
-	a.statusOnce.Do(func() {
-		a.statusDocs = newKeyedCache(5*time.Second, a.loadStatusData)
-	})
 	// Đệm theo (issuer, mục đích) — KHÔNG theo origin; id/validFrom dựng theo từng yêu cầu.
-	d, err := a.statusDocs.Get(r.Context(), issuer+"|"+purpose)
+	d, err := a.statusCache().Get(r.Context(), issuer+"|"+purpose)
 	if err != nil {
 		return err
 	}
-	doc := a.statusDocument(a.requestOrigin(r), issuer, purpose, d)
+	var doc any = a.statusDocument(a.requestOrigin(r), issuer, purpose, d)
+	// Mục đệm sống tới 5 giây nên hạn kiểm lại ở từng yêu cầu.
+	if s, _ := d["signed"].(*signedStatus); s != nil && time.Now().Before(s.validUntil) {
+		doc = s.doc
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	return json.NewEncoder(w).Encode(doc)

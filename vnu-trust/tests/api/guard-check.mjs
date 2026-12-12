@@ -36,6 +36,7 @@ const TARGETS = [
   ["tests/api/share-ttl.mjs", "tests", false, ["API_BASE"]],
   ["tests/api/gd5.mjs", "tests", false, ["API_BASE"]],
   ["tests/api/inbox.mjs", "tests", false, ["API_BASE"]],
+  ["tests/api/status-signed.mjs", "tests", false, ["API_BASE"]],
   ["tests/api/security-regression.mjs", "tests", false, ["API_BASE"]],
   ["frontend/tests/wallet-e2e.mjs", "frontend", false, ["API_BASE"]],
   ["frontend/tests/cross-device.mjs", "frontend", false, ["API_BASE"]],

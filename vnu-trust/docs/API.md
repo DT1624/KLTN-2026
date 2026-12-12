@@ -66,6 +66,7 @@ Mọi phản hồi đều dùng chung một phong bì:
 | `GET` | `/api/issuer/batches?limit=&offset=` | issuer — xem theo lô (vòng 143): `{items, total}` (`total` = số lô). Nhóm theo `merkle_root` (bỏ hàng không có gốc), mới nhất trước (`min(issued_at)` giảm dần, rồi gốc). Mỗi mục `{merkleRoot, vcType, label, count, issuedAt, anchorTxHash, sampleVcId, counts: {active, suspended, expired, revoked, unknown}}`; `counts` tính bằng `effective` trên MỌI văn bằng của các lô trong trang, một lượt (≤ 2 `get_status_list` + ≤ 1 `get_root` mỗi lô của trang, không tăng theo tổng số lô); chuỗi không đọc được ⇒ vào `unknown` (không 5xx); offline theo chỉ mục + hết hạn. `limit` 1..20 (mặc định 10, vượt → 400), `offset` 0..2147483647, khoá lạ → 400 "Tham số không được nhận: …" |
 | `POST` | `/api/issuer/credentials` | issuer **+ quyền thật trên chuỗi** — cấp **lô** 1..256 văn bằng, một gốc Merkle (`vc_anchor::anchor_batch`) |
 | `GET` | `/api/issuer/credentials/{vcId}/envelope` | issuer đã cấp VC đó (người khác → 404) — `{envelope}` |
+| `GET` · `POST` | `/api/issuer/status-list/signed` | issuer — tình trạng và nộp bản ký của danh sách trạng thái, xem mục "Gói v2". `POST` đòi thêm quyền thật trên chuỗi |
 | `GET` | `/api/issuer/status-list/free?count=N` | issuer — `{indices, capacity, used, source}`: N (1..256, mặc định 1) chỉ số trạng thái NGẪU NHIÊN chưa dùng, tăng dần (gợi ý). Online đọc bitstring "đã dùng" `get_status_list(issuer, 2)` trên chuỗi: loại mọi chỉ số có bit bật, `used = max(đếm CSDL, số bit bật)`; không đọc được chuỗi → 502 (không chọn mù); offline chỉ CSDL. `count` chỉ nhận chuỗi chữ số thập phân `^[0-9]+$` (`0x10`, `1e2`, rỗng → 400); 400 nếu `count` ngoài 1..256 hoặc tham số lạ; 409 "Danh sách trạng thái đã đầy" nếu `capacity − used < N` |
 | `POST` | `/api/issuer/credentials/check` · `/credentials/{vcId}/reissue/check` | issuer **+ quyền thật trên chuỗi** — **kiểm khô** (H-1): thân như cấp lô / cấp lại nhưng **không có `txHash`** (`.strict()`); chạy đúng các phép kiểm của tuyến thật TRƯỚC bước xác minh giao dịch, không ghi gì. `reissue/check`: 200 `{ok: true}`, lỗi cùng mã/thông điệp như tuyến thật. **`credentials/check` gom MỌI lỗi (GĐ5 E1):** sai hình dạng thân hoặc lỗi cấp lô (chỉ số không tăng, vcId trùng trong lô) vẫn 400; hình dạng đúng ⇒ 200 `{ok, problems: [{index, vcId, message}]}` (`ok` = `problems` rỗng). Thứ tự `problems`: (1) mỗi mục theo `index` tăng, tối đa MỘT lỗi ngoài chuỗi đầu tiên (Merkle → phong bì → hạn); (2) vcId đã tồn tại (theo `index`); (3) gốc đã tồn tại (`index: null`, `vcId: null`); (4) chỉ số đã dùng (theo `index`). `message` đúng thông điệp tuyến cấp thật ném cho lỗi đó. Tuyến cấp thật vẫn dừng ở lỗi đầu (400/409) |
 | `POST` | `/api/issuer/credentials/{vcId}/revoke` · `/suspend` | issuer — `status_list::revoke` / `suspend` |
@@ -246,10 +247,37 @@ hỏi đích danh từng VC) + hết hạn + gốc chưa bị thu hồi; bước
 `get_root(gốc)` tồn tại, cùng issuer, cùng loại. Không đệm.
 
 **`GET /api/status/{issuer}/{purpose}`** (công khai, đệm 5 giây) — `BitstringStatusListCredential`
-không ký: `@context`, `id`, `type`, `issuer` (DID của issuer, không có thì `did:vnu:<địa chỉ>`),
-`validFrom`, `credentialSubject{id, type: "BitstringStatusList", statusPurpose, encodedList}`
-(`"u" + base64url(gzip(16384 byte))`, không padding) và `vnu:chainAnchor{contract, version,
-updatedAt, source: "chain"|"db-index"}`.
+theo W3C Bitstring Status List v1.0, một trong hai dạng:
+
+- **bản do đơn vị cấp ký** khi có bản ký còn hạn và dải bit của nó bằng đúng dải bit vừa đọc trên chuỗi
+  (mục dưới); không có `vnu:chainAnchor`;
+- **bản không ký** trong mọi trường hợp khác: `@context`, `id`, `type`, `issuer` (DID của issuer,
+  không có thì `did:vnu:<địa chỉ>`), `validFrom`, `credentialSubject{id, type: "BitstringStatusList",
+  statusPurpose, encodedList}` (`"u" + base64url(gzip(16384 byte))`, không padding) và
+  `vnu:chainAnchor{contract, version, updatedAt, source: "chain"|"db-index"}`.
+
+Việc so dải bit nằm trong cùng mục đệm với lần đọc chuỗi, nên bản ký không bao giờ cũ hơn bản không ký:
+thu hồi mới hiện ra sau tối đa 5 giây, bằng cách rơi về bản không ký cho tới khi đơn vị ký lại.
+Dải bit không gồm tạm giữ cả lô (`root_hold`) và cửa sổ bất tín nhiệm (`trust_window`).
+
+**Bản ký của đơn vị cấp** (`/api/issuer/status-list/signed`, vai trò issuer). Dịch vụ không giữ khoá nên không
+tự ký; trình duyệt đơn vị cấp đọc dải bit từ chuỗi, ký Data Integrity `eddsa-jcs-2022` rồi gửi lên.
+
+- `GET` → `{items: [{purpose, state, validFrom, validUntil}]}` cho cả hai mục đích. `state`: `none` chưa có;
+  `current` khớp chuỗi và còn hạn; `stale` lệch chuỗi hoặc khoá đơn vị đã đổi; `expired` hết hạn. Đọc thẳng
+  chuỗi, không qua đệm; chuỗi không trả lời → 502.
+- `POST {document}` → 201, một mục như trên. `document` chỉ gồm `@context` (đúng một ngữ cảnh VC 2.0), `id` (URL kết thúc
+  `/status/<địa chỉ đơn vị>/<mục đích>`), `type`, `issuer`, `validFrom`, `validUntil`, `credentialSubject{id: "<id>#list",
+  type, statusPurpose, encodedList, ttl: 5000}`, `proof`; trường lạ ở mọi cấp → 400.
+
+Thứ tự kiểm khi `POST`, không chạm chuỗi: hình dạng và định danh → hạn (tối đa 30 ngày) → chữ ký bằng khoá đã đăng
+ký của đơn vị → giải nén ra đúng 16384 byte (dừng ở byte thứ 16385) → chưa hết hạn, không ký ở tương lai quá 5 phút (400).
+Rồi hỏi chuỗi: còn quyền cấp bằng (403) → đọc được dải bit (502) → dải bit bằng nhau (409). So trên dải bit đã giải
+nén vì GZIP của trình duyệt và của Go cho byte khác nhau.
+
+Đơn vị mất quyền thì không ký lại được; bản đã ký vẫn được phục vụ khi còn khớp chuỗi và còn hạn. Bộ xác minh của hệ
+thống không dùng tài liệu này mà đọc thẳng chuỗi. Bên ngoài lấy khoá đơn vị từ DID Document
+(`GET /api/did/by-address/{address}`); ví dụ kiểm độc lập: `tests/lib/external-status-verifier.mjs`.
 
 ### P3 (13/11/2026) — nội dung văn bằng chỉ đọc được trên thiết bị của người được phép
 

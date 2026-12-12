@@ -144,6 +144,14 @@ MUT = {
     "z3": dict(file="frontend/src/lib/verifyView.ts", phase="2", segs="S4-the-van-bang", expect=r"HONG S4\.21b",
                old="description: credentialDescription(vc, trusted),", new="description: null, // MUTATION z3",
                why="the van bang khong con dong mo ta"),
+    # 12/12/2026 ban ky danh sach trang thai. sg1: khoi khong nam duoi khoa "issuer" nen thu hoi xong khong tu nhac => S6.9b do; sg2: ky nham dai bit thu hoi
+    # cho ca hai muc dich (dich vu tu choi 409) => S6.9c do.
+    "sg1": dict(file="frontend/src/components/SignedStatusLists.tsx", phase="2", segs="S6-ky-lai-sau-thu-hoi", expect=r"HONG S6\.9b",
+                old='    queryKey: ["issuer", "status-list-signed"],\n    queryFn', new='    queryKey: ["status-list-signed"], // MUTATION sg1\n    queryFn',
+                why="thu hoi xong khong nhac ky lai"),
+    "sg2": dict(file="frontend/src/components/SignedStatusLists.tsx", phase="2", segs="S6-ky-lai-sau-thu-hoi", expect=r"HONG S6\.9c",
+                old="views.getStatusList(wallet.address, p.code)", new="views.getStatusList(wallet.address, 0) /* MUTATION sg2 */",
+                why="ky dai bit thu hoi cho ca muc dich tam ngung"),
     # 123 (U1/U2). y4: 'Huy' o khung xac nhan MOT van bang lai luu (S3.0d do); y4b: 'Huy' o khung 'Nhan tat ca' lai luu het (S3.0e do);
     # y5: sau 'Kiem lai' khong go trang thai 'dang kiem lai' (nut 'Kiem lai' ket bi khoa => S3.0b2 do). (Mot dot bien 'Kiem lai khong xoa keyFail' la TUONG DUONG o e2e:
     # khi da co bao cao thi keyFail khong con duoc doc; lan tai kiem sau do cung tu dat lai keyFail, nen khong khai bao.)

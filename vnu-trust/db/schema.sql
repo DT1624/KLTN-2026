@@ -256,3 +256,14 @@ CREATE INDEX IF NOT EXISTS idx_vc_envelopes_unclaimed ON vc_envelopes(created_at
 -- detail, created_at ISO mili giay UTC, prev). Ghi tuan tu qua pg_advisory_xact_lock(727274).
 ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS prev_hash TEXT;
 ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS row_hash  TEXT;
+
+-- ---------- Bản ký của danh sách trạng thái (12/12/2026) ----------
+-- Dải bit trạng thái do ĐƠN VỊ CẤP ký (BitstringStatusListCredential, công khai): mỗi (đơn vị, mục
+-- đích) một bản mới nhất. Chỉ là bản phát lại; khi phục vụ luôn so lại với dải bit trên chuỗi.
+CREATE TABLE IF NOT EXISTS status_list_signed (
+  issuer_address TEXT        NOT NULL,
+  purpose        TEXT        NOT NULL CHECK (purpose IN ('revocation', 'suspension')),
+  document       JSONB       NOT NULL,
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (issuer_address, purpose)
+);

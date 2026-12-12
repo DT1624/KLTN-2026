@@ -30,6 +30,7 @@ import { openVault, type VaultBackupFile, type VaultRecord } from "../lib/vault"
 import { recoverIssued } from "../lib/recoverIssued";
 import BatchTable from "../components/BatchTable";
 import RootHoldNote from "../components/RootHoldNote";
+import SignedStatusLists from "../components/SignedStatusLists";
 import type { VcEnvelope } from "../lib/vcCrypto";
 import { MonthlyBars, BarList, type MonthPoint } from "../components/charts";
 import {
@@ -182,6 +183,7 @@ export default function Issuer() {
           <div className="space-y-6">
             {stats.data && <IssuerStatsBlock stats={stats.data} />}
             <IssuedList onNew={() => select("cap")} />
+            <SignedStatusLists />
           </div>
         </TabPanel>
       )}

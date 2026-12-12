@@ -356,6 +356,12 @@ M = [
  ("v144_c_year_prefilled", "vcBuild.ts", "issue-form-check", [('faculty: "", year: "", classification: ""', 'faculty: "", year: String(new Date().getFullYear()), classification: ""')]),
  ("v144_d_no_year_check", "vcBuild.ts", "issue-form-check", [("if (kind === \"degree\") {\n    const y = r.year.trim();", "if (false) {\n    const y = r.year.trim();")]),
  ("v144_e_retry_forever", "verify.ts", "issue-form-check", [("if (unknown <= 0 || fetches < 1 || fetches > STATUS_RETRY_MS.length) return false;", "if (unknown <= 0 || fetches < 1) return false;")]),
+ # 12/12/2026 (statusListDoc.ts). sl1: nen sai dinh dang; sl2: bo rao do dai; sl3: loi thoi ma khong nhac; sl4: nham han 30 ngay; sl5: sap het han khong nhac.
+ ("sl1_status_no_gzip", "statusListDoc.ts", "status-list-doc-check", [('new CompressionStream("gzip")', 'new CompressionStream("deflate")')]),
+ ("sl2_status_any_length", "statusListDoc.ts", "status-list-doc-check", [("if (inp.bits.length * 8 !== STATUS_LIST_SIZE)", "if (false)")]),
+ ("sl3_status_stale_no_reminder", "statusListDoc.ts", "status-list-doc-check", [('text: "Đã lỗi thời", resign: true', 'text: "Đã lỗi thời", resign: false')]),
+ ("sl4_status_validity_30d", "statusListDoc.ts", "status-list-doc-check", [("const SIGN_DAYS = 14;", "const SIGN_DAYS = 30;")]),
+ ("sl5_status_soon_never", "statusListDoc.ts", "status-list-doc-check", [("> SOON_DAYS * DAY_MS", "> 0")]),
  # 12/12/2026 (do khoang thoi gian): tro ve gio may. clk_a: han cho giao dich; clk_b: phan loai loi nhanh / nut treo cua cau dao.
  ("clk_a_wait_wall_clock", "chain.ts", "chain-timeout-check", [("const deadline = performance.now() + timeoutMs;", "const deadline = Date.now() + timeoutMs;"), ("if (performance.now() > deadline)", "if (Date.now() > deadline)")]),
  ("clk_b_breaker_wall_clock", "verify.ts", "verify-audit85-check", [("const t0 = performance.now(); // đồng hồ", "const t0 = Date.now(); // đồng hồ"), ("const slow = performance.now() - t0 > FAST_FAIL_MS;", "const slow = Date.now() - t0 > FAST_FAIL_MS;")]),

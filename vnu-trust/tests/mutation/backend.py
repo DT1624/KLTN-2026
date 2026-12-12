@@ -12,6 +12,7 @@ Truoc het chay MOT LUOT MOC chua sua: moc phai xanh thi "do" moi co nghia.
 
 Loai test (bo test o tests/api/):
   mock-Go     : backend nghiem ngat + fullnode GIA (tx-binding.mjs).
+  signed-Go   : nhu mock-Go nhung chay status-signed.mjs (ban ky cua danh sach trang thai).
   unit-Go     : go test ./... cua backend-go.
   contract-Go : backend offline + contract.mjs (ma trang thai, thong diep tung tuyen). Truoc 05/12/2026 la
                 "parity" (doi chieu voi backend TS); backend TS da go, cac dot bien do chuyen sang contract.mjs.
@@ -459,6 +460,29 @@ MUTATIONS = [
      'func (a *API) AdminIssuerBatches(w http.ResponseWriter, r *http.Request) error {\n\taddr := r.PathValue("address")\n\tvar err error\n'),
     ("G-r143-batch-limit-cap", "pagination-Go", "backend-go/internal/handlers/credential.go",
      'queryInt(r, "limit", 10, 1, 20)', 'queryInt(r, "limit", 10, 1, 1000)'),
+    # 12/12/2026: ban ky cua danh sach trang thai. signed-Go = status-signed.mjs (fullnode gia co trang thai); unit-Go = status_signed_test.go.
+    ("G-sl-signature", "unit-Go", "backend-go/internal/handlers/status_signed.go",
+     'if err := dataintegrity.Verify(m, pub, "assertionMethod", ent.DID); err != nil {',
+     'if err := dataintegrity.Verify(m, pub, "assertionMethod", ent.DID); err != nil && false {'),   # ca "nguoi khac ky"
+    ("G-sl-issuer", "unit-Go", "backend-go/internal/handlers/status_signed.go", "if doc.Issuer != ent.DID {", "if false {"),
+    ("G-sl-id-owner", "unit-Go", "backend-go/internal/handlers/status_signed.go",
+     '!strings.HasSuffix(doc.ID, "/status/"+ent.Address+"/"+s.StatusPurpose)', "false"),
+    ("G-sl-max-30d", "unit-Go", "backend-go/internal/handlers/status_signed.go", " || until.Sub(from) > maxSignedValidity {", " {"),
+    ("G-sl-bomb", "unit-Go", "backend-go/internal/handlers/status_signed.go", "io.ReadAll(io.LimitReader(zr, chain.StatusListBytes+1))", "io.ReadAll(zr)"),   # TestInflateStatusListBounded
+    ("G-sl-exact-bytes", "unit-Go", "backend-go/internal/handlers/status_signed.go", "if err != nil || len(bits) != chain.StatusListBytes {", "if err != nil || len(bits) > chain.StatusListBytes {"),
+    ("G-sl-post-bits", "signed-Go", "backend-go/internal/handlers/status_signed.go", "if !bytes.Equal(bits, s.bits) {", "if false {"),                            # C1, E4
+    ("G-sl-post-active", "signed-Go", "backend-go/internal/handlers/status_signed.go", "if !active {", "if !active && false {"),                                  # C2, F3
+    ("G-sl-post-expired", "signed-Go", "backend-go/internal/handlers/status_signed.go", "if !now.Before(s.validUntil) {", "if false {"),                          # B5
+    ("G-sl-post-future", "signed-Go", "backend-go/internal/handlers/status_signed.go", "if s.validFrom.After(now.Add(signedClockSkew)) {", "if false {"),         # B6
+    ("G-sl-stale-served", "signed-Go", "backend-go/internal/handlers/status_signed.go",
+     'if s.state(chainBits, time.Now()) != "current" {', "if s == nil || s.bits == nil {"),                              # E2: ban ky cu che thu hoi moi
+    ("G-sl-no-invalidate", "signed-Go", "backend-go/internal/handlers/status_signed.go",
+     'a.statusCache().Invalidate(ent.Address + "|" + purpose)', "_ = a.statusCache()"),                                  # D3
+    ("G-sl-old-key-served", "signed-Go", "backend-go/internal/handlers/status_signed.go",
+     "if err != nil || doc.Subject.StatusPurpose != purpose {\n\t\treturn &signedStatus{}, nil\n\t}",
+     'if err != nil || doc.Subject.StatusPurpose != purpose {\n\t\tb, _ := inflateStatusList(doc.Subject.EncodedList)\n\t\tu, _ := httpx.Datetime(doc.ValidUntil)\n\t\treturn &signedStatus{doc: doc, bits: b, validUntil: u}, nil\n\t}'),   # F5, F6
+    ("G-sl-expiry-in-cache", "signed-Go", "backend-go/internal/handlers/status.go",
+     "s != nil && time.Now().Before(s.validUntil) {", "s != nil {"),                                                     # F2
 ]
 
 
@@ -579,12 +603,13 @@ def run_tests(kind):
             r = subprocess.run(["node", f"api/{SCRIPTS[group]}"], cwd=TESTS,
                                env=dict(os.environ, API_BASE="http://localhost:4011/api", DB_NAME=DB),
                                capture_output=True, text=True)
-        elif group == "mock":
+        elif group in ("mock", "signed"):
             p = start(4096, True)
             if not p:
                 return None
-            r = subprocess.run(["node", "api/tx-binding.mjs"], cwd=TESTS,
-                               env=dict(os.environ, MOCK_PORT="4099", DB_NAME=DB, GO_BASE="http://localhost:4096/api"),
+            script, base = ("tx-binding.mjs", "GO_BASE") if group == "mock" else ("status-signed.mjs", "API_BASE")
+            r = subprocess.run(["node", f"api/{script}"], cwd=TESTS,
+                               env={**os.environ, "MOCK_PORT": "4099", "DB_NAME": DB, base: "http://localhost:4096/api"},
                                capture_output=True, text=True)
         else:
             raise SystemExit(f"loai test la: {kind}")

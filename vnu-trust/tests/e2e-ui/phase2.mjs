@@ -6,7 +6,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { chromium, PASS } from "./lib.mjs";
 import { createHarness, findChrome, UI, OUT, sleep, acceptPending, openPassed, openFacts, visibleCheckRows, readGroups, pickReason } from "./lib.mjs";
-import { ROOT_MNEMONIC } from "./config.mjs";
+import { ROOT_MNEMONIC, PORTS } from "./config.mjs";
+import { readStatus } from "../lib/external-status-verifier.mjs";
 
 const GO2 = process.env.GO2_BASE ?? ""; // backend Go thu hai (AUTH_RATE_LIMIT_PER_MIN thap), neu run.sh bat
 const H = createHarness(2);
@@ -618,6 +619,26 @@ try {
   const rowOf = (a, re) => a.page.locator("tbody tr").filter({ hasText: re }).first();
   async function openStatus(a, re) { await spaGo(a.page, "/issuer"); await tab(a.page, "Văn bằng đã cấp"); await sleep(1200); await rowOf(a, re).getByRole("button", { name: "Đổi trạng thái" }).click(); await sleep(500); }
   async function capVcId(a) { return a.page.locator('span.hex[title^="urn:"]').first().getAttribute("title"); }
+  // 12/12/2026: ban ky cua danh sach trang thai. Ky truoc (S6.9a), thu hoi roi moi nhac ky lai (S6.9b), ky lai va kiem tu ben ngoai (S6.9c).
+  const API = `http://localhost:${PORTS.go}/api`;
+  const signedBox = (a) => a.page.locator("section").filter({ has: a.page.getByRole("heading", { name: "Danh sách trạng thái có chữ ký" }) });
+  async function openSigned(a) { await spaGo(a.page, "/issuer"); await tab(a.page, "Văn bằng đã cấp"); await visible(signedBox(a), 20000); await sleep(800); }
+  const outsideList = async (purpose, index) => {
+    const doc = await (await fetch(`${API}/status/${ADDR.B}/${purpose}`)).json();
+    const pub = (await (await fetch(`${API}/entities/by-address/${ADDR.B}`)).json()).data.public_key_hex;
+    try { return readStatus({ doc, publicKeyHex: pub, entry: { statusPurpose: purpose, statusListIndex: String(index), statusListCredential: `${API}/status/${ADDR.B}/${purpose}` } }); } catch (e) { return e.message; }
+  };
+  await seg("S6-ky-danh-sach-trang-thai", async () => {
+    await H.relogin(A.B); await openSigned(A.B);
+    const t0 = await signedBox(A.B).innerText();
+    await signedBox(A.B).getByRole("button", { name: "Ký cả hai danh sách" }).click();
+    const ok = await visible(signedBox(A.B).getByRole("button", { name: "Ký lại cả hai danh sách" }), 20000);
+    const t1 = await signedBox(A.B).innerText(), bits = [await outsideList("revocation", 0), await outsideList("suspension", 0)];
+    rec("S6.9a", "don vi cap ky danh sach trang thai: 'Chua co ban ky' -> 'Dang khop chuoi' ca hai; ben ngoai kiem duoc chu ky", "2 'Chua co ban ky' roi 2 'Dang khop chuoi'; ben ngoai doc 0/0 hoac 0/1",
+      `truoc=${t0.split("Chưa có bản ký").length - 1}; sau=${t1.split("Đang khớp chuỗi").length - 1}; bit0=${JSON.stringify(bits)}`,
+      ok && t0.split("Chưa có bản ký").length === 3 && t1.split("Đang khớp chuỗi").length === 3 && bits.every((b) => b === 0 || b === 1));
+    await inspect(A.B, "issuer-danh-sach-trang-thai");
+  });
   await seg("S6-issuer-doi-trang-thai", async () => {
     await H.relogin(A.B);
     // M: chi lay ma, khong doi
@@ -640,6 +661,18 @@ try {
     const s = await visible(A.B.page.getByText("Đã tạm ngưng văn bằng"), 40000);
     rec("S6.1", "B thu hoi bang cu nhan + tam ngung bang diem cua H", "UI bao ca hai; fullnode co revoke+suspend thanh cong", `thuHoi=${r}; tamNgung=${s}; revoke=${await txOk("status_list::revoke", ADDR.B)}; suspend=${await txOk("status_list::suspend", ADDR.B)}`, r && s && (await txOk("status_list::revoke", ADDR.B)) === 1 && (await txOk("status_list::suspend", ADDR.B)) === 1);
     await inspect(A.B, "issuer-sau-doi-trang-thai");
+  });
+  await seg("S6-ky-lai-sau-thu-hoi", async () => {
+    // Van o trang vua tam ngung: khoi ban ky phai tu nhac, khong can tai lai trang.
+    const warned = await visible(signedBox(A.B).getByText("Cần ký lại danh sách trạng thái"), 15000), t0 = await signedBox(A.B).innerText();
+    rec("S6.9b", "thu hoi + tam ngung xong (khong bi chan): ca hai danh sach tu bao 'Da loi thoi' va nhac ky lai", "canh bao hien; 2 'Da loi thoi'", `nhac=${warned}; loiThoi=${t0.split("Đã lỗi thời").length - 1}`, warned && t0.split("Đã lỗi thời").length === 3);
+    await signedBox(A.B).getByRole("button", { name: "Ký lại cả hai danh sách" }).click();
+    const gone = await visible(signedBox(A.B).getByText("Đang khớp chuỗi").nth(1), 20000);
+    // Chi so lay tu giao dich tren fullnode gia, khong lay tu san pham.
+    const idx = async (fn) => Number((await txAll(fn, ADDR.B)).filter((l) => l.success).at(-1)?.args?.[1]?.[0]);
+    const iR = await idx("status_list::revoke"), iS = await idx("status_list::suspend");
+    const got = [await outsideList("revocation", iR), await outsideList("suspension", iS), await outsideList("revocation", iS)];
+    rec("S6.9c", "ky lai: ben ngoai (chi tai lieu + khoa cong khai) doc duoc bit thu hoi va tam ngung moi", "[1, 1, 0]", `chiSo=${iR}/${iS}; bit=${JSON.stringify(got)}`, gone && JSON.stringify(got) === "[1,1,0]");
   });
   await seg("S6-xac-minh-lai", async () => {
     const d = await verifyLink(browser, links.D); const t = await verifyLink(browser, links.T);

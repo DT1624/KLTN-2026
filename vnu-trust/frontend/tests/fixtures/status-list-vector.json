@@ -1,0 +1,42 @@
+{
+ "note": "Sinh boi gen-status-list-vector.py",
+ "privateKeyHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+ "publicKeyHex": "0x79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+ "address": "0xb6bbeddd149a70b603089e5a1e4e259c39d6cbfb0139265b1d4bd79eaf790b03",
+ "did": "did:vnu:0xb6bbeddd149a70b603089e5a1e4e259c39d6cbfb0139265b1d4bd79eaf790b03",
+ "indices": [
+  0,
+  7,
+  8,
+  4095,
+  131071
+ ],
+ "doc": {
+  "@context": [
+   "https://www.w3.org/ns/credentials/v2"
+  ],
+  "id": "https://example.edu.vn/api/status/0xb6bbeddd149a70b603089e5a1e4e259c39d6cbfb0139265b1d4bd79eaf790b03/revocation",
+  "type": [
+   "VerifiableCredential",
+   "BitstringStatusListCredential"
+  ],
+  "issuer": "did:vnu:0xb6bbeddd149a70b603089e5a1e4e259c39d6cbfb0139265b1d4bd79eaf790b03",
+  "validFrom": "2026-12-12T00:00:00.000Z",
+  "validUntil": "2026-12-26T00:00:00.000Z",
+  "credentialSubject": {
+   "id": "https://example.edu.vn/api/status/0xb6bbeddd149a70b603089e5a1e4e259c39d6cbfb0139265b1d4bd79eaf790b03/revocation#list",
+   "type": "BitstringStatusList",
+   "statusPurpose": "revocation",
+   "encodedList": "uH4sIAAAAAAACA-3QAQ0AAAgDIN9cm1vDTYjAdPFXFAAAAAAAAAAAAAAAAAAAAJyQBbuhsVoAQAAA",
+   "ttl": 5000
+  },
+  "proof": {
+   "type": "DataIntegrityProof",
+   "cryptosuite": "eddsa-jcs-2022",
+   "created": "2026-12-12T00:00:00.000Z",
+   "verificationMethod": "did:vnu:0xb6bbeddd149a70b603089e5a1e4e259c39d6cbfb0139265b1d4bd79eaf790b03#key-1",
+   "proofPurpose": "assertionMethod",
+   "proofValue": "z4f8oeSbpB93R2NV6nYrXKsW2yqiKKEGm6e7n1cYGythQsiJsH3oBzJjKs3rDec7B2Ht6Tja3C9sYuJKrGhCEAnEh"
+  }
+ }
+}

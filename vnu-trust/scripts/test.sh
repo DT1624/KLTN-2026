@@ -107,6 +107,7 @@ step_frontend() {
   run "Hồ sơ DID: multibase, dựng tài liệu, đối chiếu quyền với chuỗi" "cd '$ROOT/frontend' && $TSX tests/did-profile-check.ts | tee \$FULL | tail -1"   # vòng 121
   run "Data Integrity eddsa-jcs-2022: véc-tơ W3C, vòng ký/kiểm, từ chối" "cd '$ROOT/frontend' && $TSX tests/data-integrity-check.ts | tee \$FULL | tail -1"   # vòng 121
   run "Chọn chỉ số trạng thái trong trình duyệt: mặt nạ bit, khối 2048, rng" "cd '$ROOT/frontend' && $TSX tests/status-pick-check.ts | tee \$FULL | tail -1"   # 2f
+  run "Danh sách trạng thái có chữ ký: ký, kiểm độc lập bên ngoài" "cd '$ROOT/frontend' && $TSX tests/status-list-doc-check.ts | tee \$FULL | tail -1"
   # Mật mã và Merkle
   run "Merkle: giao diện khớp cài đặt tham chiếu và vector chung với Go" "cd '$ROOT/frontend' && $TSX tests/merkle-check.ts | tee \$FULL | tail -1"
   run "Mã hoá văn bằng (phong bì, bọc khoá)"           "cd '$ROOT/frontend' && $TSX tests/vc-crypto-check.ts | tee \$FULL | tail -1"     # P3
@@ -220,6 +221,7 @@ step_chain() {
   start_svc t-go-mock "$ROOT/backend-go" env "${GOCOV[@]}" $MOCK PORT=4096 ./run.sh
   if wait_up "http://localhost:4096/health" "Go nghiêm ngặt-giả (:4096)" 120; then
     run "Fullnode giả: đối chiếu giao dịch đủ tham số" "cd '$ROOT/tests' && GO_BASE=http://localhost:4096/api node api/tx-binding.mjs | tee \$FULL | tail -2"
+    run "Fullnode giả: bản ký của danh sách trạng thái" "cd '$ROOT/tests' && API_BASE=http://localhost:4096/api node api/status-signed.mjs | tee \$FULL | tail -2"
   else not_up "Fullnode giả: đối chiếu giao dịch đủ tham số"; fi
 
   # S5 (DESIGN_ROLE_UNIFY): IPFS_PROVIDER=pinata với Pinata + gateway GIẢ (pinata-check.mjs tự bật máy chủ giả ở :4192, không gọi Pinata thật).
