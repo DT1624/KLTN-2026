@@ -46,6 +46,7 @@ Các lệnh chạy tuần tự, không song song (cổng và CSDL cố định).
 | Chỉ phần tĩnh | `./scripts/test.sh --quick` | dòng cuối `TẤT CẢ ĐẠT` |
 | Chỉ vài bước | `./scripts/test.sh --only api,chain` | bảng tổng kết cuối lượt |
 | Giao diện bằng trình duyệt thật | `./tests/e2e-ui/run.sh` | ghi `tests/e2e-ui/out/report-phase1.json`; các pha sau (cần kiểm: cách chọn pha) |
+| Neo đột biến (vài giây, có trong `test.sh --quick`) | `python3 tests/repo/mutation-anchors-check.py`; một bộ: `python3 tests/mutation/<bộ>.py --kiem-mau` | mọi mẫu còn áp được; mục lệch in `LỆCH` |
 | Đột biến hợp đồng | `python3 tests/mutation/contracts.py` | mọi đột biến bị bắt |
 | Đột biến backend Go | `python3 tests/mutation/backend.py` | mọi đột biến bị bắt |
 | Đột biến thư viện giao diện | `python3 tests/mutation/frontend.py` | mọi đột biến bị bắt |

@@ -42,11 +42,12 @@ const freshData = () => ({
   roots: new Map(), rootCount: 0,            // goc Merkle (hex) -> ban ghi
   lists: new Map(),                          // issuer -> {used,revoked,suspended:Set, ...}
   held: new Map(),                           // root_hold: goc (hex) -> {by, at, code}
+  successor: new Map(),                      // trust_window: don vi -> don vi ke nhiem
 });
 const S = {
   d: freshData(), version: 1000, accounts: new Map(), txs: new Map(), log: [],
   unsupported: new Set(), faucetMints: 0, viewCalls: {}, // viewCalls: ten view -> so lan goi (76.1: kiem ben xac minh khong goi get_status)
-  ctl: { failViews: false, hangViews: false, hangMs: 30000, badEncode: false, failTx: false, roleVersionSkew: 0, coded: true, rootHold: false },
+  ctl: { failViews: false, hangViews: false, hangMs: 30000, badEncode: false, failTx: false, roleVersionSkew: 0, coded: true, rootHold: false, trustWindow: false },
 };
 const acct = (a) => { a = full(a); if (!S.accounts.has(a)) S.accounts.set(a, { seq: 0, balance: 0n, exists: false }); return S.accounts.get(a); };
 const now = () => Math.floor(Date.now() / 1000);
@@ -386,7 +387,8 @@ const FN = {
 // Cac module moi root_hold / trust_window / verifier_view thi KHONG co o ca hai che do (giong production luc do: "Module ... can't be found").
 const MISSING_MODULES = new Set(["root_hold", "trust_window", "verifier_view"]);
 // 143.17: ctl.rootHold=true => goi CO module root_hold (CO TRANG THAI: S.d.held); mac dinh false giu hanh vi cu (module thieu).
-const isMissingMod = (mod) => MISSING_MODULES.has(mod) && !(mod === "root_hold" && S.ctl.rootHold === true);
+const isMissingMod = (mod) => MISSING_MODULES.has(mod) && !(mod === "root_hold" && S.ctl.rootHold === true)
+  && !(mod === "trust_window" && S.ctl.trustWindow === true); // ctl.trustWindow: goi CO trust_window, trang thai S.d.successor (chua gia lap cua so)
 const CODED_OF = ["authority::revoke_admin", "authority::suspend_issuer", "authority::reactivate_issuer", "authority::revoke_issuer",
   "authority::admin_suspend_did", "authority::admin_reactivate_did", "authority::admin_revoke_did", "vc_anchor::admin_revoke_root",
   "status_list::revoke", "status_list::suspend", "status_list::reinstate"];
@@ -412,6 +414,9 @@ const roleTuple = (r) => [short(r.approved_by), String(r.vc_type_mask), r.delega
 const bitmap = (set) => { const b = Buffer.alloc(16384); for (const i of set) b[i >> 3] |= 128 >> (i % 8); return "0x" + b.toString("hex"); };
 const VIEWS = {
   "root_hold::is_root_suspended": ([root]) => { const h = S.d.held.get(String(root).toLowerCase()); return h ? [true, short(h.by), String(h.at), h.code] : [false, short(ZERO), "0", 0]; },
+  "trust_window::get_windows": () => [[]],
+  "trust_window::issuer_valid_at": () => [true, "18446744073709551615"], // khong co cua so nao: (true, NO_WINDOW)
+  "trust_window::get_successor": ([a]) => [short(S.d.successor.get(full(a)) ?? ZERO)],
   "did_registry::has_active_did": ([a]) => [didActive(a)],
   "did_registry::resolve_did_by_owner": ([a]) => { const x = S.d.dids.get(full(a)); if (!x) A("did_registry", 2006); return [x.did_string, x.document_cid, x.document_hash, x.status, String(x.version)]; },
   "did_registry::resolve_did": ([h]) => { const x = [...S.d.dids.values()].find((y) => y.did_string === String(h).toLowerCase()); if (!x) A("did_registry", 2002); return [x.did_string, x.document_cid, x.document_hash, x.status, String(x.version)]; },
@@ -500,6 +505,11 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse(await readBody(req)); const root = String(b.root).toLowerCase();
       if (b.held === false) S.d.held.delete(root); else S.d.held.set(root, { by: S.d.root, at: now(), code: Number(b.code ?? 0) });
       return send(res, 200, { ok: true, held: S.d.held.size });
+    }
+    // Gieo truc tiep don vi ke nhiem (nhu link_successor thanh cong, khong kiem quyen).
+    if (req.method === "POST" && p === "/__successor") {
+      const b = JSON.parse(await readBody(req)); S.d.successor.set(full(b.issuer), full(b.successor));
+      return send(res, 200, { ok: true });
     }
     let m;
     if (req.method === "GET" && (m = p.match(/^\/accounts\/(0x[0-9a-fA-F]+)$/))) {

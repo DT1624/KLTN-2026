@@ -315,10 +315,10 @@ def run_one(mid, path, old, new, flt, base):
     shutil.copytree(PKG, d, ignore=shutil.ignore_patterns("scripts", "build"))
     try:
         p = os.path.join(d, path)
-        src = open(p, encoding="utf-8").read()
-        if src.count(old) != 1:
-            return "KHONG-AP-DUNG", f"nguyen van xuat hien {src.count(old)} lan"
-        open(p, "w", encoding="utf-8").write(src.replace(old, new))
+        src, why = _guard.mutated_text(p, [(old, new)])
+        if why:
+            return "KHONG-AP-DUNG", why
+        open(p, "w", encoding="utf-8").write(src)
         r = subprocess.run(["aptos", "move", "test", "--skip-fetch-latest-git-deps", "--filter", flt],
                            cwd=d, capture_output=True, text=True)
         out = r.stdout + r.stderr
@@ -351,6 +351,8 @@ def eta(done, total, elapsed_sum):
 
 
 def main():
+    if "--kiem-mau" in sys.argv[1:]:
+        return _guard.kiem_mau("contracts", [(m[0], os.path.join(PKG, m[1]), [(m[2], m[3])]) for m in MUTATIONS])
     _guard.startup()   # contracts.py chi sua BAN SAO trong thu muc tam; van quet danh dau sot + don thu muc tam khi bi TERM/HUP/INT
     sys.stdout.reconfigure(line_buffering=True)
     args = [a for a in sys.argv[1:] if a != "--list"]

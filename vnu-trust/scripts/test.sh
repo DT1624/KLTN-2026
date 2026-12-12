@@ -2,7 +2,7 @@
 # Chạy toàn bộ bộ kiểm thử trong môi trường CÁCH LY rồi dọn sạch. Sáu bước, chạy theo thứ tự:
 #
 #   [1] contract    Hợp đồng Move; tên hàm hợp đồng khớp với mã dịch vụ và giao diện
-#   [2] service     Dịch vụ, kiểm tĩnh: Go (gofmt, vet, go test), rào cấu hình và rào kịch bản kiểm thử
+#   [2] service     Dịch vụ, kiểm tĩnh: Go (gofmt, vet, go test), rào cấu hình, rào kịch bản kiểm thử, neo đột biến
 #   [3] frontend    Thư viện giao diện: ví, mật mã và Merkle, xác minh trong trình duyệt, két / hộp thư / QR, gọi fullnode
 #   [4] deploy      Triển khai: deploy.sh với CLI giả; manifest băm bản build giao diện (cần build, bỏ qua ở --quick)
 #   [5] api         API tích hợp trên CSDL riêng (backend Go): luồng, bảo mật, hộp thư, chia sẻ, phân trang, hợp đồng API
@@ -91,6 +91,7 @@ step_service() {
   run "Go: gofmt + go vet + go test" "cd '$ROOT/backend-go' && test -z \"\$(gofmt -l .)\" && go vet ./... && go test $GO_COVER_TEST 2>&1 | grep -v 'no test files'"
   run "Cấu hình xấu: backend từ chối khởi động (NODE_ENV, VERIFY_ONCHAIN)" "cd '$ROOT/tests' && node api/config-guard.mjs | tee \$FULL | tail -1"
   run "Rào kịch bản kiểm thử: không chạy vào dev, không biến trống" "cd '$ROOT/tests' && node api/guard-check.mjs | tee \$FULL | tail -1"
+  run "Đột biến: mọi neo còn áp được vào mã hiện tại (không chạy đột biến)" "cd '$ROOT' && python3 tests/repo/mutation-anchors-check.py | tee \$FULL | tail -1"
 }
 
 # ───────────────────────── [3] Thư viện giao diện ─────────────────────────

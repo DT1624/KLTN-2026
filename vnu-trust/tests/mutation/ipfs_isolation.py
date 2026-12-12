@@ -29,6 +29,8 @@ def run_check():
 
 
 def main():
+    if "--kiem-mau" in sys.argv[1:]:
+        return _guard.kiem_mau("ipfs_isolation", [(m[0], os.path.join(ROOT, m[1]), [(m[2], m[3])]) for m in MUTS])
     _guard.startup()
     rc, out = run_check()
     print(f"moc: check {'XANH' if rc == 0 else 'DO'}")
@@ -41,12 +43,12 @@ def main():
         t_item = time.time()
         full = os.path.join(ROOT, path)
         before = sha(path)
-        src = open(full, encoding="utf-8").read()
-        if src.count(old) != 1:
-            print(f"{mid:18} KHONG-AP-DUNG (nguyen van khop {src.count(old)} lan)")
+        src, why = _guard.mutated_text(full, [(old, new)])
+        if why:
+            print(f"{mid:18} KHONG-AP-DUNG ({why})")
             bad += 1
             continue
-        with _guard.mutate("ipfs_isolation", full, src.replace(old, new).encode("utf-8")):
+        with _guard.mutate("ipfs_isolation", full, src.encode("utf-8")):
             rc, out = run_check()
         fails = [l.strip() for l in out.splitlines() if "FAIL" in l]
         caught = rc != 0 and (want is None or any(want in l for l in fails))

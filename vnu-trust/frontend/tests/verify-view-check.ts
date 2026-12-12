@@ -8,6 +8,9 @@ import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type U
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { verifyPayload, statusOf, type ChainViews, type ClientCheck, type ClientReport } from "../src/lib/verify";
 import { mergeChecks, groupByScopeKey, summarizeStates, cardOf, groupOf } from "../src/lib/verifyView";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import SuccessorNote from "../src/components/SuccessorNote";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -487,4 +490,43 @@ async function mergeSection() {
   { const s = scenario(3); const r = await run(s);
     check("126 so phep: 3 van bang cung lo => 3 + 3*10 = 33 phep chinh (phep van bang lap theo VC)", r.checks.filter((c) => !c.advisory).length === 33, String(r.checks.filter((c) => !c.advisory).length)); }
 }
-main().then(mergeSection).then(() => finish()).catch((e) => { console.error(e); process.exit(2); });
+// ===== Đơn vị kế nhiệm: dòng "đã được thay bằng" trên thẻ; chỉ là thông tin, dùng lại dữ kiện bộ xác minh đã đọc =====
+async function successorSection() {
+  const A1 = "0x" + "1".repeat(64), A2 = "0x" + "2".repeat(64);
+  const html = (p: { address?: string | null; name?: string } | null) => renderToStaticMarkup(createElement(SuccessorNote, { address: p?.address, name: p?.name }));
+  /** next: kế nhiệm theo địa chỉ; "missing" = gói chưa có module; "null" = chuỗi không trả lời. */
+  const verify = async (s: Scn, next: Map<string, string> | "missing" | "null" | "none") => {
+    const asked: string[] = [];
+    const v = views(s.world);
+    if (next !== "none") v.getSuccessor = async (a) => { asked.push(a); return next === "missing" ? { missing: true } : next === "null" ? null : next.get(a) ?? ""; };
+    return { r: await verifyPayload(s.payload, v, NOW), asked };
+  };
+  const strip = (r: ClientReport) => JSON.stringify([r.overallValid, r.statusByVcId, r.authenticByVcId, r.checks.map((c) => [c.name, c.passed, c.detail, c.advisory])]);
+
+  const s = scenario(3); const id = s.vcs[0].id;
+  const plain = await verify(s, "none");
+  const two = await verify(s, new Map([[s.issuer.address, A1], [A1, A2]]));
+  const cards = s.vcs.map((v) => cardOf(two.r, v, v.id));
+  check("ke nhiem: the cua ca 3 van bang neu don vi ke nhiem TRUC TIEP (buoc 1), khong lay buoc 2", cards.every((c) => JSON.stringify(c.successor) === JSON.stringify({ address: A1 })), JSON.stringify(cards.map((c) => c.successor)));
+  check("ke nhiem: khong doi ket luan, trang thai, phep kiem nao", strip(two.r) === strip(plain.r) && two.r.overallValid === true);
+  check("ke nhiem: 3 van bang cung don vi, dung ca 3 the => van chi 3 loi goi get_successor (don vi, A1, A2)", JSON.stringify(two.asked) === JSON.stringify([s.issuer.address, A1, A2]), JSON.stringify(two.asked));
+  const h = html(cards[0]!.successor);
+  check("ke nhiem hien: 'Đơn vị này đã được thay bằng' + DID day du o title + noi ro chi la thong tin", h.includes("Đơn vị này đã được thay bằng") && h.includes(`title="did:vnu:${A1}"`) && h.includes("không đổi kết luận xác minh"), h);
+  check("ke nhiem hien: khong biet ten thi khong in ten", !h.includes("<strong>"), h);
+  check("ke nhiem: ten lay tu chung thu da doi chieu trong cung luot, khong co thi chi dia chi",
+    JSON.stringify(cardOf({ ...two.r, issuerNameByAddress: { [A1]: { name: "Trường Kế Nhiệm" } } }, s.vcs[0], id).successor) === JSON.stringify({ address: A1, name: "Trường Kế Nhiệm" }));
+  const hn = html({ address: A1, name: "Trường <Kế Nhiệm>" });
+  check("ke nhiem hien: co ten thi in ten (thoat HTML) kem DID", hn.includes("<strong>Trường &lt;Kế Nhiệm&gt;</strong>") && hn.includes(`did:vnu:${A1}`), hn);
+
+  // Don vi bi thu hoi quyen / van bang chua xac thuc: van neu, van khong doi ket luan.
+  const s2 = scenario(1); for (const v of s2.world.roots.values()) v.issuer = s2.other.address;
+  const r2 = await verify(s2, new Map([[s2.issuer.address, A1]]));
+  check("ke nhiem: van bang KHONG dat van khong dat, the van neu don vi ke nhiem", r2.r.overallValid === false && cardOf(r2.r, s2.vcs[0], s2.vcs[0].id).successor?.address === A1);
+
+  for (const [ten, next] of [["goi chua co module", "missing"], ["chuoi khong tra loi", "null"], ["chua lien ket ke nhiem", new Map<string, string>()]] as const) {
+    const x = await verify(scenario(1), next); const vc = (x.r.checks.find((c) => c.vcId)!).vcId!;
+    const c = cardOf(x.r, { issuer: s.issuer.did }, vc);
+    check(`ke nhiem: ${ten} => an han, ket luan khong doi`, c.successor === null && html(c.successor) === "" && x.r.overallValid === true, JSON.stringify(c.successor));
+  }
+}
+main().then(mergeSection).then(successorSection).then(() => finish()).catch((e) => { console.error(e); process.exit(2); });

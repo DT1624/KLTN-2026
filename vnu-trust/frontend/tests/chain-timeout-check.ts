@@ -10,10 +10,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { Socket } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withClockJump } from "./clock-jump";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sockets = new Set<Socket>();
 // Che do: path nao bi treo. "hang" = khong bao gio tra loi.
+let polls = 0; // so lan hoi by_hash: 2 lan dau con cho, lan 3 da ghi
 let hangs: (req: IncomingMessage) => boolean = () => true;
 const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   const url = req.url ?? "";
@@ -21,6 +23,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   res.setHeader("content-type", "application/json");
   if (url.includes("/estimate_gas_price")) return void res.end(JSON.stringify({ gas_estimate: 100 }));
   if (url.includes("/balance/")) return void res.end("5");
+  if (url.includes("/by_hash/")) return void res.end(JSON.stringify(++polls < 3 ? { type: "pending_transaction" } : { type: "user_transaction", success: true, vm_status: "Executed successfully" }));
   if (/\/accounts\/0x[0-9a-f]+$/i.test(url)) return void res.end(JSON.stringify({ sequence_number: "7" }));
   if (url === "/view") return void res.end(JSON.stringify(["42", true]));
   res.statusCode = 404; res.end(JSON.stringify({ message: "khong co" }));
@@ -58,12 +61,12 @@ const CAP = 3000; // tran cho tong khi chua co timeout: neu khong reject trong C
 
 type Outcome = { kind: "reject" | "resolve" | "hung"; ms: number; msg: string; val?: unknown };
 const timed = async (p: Promise<unknown>): Promise<Outcome> => {
-  const t0 = Date.now();
+  const t0 = performance.now();
   let timer: NodeJS.Timeout;
   const cap = new Promise<Outcome>((ok) => { timer = setTimeout(() => ok({ kind: "hung", ms: CAP, msg: "" }), CAP); });
   const run = p.then(
-    (val): Outcome => ({ kind: "resolve", ms: Date.now() - t0, msg: "", val }),
-    (e: any): Outcome => ({ kind: "reject", ms: Date.now() - t0, msg: String(e?.message ?? e) }),
+    (val): Outcome => ({ kind: "resolve", ms: Math.round(performance.now() - t0), msg: "", val }),
+    (e: any): Outcome => ({ kind: "reject", ms: Math.round(performance.now() - t0), msg: String(e?.message ?? e) }),
   );
   const r = await Promise.race([run, cap]);
   clearTimeout(timer!);
@@ -116,6 +119,16 @@ hangs = () => false;
   check("C2 getSequenceNumber = 7", s.kind === "resolve" && s.val === "7", JSON.stringify(s));
   const b = await timed(c.getBalance(fakeWallet.address));
   check("C3 getBalance = 5n", b.kind === "resolve" && b.val === 5n, JSON.stringify({ ...b, val: String(b.val) }));
+}
+
+// ---- D. dong ho may nhay giua chung: han cho tinh theo thoi gian troi that, khong theo gio may ----
+console.log("D. dong ho may nhay giua chung:");
+hangs = () => true;
+expectTimeout("D1 waitForTx, dong ho lui 1 gio", await withClockJump(100, -3_600_000, () => timed(c.waitForTx("0x" + "22".repeat(32), 1000))), READ);
+hangs = () => false;
+{
+  const o = await withClockJump(100, 3_600_000, () => timed(c.waitForTx("0x" + "33".repeat(32), 2500)));
+  check("D2 waitForTx, dong ho tien 1 gio: van cho toi khi giao dich duoc ghi (hoi 3 lan)", o.kind === "resolve" && polls === 3, `${o.kind} sau ${o.ms} ms, ${polls} lan hoi: ${o.msg}`);
 }
 
 console.log(`\n${pass}/${total} ca dat`);

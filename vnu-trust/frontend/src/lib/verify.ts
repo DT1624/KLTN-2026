@@ -993,7 +993,7 @@ export function chainViews(): ChainViews {
         // lỗi nhanh (mềm) thì dò rẻ: chỉ bỏ lời gọi đã xếp hàng khi bật, lời gọi đến sau vẫn được thử.
         // Trả suất lại đúng một lần (chưa vào try/finally).
         if (hardDown || (chainDown && tripEpoch !== myEpoch)) { release(); return null; }
-        const t0 = Date.now();
+        const t0 = performance.now(); // đồng hồ đơn điệu: giờ máy bị chỉnh không đổi phân loại nhanh/chậm
         try {
           const r = await c.view<unknown[]>(fn, args);
           chainDown = false; // nút đã trả lời: các lời gọi sau thử lại bình thường
@@ -1007,7 +1007,7 @@ export function chainViews(): ChainViews {
           }
           // Chỉ thử lại lỗi đến NHANH (429, bị chặn CORS). Lỗi sau một lần treo lâu là nút không trả lời:
           // thử lại sẽ nhân thời gian chờ của người xác minh.
-          const slow = Date.now() - t0 > FAST_FAIL_MS;
+          const slow = performance.now() - t0 > FAST_FAIL_MS;
           const retry = retryable(e);
           // Cầu dao: một lời gọi hết lượt thử mà vẫn lỗi retryable, hoặc nút treo ⇒ chuỗi bị chặn.
           if (slow || (retry && attempt >= RETRY_WAIT_MS.length)) {

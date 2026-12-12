@@ -7,6 +7,7 @@ import { ENTRY, bytesArg, hashArg, u64Arg, reasonBody, reasonLabel } from "../..
 import ReasonSelect from "../../components/ReasonSelect";
 import TrustWindows from "../../components/TrustWindows";
 import { buildApprovalVc } from "../../lib/approvalVc";
+import { normAddress } from "../../lib/didProfile";
 import { VC_TYPES, maskLabel } from "../../lib/constants";
 import { Section, Alert, Mono, Field } from "../../components/ui";
 import TxProgress, { SignSheet } from "../../components/ChainTx";
@@ -323,7 +324,8 @@ function IssuerTable({ q, status, onStatus, page, onPage }: {
             </div>
             <div className="mt-4"><TxProgress tx={tx} okTitle={title()} /></div>
           </SignSheet>
-          <TrustWindows issuer={target.address} label={nameOf(target)} />
+          <TrustWindows issuer={target.address} label={nameOf(target)}
+            knownName={(a) => q.data?.items.find((r) => r.registered && r.label && normAddress(r.address) === a)?.label} />
         </div>
       ) : (
         <div className="mt-4"><TxProgress tx={tx} okTitle={title()} /></div>

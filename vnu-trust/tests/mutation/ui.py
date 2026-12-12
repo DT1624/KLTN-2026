@@ -288,19 +288,26 @@ MUT = {
                old='if (kind === "degree") {\n    const y = r.year.trim();',
                new='if (false) { // MUTATION w2\n    const y = r.year.trim();',
                why="bo kiem nam 4 chu so"),
+    # 12/12/2026: don vi ke nhiem (trust_window) o the van bang va khung quan tri don vi.
+    "kn1": dict(file=FE + "Verify.tsx", segs="KN", expect=r"HONG KN\.2",
+                old="<SuccessorNote address={card.successor?.address} name={card.successor?.name} />", new="{/* MUTATION kn1 */}",
+                why="the van bang khong con dong don vi ke nhiem"),
+    "kn2": dict(file="frontend/src/components/TrustWindows.tsx", segs="KN", expect=r"HONG KN\.3",
+                old="<SuccessorNote address={successor} name={successor ? knownName?.(successor) : undefined} />", new="{/* MUTATION kn2 */}{void knownName}{void SuccessorNote}",
+                why="khung quan tri don vi khong con dong don vi ke nhiem"),
 }
 
 def sha(p):
     return hashlib.sha256(open(p, "rb").read()).hexdigest()
 
 def run(name):
-    m = MUT[name]; path = os.path.join(ROOT, m["file"] if m["file"].startswith("frontend/") else m["file"])
+    m = MUT[name]; path = os.path.join(ROOT, m["file"])
     before = sha(path)
-    src = open(path, encoding="utf-8").read()
-    if src.count(m["old"]) != 1:
-        print(f"{name}: KHONG KHOP DUNG 1 CHO ({src.count(m['old'])}); bo qua"); return None
+    src, why = _guard.mutated_text(path, [(m["old"], m["new"])])
+    if why:
+        print(f"{name}: KHONG AP DUNG ({why}); bo qua"); return None
     log = os.path.join(ROOT, f".run/agent/90-6-mut-{name}.log")
-    with _guard.mutate("ui", path, src.replace(m["old"], m["new"], 1).encode("utf-8")):
+    with _guard.mutate("ui", path, src.encode("utf-8")):
         mutated = sha(path)
         ph = m.get("phase", "3")
         # Chi phase3.mjs co bo loc doan (P3_SEGS). phase1.mjs/phase2.mjs CHUA doc P1_SEGS/P2_SEGS nen muc pha 1/2 chay ca pha.
@@ -352,6 +359,8 @@ def shard(names):
     return ordered[i::n]
 
 if __name__ == "__main__":
+    if "--kiem-mau" in sys.argv[1:]:
+        sys.exit(_guard.kiem_mau("ui", [(n, os.path.join(ROOT, m["file"]), [(m["old"], m["new"])]) for n, m in MUT.items()]))
     _guard.startup()
     allnames = sys.argv[1:] or list(MUT)
     _unk = [n for n in allnames if n not in MUT]

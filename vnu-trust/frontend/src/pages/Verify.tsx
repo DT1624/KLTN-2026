@@ -16,6 +16,7 @@ import { Alert, Spinner, Mono, Empty, Row, StatusBadge, Badge, Section } from ".
 import { IconCheck, IconCross } from "../components/icons";
 import Rosette from "../components/Rosette";
 import Seal from "../components/Seal";
+import SuccessorNote from "../components/SuccessorNote";
 import QrScanner from "../components/QrScanner";
 import Pager from "../components/Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
@@ -254,6 +255,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
                     Đơn vị cấp khai: <Mono value={card.issuerLine.issuer} /> <Note as="span">(chưa xác thực)</Note>
                   </p>
                 )}
+                <SuccessorNote address={card.successor?.address} name={card.successor?.name} />
                 {client && batchRoot && (
                   <p className="mt-1 text-sm text-muted">
                     Lô: <Mono value={batchRoot} />{batchCount ? ` · ${batchCount} văn bằng trong lô trên chuỗi` : ""}

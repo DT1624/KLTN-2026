@@ -2,8 +2,10 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthorityRoot, useChainTx } from "../hooks/useChain";
 import { ENTRY, VIEW, view, u64Arg, reasonLabel, isFunctionMissing } from "../lib/chain";
-import { Alert, Badge, Field, Mono } from "./ui";
+import { normAddress } from "../lib/didProfile";
+import { Alert, Badge, Field } from "./ui";
 import ReasonSelect from "./ReasonSelect";
+import SuccessorNote from "./SuccessorNote";
 import TxProgress, { SignSheet } from "./ChainTx";
 
 interface Win { from: number; to: number; setBy: string; setAt: number; code: number }
@@ -18,7 +20,11 @@ const fmt = (s: number) => new Date(s * 1000).toLocaleString("vi-VN");
  * bị bên xác minh báo "đơn vị cấp không được tin cậy khi cấp". Thêm cửa sổ: quản trị viên; đóng cửa sổ: chỉ root.
  * Gói chưa nâng cấp không có module này: ẩn khối, chỉ hiện một dòng.
  */
-export default function TrustWindows({ issuer, label }: { issuer: string; label?: string | null }) {
+export default function TrustWindows({ issuer, label, knownName }: {
+  issuer: string; label?: string | null;
+  /** Tên theo địa chỉ từ danh sách trang gọi đã tải (không đọc thêm); không có thì chỉ hiện DID. */
+  knownName?: (address: string) => string | undefined;
+}) {
   const qc = useQueryClient();
   const tx = useChainTx();
   const callerIsRoot = useAuthorityRoot().data?.callerIsRoot ?? false;
@@ -41,7 +47,7 @@ export default function TrustWindows({ issuer, label }: { issuer: string; label?
           from: Number(x.from), to: Number(x.to), setBy: String(x.set_by), setAt: Number(x.set_at), code: Number(x.reason_code),
         }));
         const successor = String(s[0] ?? "0x0");
-        return { wins, successor: /^0x0*$/.test(successor) ? null : successor };
+        return { wins, successor: /^0x0*$/.test(successor) ? null : normAddress(successor) };
       } catch (e) {
         if (isFunctionMissing(e)) return "missing" as const;
         throw e;
@@ -98,6 +104,7 @@ export default function TrustWindows({ issuer, label }: { issuer: string; label?
 
   return (
     <div className="mt-5 border-t border-rule pt-4 space-y-4">
+      <SuccessorNote address={successor} name={successor ? knownName?.(successor) : undefined} />
       <h4 className="text-base font-semibold">Cửa sổ bất tín nhiệm{label ? `: ${label}` : ""}</h4>
       <p className="text-sm text-muted max-w-prose">
         Văn bằng neo trong một cửa sổ bị bên xác minh báo đơn vị cấp không được tin cậy khi cấp. Tối đa 8 cửa sổ mỗi đơn vị.
@@ -128,9 +135,7 @@ export default function TrustWindows({ issuer, label }: { issuer: string; label?
             Ký và thêm cửa sổ
           </button>
           <div className="border-t border-rule pt-4 space-y-3">
-            <p className="text-sm">
-              Đơn vị kế nhiệm: {successor ? <Mono value={successor} /> : <span className="text-muted">chưa có</span>}
-            </p>
+            {!successor && <p className="text-sm text-muted">Đơn vị kế nhiệm: chưa có</p>}
             <Field label="Liên kết đơn vị kế nhiệm" value={succ} onChange={setSucc} mono placeholder="0x…" />
             <button className="btn-secondary" type="button" disabled={tx.busy || !succOk} onClick={link}>Ký và liên kết</button>
           </div>

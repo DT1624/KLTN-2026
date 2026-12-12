@@ -15,6 +15,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { Socket } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withClockJump } from "./clock-jump";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { verifyPayload, type ChainViews, type ClientReport } from "../src/lib/verify";
@@ -155,16 +156,16 @@ async function part429() {
 
   // (c) 429 hai lan dau cua get_root => thu lai roi thanh cong
   reset("first2", 2);
-  const t0 = Date.now();
+  const t0 = performance.now();
   const r1 = await V.chainViews().getRoot(rootsHex[0]!);
-  check("429(c): 2 lan 429 dau => thu lai, cuoi cung co ket qua (khong null)", r1 !== null, `ket qua null sau ${sv.rootCalls} loi goi (${Date.now() - t0} ms)`);
+  check("429(c): 2 lan 429 dau => thu lai, cuoi cung co ket qua (khong null)", r1 !== null, `ket qua null sau ${sv.rootCalls} loi goi (${Math.round(performance.now() - t0)} ms)`);
   check("429(c): thu lai co cho (>= 1 lan, <= 3 lan thu lai => <= 4 loi goi)", sv.rootCalls >= 3 && sv.rootCalls <= 4, `rootCalls=${sv.rootCalls}`);
 
   // (d) luon 429 => dung sau toi da 1+3 lan, tra null, trong han
   reset("always429");
-  const t1 = Date.now();
+  const t1 = performance.now();
   const r2 = await Promise.race([V.chainViews().getRoot(rootsHex[1]!), new Promise<"treo">((ok) => setTimeout(() => ok("treo"), 20000))]);
-  const ms = Date.now() - t1;
+  const ms = Math.round(performance.now() - t1);
   check("429(d): luon 429 => cuoi cung tra null (khong treo)", r2 === null, `ket qua=${JSON.stringify(r2)} sau ${ms} ms`);
   check("429(c)(d): luon 429 => so loi goi tu 2 den 4 (thu lai co gioi han, khong vo han)", sv.rootCalls >= 2 && sv.rootCalls <= 4, `rootCalls=${sv.rootCalls}`);
   await new Promise((r) => setTimeout(r, 1500));
@@ -174,12 +175,21 @@ async function part429() {
 
   // (d2) FAST_FAIL_MS (2000 ms): loi 429 den SAU 2,3 s la nut treo/cham => KHONG thu lai (thu lai se nhan thoi gian cho). Dung 1 loi goi.
   reset("slow429");
-  const t2 = Date.now();
+  const t2 = performance.now();
   const r2b = await V.chainViews().getRoot(rootsHex[3]!);
-  const ms2 = Date.now() - t2;
+  const ms2 = Math.round(performance.now() - t2);
   check("429(d2): 429 den sau 2,3 s (> FAST_FAIL_MS) => tra null va KHONG thu lai (1 loi goi)", r2b === null && sv.rootCalls === 1, `ket qua=${JSON.stringify(r2b)}; rootCalls=${sv.rootCalls}; ${ms2} ms`);
   await new Promise((r) => setTimeout(r, 1500));
   check("429(d2): khong con loi goi nao sau do", sv.rootCalls === 1, `rootCalls=${sv.rootCalls}`);
+
+  // (d3) dong ho may nhay giua chung: nhanh/cham tinh theo thoi gian troi that. Lui 1,3 s (do duoc tren WSL) khong bien nut treo
+  // thanh loi nhanh; tien 1 gio khong bien loi nhanh thanh nut treo (cau dao cung bat => moi phep thanh "khong kiem duoc").
+  reset("slow429");
+  const r3a = await withClockJump(500, -1300, () => V.chainViews().getRoot(rootsHex[3]!));
+  check("429(d3): 429 den sau 2,3 s, dong ho lui 1,3 s => van coi la nut treo, 1 loi goi", r3a === null && sv.rootCalls === 1, `ket qua=${JSON.stringify(r3a)}; rootCalls=${sv.rootCalls}`);
+  reset("first2", 2);
+  const r3b = await withClockJump(20, 3_600_000, () => V.chainViews().getRoot(rootsHex[0]!));
+  check("429(d3): 429 nhanh, dong ho tien 1 gio => van thu lai va co ket qua", r3b !== null && sv.rootCalls === 3, `ket qua=${JSON.stringify(r3b)}; rootCalls=${sv.rootCalls}`);
 
   // (e) 429 voi thong diep KHONG chua "429/rate/too many" => van phai thu lai nho ChainError.status===429 (85.5)
   reset("first2", 2); sv.msg429 = "slow down";

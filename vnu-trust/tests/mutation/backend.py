@@ -596,6 +596,8 @@ def run_tests(kind):
 
 
 def main():
+    if "--kiem-mau" in sys.argv[1:]:
+        return _guard.kiem_mau("backend", [(m[0], os.path.join(ROOT, m[2]), [(m[3], m[4])]) for m in MUTATIONS])
     _guard.startup()
     sys.stdout.reconfigure(line_buffering=True)
     args = [a for a in sys.argv[1:] if a != "--list"]
@@ -652,14 +654,14 @@ def run(chosen):
         t0 = time.time()
         full = os.path.join(ROOT, path)
         before = sha(path)
-        src = open(full, encoding="utf-8").read()
-        if src.count(old) != 1:
-            print(f"[{i}/{len(chosen)}] {mid:22} KHONG-AP-DUNG (nguyen van xuat hien {src.count(old)} lan)"
+        src, why = _guard.mutated_text(full, [(old, new)])
+        if why:
+            print(f"[{i}/{len(chosen)}] {mid:22} KHONG-AP-DUNG ({why})"
                   f" {time.time() - t0:.0f}s", flush=True)
             spent += time.time() - t0
             bad += 1
             continue
-        with _guard.mutate("backend", full, src.replace(old, new).encode("utf-8")):
+        with _guard.mutate("backend", full, src.encode("utf-8")):
             ok = run_tests(kind)
         restored = sha(path) == before
         verdict = "KHONG-KHOI-DONG" if ok is None else ("SONG-SOT" if ok else "BI-BAT")

@@ -112,9 +112,9 @@ try {
   const msList: number[] = []; let maxCalls = 0; let r!: ClientReport;
   for (let i = 0; i < LAP_DO; i++) {
     resetFake("down");
-    const t0 = Date.now();
+    const t0 = performance.now();
     const ri = await V.verifyPayload(payload, V.chainViews(), NOW);
-    msList.push(Date.now() - t0); maxCalls = Math.max(maxCalls, st.calls);
+    msList.push(Math.round(performance.now() - t0)); maxCalls = Math.max(maxCalls, st.calls);
     if (i === 0) r = ri;
     console.log(`DO   chuoi chan (lan ${i + 1}): ${msList[i]} ms, ${st.calls} loi goi fetch, overallValid=${ri.overallValid}`);
   }
@@ -132,9 +132,9 @@ try {
 
   // doi chung: 429 hai lan dau moi ham => van phai dat (khong duoc bo thu lai)
   resetFake("first2-429");
-  const t1 = Date.now();
+  const t1 = performance.now();
   const r2 = await V.verifyPayload(payload, V.chainViews(), NOW);
-  check("429 hai lan roi thanh cong => van overallValid=true (con thu lai)", r2.overallValid === true, `overallValid=${r2.overallValid} ${JSON.stringify(r2.checks.filter((c) => c.passed !== true))}; ${Date.now() - t1} ms, ${st.calls} loi goi`);
+  check("429 hai lan roi thanh cong => van overallValid=true (con thu lai)", r2.overallValid === true, `overallValid=${r2.overallValid} ${JSON.stringify(r2.checks.filter((c) => c.passed !== true))}; ${Math.round(performance.now() - t1)} ms, ${st.calls} loi goi`);
   check("429 hai lan roi thanh cong: co thu lai that (so loi goi > so ham)", st.calls > st.per.size, `${st.calls} loi goi / ${st.per.size} ham`);
 
   // Ca bien (a): nut treo >2 s o cac loi goi dau => cau dao bat, cac loi goi sau KHONG thu lai.
@@ -143,9 +143,9 @@ try {
   const ms3List: number[] = []; let maxCalls3 = 0; let r3!: ClientReport;
   for (let i = 0; i < LAP_DO; i++) {
     resetFake("slow-first");
-    const t2 = Date.now();
+    const t2 = performance.now();
     const ri = await V.verifyPayload(payload, V.chainViews(), NOW);
-    ms3List.push(Date.now() - t2); maxCalls3 = Math.max(maxCalls3, st.calls);
+    ms3List.push(Math.round(performance.now() - t2)); maxCalls3 = Math.max(maxCalls3, st.calls);
     if (i === 0) r3 = ri;
     console.log(`DO   nut treo (lan ${i + 1}): ${ms3List[i]} ms, ${st.calls} loi goi fetch, overallValid=${ri.overallValid}`);
   }

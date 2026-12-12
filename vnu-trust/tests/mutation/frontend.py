@@ -356,6 +356,15 @@ M = [
  ("v144_c_year_prefilled", "vcBuild.ts", "issue-form-check", [('faculty: "", year: "", classification: ""', 'faculty: "", year: String(new Date().getFullYear()), classification: ""')]),
  ("v144_d_no_year_check", "vcBuild.ts", "issue-form-check", [("if (kind === \"degree\") {\n    const y = r.year.trim();", "if (false) {\n    const y = r.year.trim();")]),
  ("v144_e_retry_forever", "verify.ts", "issue-form-check", [("if (unknown <= 0 || fetches < 1 || fetches > STATUS_RETRY_MS.length) return false;", "if (unknown <= 0 || fetches < 1) return false;")]),
+ # 12/12/2026 (do khoang thoi gian): tro ve gio may. clk_a: han cho giao dich; clk_b: phan loai loi nhanh / nut treo cua cau dao.
+ ("clk_a_wait_wall_clock", "chain.ts", "chain-timeout-check", [("const deadline = performance.now() + timeoutMs;", "const deadline = Date.now() + timeoutMs;"), ("if (performance.now() > deadline)", "if (Date.now() > deadline)")]),
+ ("clk_b_breaker_wall_clock", "verify.ts", "verify-audit85-check", [("const t0 = performance.now(); // đồng hồ", "const t0 = Date.now(); // đồng hồ"), ("const slow = performance.now() - t0 > FAST_FAIL_MS;", "const slow = Date.now() - t0 > FAST_FAIL_MS;")]),
+ # 12/12/2026 (don vi ke nhiem tren the van bang): a: lay nham buoc 2; b: ten khong theo dia chi ke nhiem; c: an khi van bang khong xac thuc; d: bo DID; e: bo cau "chi la thong tin".
+ ("kn_a_second_hop", "verifyView.ts", "verify-view-check", [('.find((f) => f.label === "Đơn vị kế nhiệm")?.value;', '.find((f) => f.label === "Kế nhiệm tiếp theo")?.value;')]),
+ ("kn_b_name_of_issuer", "verifyView.ts", "verify-view-check", [("client?.issuerNameByAddress?.[succ]?.name", 'client?.issuerNameByAddress?.[issuerAddr ?? ""]?.name')]),
+ ("kn_c_hidden_when_unauthentic", "verifyView.ts", "verify-view-check", [("successor: succ ? {", "successor: succ && trusted ? {")]),
+ ("kn_d_no_did", "../components/SuccessorNote.tsx", "verify-view-check", [("<Mono value={`did:vnu:${address}`} />", "<Mono value={name ?? \"\"} />")]),
+ ("kn_e_no_info_note", "../components/SuccessorNote.tsx", "verify-view-check", [("(thông tin, không đổi kết luận xác minh)", "")]),
 ]
 
 # Dau hieu ca TRUOT that, lay tu ma nguon cac bo frontend/tests/*.ts: dong (sau strip) bat dau "FAIL " (vault, inbox, vc-crypto, did-profile,
@@ -372,6 +381,7 @@ def classify(r, fails):
     if r.returncode == 0: return "XANH"
     return "DO" if fails else "LOI-CHAY"
 sha = lambda b: hashlib.sha256(b).hexdigest()
+if "--kiem-mau" in sys.argv[1:]: sys.exit(_guard.kiem_mau("frontend", [(m[0], os.path.join(LIB, m[1]), m[3]) for m in M]))
 _guard.startup()   # quet danh dau sot (--recover-only), cai bat SIGTERM/SIGHUP/SIGINT
 want = sys.argv[1:]
 # Chap nhan ten day du hoac tien to (vd "r121_b" -> "r121_b_grantedby_from_other_input"; "k3" -> "k3_verify_no_list_cache").
@@ -392,10 +402,9 @@ bad = 0
 T0 = time.time(); done = 0
 for name, f, test, subs in sel:
     t_item = time.time(); red = ok = False; kind = None
-    p = os.path.join(LIB, f); orig = open(p, "rb").read(); h0 = sha(orig); s = orig.decode()
-    for a, b in subs:
-        if s.count(a) != 1: print(f"{name}: KHONG TIM THAY mau ({s.count(a)}): {a}"); bad += 1; break
-        s = s.replace(a, b)
+    p = os.path.join(LIB, f); orig = open(p, "rb").read(); h0 = sha(orig)
+    s, why = _guard.mutated_text(p, subs)
+    if why: print(f"{name}: KHONG AP DUNG: {why}"); bad += 1
     else:
         with _guard.mutate("frontend", p, s.encode()) as _m:
             r, out, fails = run_suite(test)

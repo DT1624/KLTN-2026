@@ -496,7 +496,8 @@ export async function submitEntry(
 
 /** Chờ giao dịch rời khỏi trạng thái pending rồi kiểm tra nó thành công. */
 export async function waitForTx(hash: string, timeoutMs = 45_000): Promise<TxOutcome> {
-  const deadline = Date.now() + timeoutMs;
+  // Đồng hồ đơn điệu: giờ máy bị chỉnh giữa chừng không làm bỏ cuộc sớm (giao dịch vẫn đang chờ) hay chờ mãi.
+  const deadline = performance.now() + timeoutMs;
   let lastTimedOut = false;
   for (;;) {
     const tx = await node<{
@@ -522,7 +523,7 @@ export async function waitForTx(hash: string, timeoutMs = 45_000): Promise<TxOut
         gasUsed: tx.gas_used ?? "0",
       };
     }
-    if (Date.now() > deadline) {
+    if (performance.now() > deadline) {
       if (lastTimedOut) {
         throw new ChainError(`Fullnode không phản hồi khi chờ xác nhận giao dịch ${hash.slice(0, 12)}…`);
       }

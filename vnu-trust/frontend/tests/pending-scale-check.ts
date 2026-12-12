@@ -41,7 +41,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     if (req.url !== "/view" || req.method !== "POST") { res.statusCode = 404; return void res.end("{}"); }
     const { function: fn, arguments: args } = JSON.parse(body) as { function: string; arguments: unknown[] };
     const name = fn.split("::").pop()!;
-    calls.push({ fn: name, args, t: Date.now() });
+    calls.push({ fn: name, args, t: performance.now() });
     const out = (v: unknown) => res.end(JSON.stringify(v));
     if (hold > 0) { hold--; await sleep(2300); res.statusCode = 500; return out({ message: "nut treo gia lap" }); }
     const f4 = fail429.get(name) ?? 0;
@@ -124,9 +124,9 @@ function setupMany(n: number) {
   hold = 3; // 3 loi goi dau (= MAX_INFLIGHT) treo 2,3 s roi loi => "slow" => chainDown = true
   const views = V.chainViews();
   const addrs = Array.from({ length: 12 }, (_, i) => "0x" + (i + 1).toString(16).padStart(64, "0"));
-  const t0 = Date.now();
+  const t0 = performance.now();
   const rs = await Promise.all(addrs.map((a) => views.getStatusList(a, 2)));
-  const ms = Date.now() - t0;
+  const ms = Math.round(performance.now() - t0);
   const after = calls.length - 3;
   check("A 12 loi goi song song, 3 loi goi dau treo roi loi => tat ca tra null (chuoi khong tra loi)", rs.every((r: unknown) => r === null), JSON.stringify(rs.map((r: unknown) => r === null)));
   check("A sau khi cau dao bat (nut treo), 9 loi goi dang xep hang KHONG goi them nut: tong loi goi toi nut = 3", calls.length === 3, `tong=${calls.length} (them ${after} loi goi sau khi cau dao bat; ky vong 0) trong ${ms} ms`);
@@ -180,8 +180,8 @@ function setupMany(n: number) {
   check("C ham thuan verifyMany(items, views, now, onResult) co trong verify.ts [CHO FIXER TACH HAM tu PendingCredentials.tsx]", have, "chua export verifyMany");
   if (have) {
     const done = new Map<string, number>();
-    const t0 = Date.now();
-    const p = V.verifyMany(items.map((it) => ({ id: it.id, payload: it.payload })), V.chainViews(), NOW, (id: string) => { done.set(id, Date.now() - t0); });
+    const t0 = performance.now();
+    const p = V.verifyMany(items.map((it) => ({ id: it.id, payload: it.payload })), V.chainViews(), NOW, (id: string) => { done.set(id, Math.round(performance.now() - t0)); });
     await sleep(900);
     check("C sau 0,9 s, 2 van bang nhanh DA giao ket qua trong khi van bang cham (1,5 s) chua xong", done.has(items[0]!.id) && done.has(items[1]!.id) && !done.has(items[2]!.id), JSON.stringify([...done]));
     await p;
@@ -322,9 +322,9 @@ function setupMany(n: number) {
     const itemsG = setupMany(6).items;
     hold = 1000;
     const viewsG = V.chainViews();
-    const t0 = Date.now();
+    const t0 = performance.now();
     const reps = await Promise.all(itemsG.map((it) => V.verifyPayload(it.payload, viewsG, NOW))) as Array<{ overallValid: boolean | null }>;
-    runs.push({ ms: Date.now() - t0, n: calls.length, ok: reps.every((r) => r.overallValid !== true), ov: reps.map((r) => r.overallValid) });
+    runs.push({ ms: Math.round(performance.now() - t0), n: calls.length, ok: reps.every((r) => r.overallValid !== true), ov: reps.map((r) => r.overallValid) });
     hold = 0;
   }
   const sorted = runs.map((r) => r.ms).sort((a, b) => a - b), med = sorted[2]!;

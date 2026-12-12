@@ -1155,6 +1155,48 @@ try {
       await H.ctl({ rootHold: false });
     }
   });
+  // KN: don vi ke nhiem (trust_window) hien o the don vi cap (trang xac minh) va o khung quan tri don vi; dem loi goi get_successor.
+  await seg("KN-don-vi-ke-nhiem", async () => {
+    const calls = async () => (await H.chainLog()).viewCalls["trust_window::get_successor"] ?? 0;
+    const line = (pg) => pg.locator("p", { hasText: "Đơn vị này đã được thay bằng" });
+    const panel = async () => {
+      await A.AD.page.reload(); await sleep(1500); // doc moi, khong qua bo dem react-query
+      const btn = A.AD.page.getByRole("button", { name: "Đổi trạng thái của P3 Issuer B" });
+      await btn.waitFor({ timeout: 20000 }); await sleep(800); const before = await calls();
+      await btn.click(); await visible(A.AD.page.getByText(/^Cửa sổ bất tín nhiệm|chưa hỗ trợ cửa sổ bất tín nhiệm/), 15000); await sleep(800);
+      return { before, after: await calls(), n: await line(A.AD.page).count() };
+    };
+    // Lien ket chia se 3 van bang cung don vi B, dung lai cho hai luot (goi co / khong co module).
+    const h = await openHolderFresh(browser, "H-kn", WORDS.H); await waitVault(h.page, N); await waitTitles(h.page, 12);
+    for (let i = 0; i < 3; i++) await h.page.locator("article").nth(i).getByRole("checkbox").check();
+    await h.page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
+    const l = h.page.getByLabel("Liên kết chia sẻ"); await l.waitFor({ timeout: 30000 });
+    const link = await l.inputValue(); await h.ctx.close();
+    const verify = async (who) => {
+      const v = await H.newActor(browser, who); const c0 = await calls();
+      await v.page.goto(link); await v.page.getByRole("button", { name: "Xác minh", exact: true }).click();
+      const hv = v.page.locator("h2").filter({ hasText: /Văn bằng thật|đều thật|Không xác minh được|Chưa xác minh được đầy đủ/ });
+      await visible(hv, 70000); await sleep(600);
+      const out = { verdict: (await hv.first().innerText()).trim(), n: await line(v.page).count(), title: await line(v.page).first().locator("span.hex").getAttribute("title", { timeout: 2000 }).catch(() => ""), calls: (await calls()) - c0 };
+      await inspect(v, "ke-nhiem-" + who); await v.ctx.close(); return out;
+    };
+    await H.relogin(A.AD); await spaGo(A.AD.page, "/admin?tab=cap-bang"); await sleep(1500);
+    const off = await verify("KN-chua-co-module"); const pOff = await panel();
+    rec("KN.1", "goi chua co trust_window: trang xac minh va khung quan tri khong hien dong ke nhiem", "0 dong o ca hai; ket luan 3 van bang deu that", `${JSON.stringify(off)}; quanTri=${pOff.n}`,
+      off.n === 0 && pOff.n === 0 && off.verdict === "3 văn bằng đều thật");
+    await postJson("/v1/__successor", { issuer: ADDR.B, successor: ADDR.AD });
+    await H.ctl({ trustWindow: true });
+    try {
+      const on = await verify("KN-co-ke-nhiem");
+      rec("KN.2", "don vi da co ke nhiem: ca 3 the van bang hien 'Don vi nay da duoc thay bang' + DID; ket luan khong doi; get_successor 2 loi goi cho ca 3 van bang (B, roi don vi ke nhiem)",
+        "3 dong, DID = did:vnu:<ke nhiem>, ket luan nhu KN.1, 2 loi goi", JSON.stringify(on), on.n === 3 && on.title === `did:vnu:${ADDR.AD}` && on.verdict === off.verdict && on.calls === 2);
+      const base = await calls(); const p1 = await panel();
+      const t = await line(A.AD.page).first().innerText().catch(() => "");
+      rec("KN.3", "Quan tri don vi cap: tai danh sach = 0 loi goi get_successor, mo mot don vi = 1 va hien dong ke nhiem", "0 -> 1 loi goi; 1 dong", `moc=${base}; ${JSON.stringify(p1)}; '${t.replace(/\s+/g, " ")}'`,
+        p1.before === base && p1.after === p1.before + 1 && p1.n === 1);
+      await inspect(A.AD, "ke-nhiem-quan-tri");
+    } finally { await H.ctl({ trustWindow: false }); }
+  });
 } finally {
   H.report({ phase: 3 });
   await browser.close();
