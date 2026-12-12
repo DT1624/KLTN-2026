@@ -115,6 +115,8 @@ step_frontend() {
   # Xác minh trong trình duyệt
   run "Xác minh: ba nhóm toàn vẹn, đơn vị cấp, hiệu lực"     "cd '$ROOT/frontend' && $TSX tests/verify-check.ts | tee \$FULL | tail -1"                 # GĐ2
   run "Muối văn bằng: băm, ký, Merkle, chống dò"              "cd '$ROOT/frontend' && $TSX tests/vc-salt.ts | tee \$FULL | tail -1"
+  run "Tiết lộ chọn lọc: vector chung với Go, bản chia sẻ không lộ, mục giả" "cd '$ROOT/frontend' && $TSX tests/selective-disclosure-check.ts | tee \$FULL | tail -1"
+  run "Đối chiếu trả lời với yêu cầu: đủ loại, đủ thuộc tính" "cd '$ROOT/frontend' && $TSX tests/request-match-check.ts | tee \$FULL | tail -1"
   run "Xác minh: nội dung văn bằng thành dòng có nhãn tiếng Việt" "cd '$ROOT/frontend' && $TSX tests/vc-display-check.ts | tee \$FULL | tail -1"
   run "Xác minh: đọc cả dải bit, không lộ chỉ số"            "cd '$ROOT/frontend' && $TSX tests/verify-bitstring-check.ts | tee \$FULL | tail -1"
   run "Xác minh: chỉ số thuộc đúng lô đã neo (get_root_indices)" "cd '$ROOT/frontend' && $TSX tests/verify-batch-index-check.ts | tee \$FULL | tail -1"  # 92 F3

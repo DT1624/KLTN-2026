@@ -8,10 +8,12 @@ import { markSeen } from "../lib/vpSeen";
 import { ISSUABLE_VC_TYPES, maskLabel } from "../lib/constants";
 import { fieldLabel } from "../lib/vcDisplay";
 import {
-  buildRequestLink, clearPending, createRequest, loadPending, MAX_NOTE_LEN, offTypes, openAnswer, pollDelay, REQUEST_TTLS,
+  buildRequestLink, clearPending, createRequest, loadPending, MAX_NOTE_LEN, openAnswer, pollDelay, REQUEST_TTLS,
   REQUESTABLE_FIELDS, savePending, type PendingRequest, type VpAnswerBlob, type VpRequest,
 } from "../lib/vpRequest";
+import { EACH_TYPE_NOTE, fieldsOfType, matchRequest } from "../lib/requestMatch";
 import { ClientResult, type VerifyResult } from "../pages/Verify";
+import RequestMatch from "./RequestMatch";
 import { Alert, Field, Mono, Row, Section, Spinner } from "./ui";
 
 interface Active { pending: PendingRequest; req: VpRequest }
@@ -92,6 +94,7 @@ function RequestForm({ wallet, onCreated }: { wallet: UnlockedWallet; onCreated:
   const [fields, setFields] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [ttl, setTtl] = useState<number>(REQUEST_TTLS[1]);
+  const impossible = types.length > 0 ? fields.filter((f) => !types.some((t) => fieldsOfType(t).includes(f))) : [];
 
   const create = useMutation({
     mutationFn: async () => {
@@ -121,12 +124,16 @@ function RequestForm({ wallet, onCreated }: { wallet: UnlockedWallet; onCreated:
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             {ISSUABLE_VC_TYPES.map((t) => box(t.bit, t.label, types.includes(t.bit), (v) => setTypes((p) => toggle(p, t.bit, v))))}
           </div>
+          <p className="mt-2 text-sm text-muted">{EACH_TYPE_NOTE}</p>
         </fieldset>
         <details>
           <summary className="cursor-pointer text-sm font-semibold">Thuộc tính muốn xem{fields.length > 0 ? ` (${fields.length})` : " (tuỳ chọn)"}</summary>
           <div className="mt-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {REQUESTABLE_FIELDS.map((f) => box(f, fieldLabel(f), fields.includes(f), (v) => setFields((p) => toggle(p, f, v))))}
           </div>
+          {impossible.length > 0 && (
+            <p className="mt-3 text-sm text-son">Loại văn bằng đã chọn không có: {impossible.map(fieldLabel).join(", ")}. Yêu cầu này sẽ không thể được đáp ứng đủ.</p>
+          )}
         </details>
         <Field label={`Lời nhắn cho người học (tuỳ chọn, tối đa ${MAX_NOTE_LEN} ký tự)`} value={note}
           onChange={(v) => setNote(v.slice(0, MAX_NOTE_LEN))} placeholder="Ví dụ: hồ sơ tuyển dụng đợt 2" />
@@ -257,13 +264,10 @@ function AnswerReport({ answered, verdictRef, onRecheck }: {
   const { req, result } = answered;
   const client = result.client!;
   const recheck = useMutation({ mutationFn: onRecheck });
-  const row = client.checks.find((c) => c.name === "Bản trình bày đáp ứng đúng yêu cầu");
-  const off = offTypes(req.types, client.vcTypeByVcId).length;
   useEffect(() => { verdictRef.current?.focus(); }, [answered, verdictRef]);
   return (
     <div className="space-y-6" aria-live="polite">
-      {row?.passed === true && <Alert tone="ok" title="Trả lời đúng yêu cầu của bạn">{row.detail} Kết quả chỉ hiện ở đây, tải lại trang là mất.</Alert>}
-      {off > 0 && <Alert tone="warn" title="Có văn bằng khác loại đã hỏi">{off} văn bằng gửi về không thuộc loại bạn yêu cầu ({maskLabel(req.types!.reduce((m, b) => m | b, 0))}).</Alert>}
+      <RequestMatch match={matchRequest(req, client, result.vp)} />
       <ClientResult result={result} verdictRef={verdictRef} />
       {client.overallValid === null && (
         <button type="button" className="btn-secondary" disabled={recheck.isPending} onClick={() => recheck.mutate()}>

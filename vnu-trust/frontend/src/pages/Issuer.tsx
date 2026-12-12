@@ -28,6 +28,7 @@ import { ProfileUpdateBanner } from "../components/DidProfileView";
 import { openRecord, sealCredential } from "../lib/vcStore";
 import { openVault, type VaultBackupFile, type VaultRecord } from "../lib/vault";
 import { recoverIssued } from "../lib/recoverIssued";
+import { disclosedSubject } from "../lib/selectiveDisclosure";
 import BatchTable from "../components/BatchTable";
 import RootHoldNote from "../components/RootHoldNote";
 import SignedStatusLists from "../components/SignedStatusLists";
@@ -1194,8 +1195,8 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
     enabled: !!wallet && !!rec.data, retry: false, staleTime: Infinity,
   });
   useEffect(() => {
-    const subj = (opened.data?.plain.credentialSubject ?? null) as Record<string, unknown> | null;
-    if (!subj) return;
+    if (!opened.data) return;
+    const subj = disclosedSubject(opened.data.plain);
     // Giữ ví/DID người nhận đang nhập (có thể đã đổi sang ví mới); chỉ điền phần nội dung.
     setForm((f) => ({ ...recipientFromSubject(subj, f.holderAddress, f.holderDid) }));
   }, [opened.data]);

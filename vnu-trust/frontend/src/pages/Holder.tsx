@@ -5,6 +5,7 @@ import QRCode from "qrcode";
 import { api, type Credential, type EffectiveStatus, type ShareToken } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
+import { openPlains, usePickedPlains } from "../hooks/usePickedPlains";
 import { sha3_256Hex } from "../lib/wallet";
 import { openRecord, sealPresentation, type OpenedCredential } from "../lib/vcStore";
 import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
@@ -13,6 +14,7 @@ import { downloadVaultBackup } from "../lib/backup";
 import { MAX_DOMAIN_LEN } from "../lib/dataIntegrity";
 import { chainViews, newChallenge, presentationPayload, statusReader, statusRetryDelay, STATUS_RETRY_MS, type ChainViews, type SharePayload } from "../lib/verify";
 import { vaultTitle } from "../lib/vcDisplay";
+import { selectDisclosures } from "../lib/selectiveDisclosure";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
 import { REQUEST_PATH } from "../lib/vpRequest";
 import { explorerTxUrl } from "../lib/chain";
@@ -21,6 +23,7 @@ import { SplitPane } from "../components/Tabs";
 import Rosette from "../components/Rosette";
 import Pager from "../components/Pager";
 import PendingCredentials from "../components/PendingCredentials";
+import DisclosurePicker from "../components/DisclosurePicker";
 import { PAGE_SIZE } from "../lib/pageSize";
 
 /** Hộp thư được kiểm lại mỗi 5 phút khi trang đang mở. */
@@ -81,6 +84,8 @@ export default function Holder() {
   const qc = useQueryClient();
   const [pendingCount, setPendingCount] = useState(0);
   const [picked, setPicked] = useState<string[]>([]);
+  // Thuộc tính được tiết lộ theo từng văn bằng đã chọn; mặc định KHÔNG lộ thuộc tính nào.
+  const [disclose, setDisclose] = useState<Record<string, string[]>>({});
   const [ttl, setTtl] = useState(3600);
   const [audience, setAudience] = useState("");
   const [qr, setQr] = useState<{ url: string; link: string; expiresAt: string; token: string } | null>(null);
@@ -295,25 +300,16 @@ export default function Holder() {
     </Section>
   );
 
+  const selectedRecords = records.filter((r) => picked.includes(r.vcId));
+  // Chưa hiện đủ phần chọn thuộc tính của mọi văn bằng (`ready`) thì chưa cho tạo liên kết.
+  const pickedPlains = usePickedPlains(selectedRecords, wallet, MAX_SHARE_VCS);
+
   const share = useMutation({
     mutationFn: async () => {
       if (!wallet) throw new Error("Ví chưa mở");
       if (picked.length > MAX_SHARE_VCS) throw new Error(`Mỗi lần chia sẻ tối đa ${MAX_SHARE_VCS} văn bằng`);
-      const selected = records.filter((r) => picked.includes(r.vcId));
-
-      // Văn bằng đã chọn ở trang khác chưa có trong `opened`: giải mã theo yêu cầu.
-      const plains = new Map<string, Record<string, unknown>>();
-      for (const r of selected) {
-        let plain = plainOf(r.vcId);
-        if (!plain) {
-          try {
-            const o = await openRecord(r, wallet);
-            if (o.problems.length === 0) plain = o.plain;
-          } catch { /* báo lỗi bên dưới */ }
-        }
-        if (!plain) throw new Error(`Chưa giải mã được (hoặc văn bằng lỗi): ${r.vcId}`);
-        plains.set(r.vcId, plain);
-      }
+      const selected = selectedRecords;
+      const plains = await openPlains(selected, wallet);
 
       // Khoá công khai của từng đơn vị cấp, để người xác minh tự kiểm chữ ký trong trình duyệt.
       // Không cần tin máy chủ: verify.ts kiểm khoá này phải dẫn ra đúng địa chỉ đơn vị cấp.
@@ -322,7 +318,8 @@ export default function Holder() {
       // "Dành cho" nằm trong proof của bản trình bày (do người học ký) cùng mã dùng một lần; để trống thì liên kết không ghi người nhận.
       const domain = audience.trim();
       const payload: SharePayload = presentationPayload(
-        wallet, selected.map((r) => ({ vcId: r.vcId, plain: plains.get(r.vcId)!, meta: r.meta })), issuerKeys,
+        // Két giữ đủ mục; bản chia sẻ chỉ mang thuộc tính đã chọn, và bỏ mục TRƯỚC khi ký bản trình bày.
+        wallet, selected.map((r) => ({ vcId: r.vcId, plain: selectDisclosures(plains.get(r.vcId)!, disclose[r.vcId] ?? []), meta: r.meta })), issuerKeys,
         undefined, domain !== "" ? { domain, challenge: newChallenge() } : undefined);
       const vp = payload.vp;
       const proofValue = payload.holderProof;
@@ -354,6 +351,7 @@ export default function Holder() {
       });
       setCopyMsg("");
       setPicked([]);
+      setDisclose({});
       setErr("");
       qc.invalidateQueries({ queryKey: ["holder", "shares"] });
     },
@@ -401,6 +399,16 @@ export default function Holder() {
               {picked.map((id) => <Rosette key={id} seed={id} size={40} title="Hoa văn đối chiếu" />)}
             </div>
           </div>
+          <div className="max-h-[60vh] space-y-4 overflow-y-auto">
+          {selectedRecords.map((r) => {
+            const plain = pickedPlains.plains?.get(r.vcId);
+            return plain && (
+              <DisclosurePicker key={r.vcId} vc={plain} title={vaultTitle(plain, r.meta.vcType)} selected={disclose[r.vcId] ?? []}
+                onChange={(names) => setDisclose((d) => ({ ...d, [r.vcId]: names }))} />
+            );
+          })}
+          </div>
+          {pickedPlains.error && <Alert tone="bad">{pickedPlains.error}</Alert>}
           <div>
             <label className="label" htmlFor="ttl">Thời hạn</label>
             <select id="ttl" className="input" value={ttl} onChange={(e) => setTtl(Number(e.target.value))}>
@@ -419,7 +427,7 @@ export default function Holder() {
           {picked.length > MAX_SHARE_VCS && (
             <Alert tone="bad">Mỗi lần chia sẻ tối đa {MAX_SHARE_VCS} văn bằng</Alert>
           )}
-          <button className="btn-primary" disabled={share.isPending || picked.length > MAX_SHARE_VCS} onClick={() => share.mutate()}>
+          <button className="btn-primary" disabled={share.isPending || !pickedPlains.ready || picked.length > MAX_SHARE_VCS} onClick={() => share.mutate()}>
             {share.isPending ? "Đang tạo…" : "Tạo liên kết chia sẻ"}
           </button>
         </div>
@@ -505,8 +513,11 @@ export default function Holder() {
                     <div className="pt-1">
                       <label>
                         <input type="checkbox" className="w-5 h-5" disabled={!selectable} checked={isPicked}
-                          onChange={(e) => setPicked((p) =>
-                            e.target.checked ? [...p, c.vc_id] : p.filter((x) => x !== c.vc_id))} />
+                          onChange={(e) => {
+                            const on = e.target.checked;
+                            setPicked((p) => (on ? [...p, c.vc_id] : p.filter((x) => x !== c.vc_id)));
+                            if (!on) setDisclose(({ [c.vc_id]: _gone, ...rest }) => rest);
+                          }} />
                         <span className="sr-only">
                           {selectable ? "Chọn để chia sẻ" : "Chưa chia sẻ được khi văn bằng chưa còn hiệu lực"}
                         </span>

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { chromium, PASS } from "./lib.mjs";
-import { createHarness, findChrome, UI, OUT, sleep, acceptPending, openPassed, openFacts, visibleCheckRows, readGroups, pickReason } from "./lib.mjs";
+import { createHarness, findChrome, UI, OUT, sleep, acceptPending, openPassed, openFacts, visibleCheckRows, readGroups, pickReason, discloseAll } from "./lib.mjs";
 import { ROOT_MNEMONIC, PORTS } from "./config.mjs";
 import { readStatus } from "../lib/external-status-verifier.mjs";
 
@@ -51,7 +51,7 @@ async function verifyLink(browser, link, who = "ANON") {
     await inspect(a, "xac-minh-" + (H.shotN + 1), { noMobile: false });
     // 117: bo cuc the van bang. Do TRUOC khi mo details: dong phep hien san, the (tieu de + badge), dong tom tat, khoi "ap cho N".
     const shownRows = await visibleCheckRows(a.page);
-    const cards = await a.page.evaluate(() => [...document.querySelectorAll("li")].filter((li) => li.querySelector(":scope h3")).map((li) => ({ title: li.querySelector("h3").innerText.trim(), badge: (li.querySelector("h3").parentElement.querySelector("span.chip")?.innerText ?? "").trim(), desc: ([...li.querySelectorAll("p")].map((p) => p.innerText.trim()).find((t) => / cấp cho .+\.$/.test(t))) ?? "", issuerLine: ([...li.querySelectorAll("p")].map((p) => p.innerText.trim()).find((t) => /^Đơn vị cấp( khai)?:/.test(t))) ?? "" })));
+    const cards = await a.page.evaluate(() => [...document.querySelectorAll("li")].filter((li) => li.querySelector(":scope h3")).map((li) => ({ title: li.querySelector("h3").innerText.trim(), badge: (li.querySelector("h3").parentElement.querySelector("span.chip")?.innerText ?? "").trim(), desc: ([...li.querySelectorAll("p")].map((p) => p.innerText.trim()).find((t) => /Người học chọn từng thuộc tính để tiết lộ\.$/.test(t))) ?? "", issuerLine: ([...li.querySelectorAll("p")].map((p) => p.innerText.trim()).find((t) => /^Đơn vị cấp( khai)?:/.test(t))) ?? "" })));
     const summary = await a.page.evaluate(() => ([...document.querySelectorAll("p")].map((p) => p.innerText.trim()).find((t) => /^\d+\/\d+ văn bằng hợp lệ/.test(t))) ?? "");
     const closedText = await body(a.page);
     const opened = await openPassed(a.page); // doc moi phep o day tro di
@@ -305,8 +305,8 @@ try {
       // Nhan vao ket => khung xac nhan; Huy => khong luu.
       // 123.5: tieu de trong khung xac nhan (summaryOf) phai TRUNG tieu de the cho nhan (cung credentialTitle, cung trusted=true) va khong chi la nhan loai.
       //   Rao: summaryOf truyen trusted = authenticOf(vcId) === true; bo doi so => khung hien nhan loai tran.
-      // 1236: the card phai co ' — ' (bang diem khong co chi tiet => nhan tran theo credentialNaming, nen thu tu the khong duoc quyet dinh ca kiem); chon the dau tien co chi tiet.
-      const card1 = pg.locator("li.sheet").filter({ has: pg.locator("h3", { hasText: " — " }) }).first();
+      // 1236: the card phai co ': ' (bang diem khong co chi tiet => nhan tran theo vaultTitle, nen thu tu the khong duoc quyet dinh ca kiem); chon the dau tien co chi tiet.
+      const card1 = pg.locator("li.sheet").filter({ has: pg.locator("h3", { hasText: ": " }) }).first();
       const cardTitle1 = (await card1.locator("h3").first().innerText()).trim();
       await card1.getByRole("button", { name: "Nhận vào két", exact: true }).click();
       const q1 = await visible(pg.getByText("Lưu văn bằng này vào két?"), 5000);
@@ -320,7 +320,7 @@ try {
       rec("S3.0d", "120 (d): 'Nhan vao ket' hien khung 'Luu van bang nay vao ket?' + 'Xac nhan luu'; 'Huy' => khung dong, van 0 van bang trong ket, van con 3 cho nhan",
         "khung hien; 1 nut 'Xac nhan luu'; sau Huy khung mat, ket=0, cho nhan (3)", `khung=${q1}; nutXacNhan=${hasConfirm1}; khungMat=${gone1}; ket=${kept1}; con3=${/Văn bằng chờ nhận \(3\)/.test(await body(pg))}`,
         q1 && hasConfirm1 && gone1 && kept1 === "0" && /Văn bằng chờ nhận \(3\)/.test(await body(pg)));
-      rec("S3.0d2", "123.5: tieu de trong khung 'Luu van bang nay vao ket?' = tieu de the cho nhan (ten van bang da xac thuc, dang '<nhan> — <chi tiet>')", "tieu de khung == tieu de the; chua ' — '", `the='${cardTitle1}'; khung='${boxTitle1}'`, boxTitle1 === cardTitle1 && / — /.test(boxTitle1));
+      rec("S3.0d2", "123.5: tieu de trong khung 'Luu van bang nay vao ket?' = tieu de the cho nhan (ten van bang da xac thuc, dang '<nhan>: <chi tiet>')", "tieu de khung == tieu de the; chua ': '", `the='${cardTitle1}'; khung='${boxTitle1}'`, boxTitle1 === cardTitle1 && /: /.test(boxTitle1));
       // Nhan tat ca => khung xac nhan 'Luu 3 van bang vao ket?' + 'Xac nhan luu 3 van bang'; Huy => khong luu.
       await pg.getByRole("button", { name: /^Nhận tất cả văn bằng đạt kiểm tra \(3\)/ }).click();
       const q3 = await visible(pg.getByText("Lưu 3 văn bằng vào két?"), 5000);
@@ -361,6 +361,7 @@ try {
     const art = a.page.locator("article").filter({ hasText: titleRe }).first();
     await art.getByRole("checkbox").check();
     const prev = Object.values(links).filter((x) => typeof x === "string" && x.includes("/verify/")).at(-1) ?? "";
+    await discloseAll(a.page);
     await a.page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
     // Giao dien lien ket chia se doi (commit dbbbd85, QR): lien ket nam trong o nhap aria-label "Lien ket chia se", khong con span.hex[title]
     const l = a.page.getByLabel("Liên kết chia sẻ");
@@ -380,6 +381,7 @@ try {
     await acceptPending(a.page, 20000);
     for (const re of titleRes) await a.page.locator("article").filter({ hasText: re }).first().getByRole("checkbox").check();
     const prev = Object.values(links).filter((x) => typeof x === "string" && x.includes("/verify/")).at(-1) ?? "";
+    await discloseAll(a.page);
     await a.page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
     const l = a.page.getByLabel("Liên kết chia sẻ");
     await l.waitFor({ timeout: 20000 });
@@ -391,6 +393,31 @@ try {
   await seg("S4-chia-se-2", async () => {
     await makeLink2(A.H, [/Bằng cử nhân/, /Chứng chỉ ngắn hạn|An toàn thông tin/], "DM");
     rec("S4.19", "117: H tao lien ket 2 van bang (bang cu nhan + chung chi ngan han)", "lien ket moi, khac D/M/T", links.DM?.replace(UI, "").slice(0, 30), !!links.DM && ![links.D, links.M, links.T].includes(links.DM) && /\/verify\/./.test(links.DM));
+  });
+  // Tiet lo chon loc: bang diem chi lo GPA. Ky vong tinh tu du lieu nhap o fillRecipient (GPA 3.42, MSV 21020123, 136 tin chi, 5 thuoc tinh - khong co hoc phan => 4).
+  await seg("S4-chon-thuoc-tinh", async () => {
+    const p = A.H.page;
+    await spaGo(p, "/holder"); await sleep(1500);
+    const art = p.locator("article").filter({ hasText: /Bảng điểm/ }).first();
+    await art.getByRole("checkbox").check();
+    const preview = p.getByRole("group", { name: /^Bên nhận sẽ thấy/ });
+    await visible(preview, 20000);
+    const mac = (await preview.innerText()).replace(/\s+/g, " ");
+    rec("S4.40", "mac dinh khong lo thuoc tinh nao: xem truoc khong co ho ten, ma SV, GPA; noi ro 4 thuoc tinh khong duoc tiet lo", "'4 thuộc tính không được tiết lộ'; khong 'Nguyen Van H', '21020123', '3.42'", mac.slice(0, 220),
+      /4 thuộc tính không được tiết lộ/.test(mac) && !/Nguyen Van H|21020123|3\.42/.test(mac));
+    await discloseAll(p, ["Điểm trung bình"]);
+    const sau = (await preview.innerText()).replace(/\s+/g, " ");
+    const prev = Object.values(links).filter((x) => typeof x === "string" && x.includes("/verify/")).at(-1) ?? "";
+    await p.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
+    const l = p.getByLabel("Liên kết chia sẻ"); await l.waitFor({ timeout: 20000 });
+    for (let i = 0; i < 40 && (await l.inputValue()) === prev; i++) await sleep(250);
+    links.TP = await l.inputValue();
+    const v = await verifyLink(browser, links.TP);
+    rec("S4.41", "chi chon GPA: ben xac minh thay GPA, KHONG thay ho ten / ma SV / tin chi; phep 'Thuoc tinh duoc tiet lo khop van bang' dat; ket luan van 'that'",
+      "'3.42'; '3 thuộc tính không được tiết lộ'; khong 'Nguyen Van H', '21020123', '136'; 3 nhom Dat",
+      `xemTruoc=${/3\.42/.test(sau) && !/Nguyen Van H/.test(sau)}; ${v.verdict} | ${gs(v)}; gpa=${/3\.42/.test(v.text)}; an3=${/3 thuộc tính không được tiết lộ/.test(v.text)}; hoTen=${/Nguyen Van H/.test(v.text)}; msv=${/21020123/.test(v.text)}`,
+      /3\.42/.test(sau) && !/Nguyen Van H|21020123/.test(sau) && isThat(v) && allDat(v) && /3\.42/.test(v.text) && /3 thuộc tính không được tiết lộ/.test(v.text)
+        && /Thuộc tính được tiết lộ khớp văn bằng/.test(v.text) && !/Nguyen Van H|21020123|Tổng số tín chỉ/.test(v.text));
   });
   await seg("S4-the-van-bang-hop-le", async () => {
     const v = await verifyLink(browser, links.DM); links.vDM = v;
@@ -407,13 +434,10 @@ try {
     rec("S4.21", "120 (c): moi the van bang hien 'Don vi cap: <ten> · ma <code>'; khong con muc 'Don vi cap' rieng / '(ap cho N van bang)' / 'Lo da neo'", "2 dong 'Don vi cap: ten B · ma UET-B'; khong '(ap cho'; khong 'Cấp bởi'",
       `dong=${JSON.stringify(issLines)}; apCho=${/áp cho \d+ văn bằng/.test(v.text)}; muc=${Object.keys(v.sections).filter((k) => /^(Đơn vị cấp|Lô đã neo)$/.test(k)).join(",")}`,
       issLines.length === 2 && issLines.every((l) => l.includes(B_NAME) && l.includes(`mã ${B_CODE}`)) && !/áp cho \d+ văn bằng/.test(v.text) && !/Cấp bởi/.test(v.text) && !("Đơn vị cấp" in v.sections) && !("Lô đã neo" in v.sections));
-    // (c2) 122 (A4/A12): the van bang da xac thuc hien tieu de = name da ky va mo ta = "<name> cay cho <ho ten>." (ten don vi KHONG nam trong mo ta).
-    //      Doi chieu doc lap voi dac ta A4: mo ta chinh la `${tieu de} cấp cho Nguyen Van H.`; tieu de bat dau bang nhan loai tu chuoi.
-    rec("S4.21b", "122 (A4): the van bang xac thuc: mo ta = '<tieu de> cap cho Nguyen Van H.', tieu de 'Bang cu nhan — ...' / 'Chung chi ngan han — An toan thong tin co ban', khong chua ten don vi B",
-      "2 the; moi the co mo ta = tieu de + ' cấp cho Nguyen Van H.'; khong B_NAME trong mo ta",
-      JSON.stringify(v.cards.map((c) => [c.title, c.desc])),
-      v.cards.length === 2 && v.cards.every((c) => c.desc === `${c.title} cấp cho Nguyen Van H.` && !c.desc.includes(B_NAME))
-        && v.cards.some((c) => c.title === "Chứng chỉ ngắn hạn — An toàn thông tin cơ bản") && v.cards.some((c) => /^Bằng cử nhân — .+/.test(c.title)));
+    // (c2) Tiet lo chon loc: name/description nam trong phan ky nen chi neu loai; noi dung chi hien o dong thuoc tinh.
+    rec("S4.21b", "the van bang xac thuc: tieu de chi la nhan loai, mo ta '<nhan loai>. Người học chọn từng thuộc tính để tiết lộ.', khong ho ten / nganh / ten chung chi / ten don vi",
+      "2 the: 'Bằng cử nhân', 'Chứng chỉ ngắn hạn'; mo ta dung mau", JSON.stringify(v.cards.map((c) => [c.title, c.desc])),
+      v.cards.map((c) => c.title).sort().join("|") === "Bằng cử nhân|Chứng chỉ ngắn hạn" && v.cards.every((c) => c.desc === `${c.title}. Người học chọn từng thuộc tính để tiết lộ.`));
     // (d) 120: moi phep nam trong <details> "Xem chi tiet phep kiem" (khong con "Xem N phep kiem dat"): khi dong khong co ten phep, khi mo co du.
     //     "Chu ky cua nguoi giu van bang" la phep cua ban trinh bay, nay chi tom o muc "Nguoi xuat trinh" (dong 'Chu ky va khoa'), khong con o chi tiet the.
     const need = ["Gốc Merkle do đơn vị cấp neo trên chuỗi", "Đơn vị cấp còn được tin cậy"]; // 126: gop phep (dac ta 06/12)
@@ -516,6 +540,7 @@ try {
       await au.fill(audience);
     }
     const prev = Object.values(links).filter((x) => typeof x === "string" && x.includes("/verify/")).at(-1) ?? "";
+    await discloseAll(a.page);
     await a.page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
     const l = a.page.getByLabel("Liên kết chia sẻ");
     await l.waitFor({ timeout: 20000 });
@@ -599,9 +624,9 @@ try {
     // 122 (A1/A12, T2): chuoi khong tra loi => the CHI hien nhan loai + dia chi don vi do nguoi trinh bay khai, danh dau chua xac thuc;
     // khong ten don vi da duyet (B_NAME), khong name/mo ta/ten chung chi (do chinh VC khai). Rao: cardOf trusted chi khi authentic===true; credentialTitle !trusted.
     rec("S5.1c2", "chuoi hong: the van bang hien 'Don vi cap khai: <DID> (chua xac thuc)', khong ten don vi B, khong name/mo ta/ten chung chi tu khai",
-      "co 'Đơn vị cấp khai:' + '(chưa xác thực)'; khong 'Đơn vị cấp:' (da xac thuc); khong B_NAME; khong 'An toàn thông tin cơ bản'; khong 'cấp cho Nguyen Van H' (mo ta tu khai; ten phep 'Văn bằng cấp cho đúng người giữ' van co trong chi tiet)",
-      `khai=${/Đơn vị cấp khai:/.test(v.text)}; chuaXT=${/\(chưa xác thực\)/.test(v.text)}; daXT=${/Đơn vị cấp:/.test(v.text)}; tenB=${v.text.includes(B_NAME)}; tenCC=${/An toàn thông tin cơ bản/.test(v.text)}; moTa=${/cấp cho Nguyen Van H/.test(v.text)}; theBai=${JSON.stringify(v.cards.map((c) => c.title))}`,
-      /Đơn vị cấp khai:/.test(v.text) && /\(chưa xác thực\)/.test(v.text) && !/Đơn vị cấp:/.test(v.text) && !v.text.includes(B_NAME) && !/An toàn thông tin cơ bản/.test(v.text) && !/cấp cho Nguyen Van H/.test(v.text)
+      "co 'Đơn vị cấp khai:' + '(chưa xác thực)'; khong 'Đơn vị cấp:' (da xac thuc); khong B_NAME; khong 'An toàn thông tin cơ bản'; khong 'Người học chọn từng thuộc tính' (mo ta tu khai)",
+      `khai=${/Đơn vị cấp khai:/.test(v.text)}; chuaXT=${/\(chưa xác thực\)/.test(v.text)}; daXT=${/Đơn vị cấp:/.test(v.text)}; tenB=${v.text.includes(B_NAME)}; tenCC=${/An toàn thông tin cơ bản/.test(v.text)}; moTa=${/Người học chọn từng thuộc tính/.test(v.text)}; theBai=${JSON.stringify(v.cards.map((c) => c.title))}`,
+      /Đơn vị cấp khai:/.test(v.text) && /\(chưa xác thực\)/.test(v.text) && !/Đơn vị cấp:/.test(v.text) && !v.text.includes(B_NAME) && !/An toàn thông tin cơ bản/.test(v.text) && !/Người học chọn từng thuộc tính/.test(v.text)
         && v.cards.length === 1 && v.cards[0].title === "Văn bằng (chưa xác nhận loại trên chuỗi)");
     // A2 (116): chuoi hong => muc 'Nguoi xuat trinh' van hien (phan cuc bo), nhung 'DID con hoat dong' = 'Khong doc duoc chuoi', khong 'Dat'.
     {

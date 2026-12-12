@@ -6,7 +6,7 @@ import type { Vault, VaultRecord } from "../lib/vault";
 import { openRecord } from "../lib/vcStore";
 import { addDeclined } from "../lib/inbox";
 import { chainViews, presentationPayload, verifyMany, type CheckGroup, type ClientCheck, type ClientReport } from "../lib/verify";
-import { credentialDescription, credentialTitle } from "../lib/vcDisplay";
+import { credentialDescription, credentialTitle, vaultTitle } from "../lib/vcDisplay";
 import { Alert, Badge, Mono, Row, Section, Spinner } from "./ui";
 import CredentialFields from "./CredentialFields";
 
@@ -185,7 +185,7 @@ export default function PendingCredentials({ wallet, vault, onCount }: {
     const st = rep?.statusByVcId?.[r.vcId];
     const validity = rep ? combine(rep.checks.filter((c) => c.group === "validity" && !c.advisory)) : null;
     return {
-      title: o && "plain" in o ? credentialTitle(o.plain, r.meta.vcType, authenticOf(r.vcId) === true) : "Văn bằng mới",
+      title: o && "plain" in o ? (authenticOf(r.vcId) === true ? vaultTitle : credentialTitle)(o.plain, r.meta.vcType) : "Văn bằng mới",
       issuer: rep?.issuerNameByAddress?.[addrKey(r.meta.issuerAddress)]?.name ?? r.meta.issuerAddress,
       status: st?.label ?? "chưa kiểm được hiệu lực",
       warn: validity !== true,
@@ -273,7 +273,7 @@ export default function PendingCredentials({ wallet, vault, onCount }: {
           return (
             <li key={r.vcId} className="sheet p-5">
               <h3 className="text-base font-semibold">
-                {plain && !broken ? credentialTitle(plain, r.meta.vcType, authentic === true) : "Văn bằng mới"}
+                {plain && !broken ? (authentic === true ? vaultTitle : credentialTitle)(plain, r.meta.vcType) : "Văn bằng mới"}
               </h3>
               {plain && !broken && credentialDescription(plain, authentic === true) && (
                 <p className="mt-1 text-sm text-muted">{credentialDescription(plain, authentic === true)}</p>

@@ -192,6 +192,16 @@ export function createHarness(phase) {
   };
   return H;
 }
+/**
+ * Tiet lo chon loc: cho phan chon thuoc tinh cua moi van bang da chon hien ra (nut tao lien ket mo), roi danh dau het.
+ * Mac dinh giao dien KHONG lo thuoc tinh nao. Van bang cu khong co nut chon. `labels`: chi danh dau cac nhan nay.
+ */
+export async function discloseAll(page, labels) {
+  const btn = page.getByRole("button", { name: "Tạo liên kết chia sẻ" });
+  for (let i = 0; i < 80 && !(await btn.isEnabled().catch(() => false)); i++) await sleep(250);
+  for (const b of await page.getByRole("button", { name: labels ? "Bỏ chọn hết" : "Chọn tất cả thuộc tính", exact: true }).all()) await b.click();
+  for (const l of labels ?? []) await page.locator("section[aria-labelledby=share-h]").getByRole("checkbox", { name: new RegExp(`^${l}`) }).first().check();
+}
 // 117/120: trang xac minh theo the van bang. Cac phep nam trong <details> "Xem chi tiet phep kiem" (danh sach chi dung khi mo;
 // 120: truoc day la "Xem N phep kiem dat", chi gom phep dat; nay gom MOI phep cua van bang do).
 // openPassed: bam moi summary dong cho toi khi het (khoi con co the xuat hien sau khi mo), tra ve so details da mo.

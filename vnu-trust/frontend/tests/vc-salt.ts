@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, sha3_256Hex, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf, verifyProof } from "../src/lib/merkle";
-import { stripProof, verifyProof as verifyDI } from "../src/lib/dataIntegrity";
+import { verifyProof as verifyDI } from "../src/lib/dataIntegrity";
+import { credentialContent, disclosureDigest, stripDisclosures, type Disclosure } from "../src/lib/selectiveDisclosure";
 import { buildCredential, emptyRecipient, newSalt, SALT_FIELD, SALT_BYTES } from "../src/lib/vcBuild";
 import { subjectView } from "../src/lib/vcDisplay";
 
@@ -37,15 +38,15 @@ check("cùng biểu mẫu, hai lần cấp cho giá trị băm khác nhau", a.co
 const salts = new Set(Array.from({ length: 2000 }, () => newSalt()));
 check("2.000 muối liên tiếp không trùng", salts.size === 2000, String(salts.size));
 
-const plain = stripProof(a.vc);
+const plain = credentialContent(a.vc);
 check("giá trị băm nội dung tính trên văn bằng có muối", sha3_256Hex(plain) === a.contentHash);
 const noSalt = { ...plain }; delete (noSalt as any)[SALT_FIELD];
 check("bỏ muối thì giá trị băm đổi (muối nằm trong phần băm)", sha3_256Hex(noSalt) !== a.contentHash);
 check("chữ ký Data Integrity của đơn vị cấp vẫn đạt",
-  (await verifyDI(a.vc, issuer.publicKeyHex, { purpose: "assertionMethod", controllerDid: issuer.did })).ok === true);
+  (await verifyDI(stripDisclosures(a.vc), issuer.publicKeyHex, { purpose: "assertionMethod", controllerDid: issuer.did })).ok === true);
 const tampered = structuredClone(a.vc); tampered[SALT_FIELD] = newSalt();
 check("đổi muối thì chữ ký không còn khớp (muối nằm trong phần ký)",
-  (await verifyDI(tampered, issuer.publicKeyHex, { purpose: "assertionMethod", controllerDid: issuer.did })).ok !== true);
+  (await verifyDI(stripDisclosures(tampered), issuer.publicKeyHex, { purpose: "assertionMethod", controllerDid: issuer.did })).ok !== true);
 
 const r = build(11, String(a.vc.id));
 check("cấp lại sinh muối mới", r.vc[SALT_FIELD] !== sa && r.vc["vnu:replaces"] === a.vc.id);
@@ -64,10 +65,10 @@ console.log("== Lô 64 văn bằng, độ dài thật, nguồn ngẫu nhiên, ph
   check(`mọi muối giải base64url ra đúng ${SALT_BYTES} byte (không chỉ 22 ký tự)`, SALT_BYTES === 16 && lens.every((l) => l === 16), JSON.stringify([...new Set(lens)]));
   check("mọi muối là base64url chuẩn (mã hoá lại ra đúng chuỗi, không đệm)", bs.every((x) => Buffer.from(x, "base64url").toString("base64url") === x));
   const one = batch[0]!;
-  check("muối trong bản vc trả về (đã có proof) là muối đã tính vào băm", stripProof(one.vc)[SALT_FIELD] === one.vc[SALT_FIELD] && typeof one.vc[SALT_FIELD] === "string");
-  check("contentHash == sha3_256Hex(stripProof(vc trả về)) cho cả 64 văn bằng", batch.every((x) => sha3_256Hex(stripProof(x.vc)) === x.contentHash));
+  check("muối trong bản vc trả về (đã có proof) là muối đã tính vào băm", credentialContent(one.vc)[SALT_FIELD] === one.vc[SALT_FIELD] && typeof one.vc[SALT_FIELD] === "string");
+  check("contentHash == sha3_256Hex(credentialContent(vc trả về)) cho cả 64 văn bằng", batch.every((x) => sha3_256Hex(credentialContent(x.vc)) === x.contentHash));
   check("chữ ký DI đạt cho cả 64 văn bằng (muối nằm trong phần ký)",
-    (await Promise.all(batch.map((x) => verifyDI(x.vc, issuer.publicKeyHex, { purpose: "assertionMethod", controllerDid: issuer.did })))).every((x) => x.ok === true));
+    (await Promise.all(batch.map((x) => verifyDI(stripDisclosures(x.vc), issuer.publicKeyHex, { purpose: "assertionMethod", controllerDid: issuer.did })))).every((x) => x.ok === true));
 
   // newSalt phải lấy từ crypto.getRandomValues, mỗi lần một Uint8Array đúng 16 byte.
   const orig = globalThis.crypto.getRandomValues, real = orig.bind(globalThis.crypto);
@@ -82,25 +83,30 @@ console.log("== Cây Merkle với văn bằng có muối");
 const lot = [build(20), build(21), build(22), build(23)];
 const leaves = lot.map((x) => leafOf(x.contentHash));
 const { root, proofs } = buildTree(leaves);
-check("bằng chứng Merkle của mọi văn bằng trong lô dẫn tới gốc", lot.every((x, i) => verifyProof(leafOf(sha3_256Hex(stripProof(x.vc))), proofs[i]!, root)));
+check("bằng chứng Merkle của mọi văn bằng trong lô dẫn tới gốc", lot.every((x, i) => verifyProof(leafOf(sha3_256Hex(credentialContent(x.vc))), proofs[i]!, root)));
 
 console.log("== Tấn công dò không có muối");
-// Kẻ biết mẫu và định danh văn bằng đích, giữ lá anh em (bằng chứng của văn bằng ở vị trí 1), dò xếp loại.
-const target = stripProof(lot[0]!.vc) as any; const sib = proofs[1]![0]!;
+// Kẻ biết toàn bộ khung văn bằng đích (kể cả danh sách băm thuộc tính) và giữ lá anh em (bằng chứng của vị trí 1).
+const target = credentialContent(lot[0]!.vc) as any; const sib = proofs[1]![0]!;
 const guessTpl = structuredClone(target); delete guessTpl[SALT_FIELD];
-let hit = false;
-for (const c of ["Xuat sac", "Gioi", "Kha", "Trung binh"]) { guessTpl.credentialSubject["vnu:classification"] = c; if (leafOf(sha3_256Hex(guessTpl)) === sib) hit = true; }
-check("bên giữ lá anh em không khôi phục được văn bằng đứng cạnh khi thiếu muối", !hit);
-guessTpl[SALT_FIELD] = target[SALT_FIELD]; guessTpl.credentialSubject["vnu:classification"] = target.credentialSubject["vnu:classification"];
+check("bên giữ lá anh em không khôi phục được văn bằng đứng cạnh khi thiếu muối", leafOf(sha3_256Hex(guessTpl)) !== sib);
+guessTpl[SALT_FIELD] = target[SALT_FIELD];
 check("đối chứng: có đúng muối thì phép so khớp (bộ dò đúng)", leafOf(sha3_256Hex(guessTpl)) === sib);
+// Dò xếp loại từ băm thuộc tính: bên nhận bản chia sẻ thấy mọi băm, chỉ không có muối của mục bị giấu.
+const digests = target.credentialSubject["vnu:sd"].digests as string[];
+const real = (lot[0]!.vc["vnu:disclosures"] as Disclosure[]).find((d) => d[1] === "vnu:classification")!;
+const otherSalts = (lot[0]!.vc["vnu:disclosures"] as Disclosure[]).filter((d) => d !== real).map((d) => d[0]);
+const tries = ["Xuat sac", "Gioi", "Kha", "Trung binh"].flatMap((c) => [target[SALT_FIELD], ...otherSalts].map((x) => disclosureDigest([x, "vnu:classification", c])));
+check("muối của văn bằng và của thuộc tính khác không giúp dò xếp loại bị giấu", !tries.some((x) => digests.includes(x)));
+check("đối chứng: đúng muối của mục thì dò ra xếp loại (bộ dò đúng)", digests.includes(disclosureDigest([real[0], "vnu:classification", "Gioi"])));
 const one = build(30); const oneRoot = buildTree([leafOf(one.contentHash)]).root;
-const g1 = structuredClone(stripProof(one.vc)) as any; delete g1[SALT_FIELD];
+const g1 = structuredClone(credentialContent(one.vc)) as any; delete g1[SALT_FIELD];
 check("lô một văn bằng: kẻ đọc chuỗi không khôi phục được khi thiếu muối", leafOf(sha3_256Hex(g1)) !== oneRoot);
 
 console.log("== Vector chéo ngôn ngữ (muối cố định; Go đọc cùng tệp ở internal/handlers/vcsalt_test.go)");
 {
   const fx = JSON.parse(readFileSync(new URL("./fixtures/vc-salt-vector.json", import.meta.url), "utf8"));
-  const h = sha3_256Hex(stripProof(fx.signed));
+  const h = sha3_256Hex(credentialContent(fx.signed));
   check("TS: contentHash của tài liệu có muối cố định == vector (Python hashlib)", h === fx.contentHash && fx.doc[SALT_FIELD] === fx.signed[SALT_FIELD], h);
   check("TS: lá Merkle == vector", leafOf(h) === fx.leaf);
   const d2 = structuredClone(fx.doc); d2[SALT_FIELD] = "AAECAwQFBgcICQoLDA0ODg";

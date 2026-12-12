@@ -12,6 +12,7 @@ import (
 	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/dataintegrity"
 	"github.com/vnu-trust/backend-go/internal/db"
+	"github.com/vnu-trust/backend-go/internal/disclosure"
 	"github.com/vnu-trust/backend-go/internal/httpx"
 	"github.com/vnu-trust/backend-go/internal/merkle"
 	"github.com/vnu-trust/backend-go/internal/middleware"
@@ -151,8 +152,8 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 		}
 	}
 
-	// Chữ ký issuer trên bản VC KHÔNG có `proof` (giống cách giao diện ký: canonicalize(vc)).
-	unsigned := dataintegrity.StripProof(doc)
+	// Chữ ký issuer phủ bản VC KHÔNG có các mục thuộc tính đi kèm (checkDisclosures kiểm riêng); chữ ký tách rời thì
+	// trên bản không có cả `proof`.
 	proof, _ := doc["proof"].(map[string]any)
 	if proof != nil {
 		if claimed, has := proof["proofValue"]; has {
@@ -170,10 +171,10 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 		if err != nil {
 			return "khoá công khai của đơn vị cấp không hợp lệ"
 		}
-		if err := dataintegrity.Verify(doc, pub, "assertionMethod", vc.IssuerDID); err != nil {
+		if err := dataintegrity.Verify(disclosure.Strip(doc), pub, "assertionMethod", vc.IssuerDID); err != nil {
 			return "chữ ký Data Integrity của đơn vị cấp không hợp lệ: " + err.Error()
 		}
-	} else if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(unsigned), vc.ProofValue) {
+	} else if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {
 		return "chữ ký của đơn vị cấp không khớp nội dung văn bằng"
 	}
 
@@ -186,6 +187,30 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 		return "validUntil không khớp hạn đã ghi"
 	}
 	return ""
+}
+
+// checkDisclosures kiểm các mục thuộc tính (tiết lộ chọn lọc) của MỌI văn bằng trong bản trình bày; has = false khi không
+// văn bằng nào dùng dạng này. Báo cáo được lưu lại nên detail chỉ nêu vị trí và lý do, không nêu tên, giá trị hay số
+// thuộc tính bị giấu.
+func checkDisclosures(vpDoc map[string]any) (c Check, has bool) {
+	list, _ := vpDoc["verifiableCredential"].([]any)
+	n, ok := 0, 0
+	bad := ""
+	for i, v := range list {
+		doc, _ := v.(map[string]any)
+		r := disclosure.Check(doc)
+		if !r.Selective && r.Problem == "" {
+			continue
+		}
+		n++
+		if r.Problem == "" {
+			ok++
+		} else {
+			bad += " Văn bằng thứ " + strconv.Itoa(i+1) + ": " + r.Problem
+		}
+	}
+	return newCheck("Thuộc tính được tiết lộ khớp văn bằng", ok == n,
+		strconv.Itoa(ok)+"/"+strconv.Itoa(n)+" văn bằng có thuộc tính khớp băm đã ký."+bad), n > 0
 }
 
 // parseVCTime đọc ngày RFC 3339 (có hoặc không phần giây lẻ) hoặc ngày thuần YYYY-MM-DD, như
@@ -517,7 +542,7 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 				problems[i] = ids[i] + ": " + p
 				return
 			}
-			leaf, err := merkle.LeafOf(auth.SHA3256Hex(dataintegrity.StripProof(doc)))
+			leaf, err := merkle.LeafOf(auth.SHA3256Hex(disclosure.Content(doc)))
 			if err != nil || !merkle.VerifyProof(leaf, vc.MerkleProof, *vc.MerkleRoot) {
 				return
 			}
@@ -549,6 +574,11 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		intactDetail += " — không đạt: " + strings.Join(reasons, "; ")
 	}
 	checks = append(checks, newCheck("Nội dung văn bằng khớp bản neo trên chuỗi", allIntact, intactDetail))
+
+	// 5c. Các mục thuộc tính đi kèm nằm ngoài phần băm và ký nên phải khớp danh sách băm đã ký.
+	if c, has := checkDisclosures(vpDoc); has {
+		checks = append(checks, c)
+	}
 
 	// 6. Issuer còn được tin cậy trên chuỗi — P5: hỏi mỗi issuer MỘT lần, song song.
 	trust := map[string]bool{}

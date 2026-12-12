@@ -29,6 +29,7 @@ const CHECK_LABEL: Record<string, string> = {
   "Chữ ký của người trình bày": "Chữ ký của người trình bày hợp lệ",
   "DID người trình bày còn hiệu lực": "Danh tính người trình bày còn hoạt động",
   "Tất cả chứng chỉ còn hiệu lực": "Văn bằng chưa bị thu hồi, tạm ngưng hay hết hạn",
+  "Thuộc tính được tiết lộ khớp văn bằng": "Thuộc tính được tiết lộ khớp văn bằng đã ký",
   "Nội dung văn bằng khớp bản neo trên chuỗi": "Nội dung văn bằng khớp gốc Merkle đã neo trên chuỗi",
 };
 const checkLabel = (name: string) => CHECK_LABEL[name] ?? name;

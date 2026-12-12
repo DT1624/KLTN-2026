@@ -12,9 +12,11 @@ const wire = []; // moi yeu cau toi /api/vp-requests cua moi ben
 const watchWire = (a) => a.page.on("request", (r) => { const u = new URL(r.url()); if (r.method() === "POST" && u.pathname.includes("/vp-requests")) wire.push({ who: a.who, path: u.pathname, auth: !!r.headers().authorization, body: r.postData() ?? "" }); });
 const linkOf = async (p) => { const l = p.getByLabel("Liên kết yêu cầu xác minh"); await l.waitFor({ timeout: 20000 }); return l.inputValue(); };
 const pendingKeys = (p) => p.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("vnu-vp-request:")).length);
-const createReq = async (a, { types = [], note } = {}) => {
+const createReq = async (a, { types = [], fields = [], note } = {}) => {
   await spaGo(a.page, "/verifier");
   for (const t of types) await a.page.getByLabel(t, { exact: true }).check();
+  if (fields.length) await a.page.locator("summary", { hasText: "Thuộc tính muốn xem" }).click();
+  for (const f of fields) await a.page.getByLabel(f, { exact: true }).check();
   if (note) await a.page.getByLabel(/^Lời nhắn/).fill(note);
   await a.page.getByRole("button", { name: "Tạo yêu cầu" }).click();
   return linkOf(a.page);
@@ -53,7 +55,7 @@ try {
 
   let link = "";
   await seg("Y1-tao-yeu-cau", async () => {
-    link = await createReq(A.V, { types: ["Bằng cử nhân"], note: NOTE });
+    link = await createReq(A.V, { types: ["Bằng cử nhân"], fields: ["Họ và tên", "Xếp loại"], note: NOTE });
     const t = await body(A.V.page);
     rec("Y1", "V tao yeu cau: lien ket /request#r=, ma QR, dem nguoc, DID cua V", "du bon thu", link.slice(0, 60),
       link.startsWith(`${UI}/request#r=1.`) && (await visible(A.V.page.getByAltText("Mã QR của yêu cầu xác minh"))) && /Còn \d+:\d\d/.test(t) && t.includes(did(ADDR.V)));
@@ -83,6 +85,10 @@ try {
     await cb.waitFor({ timeout: 20000 }); for (let i = 0; i < 60 && !(await cb.isEnabled()); i++) await sleep(500);
     const items = await p.locator("section", { hasText: "Chọn văn bằng để gửi" }).locator("li").allInnerTexts();
     await cb.check();
+    const preview = p.getByRole("group", { name: /^Bên nhận sẽ thấy/ }); await preview.waitFor({ timeout: 20000 });
+    const pv = (await preview.innerText()).replace(/\s+/g, " ");
+    rec("Y3a", "tich san DUNG phan duoc hoi (ho ten, xep loai); xem truoc khong co ma SV, nganh", "co 'Nguyễn Văn Yêu Cầu', 'Giỏi'; '5 thuộc tính không được tiết lộ'; khong '21020123'", pv.slice(0, 200),
+      /Nguyễn Văn Yêu Cầu/.test(pv) && /Giỏi/.test(pv) && /5 thuộc tính không được tiết lộ/.test(pv) && !/21020123|Công nghệ thông tin/.test(pv));
     const locked = await sendBtn(p).isDisabled();
     await p.getByLabel("Tôi đã đối chiếu DID ở trên với bên đang hỏi tôi.").check();
     rec("Y3", "chi hien dung loai duoc hoi; chua xac nhan DID thi chua gui duoc", "1 muc 'Bằng cử nhân'; nut tat roi bat", `${items.length} muc; tat=${locked}; bat=${await sendBtn(p).isEnabled()}`,
@@ -97,8 +103,8 @@ try {
     const p = A.V.page;
     const ok = await visible(p.locator("h2").filter({ hasText: /^Văn bằng thật$/ }), 60000);
     await openPassed(p); const t = await body(p);
-    rec("Y4", "V tu nhan tra loi va hien bao cao xac minh san co", "'Văn bằng thật', 'Trả lời đúng yêu cầu của bạn', ten don vi cap, ho ten", `${ok}; ${t.replace(/\s+/g, " ").slice(0, 200)}`,
-      ok && /Trả lời đúng yêu cầu của bạn/.test(t) && t.includes(B_NAME) && /Nguyễn Văn Yêu Cầu/.test(t));
+    rec("Y4", "V tu nhan tra loi va hien bao cao xac minh san co", "'Văn bằng thật', 'Đáp ứng đủ yêu cầu', ten don vi cap, ho ten, xep loai; khong ma SV, nganh", `${ok}; ${t.replace(/\s+/g, " ").slice(0, 200)}`,
+      ok && /Đáp ứng đủ yêu cầu/.test(t) && t.includes(B_NAME) && /Nguyễn Văn Yêu Cầu/.test(t) && /Giỏi/.test(t) && !/21020123|Công nghệ thông tin/.test(t));
     await H.inspect(A.V, "bao-cao");
     rec("Y4b", "khoa tam va bi mat doc bi xoa khoi thiet bi sau khi xong", "0 khoa", await pendingKeys(p), (await pendingKeys(p)) === 0);
   });
@@ -135,6 +141,44 @@ try {
     await H.inspect(A.H, "don-vi-co-ten");
     await A.B.page.getByRole("button", { name: "Huỷ yêu cầu" }).click();
     rec("Y7b", "B huy: khoa bi xoa khoi thiet bi, quay ve bieu mau", "0 khoa", await pendingKeys(A.B.page), (await pendingKeys(A.B.page)) === 0 && (await visible(A.B.page.getByRole("button", { name: "Tạo yêu cầu" }))));
+  });
+
+  // Tra loi dung NGOAI giao dien: vi cua H ky dung ban trinh bay cho dung yeu cau nhung gui bang diem thay cho bang cu nhan.
+  await seg("Y9-sai-loai-dung-ngoai-giao-dien", async () => {
+    const l = await createReq(A.V, { types: ["Bằng cử nhân"] });
+    const sent = await A.H.page.evaluate(async ({ l, pass }) => {
+      const at = (m) => import(`/src/lib/${m}.ts`);
+      const [W, VT, VS, AN, RQ, API] = await Promise.all(["wallet", "vault", "vcStore", "vpAnswer", "vpRequest", "api"].map(at));
+      const wallet = await W.unlockWallet((await W.listKeystores())[0].address, pass);
+      const rec = (await VT.openVault(wallet).list("holder")).find((r) => r.meta.vcType === 8);
+      const { plain } = await VS.openRecord(rec, wallet), signed = RQ.decodeRequest(RQ.parseRequestLink(l));
+      const e = await API.api.get(`/entities/by-address/${rec.meta.issuerAddress}`);
+      const payload = AN.buildAnswer(wallet, [{ vcId: rec.vcId, plain, meta: rec.meta }], new Map([[rec.meta.issuerAddress, e.public_key_hex]]), signed);
+      await API.api.postAnonymous(`/vp-requests/${signed.req.id}/answer`, { blob: await RQ.sealAnswer(payload, signed.req) });
+      return rec.meta.vcType;
+    }, { l, pass: PASS });
+    const p = A.V.page, ok = await visible(p.locator("h2").filter({ hasText: /^Văn bằng thật$/ }), 60000), t = await body(p);
+    rec("Y9", "gui bang diem that cho yeu cau bang cu nhan: KHONG co dong xanh, neu dung thieu va sai loai; ket luan that cua van bang giu nguyen",
+      "'Văn bằng thật'; 'Chưa đáp ứng đủ yêu cầu'; 'Thiếu loại văn bằng: Bằng cử nhân'; '1 văn bằng không thuộc loại đã hỏi'", `loai=${sent}; that=${ok}; ${t.replace(/\s+/g, " ").match(/Đối chiếu với yêu cầu.{0,200}/)?.[0]}`,
+      sent === 8 && ok && /Chưa đáp ứng đủ yêu cầu/.test(t) && /Thiếu loại văn bằng: Bằng cử nhân\./.test(t) && /1 văn bằng không thuộc loại đã hỏi/.test(t) && !/Đáp ứng đủ yêu cầu|Trả lời đúng yêu cầu/.test(t));
+    await H.inspect(A.V, "sai-loai");
+  });
+
+  await seg("Y10-gui-thieu", async () => {
+    const l = await createReq(A.V, { types: ["Bằng cử nhân", "Bảng điểm"], fields: ["Họ và tên", "Xếp loại"] });
+    const p = A.H.page; await openReq(A.H, l);
+    const list = p.locator("section", { hasText: "Chọn văn bằng để gửi" });
+    const cb = list.locator("li", { hasText: "Bằng cử nhân" }).getByRole("checkbox"); await cb.waitFor({ timeout: 20000 });
+    for (let i = 0; i < 60 && !(await cb.isEnabled()); i++) await sleep(500);
+    await cb.check(); const xl = list.getByRole("checkbox", { name: /^Xếp loại/ }); await xl.waitFor({ timeout: 20000 }); await xl.uncheck();
+    await p.getByLabel(/Tôi đã đối chiếu DID/).check();
+    const t = (await body(p)).replace(/\s+/g, " ");
+    rec("Y10", "nguoi hoc thay cau 'can du moi loai' va phan con thieu truoc khi gui; van gui duoc", "'Cần đủ mỗi loại'; 'Chưa có loại văn bằng: Bảng điểm'; 'Chưa đưa thuộc tính: Xếp loại'; nut bat", t.match(/Trả lời còn thiếu.{0,160}/)?.[0],
+      /Cần đủ mỗi loại ít nhất một văn bằng/.test(t) && /Chưa có loại văn bằng: Bảng điểm\./.test(t) && /Chưa đưa thuộc tính: Xếp loại\./.test(t) && (await sendBtn(p).isEnabled()));
+    await H.inspect(A.H, "gui-thieu"); await sendBtn(p).click();
+    const v = A.V.page, ok = await visible(v.locator("h2").filter({ hasText: /^Văn bằng thật$/ }), 60000), r = (await body(v)).replace(/\s+/g, " ");
+    rec("Y10b", "ben hoi thay dung phan thieu, khong co dong xanh", "'Thiếu loại văn bằng: Bảng điểm'; 'Người học không đưa: Xếp loại'", r.match(/Đối chiếu với yêu cầu.{0,240}/)?.[0],
+      ok && /Thiếu loại văn bằng: Bảng điểm\./.test(r) && /Người học không đưa: Xếp loại\./.test(r) && !/Đáp ứng đủ yêu cầu/.test(r));
   });
 
   await seg("Y8-rieng-tu-tren-mang", async () => {

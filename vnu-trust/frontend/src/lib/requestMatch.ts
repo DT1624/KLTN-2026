@@ -1,0 +1,106 @@
+/**
+ * Đối chiếu câu trả lời với yêu cầu xác minh: đủ loại, đúng loại, đủ thuộc tính. Tách bạch với tính thật của từng văn bằng (verify.ts).
+ *
+ * Nhiều loại trong `types` = cần ĐỦ mỗi loại ít nhất một văn bằng. Chỉ văn bằng hợp lệ mới được tính là đã nhận, loại lấy từ chuỗi;
+ * chuỗi không trả lời thì "chưa kiểm được", không bao giờ là đủ. Thuần, chạy được dưới tsx.
+ */
+import { maskLabel } from "./constants";
+import { checkDisclosures, disclosedSubject } from "./selectiveDisclosure";
+import { fieldLabel } from "./vcDisplay";
+import { statusOf, type ClientReport } from "./verify";
+import { ownChecksOf } from "./verifyView";
+import { offTypes, type VpRequest } from "./vpRequest";
+
+const FIELDS = {
+  degree: ["vnu:fullName", "vnu:dateOfBirth", "vnu:studentId", "vnu:major", "vnu:faculty", "vnu:graduationYear", "vnu:classification"],
+  transcript: ["vnu:fullName", "vnu:studentId", "vnu:gpa", "vnu:totalCredits", "vnu:courses"],
+  micro: ["vnu:fullName", "vnu:certificateName", "vnu:result"],
+};
+/** Thuộc tính mà một loại văn bằng (bit) có thể có, khớp buildCredential của vcBuild.ts. */
+export const fieldsOfType = (bit: number): string[] => (bit === 8 ? FIELDS.transcript : bit === 16 ? FIELDS.micro : FIELDS.degree);
+
+export type TypeState = "received" | "missing" | "unknown";
+/** absent = văn bằng hợp lệ đã nhận không có, hoặc đơn vị cấp để trống, thuộc tính này (khác với người học giấu đi: withheld). */
+export type FieldState = "given" | "withheld" | "absent" | "unknown";
+export interface RequestMatch {
+  /** true = đáp ứng đủ; false = có chỗ thiếu hoặc sai; null = chưa kết luận được vì chuỗi chưa trả lời. */
+  state: boolean | null;
+  types: { bit: number; state: TypeState }[];
+  fields: { name: string; state: FieldState }[];
+  /** Từng chỗ thiếu, sai hoặc chưa kiểm được; rỗng khi đủ. */
+  problems: string[];
+}
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const hasField = (vc: Record<string, unknown>, name: string): boolean => {
+  const v = disclosedSubject(vc)[name];
+  return v !== undefined && v !== null && v !== "";
+};
+/** Văn bằng còn mục bị giấu và không đưa mục tên `name`; mục đã đưa mà trống là đơn vị cấp để trống, không phải người học giấu. */
+const couldHide = (vc: Record<string, unknown>, name: string): boolean => checkDisclosures(vc).hidden > 0 && !Object.hasOwn(disclosedSubject(vc), name);
+const typeNames = (bits: number[]) => bits.map(maskLabel).join(", ");
+const fieldNames = (names: string[]) => names.map(fieldLabel).join(", ");
+
+export function matchRequest(req: Pick<VpRequest, "types" | "fields">, report: ClientReport, vp: Record<string, unknown>): RequestMatch {
+  const core = report.checks.filter((c) => c.scope === "presentation" && !c.advisory);
+  const answer = core.find((c) => c.name === "Bản trình bày đáp ứng đúng yêu cầu");
+  const others = core.filter((c) => c !== answer);
+  // Người trình bày không qua kiểm thì không văn bằng nào được tính, dù bản thân văn bằng là thật.
+  const presenter = others.some((c) => c.passed === false) ? false : others.some((c) => c.passed === null) ? null : true;
+  const off = offTypes(req.types, report.vcTypeByVcId);
+  const list = (Array.isArray(vp.verifiableCredential) ? vp.verifiableCredential : []).map((v: unknown, i) => {
+    const vc = isObj(v) ? v : {};
+    const id = typeof vc.id === "string" ? vc.id : `#${i + 1}`;
+    const state = statusOf(ownChecksOf(report, id), []).state;
+    const own = ownChecksOf(report, id).length === 0 ? false : state === "valid" ? true : state === "unknown" ? null : false;
+    return { vc, own, type: report.vcTypeByVcId[id] as number | undefined, on: !off.includes(id), counted: presenter === true ? own : presenter === null && own !== false ? null : false };
+  });
+  const received = list.filter((x) => x.counted === true && x.on);
+  const pending = list.filter((x) => x.counted === null && x.on);
+
+  const types = (req.types ?? []).map((bit) => ({
+    bit,
+    state: received.some((x) => x.type === bit) ? "received" as const
+      : pending.some((x) => x.type === undefined || x.type === bit) ? "unknown" as const : "missing" as const,
+  }));
+  const fields = (req.fields ?? []).map((name) => ({
+    name,
+    state: received.some((x) => hasField(x.vc, name)) ? "given" as const
+      // Còn văn bằng chưa kiểm được thì chưa biết nó có được tính không, loại gì: không nói người học giấu hay văn bằng không có.
+      : pending.length > 0 ? "unknown" as const
+        : received.some((x) => couldHide(x.vc, name) && fieldsOfType(x.type!).includes(name)) ? "withheld" as const : "absent" as const,
+  }));
+
+  const typesIn = (s: TypeState) => types.filter((t) => t.state === s).map((t) => t.bit);
+  const fieldsIn = (s: FieldState) => fields.filter((f) => f.state === s).map((f) => f.name);
+  const invalid = list.filter((x) => x.own === false).length;
+  const wrong = [
+    ...(answer?.passed === true ? [] : ["Trả lời không đúng người nhận hoặc không đúng mã một lần của yêu cầu này."]),
+    ...(presenter === false ? ["Người trình bày hoặc bản trình bày không qua phép kiểm nên không văn bằng nào được tính."] : []),
+    ...(invalid > 0 ? [`${invalid} văn bằng gửi về không hợp lệ nên không được tính.`] : []),
+    ...(typesIn("missing").length > 0 ? [`Thiếu loại văn bằng: ${typeNames(typesIn("missing"))}.`] : []),
+    ...(off.length > 0 ? [`${off.length} văn bằng không thuộc loại đã hỏi.`] : []),
+    ...(fieldsIn("withheld").length > 0 ? [`Người học không đưa: ${fieldNames(fieldsIn("withheld"))}.`] : []),
+    ...(fieldsIn("absent").length > 0 ? [`Văn bằng hợp lệ đã nhận không có: ${fieldNames(fieldsIn("absent"))}.`] : []),
+  ];
+  // overallValid là chốt cuối: phép chính nào chưa đạt mà chưa được gọi tên ở trên thì cũng không được coi là đủ.
+  const state = wrong.length > 0 || report.overallValid === false ? false : report.overallValid === true && pending.length === 0 ? true : null;
+  return {
+    state, types, fields,
+    problems: [
+      ...wrong,
+      ...(state === false && wrong.length === 0 ? ["Có phép kiểm không đạt, xem báo cáo bên dưới."] : []),
+      ...(pending.length > 0 || report.overallValid === null ? ["Có phép kiểm chuỗi chưa trả lời nên chưa đối chiếu hết. Hãy kiểm lại với chuỗi."] : []),
+    ],
+  };
+}
+
+/** Phía người học, trước khi gửi: loại và thuộc tính bên hỏi nêu mà các bản sắp gửi chưa có. */
+export function answerGaps(req: Pick<VpRequest, "types" | "fields">, items: { vcType: number; vc: Record<string, unknown> }[]): { types: number[]; fields: string[] } {
+  return {
+    types: (req.types ?? []).filter((bit) => !items.some((x) => x.vcType === bit)),
+    fields: (req.fields ?? []).filter((name) => !items.some((x) => hasField(x.vc, name))),
+  };
+}
+
+export const EACH_TYPE_NOTE = "Chọn nhiều loại nghĩa là cần đủ mỗi loại ít nhất một văn bằng.";

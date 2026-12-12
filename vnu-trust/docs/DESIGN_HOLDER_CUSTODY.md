@@ -377,6 +377,14 @@ Các phép kiểm, theo nhóm (`passed: null` khi chuỗi không trả lời, **
   - `getRoot(merkleRoot)`: tồn tại, `issuer == issuerAddress`, `vcType` khớp loại trong `vc.type` (qua bảng loại của `vcBuild.ts`).
   - DID issuer ACTIVE (`hasActiveDid`).
   - `isActiveIssuer`: **cảnh báo** (`advisory`), không quyết định kết quả (giữ quyết định #13 / C2).
+- **Thuộc tính được tiết lộ khớp văn bằng** (nhóm toàn vẹn, phép chính, chỉ với văn bằng có `vnu:sd` hoặc có `vnu:disclosures`): mọi
+  mục đi kèm có băm nằm trong `credentialSubject["vnu:sd"].digests` đã ký; mục giả, trùng tên, đè khoá, sai kiểu, quá số lượng ⇒ không
+  đạt. Số thuộc tính không được tiết lộ chỉ là thông tin. Định dạng và luật: `docs/API.md`, cùng tên bước. Băm nội dung và chữ ký đơn vị cấp
+  tính trên VC bỏ `proof` và bỏ `vnu:disclosures`; chữ ký bản trình bày phủ cả các mục được lộ.
+  - Két và hộp thư đòi ĐỦ mục (`checkCredential`): thiếu mục là mất hẳn thuộc tính nên không nhận. Chỉ bản chia sẻ được bỏ mục
+    (`selectDisclosures`, trước khi ký bản trình bày). Mặc định không lộ thuộc tính nào.
+  - `name`, `description`, `vnu:salt`, loại, đơn vị cấp, thời hạn, chỉ số trạng thái, số thuộc tính và DID người học luôn lộ. Các lần chia
+    sẻ của cùng một văn bằng liên kết được với nhau (cùng mã, cùng băm): đây không phải cơ chế chống liên kết.
 - **validity (hiệu lực)**
   - Gốc chưa bị thu hồi.
   - `getStatus(issuer, statusIndex)`: `used`, chưa `revoked`, chưa `suspended`.

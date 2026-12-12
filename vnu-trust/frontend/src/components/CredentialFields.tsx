@@ -8,11 +8,11 @@ const viDate = (x: unknown): string | null => {
 };
 
 /**
- * Nội dung `credentialSubject` của một văn bằng: dòng có nhãn + bảng học phần + ngày hết hạn.
+ * Thuộc tính của một văn bằng: dòng có nhãn + bảng học phần + ngày hết hạn + số thuộc tính không được tiết lộ.
  * Chỉ trình bày; nơi gọi tự quyết có được hiện hay không (nội dung đã được kiểm chữ ký chưa).
  */
 export default function CredentialFields({ vc }: { vc: Record<string, unknown> }) {
-  const { rows, courses } = subjectView(vc);
+  const { rows, courses, hidden } = subjectView(vc);
   const until = viDate(vc.validUntil);
   return (
     <>
@@ -32,6 +32,7 @@ export default function CredentialFields({ vc }: { vc: Record<string, unknown> }
           </table>
         </div>
       )}
+      {hidden > 0 && <p className="mt-2 text-sm text-muted">{hidden} thuộc tính không được tiết lộ.</p>}
     </>
   );
 }

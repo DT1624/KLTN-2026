@@ -6,13 +6,15 @@ import { presentationPayload, type ChainViews, type PresentItem, type SharePaylo
 import { addressOfAud, requestProblem, type SignedRequest } from "./vpRequest";
 import { approvalDocProblem } from "./didProfile";
 import { approvalNameOf } from "./approvalVc";
+import { attributeNames } from "./selectiveDisclosure";
 import type { UnlockedWallet } from "./wallet";
 
-/**
- * ĐIỂM NỐI cho tiết lộ chọn lọc: nhận văn bằng đã mở và danh sách thuộc tính bên hỏi muốn xem, trả bản văn bằng sẽ gửi đi.
- * Không truyền ⇒ gửi nguyên văn bằng.
- */
+/** Tiết lộ chọn lọc: nhận văn bằng đã mở và danh sách thuộc tính bên hỏi muốn xem, trả bản sẽ gửi đi. Không truyền ⇒ gửi nguyên văn bằng. */
 export type SelectDisclosure = (item: PresentItem, fields: string[] | undefined) => Record<string, unknown>;
+
+/** Lựa chọn ban đầu của người học: đúng phần văn bằng này có trong số thuộc tính được hỏi; yêu cầu không nêu thì không lộ gì. */
+export const requestedNames = (vc: Record<string, unknown>, fields: string[] | undefined): string[] =>
+  attributeNames(vc).filter((n) => fields?.includes(n));
 
 /** Bản trình bày trả lời ĐÚNG yêu cầu này (domain = DID bên hỏi, challenge = mã một lần); yêu cầu không dùng được thì ném lỗi. */
 export function buildAnswer(

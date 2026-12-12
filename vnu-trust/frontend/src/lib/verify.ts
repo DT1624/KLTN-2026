@@ -11,6 +11,7 @@
  */
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, verifySignature, type UnlockedWallet } from "./wallet";
 import { createProof, stripProof, verifyProof as verifyDI } from "./dataIntegrity";
+import { checkDisclosures, credentialContent, stripDisclosures } from "./selectiveDisclosure";
 import { leafOf, verifyProof } from "./merkle";
 import { approvalDocProblem, keyFromVerificationMethod } from "./didProfile";
 import { approvalNameOf } from "./approvalVc";
@@ -694,7 +695,7 @@ export async function verifyPayload(
     let merkleOk = false;
     let contentHash = "";
     try {
-      contentHash = sha3_256Hex(stripProof(vc));
+      contentHash = sha3_256Hex(credentialContent(vc));
       merkleOk = verifyProof(leafOf(contentHash), e.merkleProof, e.merkleRoot);
     } catch {
       merkleOk = false;
@@ -710,6 +711,14 @@ export async function verifyPayload(
         ...(Array.isArray(e.merkleProof) ? txt("Số tầng bằng chứng", e.merkleProof.length) : []),
       ] });
 
+    // Các mục thuộc tính nằm ngoài phần băm và ký của văn bằng nên phải khớp danh sách băm đã ký (phép CHÍNH).
+    const sd = checkDisclosures(vc);
+    if (sd.selective || sd.problem) {
+      add("integrity", "Thuộc tính được tiết lộ khớp văn bằng", sd.problem === null,
+        sd.problem ?? `Mọi thuộc tính được tiết lộ khớp băm đơn vị cấp đã ký; ${sd.hidden} thuộc tính không được tiết lộ.`,
+        { ...ex, facts: sd.problem ? [] : [...txt("Số thuộc tính được tiết lộ", sd.disclosed), ...txt("Số thuộc tính không được tiết lộ", sd.hidden)] });
+    }
+
     // issuer
     const issuerAddr = normAddr(e.issuerAddress);
     // Phạm vi để giao diện gộp: theo đơn vị cấp, theo lô (gốc Merkle + đơn vị).
@@ -721,7 +730,7 @@ export async function verifyPayload(
     const sigOk = (() => {
       try {
         if (vcHasProof) {
-          const r = verifyDI(vc, e.issuerPublicKeyHex, { purpose: "assertionMethod", controllerDid: typeof vc.issuer === "string" ? vc.issuer : "" });
+          const r = verifyDI(stripDisclosures(vc), e.issuerPublicKeyHex, { purpose: "assertionMethod", controllerDid: typeof vc.issuer === "string" ? vc.issuer : "" });
           if (!r.ok) { sigWhy = r.reason ?? ""; return false; }
           if (e.proofValue !== (vc.proof as Record<string, unknown>).proofValue) {
             sigWhy = "proofValue trong bằng chứng không trùng proof.proofValue của văn bằng.";
@@ -729,7 +738,7 @@ export async function verifyPayload(
           }
           return true;
         }
-        return verifySignature(e.issuerPublicKeyHex, canonicalize(stripProof(vc)), e.proofValue);
+        return verifySignature(e.issuerPublicKeyHex, canonicalize(credentialContent(vc)), e.proofValue);
       } catch {
         return false;
       }

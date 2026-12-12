@@ -134,7 +134,7 @@ MUT = {
                old='`/verify/share/${encodeURIComponent(t)}${canRecord ? "/record" : ""}`', new='`/verify/share/${encodeURIComponent(t)}${canRecord && false ? "/record" : ""}` /* MUTATION h1 */',
                why="giao dien khong ghi lich su xac minh (khong goi /record)"),
     # 123 (T2/A12): the van bang tinh o verifyView.cardOf. z1: coi 'chua kiem xong' (null) la da xac thuc => the hien 'Don vi cap:' thay 'Don vi cap khai: (chua xac thuc)' (S5.1c2);
-    # z2: mo ta khong cong theo xac thuc => chuoi hong van hien '... cap cho <ho ten>.' (S5.1c2); z3: bo mo ta khoi the => S4.21b do.
+    # z2: mo ta khong cong theo xac thuc => chuoi hong van hien '... Nguoi hoc chon tung thuoc tinh ...' (S5.1c2); z3: bo mo ta khoi the => S4.21b do.
     "z1": dict(file="frontend/src/lib/verifyView.ts", phase="2", segs="S5-chuoi", expect=r"HONG S5\.1c2",
                old="const trusted = client?.authenticByVcId?.[id] === true;", new="const trusted = client?.authenticByVcId?.[id] !== false; // MUTATION z1",
                why="chua kiem xong don vi cap (chuoi hong) van coi la xac thuc"),
@@ -183,8 +183,15 @@ MUT = {
                 why="Ket hien tieu de chi nhan loai, mat nganh"),
     # 123.5: summaryOf bo doi so trusted => khung xac nhan hien nhan loai tran, khac the cho nhan (S3.0d2).
     "vt2": dict(file="frontend/src/components/PendingCredentials.tsx", phase="2", segs="S3-cho-nhan", expect=r"HONG S3\.0d2",
-                old="credentialTitle(o.plain, r.meta.vcType, authenticOf(r.vcId) === true)", new="credentialTitle(o.plain, r.meta.vcType) /* MUTATION vt2 */",
+                old="(authenticOf(r.vcId) === true ? vaultTitle : credentialTitle)(o.plain, r.meta.vcType)", new="credentialTitle(o.plain, r.meta.vcType) /* MUTATION vt2 */",
                 why="khung xac nhan luu: tieu de khong theo trang thai xac thuc"),
+    # Tiet lo chon loc. sd1: Holder.tsx bo buoc chon => ban chia se mang du muc (S4.41 do); sd2: xem truoc khong theo lua chon (S4.40 do).
+    "sd1": dict(file="frontend/src/pages/Holder.tsx", phase="2", segs="S4-chon-thuoc-tinh", expect=r"HONG S4\.41",
+                old="plain: selectDisclosures(plains.get(r.vcId)!, disclose[r.vcId] ?? [])", new="plain: plains.get(r.vcId)! /* MUTATION sd1 */",
+                why="ban chia se gui ca thuoc tinh nguoi hoc khong chon"),
+    "sd2": dict(file="frontend/src/components/DisclosurePicker.tsx", phase="2", segs="S4-chon-thuoc-tinh", expect=r"HONG S4\.40",
+                old="vc={selectDisclosures(vc, selected)}", new="vc={vc} /* MUTATION sd2 */",
+                why="xem truoc hien ca thuoc tinh khong duoc tiet lo"),
     # 137.11 (#4 "Danh cho" + ma dung mot lan): phase 2, doan S4-danh-cho-* (pha 2 chua co bo loc doan nen chay ca pha).
     # da1: Verify.tsx khong hien hang "Danh cho" => S4.31 do. da2: Holder.tsx bo truyen audience vao presentationPayload => lien ket khong co domain => S4.31/S4.33/S4.34 do.
     # da3: Verify.tsx khong goi markSeen => mo lan 2 khong canh bao => S4.34 do.
@@ -201,9 +208,8 @@ MUT = {
                old="const t = setInterval(() => { if (!document.hidden) void sync(); }, SYNC_EVERY_MS);",
                new="const t = setInterval(() => { void sync(); }, SYNC_EVERY_MS); // MUTATION u3",
                why="chu ky dong bo khong kiem document.hidden"),
-    "u4": dict(file=FE + "Holder.tsx", segs="P2", expect=r"HONG P2\.1",
-               old="        if (!plain) {\n          try {\n            const o = await openRecord(r, wallet);",
-               new="        if (false as boolean) { // MUTATION u4: khong giai ma van bang o trang khac\n          try {\n            const o = await openRecord(r, wallet);",
+    "u4": dict(file="frontend/src/hooks/usePickedPlains.ts", segs="P2", expect=r"HONG (P2\.1|SEG-P2-chia-se)",
+               old="  for (const r of records) {", new="  for (const r of records.slice(0, 1)) { // MUTATION u4: chi mo van bang dau tien",
                why="chia se khong giai ma theo yeu cau van bang o trang khac"),
     # Vong 140 (09/12/2026): admin KHONG thay quan tri vien (chi root); danh sach biet TONG nen khong co trang rong.
     "w1": dict(file=FE + "admin/OverviewTab.tsx", segs="P9a", expect=r"HONG P9\.1",

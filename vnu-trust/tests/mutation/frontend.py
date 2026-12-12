@@ -12,7 +12,7 @@ M = [
  ("b_vault_fixed_aad", "vault.ts", "vault-check", [('enc.encode(JSON.stringify(rec)), id);', 'enc.encode(JSON.stringify(rec)), "x");'), ('fromB64url(row.ct), row.id);', 'fromB64url(row.ct), "x");')]),
  # b2: AAD co dinh BI CHE boi phep so idOf(rec)!==row.id trong unseal (hai lop rao); bo ca hai thi test phai do.
  ("b2_vault_no_aad_no_idcheck", "vault.ts", "vault-check", [('enc.encode(JSON.stringify(rec)), id);', 'enc.encode(JSON.stringify(rec)), "x");'), ('fromB64url(row.ct), row.id);', 'fromB64url(row.ct), "x");'), ("if (idOf(rec.side, rec.vcId) !== row.id) return null;", "")]),
- ("c_verify_no_issuer_sig", "verify.ts", "verify-check", [("return verifySignature(e.issuerPublicKeyHex, canonicalize(stripProof(vc)), e.proofValue);", "return true;")]),
+ ("c_verify_no_issuer_sig", "verify.ts", "verify-check", [("return verifySignature(e.issuerPublicKeyHex, canonicalize(credentialContent(vc)), e.proofValue);", "return true;")]),
  ("d_verify_null_is_ok", "verify.ts", "verify-check", [("core.some((c) => c.passed === null)", "false")]),
  ("e_verify_no_subject_eq", "verify.ts", "verify-check", [("subj === holderDid && ", "")]),
  ("f_verify_no_revoked_bit", "verify.ts", "verify-check", [('add("validity", "Văn bằng chưa bị thu hồi", !st.revoked,', 'add("validity", "Văn bằng chưa bị thu hồi", true,')]),
@@ -65,7 +65,7 @@ M = [
  ("r2_verify_authentic_ignores_vp", "verify.ts", "verify-check", [("vpIntegrity === false || own === false", "own === false")]),
  ("r3_verify_authentic_null_is_true", "verify.ts", "verify-check", [("vpIntegrity === null || own === null ? null : true", "true")]),
  ("r4_verify_getroot_count_wrong_slot", "verify.ts", "verify-chaindown-check", [("count: toU(r[3])", "count: toU(r[4])")]),
- ("r5_verify_fact_hash_wrong_object", "verify.ts", "verify-check", [("contentHash = sha3_256Hex(stripProof(vc));", "contentHash = sha3_256Hex(vc.credentialSubject);")]),
+ ("r5_verify_fact_hash_wrong_object", "verify.ts", "verify-check", [("contentHash = sha3_256Hex(credentialContent(vc));", "contentHash = sha3_256Hex(vc.credentialSubject);")]),
  # 112 (van bang cho nhan). s1: nhan khong kiem; s2: khong doc duoc ngan cho; s3: cat holder khong don muc cho; s4: bo danh sach tu choi;
  # s5: bo qua che do pending; s6: nhan doi vao ngan cho; s7: reackAll bo ngan cho.
  ("s1_vault_accept_without_check", "vault.ts", "vault-check", [('return vault.put("holder", vcId, p.envelope, p.meta);', 'const rec = { ...p, side: "holder" as const }; await store.put(await seal(rec)); await store.delete(idOf("pending", vcId)); return rec;')]),
@@ -126,8 +126,8 @@ M = [
  ("r121_d_noRole_abort_not_null", "didProfile.ts", "did-profile-check", [("if (isNoRoleAbort(e)) return null;", "")]),   # ca C0/C3: abort 2006 => khong co vai tro
  ("r121_e_needs_ignores_grantedAt", "didProfile.ts", "did-profile-check", [("if (p.grantedAt !== facts.grantedAt || p.roleVersion !== facts.roleVersion) return true;", "if (p.roleVersion !== facts.roleVersion) return true;")]),   # ca N3: lech grantedAt => can cap nhat
  # 121 (Data Integrity eddsa-jcs-2022). Moi rao mot dot bien; ca bat o ghi sau dau #.
- ("di_a_verify_merkle_no_strip", "verify.ts", "verify-check", [("contentHash = sha3_256Hex(stripProof(vc));", "contentHash = sha3_256Hex(vc);")]),   # DI to hop VC moi: la Merkle phai tren VC bo proof
- ("di_b_checkcredential_no_strip", "vcCrypto.ts", "vc-crypto-check", [("if (sha3_256Hex(stripProof(plain)) !== expected.contentHash.toLowerCase())", "if (sha3_256Hex(plain) !== expected.contentHash.toLowerCase())")]),   # ca 'VC co proof nhung'
+ ("di_a_verify_merkle_no_strip", "verify.ts", "verify-check", [("contentHash = sha3_256Hex(credentialContent(vc));", "contentHash = sha3_256Hex(vc);")]),   # DI to hop VC moi: la Merkle phai tren VC bo proof
+ ("di_b_checkcredential_no_strip", "vcCrypto.ts", "vc-crypto-check", [("if (sha3_256Hex(credentialContent(plain)) !== expected.contentHash.toLowerCase())", "if (sha3_256Hex(plain) !== expected.contentHash.toLowerCase())")]),   # ca 'VC co proof nhung'
  ("di_c_hashdata_order_swapped", "dataIntegrity.ts", "data-integrity-check", [("out.set(sha256(enc.encode(jcs(proofConfig))), 0);\n  out.set(sha256(enc.encode(jcs(stripProof(unsecured)))), 32);", "out.set(sha256(enc.encode(jcs(proofConfig))), 32);\n  out.set(sha256(enc.encode(jcs(stripProof(unsecured)))), 0);")]),   # V2 hashData == combinedHashJCS
  ("di_d_no_verificationmethod_check", "dataIntegrity.ts", "data-integrity-check", [("} else if (expected.controllerDid === \"\" || vm !== `${expected.controllerDid}#key-1`) {", "} else if (false) {")]),   # X5 (mau cap nhat 138.13: nhanh did:key tach rieng, vm = proof.verificationMethod)
  ("di_e_no_proofpurpose_check", "dataIntegrity.ts", "data-integrity-check", [("if (proof.proofPurpose !== expected.purpose) return", "if (false) return")]),   # X4, R2
@@ -140,8 +140,8 @@ M = [
  ("vd_a_title_no_trusted_gate", "vcDisplay.ts", "vc-display-check", [("if (trusted && typeof plain?.name === \"string\"", "if (typeof plain?.name === \"string\"")]),   # 121.21: name chua xac thuc van hien
  ("vd_b_description_no_trusted_gate", "vcDisplay.ts", "vc-display-check", [("return trusted && typeof plain?.description", "return typeof plain?.description")]),   # description chua xac thuc van hien
  # 123.5: vaultTitle (tieu de ket = nhan + nganh/ten chung chi), credentialTitle trusted khong name = vaultTitle.
- ("vt_a_vaulttitle_no_extra", "vcDisplay.ts", "vc-display-check", [('const extra = vcType === 8 ? null : vcType === 16 ? subj?.["vnu:certificateName"] : subj?.["vnu:major"];', "const extra = null;")]),   # 'vaultTitle: chung chi/van bang'
- ("vt_b_vaulttitle_transcript_extra", "vcDisplay.ts", "vc-display-check", [('const extra = vcType === 8 ? null :', 'const extra = vcType === 8 ? subj?.["vnu:major"] :')]),   # 'vaultTitle: bang diem chi nhan'
+ ("vt_a_vaulttitle_no_extra", "vcDisplay.ts", "vc-display-check", [('const extra = vcType === 8 ? null : vcType === 16 ? subj["vnu:certificateName"] : subj["vnu:major"];', "const extra = null;")]),   # 'vaultTitle: chung chi/van bang'
+ ("vt_b_vaulttitle_transcript_extra", "vcDisplay.ts", "vc-display-check", [('const extra = vcType === 8 ? null :', 'const extra = vcType === 8 ? subj["vnu:major"] :')]),   # 'vaultTitle: bang diem chi nhan'
  ("vt_c_title_trusted_not_vault", "vcDisplay.ts", "vc-display-check", [("  return vaultTitle(plain, vcType);\n}\n\n/** Tiêu đề trong két", "  return maskLabel(vcType);\n}\n\n/** Tiêu đề trong két")]),   # 'credentialTitle trusted khong name = vaultTitle'
  # 123 (T1/A12): the van bang tinh o verifyView.cardOf, bat o verify-view-check muc 2b (ca '2b-a..g', groupOf thuan, ownChecksOf thuan).
  ("t1_card_includes_presentation", "verifyView.ts", "verify-view-check", [('c.vcId === id && c.scope !== "presentation"', "c.vcId === id")]),   # ownChecksOf thuan
@@ -176,9 +176,8 @@ M = [
  ("a3b_verifymany_receiver_error_propagates", "verify.ts", "pending-scale-check", [("try { onResult?.(it.id, rep); } catch { /* lỗi của bên nhận kết quả không được làm hỏng mục khác */ }", "onResult?.(it.id, rep);")]),
  ("a3c_verifymany_receiver_error_as_verify_error", "verify.ts", "pending-scale-check", [("try { onResult?.(it.id, rep); } catch { /* lỗi của bên nhận kết quả không được làm hỏng mục khác */ }", "try { onResult?.(it.id, rep); } catch (e) { onError?.(it.id, e); }")]),
  # 123 (E1): credentialNaming (vc-display-check) + fact 'Dang chu ky' (verify-check) + rao Data Integrity con lai (data-integrity-check). di_m: nhan theo nhanh da dung; di_n..di_q, di_s: tung rao verifyProof/configOf.
- ("cn_a_naming_wrong_field_by_type", "vcDisplay.ts", "vc-display-check", [('const extra = (vcType === 8 ? "" : vcType === 16 ? subject.certificateName ?? "" : subject.major ?? "").trim();', 'const extra = (vcType === 8 ? "" : vcType === 16 ? subject.major ?? "" : subject.certificateName ?? "").trim();')]),
- ("cn_b_naming_no_extra", "vcDisplay.ts", "vc-display-check", [("const name = extra ? `${maskLabel(vcType)} — ${extra}` : maskLabel(vcType);", "const name = maskLabel(vcType);")]),
- ("cn_c_naming_description_wrong", "vcDisplay.ts", "vc-display-check", [("description: `${name} cấp cho ${subject.fullName.trim()}.`", "description: `${name} cấp cho ${subject.fullName}.`")]),
+ ("cn_a_naming_wrong_label", "vcDisplay.ts", "vc-display-check", [("  const name = maskLabel(vcType);", "  const name = maskLabel(1);")]),
+ ("cn_c_naming_description_wrong", "vcDisplay.ts", "vc-display-check", [("description: `${name}. Người học chọn từng thuộc tính để tiết lộ.`", "description: name")]),
  ("di_m_vc_form_label_follows_vp", "verify.ts", "verify-check", [('...txt("Dạng chữ ký", vcHasProof ? DI_LABEL : LEGACY_LABEL),', '...txt("Dạng chữ ký", vpHasProof ? DI_LABEL : LEGACY_LABEL),')]),
  ("di_m2_vp_form_label_always_di", "verify.ts", "verify-check", [('...txt("Dạng chữ ký", vpHasProof ? DI_LABEL : LEGACY_LABEL),', '...txt("Dạng chữ ký", DI_LABEL),')]),
  ("di_n_no_type_check", "dataIntegrity.ts", "data-integrity-check", [('if (proof.type !== "DataIntegrityProof") return', "if (false) return")]),   # X1
@@ -196,6 +195,45 @@ M = [
  ("a11b_audit_label_wrong", "constants.ts", "vmstatus-check", [('"did.update": { label: "Cập nhật hồ sơ DID"', '"did.update": { label: "Cập nhật DID"')]),
  # 126 (gop phep, dac ta 06/12): mergeParts + code han. g1: bo nhanh false-thang-null (null thang false); g2: dao code expired/not-yet-valid.
  ("g1_merge_null_beats_false", "verify.ts", "verify-view-check", [("  const failed = parts.filter((x) => x.ok === false);\n  if (failed.length > 0)", "  const failed = parts.filter((x) => x.ok === false);\n  if (parts.some((x) => x.ok === null)) return { passed: null, detail: parts.find((x) => x.ok === null)!.unknown ?? parts.find((x) => x.ok === null)!.bad };\n  if (failed.length > 0)")]),
+ # Tiet lo chon loc (selective-disclosure-check, vector chung voi Go). Moi rao mot dot bien.
+ ("sd_a_label_dropped", "selectiveDisclosure.ts", "selective-disclosure-check", [('const SD_LABEL = "vnu-trust/sd/v1";', 'const SD_LABEL = "";')]),
+ ("sd_b_digests_not_sorted", "selectiveDisclosure.ts", "selective-disclosure-check", [("disclosures.map(disclosureDigest).sort()", "disclosures.map(disclosureDigest)")]),
+ ("sd_c_one_salt_for_all", "selectiveDisclosure.ts", "selective-disclosure-check", [("  const disclosures = Object.entries(attributes).map(([name, value]): Disclosure => [newSalt(), name, value]);", "  const one = newSalt();\n  const disclosures = Object.entries(attributes).map(([name, value]): Disclosure => [one, name, value]);")]),
+ ("sd_d_no_digest_match", "selectiveDisclosure.ts", "selective-disclosure-check", [("if (!known.has(digest)) return bad(", "if (false) return bad(")]),
+ ("sd_e_no_duplicate_name", "selectiveDisclosure.ts", "selective-disclosure-check", [("if (seen.has(it[1])) return bad(", "if (false) return bad(")]),
+ ("sd_f_no_override_check", "selectiveDisclosure.ts", "selective-disclosure-check", [("if (Object.hasOwn(subj, it[1])) return bad(", "if (false) return bad(")]),
+ ("sd_g_any_name", "selectiveDisclosure.ts", "selective-disclosure-check", [("const NAME_RE = /^vnu:[A-Za-z][A-Za-z0-9]{0,63}$/;", "const NAME_RE = /./;")]),
+ ("sd_h_no_order_check", "selectiveDisclosure.ts", "selective-disclosure-check", [("(i === 0 || (digests[i - 1] as string) < x)", "true")]),
+ ("sd_i_no_digest_limit", "selectiveDisclosure.ts", "selective-disclosure-check", [("  if (digests.length > MAX_ATTRIBUTES) return", "  if (false) return")]),
+ ("sd_j_no_item_limit", "selectiveDisclosure.ts", "selective-disclosure-check", [("  if (items.length > digests.length) return", "  if (false) return")]),
+ ("sd_k_legacy_with_items_ok", "selectiveDisclosure.ts", "selective-disclosure-check", [("    return has ? bad(", "    return has && false ? bad(")]),
+ ("sd_l_select_sends_all", "selectiveDisclosure.ts", "selective-disclosure-check", [("usable(vc).filter((d) => names.includes(d[1]))", "usable(vc)")]),
+ ("sd_m_hidden_count_zero", "selectiveDisclosure.ts", "selective-disclosure-check", [("hidden: digests.length - items.length, problem: null", "hidden: 0, problem: null")]),
+ ("sd_n_content_keeps_items", "selectiveDisclosure.ts", "selective-disclosure-check", [("=> stripProof(stripDisclosures(vc));", "=> stripProof(vc);")]),
+ ("sd_o_verify_check_advisory", "verify.ts", "selective-disclosure-check", [("{ ...ex, facts: sd.problem ? []", "{ ...ex, advisory: true, facts: sd.problem ? []")]),
+ ("sd_p_verify_skips_legacy_items", "verify.ts", "selective-disclosure-check", [("if (sd.selective || sd.problem) {", "if (sd.selective) {")]),
+ ("sd_q_issuer_sig_over_items", "verify.ts", "selective-disclosure-check", [("verifyDI(stripDisclosures(vc), e.issuerPublicKeyHex,", "verifyDI(vc, e.issuerPublicKeyHex,")]),
+ ("sd_r_vault_accepts_missing", "vcCrypto.ts", "selective-disclosure-check", [("else if (sd.hidden > 0) problems.push(", "else if (false) problems.push(")]),
+ ("sd_s_vault_accepts_forged", "vcCrypto.ts", "selective-disclosure-check", [("if (sd.problem) problems.push(sd.problem);", "if (false) problems.push(\"\");")]),
+ ("sd_t_sign_over_items", "vcBuild.ts", "selective-disclosure-check", [("  const secured = createProof(vc, {", "  const secured = createProof({ ...vc, [DISCLOSURES_KEY]: disclosures }, {")]),
+ ("sd_u_name_leaks_fullname", "vcBuild.ts", "selective-disclosure-check", [("    description: credDescription,", "    description: `${credDescription} ${r.fullName.trim()}`,")]),
+ ("sd_v_subject_view_no_hidden", "vcDisplay.ts", "selective-disclosure-check", [("hidden: isObj(vc) ? checkDisclosures(vc).hidden : 0", "hidden: 0")]),
+ # Doi chieu tra loi voi yeu cau (request-match-check). Moi rao mot dot bien.
+ ("rm_a_invalid_counts", "requestMatch.ts", "request-match-check", [('state === "valid" ? true : state === "unknown" ? null : false;', 'state === "unknown" ? null : true;')]),
+ ("rm_b_unknown_counts", "requestMatch.ts", "request-match-check", [('state === "unknown" ? null : false;', 'state === "unknown" ? true : false;')]),
+ ("rm_c_presenter_ignored", "requestMatch.ts", "request-match-check", [("counted: presenter === true ? own : presenter === null && own !== false ? null : false", "counted: own")]),
+ ("rm_d_off_type_ignored", "requestMatch.ts", "request-match-check", [("...(off.length > 0 ? [", "...(false ? [")]),
+ ("rm_e_off_type_gives_fields", "requestMatch.ts", "request-match-check", [("on: !off.includes(id)", "on: true")]),
+ ("rm_f_missing_type_ignored", "requestMatch.ts", "request-match-check", [('...(typesIn("missing").length > 0 ? [', "...(false ? [")]),
+ ("rm_g_withheld_ignored", "requestMatch.ts", "request-match-check", [('...(fieldsIn("withheld").length > 0 ? [', "...(false ? [")]),
+ ("rm_h_absent_ignored", "requestMatch.ts", "request-match-check", [('...(fieldsIn("absent").length > 0 ? [', "...(false ? [")]),
+ ("rm_i_invalid_not_reported", "requestMatch.ts", "request-match-check", [("...(invalid > 0 ? [", "...(false ? [")]),
+ ("rm_j_nonce_ignored", "requestMatch.ts", "request-match-check", [("...(answer?.passed === true ? [] : [", "...(true ? [] : [")]),
+ ("rm_k_absent_as_withheld", "requestMatch.ts", "request-match-check", [(" && fieldsOfType(x.type!).includes(name)) ?", ") ?")]),
+ ("rm_n_pending_not_unknown", "requestMatch.ts", "request-match-check", [(': pending.length > 0 ? "unknown" as const', ': pending.some((x) => hasField(x.vc, name)) ? "unknown" as const')]),
+ ("rm_o_blank_as_withheld", "requestMatch.ts", "request-match-check", [("checkDisclosures(vc).hidden > 0 && !Object.hasOwn(disclosedSubject(vc), name);", "checkDisclosures(vc).hidden > 0;")]),
+ ("rm_l_default_selects_all", "vpAnswer.ts", "request-match-check", [("attributeNames(vc).filter((n) => fields?.includes(n))", "attributeNames(vc)")]),
+ ("rm_m_gap_types_ignored", "requestMatch.ts", "request-match-check", [("types: (req.types ?? []).filter((bit) => !items.some((x) => x.vcType === bit)),", "types: req.types ?? [],")]),
  # 126 (muoi van bang, 06/12): bo dong sinh muoi trong buildCredential -> vc-salt phai do (khong muoi, do duoc la anh em).
  ("s1_no_salt", "vcBuild.ts", "vc-salt", [("  vc[SALT_FIELD] = newSalt();\n", "")]),
 # 133.3 (muoi van bang): s2 RNG yeu (khong qua crypto.getRandomValues); s3 muoi ngan 8 byte; s4 muoi dung chung (cache); s5 muoi them SAU khi ky.
@@ -393,7 +431,7 @@ M = [
 ]
 
 # Dau hieu ca TRUOT that, lay tu ma nguon cac bo frontend/tests/*.ts: dong (sau strip) bat dau "FAIL " (vault, inbox, vc-crypto, did-profile,
-# data-integrity, vc-salt, chain-timeout, vmstatus) hoac "LOI " (verify*, pending-scale, qr-share, vc-display; ham check() in "LOI  <ten>").
+# data-integrity, vc-salt, selective-disclosure, request-match, chain-timeout, vmstatus) hoac "LOI " (verify*, pending-scale, qr-share, vc-display; ham check() in "LOI  <ten>").
 # Dong "LOI  ngoai le:" (ngoai le bat o khoi cuoi bo) KHONG tinh la ca truot: bo test chua chay het cac ca. Dong tong ket ("3/5 LOI") bat dau bang so.
 FAIL_RE = re.compile(r"^(FAIL|LOI)\s+(?!ngoai le)\S")
 def case_fails(out):

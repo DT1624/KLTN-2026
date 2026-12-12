@@ -66,21 +66,11 @@ check("mo ta: khong trusted -> null du co description", credentialDescription(wi
 check("mo ta: trusted -> dung description", credentialDescription(withName, true) === "Mô tả một dòng");
 check("mo ta: rong/thieu/khong phai chuoi/plain null -> null", credentialDescription({ ...withName, description: " " }, true) === null && credentialDescription({ credentialSubject: {} }, true) === null && credentialDescription({ description: 3 }, true) === null && credentialDescription(null, true) === null);
 
-// credentialNaming (A4): name/description ghi vao van bang khi cap. Gia tri ky vong viet tay tu dac ta 122 A4:
-// name = "<nhan loai> — <nganh | ten chung chi>" (bang diem chi nhan loai); description = "<name> cấp cho <ho ten>."; KHONG co ten don vi tu khai.
-// Luong: cap van bang. Rao: bit loai chon dung truong (8 bang diem, 16 chung chi, con lai van bang), bo trong khoang trang, ho ten cat khoang trang.
-{
-  const n1 = credentialNaming(1, { fullName: " Nguyễn Văn A ", major: " Công nghệ thông tin " });
-  check("naming: van bang (bit 1) = 'Bằng cử nhân — Công nghệ thông tin', mo ta '<name> cấp cho Nguyễn Văn A.' (cat khoang trang)",
-    n1.name === "Bằng cử nhân — Công nghệ thông tin" && n1.description === "Bằng cử nhân — Công nghệ thông tin cấp cho Nguyễn Văn A.", JSON.stringify(n1));
-  const n16 = credentialNaming(16, { fullName: "B", major: "KHONG DUNG", certificateName: "An toàn thông tin cơ bản" });
-  check("naming: chung chi (bit 16) lay certificateName, khong lay major", n16.name === "Chứng chỉ ngắn hạn — An toàn thông tin cơ bản" && n16.description === "Chứng chỉ ngắn hạn — An toàn thông tin cơ bản cấp cho B.", JSON.stringify(n16));
-  const n8 = credentialNaming(8, { fullName: "C", major: "KHONG DUNG", certificateName: "KHONG DUNG" });
-  check("naming: bang diem (bit 8) chi nhan loai, khong kem nganh/chung chi", n8.name === "Bảng điểm" && n8.description === "Bảng điểm cấp cho C.", JSON.stringify(n8));
-  const e1 = credentialNaming(1, { fullName: "D", major: "   " }), e2 = credentialNaming(1, { fullName: "D" }), e3 = credentialNaming(16, { fullName: "D", major: "X" });
-  check("naming: nganh trong/khoang trang/thieu => chi nhan loai; chung chi thieu ten => chi nhan loai (khong roi vao major)",
-    e1.name === "Bằng cử nhân" && e2.name === "Bằng cử nhân" && e3.name === "Chứng chỉ ngắn hạn" && e1.description === "Bằng cử nhân cấp cho D.", JSON.stringify([e1, e2, e3]));
-  check("naming: khong chua ten don vi nao (chi dung truong cua bieu mau): mo ta = name + ' cấp cho ' + ho ten", n1.description === `${n1.name} cấp cho Nguyễn Văn A.`);
+// credentialNaming: name/description nam trong phan ky nen nguoi hoc khong giau duoc => chi neu loai van bang (ky vong viet tay).
+for (const [bit, label] of [[1, "Bằng cử nhân"], [8, "Bảng điểm"], [16, "Chứng chỉ ngắn hạn"]] as const) {
+  const n = credentialNaming(bit);
+  check(`naming: bit ${bit} chi nhan loai, khong nhan du lieu bieu mau`,
+    n.name === label && n.description === `${label}. Người học chọn từng thuộc tính để tiết lộ.` && credentialNaming.length === 1, JSON.stringify(n));
 }
 
 console.log(`\n${pass}/${pass + fail} ${fail === 0 ? "DAT" : "LOI"}`);

@@ -4,10 +4,13 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type EffectiveStatus } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
+import { openPlains, usePickedPlains } from "../hooks/usePickedPlains";
 import { openVault } from "../lib/vault";
 import { openRecord } from "../lib/vcStore";
-import { chainViews, statusReader, type PresentItem } from "../lib/verify";
-import { buildAnswer, lookupAsker, type AskerInfo, type SelectDisclosure } from "../lib/vpAnswer";
+import { chainViews, statusReader } from "../lib/verify";
+import { selectDisclosures } from "../lib/selectiveDisclosure";
+import { answerGaps } from "../lib/requestMatch";
+import { buildAnswer, lookupAsker, requestedNames, type AskerInfo } from "../lib/vpAnswer";
 import { decodeRequest, parseRequestLink, REQUEST_PATH, requestProblem, sealAnswer, type SignedRequest } from "../lib/vpRequest";
 import { maskLabel } from "../lib/constants";
 import { fieldLabel, vaultTitle } from "../lib/vcDisplay";
@@ -16,6 +19,7 @@ import { PAGE_SIZE } from "../lib/pageSize";
 import { issuerKeysOf, MAX_SHARE_VCS, statusOfMeta } from "./Holder";
 import { Alert, Empty, Mono, Row, Section, Spinner, StatusBadge } from "../components/ui";
 import Pager from "../components/Pager";
+import DisclosurePicker from "../components/DisclosurePicker";
 import QrScanner from "../components/QrScanner";
 
 /** Trang người học mở một yêu cầu xác minh (từ mã QR hoặc liên kết). Nội dung yêu cầu nằm sau dấu #, máy chủ không thấy. */
@@ -99,7 +103,10 @@ function RequestView({ signed, returnTo }: { signed: SignedRequest; returnTo: st
       </Section>
       <Section title="Họ muốn xem gì">
         <dl className="space-y-3">
-          <Row label="Loại văn bằng">{req.types ? maskLabel(req.types.reduce((m, b) => m | b, 0)) : "Loại nào cũng được"}</Row>
+          <Row label="Loại văn bằng">
+            {req.types ? maskLabel(req.types.reduce((m, b) => m | b, 0)) : "Loại nào cũng được"}
+            {(req.types?.length ?? 0) > 1 && <span className="block text-sm text-muted">Cần đủ mỗi loại ít nhất một văn bằng.</span>}
+          </Row>
           {req.fields && <Row label="Thuộc tính">{req.fields.map(fieldLabel).join(", ")}</Row>}
           {req.note && <Row label="Lời nhắn của bên hỏi"><span className="break-words">{req.note}</span></Row>}
           <Row label="Hạn trả lời">{new Date(req.exp * 1000).toLocaleString("vi-VN")}</Row>
@@ -132,18 +139,18 @@ function AskerNote({ info }: { info: AskerInfo }) {
   );
 }
 
-function AnswerForm({ wallet, signed, ready, confirm, select }: {
+function AnswerForm({ wallet, signed, ready, confirm }: {
   wallet: UnlockedWallet; signed: SignedRequest;
   /** Đã tra xong bên hỏi. */
   ready: boolean;
   /** Có khi không biết tên bên hỏi: người học phải tự xác nhận đã đối chiếu DID rồi mới gửi được. */
   confirm?: { checked: boolean; set: (v: boolean) => void };
-  /** Điểm nối cho tiết lộ chọn lọc: bớt thuộc tính trước khi ký. Không truyền ⇒ gửi nguyên văn bằng. */
-  select?: SelectDisclosure;
 }) {
   const { req } = signed;
   const vault = useMemo(() => openVault(wallet), [wallet]);
   const [picked, setPicked] = useState<string[]>([]);
+  // Thuộc tính người học tự đổi, theo văn bằng; chưa đổi thì là đúng phần được hỏi (requestedNames).
+  const [disclose, setDisclose] = useState<Record<string, string[]>>({});
   const [page, setPage] = useState(0);
   const local = useQuery({ queryKey: ["vault", "holder", wallet.address], queryFn: () => vault.list("holder"), retry: false });
   const matching = (local.data ?? []).filter((r) => !req.types || req.types.includes(r.meta.vcType));
@@ -170,15 +177,20 @@ function AnswerForm({ wallet, signed, ready, confirm, select }: {
     enabled: shown.length > 0, staleTime: 30_000,
   });
 
+  const recs = matching.filter((r) => picked.includes(r.vcId));
+  const pickedPlains = usePickedPlains(recs, wallet, MAX_SHARE_VCS);
+  const namesOf = (id: string, vc: Record<string, unknown>) => disclose[id] ?? requestedNames(vc, req.fields);
+  const gaps = answerGaps(req, recs.flatMap((r) => {
+    const vc = pickedPlains.plains?.get(r.vcId);
+    return vc ? [{ vcType: r.meta.vcType, vc: selectDisclosures(vc, namesOf(r.vcId, vc)) }] : [];
+  }));
+
   const send = useMutation({
     mutationFn: async () => {
-      const recs = matching.filter((r) => picked.includes(r.vcId));
-      const items: PresentItem[] = await Promise.all(recs.map(async (r) => {
-        const o = await openRecord(r, wallet);
-        if (o.problems.length > 0) throw new Error(`Văn bằng lỗi, không gửi được: ${o.problems.join("; ")}`);
-        return { vcId: r.vcId, plain: o.plain, meta: r.meta };
-      }));
-      const payload = buildAnswer(wallet, items, await issuerKeysOf(recs.map((r) => r.meta.issuerAddress)), signed, { select });
+      const plains = await openPlains(recs, wallet);
+      const items = recs.map((r) => ({ vcId: r.vcId, plain: plains.get(r.vcId)!, meta: r.meta }));
+      const payload = buildAnswer(wallet, items, await issuerKeysOf(recs.map((r) => r.meta.issuerAddress)), signed,
+        { select: (it) => selectDisclosures(it.plain, namesOf(it.vcId, it.plain)) });
       await api.postAnonymous(`/vp-requests/${req.id}/answer`, { blob: await sealAnswer(payload, req) });
       return recs.length;
     },
@@ -201,9 +213,10 @@ function AnswerForm({ wallet, signed, ready, confirm, select }: {
         action={<Link className="btn-secondary" to="/holder">Văn bằng của tôi</Link>} />
     );
   }
+  const lacking = (req.types ?? []).filter((b) => !matching.some((r) => r.meta.vcType === b));
   return (
     <Section title="Chọn văn bằng để gửi"
-      description={req.fields && !select ? "Văn bằng được gửi nguyên vẹn, gồm cả những thuộc tính bên hỏi không nêu." : undefined}>
+      description={lacking.length > 0 ? `Két của bạn không có loại được hỏi: ${lacking.map(maskLabel).join(", ")}. Bạn vẫn gửi được, bên hỏi sẽ thấy phần còn thiếu.` : undefined}>
       <ul className="border-t border-rule">
         {shown.map((r) => {
           const st = statuses.data?.get(r.vcId) ?? "unknown";
@@ -213,7 +226,11 @@ function AnswerForm({ wallet, signed, ready, confirm, select }: {
             <li key={r.vcId} className="border-b border-rule py-3 last:border-b-0">
               <label className="flex items-start gap-3">
                 <input type="checkbox" className="w-5 h-5 mt-0.5" disabled={!can || send.isPending} checked={picked.includes(r.vcId)}
-                  onChange={(e) => setPicked((p) => (e.target.checked ? [...p, r.vcId] : p.filter((x) => x !== r.vcId)))} />
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setPicked((p) => (on ? [...p, r.vcId] : p.filter((x) => x !== r.vcId)));
+                    if (!on) setDisclose(({ [r.vcId]: _gone, ...rest }) => rest);
+                  }} />
                 <span className="min-w-0 flex-1">
                   <span className="font-semibold block">{vaultTitle(plain, r.meta.vcType)}</span>
                   <span className="text-sm text-muted block">Cấp ngày {new Date(r.meta.issuedAt).toLocaleDateString("vi-VN")}</span>
@@ -229,6 +246,21 @@ function AnswerForm({ wallet, signed, ready, confirm, select }: {
         <button type="button" className="btn-quiet mt-3" onClick={() => void statuses.refetch()}>Kiểm lại trạng thái</button>
       )}
       <div className="mt-5 space-y-4">
+        {recs.map((r) => {
+          const vc = pickedPlains.plains?.get(r.vcId);
+          return vc && (
+            <DisclosurePicker key={r.vcId} vc={vc} title={vaultTitle(vc, r.meta.vcType)} requested={req.fields} selected={namesOf(r.vcId, vc)}
+              onChange={(names) => setDisclose((d) => ({ ...d, [r.vcId]: names }))} />
+          );
+        })}
+        {pickedPlains.error && <Alert tone="bad">{pickedPlains.error}</Alert>}
+        {picked.length > 0 && pickedPlains.ready && (gaps.types.length > 0 || gaps.fields.length > 0) && (
+          <Alert tone="warn" title="Trả lời còn thiếu so với yêu cầu">
+            {gaps.types.length > 0 && <p>Chưa có loại văn bằng: {gaps.types.map(maskLabel).join(", ")}.</p>}
+            {gaps.fields.length > 0 && <p>Chưa đưa thuộc tính: {gaps.fields.map(fieldLabel).join(", ")}.</p>}
+            <p>Bạn vẫn gửi được; bên hỏi sẽ thấy phần còn thiếu.</p>
+          </Alert>
+        )}
         {confirm && (
           <label className="flex items-start gap-3">
             <input type="checkbox" className="w-5 h-5 mt-0.5" disabled={!ready} checked={confirm.checked} onChange={(e) => confirm.set(e.target.checked)} />
@@ -236,7 +268,7 @@ function AnswerForm({ wallet, signed, ready, confirm, select }: {
           </label>
         )}
         {picked.length > MAX_SHARE_VCS && <Alert tone="bad">Mỗi lần gửi tối đa {MAX_SHARE_VCS} văn bằng.</Alert>}
-        <button type="button" className="btn-primary" disabled={!ready || confirm?.checked === false || picked.length === 0 || picked.length > MAX_SHARE_VCS || send.isPending}
+        <button type="button" className="btn-primary" disabled={!ready || confirm?.checked === false || picked.length === 0 || !pickedPlains.ready || picked.length > MAX_SHARE_VCS || send.isPending}
           onClick={() => send.mutate()}>
           {send.isPending ? "Đang ký và gửi…" : picked.length > 0 ? `Ký và gửi ${picked.length} văn bằng` : "Ký và gửi"}
         </button>

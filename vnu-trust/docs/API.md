@@ -226,9 +226,20 @@ lý do nối vào `detail` dạng ` — không đạt: <vcId>: <lý do>; …`): 
 (nếu có) = `proof_value` đã ghi. VC có `proof.type = "DataIntegrityProof"` (W3C Data Integrity, `eddsa-jcs-2022`)
 BẮT BUỘC đi đường này: `cryptosuite = eddsa-jcs-2022`, `created` đúng RFC 3339, `proofPurpose = assertionMethod`,
 `verificationMethod = <issuer_did>#key-1`, `proofValue` = `z` + base58btc(64 byte), chữ ký Ed25519 của
-`entities.public_key_hex` trên `SHA-256(JCS(proof bỏ proofValue + @context)) ‖ SHA-256(JCS(VC bỏ proof))`. VC không có
-proof (hoặc proof khác) đi đường cũ: `proof_value` (hex) hợp lệ trên `canonicalize(VC bỏ proof)`. Lá Merkle luôn tính
-trên `SHA3-256(canonicalize(VC bỏ proof))`; hạn: `expires_at` null ⇔ VC không có khoá `validUntil`, có thì cùng thời điểm.
+`entities.public_key_hex` trên `SHA-256(JCS(proof bỏ proofValue + @context)) ‖ SHA-256(JCS(nội dung))`, trong đó **nội dung** = VC bỏ `proof` và bỏ `vnu:disclosures`. VC không có
+proof (hoặc proof khác) đi đường cũ: `proof_value` (hex) hợp lệ trên `canonicalize(nội dung)`. Lá Merkle luôn tính
+trên `SHA3-256(canonicalize(nội dung))`; hạn: `expires_at` null ⇔ VC không có khoá `validUntil`, có thì cùng thời điểm.
+
+**Bước xác minh "Thuộc tính được tiết lộ khớp văn bằng"** (không advisory; chỉ có khi bản trình bày chứa văn bằng dạng tiết lộ
+chọn lọc hoặc có khoá `vnu:disclosures`). Văn bằng dạng này có `credentialSubject = {id, "vnu:sd": {alg: "sha3-256", digests}}`,
+`digests` là `0x` + 64 hex thường, tăng dần nghiêm ngặt, tối đa 64. Mỗi thuộc tính là một mục `[muối, tên, giá trị]` (muối 16 byte
+base64url; tên `vnu:` + chữ và số ASCII; giá trị khác `null`), băm mục = `SHA3-256("vnu-trust/sd/v1" ‖ 0x00 ‖ JCS(mục))`. Các mục nằm ở khoá
+`vnu:disclosures` cấp cao nhất của văn bằng, NGOÀI phần băm và ký của đơn vị cấp, nhưng được chữ ký bản trình bày và `vpHash` phủ. Bước
+đỏ khi một văn bằng bất kỳ có: băm mục không nằm trong `digests`, hai mục trùng tên, tên bị cấm hoặc đè thuộc tính sẵn có, mục sai
+cấu trúc, nhiều mục hơn số băm, hoặc văn bằng dạng cũ bị gắn mục. Thiếu mục là hợp lệ (người học không tiết lộ). Báo cáo được lưu lại
+nên `detail` = `"N/M văn bằng có thuộc tính khớp băm đã ký."` + `" Văn bằng thứ i: <lý do>"`, không nêu tên, giá trị hay số thuộc tính
+bị giấu. Cài đặt: `backend-go/internal/disclosure` ↔ `frontend/src/lib/selectiveDisclosure.ts`, vector chung
+`frontend/tests/fixtures/selective-disclosure-vectors.json`.
 
 **Merkle** (`backend-go/internal/merkle`, phải giống hệt giao diện `frontend/src/lib/merkle.ts`): lá =
 `SHA3-256(0x00 ‖ contentHash 32 byte)`; nút = `SHA3-256(0x01 ‖ min(a,b) ‖ max(a,b))` (so byte); nút
@@ -324,6 +335,10 @@ Bên xác minh phát yêu cầu có mã một lần, người học ký bản tr
    Khoá tạm và bí mật đọc nằm trong `sessionStorage` của bên xác minh, xoá khi xong, huỷ hoặc hết hạn.
 4. **Xác minh**: khi mở trả lời cho yêu cầu của mình, `verifyPayload` nhận `ctx.request` và thêm phép **chính** "Bản trình bày đáp ứng đúng yêu cầu" (chữ ký Data
    Integrity của người trình bày, `domain`, `challenge`, nhận trong hạn). Không có `ctx.request` thì hai trường này vẫn chỉ là cảnh báo như trước.
+5. **Đối chiếu với yêu cầu** (`frontend/src/lib/requestMatch.ts`, chạy ở trình duyệt bên hỏi), tách bạch với tính thật của văn bằng. Nhiều loại trong `types` = cần ĐỦ
+   mỗi loại ít nhất một văn bằng. Loại lấy từ chuỗi; chỉ văn bằng qua mọi phép chính và người trình bày đạt mới được tính là đã nhận; thuộc tính chỉ tính ở văn bằng đúng loại đã
+   nhận. "Đáp ứng đủ yêu cầu" đòi: đúng người nhận và mã một lần, mọi văn bằng gửi về hợp lệ, đủ loại, không thừa loại, đủ thuộc tính. Chuỗi chưa trả lời ⇒ chưa kết luận.
+   Màn người học tích sẵn đúng phần được hỏi (yêu cầu không nêu `fields` thì không lộ thuộc tính nào) và báo trước phần còn thiếu; gửi thiếu vẫn được.
 
 Làm theo tinh thần OpenID4VP, **không tuyên bố tương thích**. Giới hạn đã biết:
 
@@ -331,7 +346,7 @@ Làm theo tinh thần OpenID4VP, **không tuyên bố tương thích**. Giới h
   khi đơn vị đang hoạt động và chứng thư phê duyệt khớp chuỗi, còn lại cảnh báo và bắt người học tự xác nhận đã đối chiếu DID.
 - Ai thấy mã QR cũng nộp được một trả lời rác và chiếm lượt nộp duy nhất (bên xác minh thấy "không mở được", tạo yêu cầu mới).
 - Máy chủ vẫn thấy địa chỉ IP, thời điểm và kích thước bản mã của lượt nộp.
-- `fields` mới chỉ là lời đề nghị hiển thị cho người học; văn bằng được gửi nguyên vẹn cho tới khi có tiết lộ chọn lọc.
+- `fields` là lời đề nghị, không phải ràng buộc: người học tự quyết đưa gì. Với văn bằng dạng cũ (không tiết lộ chọn lọc) thì phải đưa cả văn bằng.
 
 ## Ba bất biến phải giữ giữa backend và giao diện
 

@@ -13,7 +13,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium, PASS } from "./lib.mjs";
-import { createHarness, findChrome, UI, OUT, sleep, CHAIN, acceptPending, readGroups, pickReason } from "./lib.mjs";
+import { createHarness, findChrome, UI, OUT, sleep, CHAIN, acceptPending, readGroups, pickReason, discloseAll } from "./lib.mjs";
 import { ROOT_MNEMONIC } from "./config.mjs";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
@@ -199,6 +199,7 @@ try {
     const art2 = p.locator("article").first(); const name2 = certOf(await art2.locator("h3").innerText());
     await art2.getByRole("checkbox").check();
     const picked = (await body(p)).match(/(\d+) văn bằng đã chọn/)?.[1];
+    await discloseAll(p);
     await p.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
     // Giao dien lien ket chia se doi (commit dbbbd85, QR): lien ket nam trong o nhap aria-label "Lien ket chia se", khong con span.hex[title]
     const l = p.getByLabel("Liên kết chia sẻ");
@@ -487,6 +488,7 @@ try {
     await p.getByRole("button", { name: /Trang sau/ }).first().click(); await sleep(800); await waitTitles(p, 12);
     for (let i = 0; i < 3; i++) await p.locator("article").nth(i).getByRole("checkbox").check();
     const picked = (await body(p)).match(/(\d+) văn bằng đã chọn/)?.[1];
+    await discloseAll(p);
     await p.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
     // Giao dien lien ket chia se doi (commit dbbbd85, QR): lien ket nam trong o nhap aria-label "Lien ket chia se", khong con span.hex[title]
     const l = p.getByLabel("Liên kết chia sẻ");
@@ -519,6 +521,7 @@ try {
     await waitVault(h.page, N); await waitTitles(h.page, 12);
     const p = h.page;
     await p.locator("article").nth(0).getByRole("checkbox").check();
+    await discloseAll(p);
     await p.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
     const l = p.getByLabel("Liên kết chia sẻ");
     await l.waitFor({ timeout: 30000 }).catch(() => {});

@@ -72,7 +72,7 @@ MUTATIONS = [
      "intact[i] = true || (rec != nil && rec.Issuer == vc.IssuerAddress && rec.VCType == vc.VCType)"),
     # Vong 44 (ban sua ra soat v2): moi rao M-1 / M-3 / L-1 phai co ca tx-binding chuyen do khi go rao.
     ("G-m3-signature", "mock-Go", "backend-go/internal/handlers/verify.go",
-     "if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(unsigned), vc.ProofValue) {", "if false && !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(unsigned), vc.ProofValue) {"),
+     "if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {", "if false && !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {"),
     ("G-free-used-bit", "mock-Go", "backend-go/internal/handlers/status.go",
      "\t\t\t\ttaken[i] = true\n\t\t\t\tsetBits++", "\t\t\t\tsetBits++"),
     # Vong 51: P-1 (loi fullnode o phep kiem quyen -> 502, khong 403 nham, khong dem loi; buoc 6 bao khong doc duoc)
@@ -215,7 +215,28 @@ MUTATIONS = [
      "WHERE did=$1 AND entity_id=$2 AND version < $7 RETURNING", "WHERE did=$1 AND entity_id=$2 RETURNING"),   # ca 'phat lai cung giao dich -> 409'
     # Vong 121 (Data Integrity eddsa-jcs-2022). Moi rao mot dot bien.
     ("G-di-merkle-strip", "mock-Go", "backend-go/internal/handlers/verify.go",
-     "merkle.LeafOf(auth.SHA3256Hex(dataintegrity.StripProof(doc)))", "merkle.LeafOf(auth.SHA3256Hex(doc))"),   # tx-binding 'DI VC nhung proof ... xanh' (la Merkle tren VC bo proof)
+     "merkle.LeafOf(auth.SHA3256Hex(disclosure.Content(doc)))", "merkle.LeafOf(auth.SHA3256Hex(doc))"),   # tx-binding 'DI VC nhung proof ... xanh' (la Merkle tren VC bo proof)
+    # Tiet lo chon loc: bam va chu ky don vi cap tren ban khong co muc; phep 5c la phep chinh cho MOI van bang.
+    ("G-sd-merkle-items", "tamper-Go", "backend-go/internal/handlers/verify.go",
+     "merkle.LeafOf(auth.SHA3256Hex(disclosure.Content(doc)))", "merkle.LeafOf(auth.SHA3256Hex(dataintegrity.StripProof(doc)))"),
+    ("G-sd-issuer-sig-items", "unit-Go", "backend-go/internal/handlers/verify.go",
+     'dataintegrity.Verify(disclosure.Strip(doc), pub, "assertionMethod", vc.IssuerDID)', 'dataintegrity.Verify(doc, pub, "assertionMethod", vc.IssuerDID)'),
+    ("G-sd-check-not-called", "tamper-Go", "backend-go/internal/handlers/verify.go",
+     "if c, has := checkDisclosures(vpDoc); has {", "if c, has := checkDisclosures(vpDoc); has && false {"),
+    ("G-sd-legacy-items", "unit-Go", "backend-go/internal/handlers/verify.go",
+     'if !r.Selective && r.Problem == "" {', "if !r.Selective {"),
+    ("G-sd-label", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
+     '[]byte(label + "\\x00" + s)', "[]byte(label + s)"),
+    ("G-sd-digest-match", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
+     "if d, err := Digest(item); err != nil || !known[d] {", "if _, err := Digest(item); err != nil {"),
+    ("G-sd-dup-name", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
+     "if seen[name] {", "if false {"),
+    ("G-sd-override", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
+     "if _, dup := subj[name]; dup {", "if _, dup := subj[name]; dup && false {"),
+    ("G-sd-order", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
+     "if !digestRe.MatchString(s) || s <= prev {", "if !digestRe.MatchString(s) {"),
+    ("G-sd-limit", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
+     "if len(digests) > maxAttributes {", "if false {"),
     ("G-di-vm-check", "unit-Go", "backend-go/internal/dataintegrity/dataintegrity.go",
      'controllerDID == "" || vm != controllerDID+"#key-1"', 'false && (controllerDID == "" || vm != controllerDID+"#key-1")'),   # TestVerifyRejects 'verificationMethod khac DID'
     ("G-di-save-key", "contract-Go", "backend-go/internal/handlers/did_update.go",
@@ -282,8 +303,8 @@ MUTATIONS = [
      'if proof != nil && proof["type"] == dataintegrity.ProofType {',
      'if false && proof != nil && proof["type"] == dataintegrity.ProofType {'),   # TestBindingProblem_DataIntegrity
     ('G-di-vc-purpose', 'mock-Go', 'backend-go/internal/handlers/verify.go',
-     'dataintegrity.Verify(doc, pub, "assertionMethod", vc.IssuerDID)',
-     'dataintegrity.Verify(doc, pub, "authentication", vc.IssuerDID)'),   # tx-binding 'DI VC ... xanh'
+     'dataintegrity.Verify(disclosure.Strip(doc), pub, "assertionMethod", vc.IssuerDID)',
+     'dataintegrity.Verify(disclosure.Strip(doc), pub, "authentication", vc.IssuerDID)'),   # tx-binding 'DI VC ... xanh'
     ('G-di-type', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
      'if proof["type"] != ProofType {',
      'if false {'),   # TestVerifyRejects 'type sai'

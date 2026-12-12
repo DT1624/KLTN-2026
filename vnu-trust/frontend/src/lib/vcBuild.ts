@@ -4,14 +4,16 @@
  * Khác bản v1:
  *  - mọi VC mang `credentialStatus` gồm HAI mục W3C BitstringStatusListEntry (thu hồi và
  *    tạm ngưng) trỏ tới cùng một chỉ số bit trong danh sách của đơn vị cấp;
- *  - `credentialSubject` theo LOẠI: văn bằng (không có GPA), bảng điểm, chứng chỉ vi mô;
- *  - `contentHash` = SHA3-256 của VC tuần tự hoá tất định (bất biến #5) và là LÁ của cây
- *    Merkle của lô — chuỗi chỉ giữ gốc.
+ *  - thuộc tính theo LOẠI: văn bằng (không có GPA), bảng điểm, chứng chỉ vi mô; mỗi thuộc tính là một mục
+ *    tiết lộ chọn lọc (selectiveDisclosure.ts), `credentialSubject` chỉ mang DID và các giá trị băm;
+ *  - `contentHash` = SHA3-256 của nội dung văn bằng (bỏ `proof`, bỏ `vnu:disclosures`) tuần tự hoá tất định
+ *    (bất biến #5) và là LÁ của cây Merkle của lô — chuỗi chỉ giữ gốc.
  */
 import { sha3_256Hex, type UnlockedWallet } from "./wallet";
 import { createProof } from "./dataIntegrity";
 import { getBackend } from "./backend";
 import { credentialNaming } from "./vcDisplay";
+import { concealSubject, DISCLOSURES_KEY } from "./selectiveDisclosure";
 
 export type VcKind = "degree" | "transcript" | "micro";
 
@@ -70,9 +72,10 @@ function parseCourses(text: string): { name: string; credits: string; grade: str
   });
 }
 
-function buildSubject(kind: VcKind, r: RecipientForm): Record<string, unknown> {
+/** Thuộc tính của người nhận theo loại, theo thứ tự biểu mẫu; mỗi khoá thành một mục tiết lộ chọn lọc. */
+function buildAttributes(kind: VcKind, r: RecipientForm): Record<string, unknown> {
   const t = (s: string) => s.trim();
-  const base = { id: t(r.holderDid), "vnu:fullName": t(r.fullName) };
+  const base = { "vnu:fullName": t(r.fullName) };
   if (kind === "degree") {
     return {
       ...base,
@@ -97,7 +100,7 @@ function buildSubject(kind: VcKind, r: RecipientForm): Record<string, unknown> {
   return { ...base, "vnu:certificateName": t(r.certificateName), "vnu:result": t(r.result) };
 }
 
-/** Điền lại biểu mẫu từ `credentialSubject` đã giải mã (cấp lại). Thiếu trường thì để trống. */
+/** Điền lại biểu mẫu từ chủ thể văn bằng đã giải mã (`disclosedSubject`, cấp lại). Thiếu trường thì để trống. */
 export function recipientFromSubject(
   subj: Record<string, unknown>, holderAddress: string, holderDid: string,
 ): RecipientForm {
@@ -176,8 +179,10 @@ export function buildCredential(
   const expiresIso = expiresAt ? new Date(expiresAt).toISOString() : null;
   if (expiresIso && expiresIso <= issuedAt) throw new Error("Thời điểm hết hạn phải sau thời điểm cấp");
 
-  // Chỉ dùng dữ liệu của biểu mẫu; không ghi tên đơn vị tự khai (tên đơn vị lấy từ chứng thư phê duyệt khi xác minh).
-  const { name: credName, description: credDescription } = credentialNaming(vcType, r);
+  // Không chứa thuộc tính nào của người nhận (người học có thể giấu) và không ghi tên đơn vị tự khai
+  // (tên đơn vị lấy từ chứng thư phê duyệt khi xác minh).
+  const { name: credName, description: credDescription } = credentialNaming(vcType);
+  const { credentialSubject, disclosures } = concealSubject(r.holderDid.trim(), buildAttributes(kind, r), newSalt);
 
   const vc: Record<string, unknown> = {
     "@context": [
@@ -191,7 +196,7 @@ export function buildCredential(
     description: credDescription,
     issuer: wallet.did,
     validFrom: issuedAt,
-    credentialSubject: buildSubject(kind, r),
+    credentialSubject,
     credentialStatus: [
       statusEntry(wallet.address, "revocation", statusIndex),
       statusEntry(wallet.address, "suspension", statusIndex),
@@ -204,10 +209,10 @@ export function buildCredential(
   // trong bằng chứng Merkle, và cả lô một văn bằng (gốc = lá). Cấp lại luôn sinh muối mới.
   vc[SALT_FIELD] = newSalt();
 
-  // contentHash tính trên VC CHƯA proof (lá Merkle không đổi); proof Data Integrity nhúng vào bản niêm phong.
+  // contentHash và chữ ký tính trên VC CHƯA có proof và CHƯA có các mục thuộc tính; cả hai gắn vào bản niêm phong sau khi ký.
   const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });
   return {
-    vcId, issuedAt, expiresIso, vc: secured,
+    vcId, issuedAt, expiresIso, vc: { ...secured, [DISCLOSURES_KEY]: disclosures },
     contentHash: sha3_256Hex(vc),
     proofValue: (secured.proof as { proofValue: string }).proofValue,
   };

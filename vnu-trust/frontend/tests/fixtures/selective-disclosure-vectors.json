@@ -1,0 +1,3020 @@
+{
+ "note": "Sinh boi gen-selective-disclosure-vectors.py (hashlib). Cac ca problem dung chung Go va TS.",
+ "digests": [
+  {
+   "name": "chu thuong",
+   "disclosure": [
+    "AAAAAAAAAAAAAAAAAAAAAA",
+    "vnu:fullName",
+    "Nguyen Van A"
+   ],
+   "digest": "0xa7a07963ef17336581b6c0051d74ed73c3668527d7772ed51e75c53f7d8f38df"
+  },
+  {
+   "name": "tieng Viet dung san (NFC)",
+   "disclosure": [
+    "AQEBAQEBAQEBAQEBAQEBAQ",
+    "vnu:fullName",
+    "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+   ],
+   "digest": "0x005d6069b59a416702880eb29ba7bd8e5678a7c6e7ab2134935a6c6db38e7d91"
+  },
+  {
+   "name": "tieng Viet to hop (NFD), phai khac NFC",
+   "disclosure": [
+    "AgICAgICAgICAgICAgICAg",
+    "vnu:fullName",
+    "Hoa\u0300ng Thi\u0323 A\u0301nh Tuye\u0302\u0301t"
+   ],
+   "digest": "0x62a26ba1da48028e83e7e3845ae0dacdc3e3e48e70cd5bd3a8d0057e53a7ce1b"
+  },
+  {
+   "name": "ky tu JSON dac biet",
+   "disclosure": [
+    "AwMDAwMDAwMDAwMDAwMDAw",
+    "vnu:major",
+    "Kinh t\u1ebf & QTKD <\"A\"\\B>\n\t\u2028\u0001"
+   ],
+   "digest": "0x1bae6458c34297420ce2e1efd326c7df3c9ff6719694996859c6d6fb8071df7b"
+  },
+  {
+   "name": "so nguyen, so le, so nho",
+   "disclosure": [
+    "BAQEBAQEBAQEBAQEBAQEBA",
+    "vnu:scores",
+    [
+     2026,
+     3.42,
+     0.0001,
+     -0.5
+    ]
+   ],
+   "digest": "0xf8a05f11d478d1471e08188e5b4a7a65060d6bb3a1318e01bda213ce2bcc03e3"
+  },
+  {
+   "name": "bang hoc phan, khoa dao thu tu",
+   "disclosure": [
+    "BQUFBQUFBQUFBQUFBQUFBQ",
+    "vnu:courses",
+    [
+     {
+      "name": "Gi\u1ea3i t\u00edch 1",
+      "grade": "8.5",
+      "credits": "3"
+     },
+     {
+      "credits": "4",
+      "name": "\u0110\u1ea1i s\u1ed1 tuy\u1ebfn t\u00ednh",
+      "grade": "9"
+     }
+    ]
+   ],
+   "digest": "0x05883c3b5d2230861861f7257af6588ffe50a87459f8cc0e5771ab0624820380"
+  },
+  {
+   "name": "khoa ngoai BMP, xep theo UTF-16",
+   "disclosure": [
+    "BgYGBgYGBgYGBgYGBgYGBg",
+    "vnu:map",
+    {
+     "\ud83c\udf93": "x",
+     "\ufffd": "y",
+     "\u1eaf": "z",
+     "a": true
+    }
+   ],
+   "digest": "0xbf52fc81227ef08289582e02671b640b57a9726a3bdb3767126fae0bdea6794b"
+  }
+ ],
+ "contentHash": "0x8e17cfce1a2b7b1bff4e2e3825cc21c3394496ea8106b976c5368020a76a6103",
+ "cases": [
+  {
+   "name": "du moi muc",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ],
+     [
+      "EREREREREREREREREREREQ",
+      "vnu:studentId",
+      "22028334"
+     ],
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:gpa",
+      "3.42"
+     ],
+     [
+      "ExMTExMTExMTExMTExMTEw",
+      "vnu:totalCredits",
+      "136"
+     ],
+     [
+      "FBQUFBQUFBQUFBQUFBQUFA",
+      "vnu:courses",
+      [
+       {
+        "name": "Gi\u1ea3i t\u00edch 1",
+        "grade": "8.5",
+        "credits": "3"
+       },
+       {
+        "credits": "4",
+        "name": "\u0110\u1ea1i s\u1ed1 tuy\u1ebfn t\u00ednh",
+        "grade": "9"
+       }
+      ]
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": null,
+   "disclosed": 5,
+   "hidden": 0
+  },
+  {
+   "name": "lo hai muc, dao thu tu",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "ExMTExMTExMTExMTExMTEw",
+      "vnu:totalCredits",
+      "136"
+     ],
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": null,
+   "disclosed": 2,
+   "hidden": 3
+  },
+  {
+   "name": "danh sach muc rong",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": null,
+   "disclosed": 0,
+   "hidden": 5
+  },
+  {
+   "name": "khong co khoa vnu:disclosures",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": null,
+   "disclosed": 0,
+   "hidden": 5
+  },
+  {
+   "name": "van bang cu",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:fullName": "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": null,
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "van bang cu bi gan them muc",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:fullName": "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh k\u00e8m theo nh\u01b0ng v\u0103n b\u1eb1ng kh\u00f4ng d\u00f9ng d\u1ea1ng ti\u1ebft l\u1ed9 ch\u1ecdn l\u1ecdc.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "van bang cu bi gan danh sach rong",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh k\u00e8m theo nh\u01b0ng v\u0103n b\u1eb1ng kh\u00f4ng d\u00f9ng d\u1ea1ng ti\u1ebft l\u1ed9 ch\u1ecdn l\u1ecdc.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "sua gia tri",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ],
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:gpa",
+      "4.00"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh kh\u00f4ng kh\u1edbp b\u0103m \u0111\u01a1n v\u1ecb c\u1ea5p \u0111\u00e3 k\u00fd.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "sua ten",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:result",
+      "3.42"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh kh\u00f4ng kh\u1edbp b\u0103m \u0111\u01a1n v\u1ecb c\u1ea5p \u0111\u00e3 k\u00fd.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "sua muoi",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "TU1NTU1NTU1NTU1NTU1NTQ",
+      "vnu:gpa",
+      "3.42"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh kh\u00f4ng kh\u1edbp b\u0103m \u0111\u01a1n v\u1ecb c\u1ea5p \u0111\u00e3 k\u00fd.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "muc la khong co trong danh sach bam",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "Tk5OTk5OTk5OTk5OTk5OTg",
+      "vnu:award",
+      "Thu khoa"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh kh\u00f4ng kh\u1edbp b\u0103m \u0111\u01a1n v\u1ecb c\u1ea5p \u0111\u00e3 k\u00fd.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "hoan vi trong gia tri mang",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "FBQUFBQUFBQUFBQUFBQUFA",
+      "vnu:courses",
+      [
+       {
+        "credits": "4",
+        "name": "\u0110\u1ea1i s\u1ed1 tuy\u1ebfn t\u00ednh",
+        "grade": "9"
+       },
+       {
+        "name": "Gi\u1ea3i t\u00edch 1",
+        "grade": "8.5",
+        "credits": "3"
+       }
+      ]
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh kh\u00f4ng kh\u1edbp b\u0103m \u0111\u01a1n v\u1ecb c\u1ea5p \u0111\u00e3 k\u00fd.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "trung ten: cung mot muc hai lan",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:gpa",
+      "3.42"
+     ],
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:gpa",
+      "3.42"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 hai m\u1ee5c thu\u1ed9c t\u00ednh tr\u00f9ng t\u00ean.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "trung ten: hai muc deu duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x3e7fbe341ebc55c71729d622bfac23dab8ffbc9e470ebf9b2af2c5de31bbae37",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:gpa",
+      "3.42"
+     ],
+     [
+      "KCgoKCgoKCgoKCgoKCgoKA",
+      "vnu:gpa",
+      "4.00"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 hai m\u1ee5c thu\u1ed9c t\u00ednh tr\u00f9ng t\u00ean.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "de thuoc tinh san co, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     },
+     "vnu:gpa": "2.00"
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:gpa",
+      "3.42"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh \u0111\u00e8 l\u00ean thu\u1ed9c t\u00ednh s\u1eb5n c\u00f3 c\u1ee7a v\u0103n b\u1eb1ng.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'id'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x6f6377ab7c8ac66d7ac79f1b08880bfab0a31ed4e100c497f13bf10f2a76fa84"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "id",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'type'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x582fc6e28ffd4219ea9f262281b4363fba4efbb2e967ecd2ef544bc3a7075f0d"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "type",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: '@context'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xd7462399540206355f279f83e046f324a8165a592491341a84a0b08f0f932f38"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "@context",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: '__proto__'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x0a1c5928cb39c701c5a30b9a3a6f6e9ee8624144d300b529e65097fe658a7b39"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "__proto__",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'constructor'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x22df147ad8f102b51eced900ccf944d8f5949304d4c7ee78867915026bd49c3c"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "constructor",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'vnu:sd'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x6e9a83d67eb3bb68b67cd6ff8c0498a86c9d7ec6cd1b0cbfbac5ba1d93d29c1c"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "vnu:sd",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'vnu:disclosures'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xfb0a4c8d045a95a734b859f7f6f2679b5c0b12879b323ac26dffb39acc456421"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "vnu:disclosures",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: ''",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x0bfa1d9ff47561b8b36e06d924a4062eb2cfecf95dcb9dd5e1c19f5b17780ee6"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'vnu:'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xcedfe904572df3244f6a7165d63401fa69b8ba6e7c452699f17926468d726d49"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "vnu:",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'vnu:1a'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x6cb63cad3254da32f2d62b5708ca611181cde624508cbb4bf9e5d22f95340663"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "vnu:1a",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'vnu:h\u1ecdT\u00ean'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xb5ad48a7a4eaa554189d71e9a5a9e6ce07498140736703370f1d7717b2ff039b"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "vnu:h\u1ecdT\u00ean",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'vnu:gpa '",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xf8debb8f4e1dbaf90a93ef199ce89cbedc582ef7d8b198e9102cee14aefc1291"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "vnu:gpa ",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'vnu:gpa\\n'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x7f5797696a373f016a8e76d81621d944a41ce21e32920e25fec764c74cd28846"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "vnu:gpa\n",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'VNU:gpa'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xd04241f4ba2cff471037450fe51db9fada96c9ac2db2fbad323ca4a9fc78f050"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "VNU:gpa",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten bi cam, muc duoc ky: 'vnu:aaaaaaaaaaaaaaaa'",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xdf612f6c86feb22c98592f5ef7ca709f02dc6070e8608c173ab18a772c865fc8"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KSkpKSkpKSkpKSkpKSkpKQ",
+      "vnu:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "muc la doi tuong, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x053d6f4fa16c0708e366fabde951c49838b1e8faaff5a0c5a5b4abea15d8c9ea"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     {
+      "0": "a"
+     }
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "muc la null, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x87a19fde4cd499a9a8be62acf2ab5bb7da58d7d5d2b41cdbd71c3f619cade585"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     null
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "muc la chuoi, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x99b6eeef5f9e15b21f6a7b042180d7154d9573ef062e2be4f6b85ff9d1ead522"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     "abc"
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "thieu gia tri, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x3a9970c1677d72d8379febc1f66566da7129f21a94e523c9ba3172d347f4c6c4"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "thua phan tu, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x62cb175e06bf525d06b18c5ca8e1f974bc9dd760a3d41a8524f485be5a98f7c7"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft",
+      "x"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "gia tri null, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xcdee7beba26d8b6a3d9b7692b4747fd65440d98000e84354e5e84955cfc6caa3"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KioqKioqKioqKioqKioqKg",
+      "vnu:gpa",
+      null
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "muoi ngan, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x01ed8f5801129c867d20c31ae51935e360fba227d5d6044978cca8fb9da48b23"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "abc",
+      "vnu:gpa",
+      "3"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "muoi la so, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x36d34a972c4b4b1053f36bceb917cc138ce18b75c680a9d60fe5ae8c8342b302"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      1,
+      "vnu:gpa",
+      "3"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "muoi co ky tu la, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xe932b5309d831bd1f81eb4922c10d128b77ea21277ec1014b3c8a0275b6d38ac"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "======================",
+      "vnu:gpa",
+      "3"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "ten la so, muc duoc ky",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x05f6b433a09de41a3fee6381c93ce10338872d6fb13f7d23c8822dcbe35a8e5c"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "KioqKioqKioqKioqKioqKg",
+      5,
+      "3"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac ho\u1eb7c t\u00ean kh\u00f4ng \u0111\u01b0\u1ee3c ph\u00e9p.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "vnu:disclosures la doi tuong",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": {
+     "vnu:gpa": "4.00"
+    },
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00e1c m\u1ee5c thu\u1ed9c t\u00ednh k\u00e8m theo sai c\u1ea5u tr\u00fac.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "vnu:disclosures la null",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": null,
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00e1c m\u1ee5c thu\u1ed9c t\u00ednh k\u00e8m theo sai c\u1ea5u tr\u00fac.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "nhieu muc hon so bam",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ],
+     [
+      "EREREREREREREREREREREQ",
+      "vnu:studentId",
+      "22028334"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "S\u1ed1 m\u1ee5c thu\u1ed9c t\u00ednh nhi\u1ec1u h\u01a1n s\u1ed1 b\u0103m trong v\u0103n b\u1eb1ng.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "64 thuoc tinh: con duoc",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x0208d2646513f3cd79dadb51b40224dbd2fe2dbb391f88bb2777a4051a74d767",
+       "0x0634132264e4de0aab5cbf599f91c25381172181ea03157a57f36760a7a2fe2f",
+       "0x0abf9b61f513d39003f0fba0aed08b582682252201cece88af6ff3ec2ba963af",
+       "0x0c3e1a8fae9faf814891a2e50071d862fc739d7d564f7935342e9a4c2d67efeb",
+       "0x0f4fbc458e4e5aa14d819648eb33b6b45bc38c0bca452a566dbb33669145385c",
+       "0x10db3407cadc708b10b27de57f45d0533f86707d739efc16d53dae67c2033157",
+       "0x11ed7fdb86d017622f8215f4bbb204a05f0bfa4847ecec8c9da1fd531538cacc",
+       "0x26a10c7f473b6a10d411ffcd442f014e634750ee7cc23407e42cbe50b8ad7004",
+       "0x2d5419ca588e4d6afdf2274cfb142280f16c1f1a442f72d53c90d0780890214f",
+       "0x3161892c5769b382b0bfbfd4490ed946d778486558f8074c1099b49a02d7378d",
+       "0x34c7cb6cb0dc7bfb6ec6a772f4589ce54741f3bcf01eb7a6d3ccc7d2b05b55d7",
+       "0x3779e0664e35266c30d4cd9e912082b095f9ca4f91509eb406aa49557645b03d",
+       "0x3cc9d86f2e392ab51c543ad261a37b483a36584cd4628fee03a56e2fb13a3ff3",
+       "0x435bf005123895312dfec6ca374be3a8583f05ec8afd45544e4638897493c6ba",
+       "0x4913814f06f40da48c056613b2778ba65092c1345c62016dddbcfc5dcb61c61f",
+       "0x5373379a9ab90803588a4bd895247c82aaddbe3d034cda7e245eaa8624aa345c",
+       "0x57b823634003a1300e6221b9ccc12f51992ea88d815652433b8b8dd2e59d6516",
+       "0x5944237da6ed88a0be3c4cca8e00ffd208ba7ed6aad474aa28a026c3e769d82f",
+       "0x5a7879f4577280e546dc0a647131518718d2137a5b0e77e9955be441c494e875",
+       "0x5e99971d4f040ffd45b29e0de069615b8b0dd0da847c809e0e3d8a8d1b9c9087",
+       "0x63bb135ba3f51f518310bffdd33b9e3dbcbf3ccf04c94e5a37e38c93e9a62c2b",
+       "0x6568534fa726f7f93b40ce4acf2606ce7bd5ea868ef3f1eb7335e25764f78a50",
+       "0x663b96dd7cd05a9d16a2a7b4d0450cbb29f95f6f586fbddd1b4d4e6fb10e0cff",
+       "0x66bef6a4abb9961bdc786071869419b14e3a7d4d483e6ba4310ee195426d3a85",
+       "0x66f21176a7483d25725089ca3886e3d530c30acbdbc458d541268b4d1bbc341d",
+       "0x68b88e7c3e70dff3f42dc3c02971fbbdb206799b2c726c122f3a93af493b9c4b",
+       "0x6a025e6d55efaca829c913ddfa61466b8fd0ff60d6a3da10dbfc4cc7d220d9b6",
+       "0x6b27ba24b552312232d4a550e4c3e75094dd829e6f7fd63b051b0462a2179afe",
+       "0x756ec33722cbc00284b4b795bad5c487edd3a74c8a442bfb08abd2c716ee37aa",
+       "0x77d0aa306d061ae7a6f2210dbbbd617b437d6f430f93dd75b3599cb666158001",
+       "0x7e34a108ad85c05ef570a13697daedd4dc6542d70f158217466c924ca4f060b0",
+       "0x7fb731727d6cf2bc2f5e130a28541e0bca9f4e716e402fbd658e5657d4bdb68b",
+       "0x86202eecee13f5db3b422b5f7a13fc9bf4c5699d57a0a318347e16fdd6d1e62a",
+       "0x86878a98d6e25d5599bb7ee57214a38ad7704afb6e65f6ec805618b8b53c1a1b",
+       "0x87e4a80efd2ef458b5f9d6b68d42d5bfa99a3884819fc8653450070af65dbcb6",
+       "0x881fdb56d1916f38ce1e0adf8b112d86d7abe58d7bda6dcac96180c5704f25e3",
+       "0x8855c7c8bcefe3beab98ba20ccc3015bc10edf5be2427e3f4d812174ac50464e",
+       "0x8e86354acf5b9f61a1ca9f9ec450dd5b81bbdfe11e3aa2643c2c3e56dc81fc79",
+       "0x916a1a335e89de598aafdc34ce7a06e83cdb46b769595677331a6e28ec2cf311",
+       "0x93cd9d951b7e4d51661f4eabc2086bbf2c607e4cdef55d12395a57344f260516",
+       "0x98ffe535f81bdc7f70f3294c94ed4be9d9599450702b895bd7ad4a72193ec311",
+       "0x9b2a62278e76e1d0069d6567c4ebd4d4f503d5ea16aeb82e4aa5acf12afb7041",
+       "0x9d9d6e1436671e0e454ee65295d6478991747bdcfd3177d399a008f62d9881ea",
+       "0xa5bfc2aa73876f5c602f74fff74d14a9cf17da15abb070d0eb66896bc347724d",
+       "0xa9cc60a7f9344103ed7d931fa0be1cca3ebef591c59725e3908438684effc5c1",
+       "0xab68978877f1b6d70e91233b2614388f57a2b77924e33a9dee875785446b185d",
+       "0xad03e9f42cb4e510ac4225db29fd47ff6f9484506e43c3a7bfde9988680b7c26",
+       "0xaf1f7ad9b10e0e82f9dba35a5377108401e6aa1b8c2e0f39470b779ecf319415",
+       "0xb117a902b62dbd59907149cd974a343e26c63f7253c6f7e097d6768511046a8d",
+       "0xbaeedb0600f365c157b11eb1cdca25c44f1b4ca795b17958514a83e3d440775e",
+       "0xbcd4c3c73265a4ea21d8ff7f39edec89d08b58c4dffb536346d4eb1a1bad2575",
+       "0xc13179cd8e2027f8684d225ec7246628dc848ab3423b3661c41c8779c92c370c",
+       "0xc8309db179b3b0933750893ae989b885da1bdd581e9cf52a17ac1e54cfe5d13b",
+       "0xca92d198e4039b955356f78bbcb502a5e794612da142332c65ddcdc5b85ffcc3",
+       "0xcaa58dfc66f47fa9f5f30e78613c48cbbf11e189ae273837c25696fb361350df",
+       "0xd3effff87861ba82fa60d7f7f639daad31ebe82cf0f95fc7fe501b2d2f97214b",
+       "0xd9e3a8f66ce70048217017023ffa828e065611539b66dd006fe2094466a2514f",
+       "0xdd00f45f77a346df1a9eb3287bc1b547ec563173d033111db482d2e4aebf1873",
+       "0xe2cb9512cb7ad2bf960f4d98d3ddc03bddcab99d54d673fbfbf8152b8b476d35",
+       "0xe68abc3cbef41c336b9f63a6f91b122b7ed036bc95276ef2c2854378b2f9495b",
+       "0xed736f3efff2e97ac88f12e56004e7a7e65570426a82689f52a4d24b9c5002d9",
+       "0xf9eccf19b5f703f06a3c9e39e94f3b1cc36bff69097c676574f3c2eaa50cb11c",
+       "0xfac9ec08a4ab81e91f71946fd74074eb534c2b50126ee1c6d7be63db1c0fa817",
+       "0xfd7f293d06c7e610ed089868053440cd20f1277063f71f2f67002234d36ec7bb"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a0",
+      0
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a1",
+      1
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a2",
+      2
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a3",
+      3
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a4",
+      4
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a5",
+      5
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a6",
+      6
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a7",
+      7
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a8",
+      8
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a9",
+      9
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a10",
+      10
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a11",
+      11
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a12",
+      12
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a13",
+      13
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a14",
+      14
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a15",
+      15
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a16",
+      16
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a17",
+      17
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a18",
+      18
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a19",
+      19
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a20",
+      20
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a21",
+      21
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a22",
+      22
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a23",
+      23
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a24",
+      24
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a25",
+      25
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a26",
+      26
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a27",
+      27
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a28",
+      28
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a29",
+      29
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a30",
+      30
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a31",
+      31
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a32",
+      32
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a33",
+      33
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a34",
+      34
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a35",
+      35
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a36",
+      36
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a37",
+      37
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a38",
+      38
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a39",
+      39
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a40",
+      40
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a41",
+      41
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a42",
+      42
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a43",
+      43
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a44",
+      44
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a45",
+      45
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a46",
+      46
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a47",
+      47
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a48",
+      48
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a49",
+      49
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a50",
+      50
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a51",
+      51
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a52",
+      52
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a53",
+      53
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a54",
+      54
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a55",
+      55
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a56",
+      56
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a57",
+      57
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a58",
+      58
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a59",
+      59
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a60",
+      60
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a61",
+      61
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a62",
+      62
+     ],
+     [
+      "MjIyMjIyMjIyMjIyMjIyMg",
+      "vnu:a63",
+      63
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": null,
+   "disclosed": 64,
+   "hidden": 0
+  },
+  {
+   "name": "65 thuoc tinh: qua nhieu",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x0208d2646513f3cd79dadb51b40224dbd2fe2dbb391f88bb2777a4051a74d767",
+       "0x0634132264e4de0aab5cbf599f91c25381172181ea03157a57f36760a7a2fe2f",
+       "0x063478d32acba13514c5e182c4f5ff14daa50433d927f4f7ca55a077f9e04413",
+       "0x0abf9b61f513d39003f0fba0aed08b582682252201cece88af6ff3ec2ba963af",
+       "0x0c3e1a8fae9faf814891a2e50071d862fc739d7d564f7935342e9a4c2d67efeb",
+       "0x0f4fbc458e4e5aa14d819648eb33b6b45bc38c0bca452a566dbb33669145385c",
+       "0x10db3407cadc708b10b27de57f45d0533f86707d739efc16d53dae67c2033157",
+       "0x11ed7fdb86d017622f8215f4bbb204a05f0bfa4847ecec8c9da1fd531538cacc",
+       "0x26a10c7f473b6a10d411ffcd442f014e634750ee7cc23407e42cbe50b8ad7004",
+       "0x2d5419ca588e4d6afdf2274cfb142280f16c1f1a442f72d53c90d0780890214f",
+       "0x3161892c5769b382b0bfbfd4490ed946d778486558f8074c1099b49a02d7378d",
+       "0x34c7cb6cb0dc7bfb6ec6a772f4589ce54741f3bcf01eb7a6d3ccc7d2b05b55d7",
+       "0x3779e0664e35266c30d4cd9e912082b095f9ca4f91509eb406aa49557645b03d",
+       "0x3cc9d86f2e392ab51c543ad261a37b483a36584cd4628fee03a56e2fb13a3ff3",
+       "0x435bf005123895312dfec6ca374be3a8583f05ec8afd45544e4638897493c6ba",
+       "0x4913814f06f40da48c056613b2778ba65092c1345c62016dddbcfc5dcb61c61f",
+       "0x5373379a9ab90803588a4bd895247c82aaddbe3d034cda7e245eaa8624aa345c",
+       "0x57b823634003a1300e6221b9ccc12f51992ea88d815652433b8b8dd2e59d6516",
+       "0x5944237da6ed88a0be3c4cca8e00ffd208ba7ed6aad474aa28a026c3e769d82f",
+       "0x5a7879f4577280e546dc0a647131518718d2137a5b0e77e9955be441c494e875",
+       "0x5e99971d4f040ffd45b29e0de069615b8b0dd0da847c809e0e3d8a8d1b9c9087",
+       "0x63bb135ba3f51f518310bffdd33b9e3dbcbf3ccf04c94e5a37e38c93e9a62c2b",
+       "0x6568534fa726f7f93b40ce4acf2606ce7bd5ea868ef3f1eb7335e25764f78a50",
+       "0x663b96dd7cd05a9d16a2a7b4d0450cbb29f95f6f586fbddd1b4d4e6fb10e0cff",
+       "0x66bef6a4abb9961bdc786071869419b14e3a7d4d483e6ba4310ee195426d3a85",
+       "0x66f21176a7483d25725089ca3886e3d530c30acbdbc458d541268b4d1bbc341d",
+       "0x68b88e7c3e70dff3f42dc3c02971fbbdb206799b2c726c122f3a93af493b9c4b",
+       "0x6a025e6d55efaca829c913ddfa61466b8fd0ff60d6a3da10dbfc4cc7d220d9b6",
+       "0x6b27ba24b552312232d4a550e4c3e75094dd829e6f7fd63b051b0462a2179afe",
+       "0x756ec33722cbc00284b4b795bad5c487edd3a74c8a442bfb08abd2c716ee37aa",
+       "0x77d0aa306d061ae7a6f2210dbbbd617b437d6f430f93dd75b3599cb666158001",
+       "0x7e34a108ad85c05ef570a13697daedd4dc6542d70f158217466c924ca4f060b0",
+       "0x7fb731727d6cf2bc2f5e130a28541e0bca9f4e716e402fbd658e5657d4bdb68b",
+       "0x86202eecee13f5db3b422b5f7a13fc9bf4c5699d57a0a318347e16fdd6d1e62a",
+       "0x86878a98d6e25d5599bb7ee57214a38ad7704afb6e65f6ec805618b8b53c1a1b",
+       "0x87e4a80efd2ef458b5f9d6b68d42d5bfa99a3884819fc8653450070af65dbcb6",
+       "0x881fdb56d1916f38ce1e0adf8b112d86d7abe58d7bda6dcac96180c5704f25e3",
+       "0x8855c7c8bcefe3beab98ba20ccc3015bc10edf5be2427e3f4d812174ac50464e",
+       "0x8e86354acf5b9f61a1ca9f9ec450dd5b81bbdfe11e3aa2643c2c3e56dc81fc79",
+       "0x916a1a335e89de598aafdc34ce7a06e83cdb46b769595677331a6e28ec2cf311",
+       "0x93cd9d951b7e4d51661f4eabc2086bbf2c607e4cdef55d12395a57344f260516",
+       "0x98ffe535f81bdc7f70f3294c94ed4be9d9599450702b895bd7ad4a72193ec311",
+       "0x9b2a62278e76e1d0069d6567c4ebd4d4f503d5ea16aeb82e4aa5acf12afb7041",
+       "0x9d9d6e1436671e0e454ee65295d6478991747bdcfd3177d399a008f62d9881ea",
+       "0xa5bfc2aa73876f5c602f74fff74d14a9cf17da15abb070d0eb66896bc347724d",
+       "0xa9cc60a7f9344103ed7d931fa0be1cca3ebef591c59725e3908438684effc5c1",
+       "0xab68978877f1b6d70e91233b2614388f57a2b77924e33a9dee875785446b185d",
+       "0xad03e9f42cb4e510ac4225db29fd47ff6f9484506e43c3a7bfde9988680b7c26",
+       "0xaf1f7ad9b10e0e82f9dba35a5377108401e6aa1b8c2e0f39470b779ecf319415",
+       "0xb117a902b62dbd59907149cd974a343e26c63f7253c6f7e097d6768511046a8d",
+       "0xbaeedb0600f365c157b11eb1cdca25c44f1b4ca795b17958514a83e3d440775e",
+       "0xbcd4c3c73265a4ea21d8ff7f39edec89d08b58c4dffb536346d4eb1a1bad2575",
+       "0xc13179cd8e2027f8684d225ec7246628dc848ab3423b3661c41c8779c92c370c",
+       "0xc8309db179b3b0933750893ae989b885da1bdd581e9cf52a17ac1e54cfe5d13b",
+       "0xca92d198e4039b955356f78bbcb502a5e794612da142332c65ddcdc5b85ffcc3",
+       "0xcaa58dfc66f47fa9f5f30e78613c48cbbf11e189ae273837c25696fb361350df",
+       "0xd3effff87861ba82fa60d7f7f639daad31ebe82cf0f95fc7fe501b2d2f97214b",
+       "0xd9e3a8f66ce70048217017023ffa828e065611539b66dd006fe2094466a2514f",
+       "0xdd00f45f77a346df1a9eb3287bc1b547ec563173d033111db482d2e4aebf1873",
+       "0xe2cb9512cb7ad2bf960f4d98d3ddc03bddcab99d54d673fbfbf8152b8b476d35",
+       "0xe68abc3cbef41c336b9f63a6f91b122b7ed036bc95276ef2c2854378b2f9495b",
+       "0xed736f3efff2e97ac88f12e56004e7a7e65570426a82689f52a4d24b9c5002d9",
+       "0xf9eccf19b5f703f06a3c9e39e94f3b1cc36bff69097c676574f3c2eaa50cb11c",
+       "0xfac9ec08a4ab81e91f71946fd74074eb534c2b50126ee1c6d7be63db1c0fa817",
+       "0xfd7f293d06c7e610ed089868053440cd20f1277063f71f2f67002234d36ec7bb"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "V\u0103n b\u1eb1ng c\u00f3 qu\u00e1 nhi\u1ec1u thu\u1ed9c t\u00ednh.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "bam khong sap xep",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ],
+     [
+      "EREREREREREREREREREREQ",
+      "vnu:studentId",
+      "22028334"
+     ],
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:gpa",
+      "3.42"
+     ],
+     [
+      "ExMTExMTExMTExMTExMTEw",
+      "vnu:totalCredits",
+      "136"
+     ],
+     [
+      "FBQUFBQUFBQUFBQUFBQUFA",
+      "vnu:courses",
+      [
+       {
+        "name": "Gi\u1ea3i t\u00edch 1",
+        "grade": "8.5",
+        "credits": "3"
+       },
+       {
+        "credits": "4",
+        "name": "\u0110\u1ea1i s\u1ed1 tuy\u1ebfn t\u00ednh",
+        "grade": "9"
+       }
+      ]
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "Danh s\u00e1ch b\u0103m thu\u1ed9c t\u00ednh sai d\u1ea1ng ho\u1eb7c kh\u00f4ng \u0111\u01b0\u1ee3c s\u1eafp x\u1ebfp.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "bam trung nhau",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "Danh s\u00e1ch b\u0103m thu\u1ed9c t\u00ednh sai d\u1ea1ng ho\u1eb7c kh\u00f4ng \u0111\u01b0\u1ee3c s\u1eafp x\u1ebfp.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "bam viet hoa",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x35A57E52706C973E9F854BB3088B5FD0FDA87C7F3D52A320A8C9BE73C7B9052C"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "Danh s\u00e1ch b\u0103m thu\u1ed9c t\u00ednh sai d\u1ea1ng ho\u1eb7c kh\u00f4ng \u0111\u01b0\u1ee3c s\u1eafp x\u1ebfp.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "bam khong phai chuoi",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       1
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "Danh s\u00e1ch b\u0103m thu\u1ed9c t\u00ednh sai d\u1ea1ng ho\u1eb7c kh\u00f4ng \u0111\u01b0\u1ee3c s\u1eafp x\u1ebfp.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "thuat toan khac",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ]
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ],
+     [
+      "EREREREREREREREREREREQ",
+      "vnu:studentId",
+      "22028334"
+     ],
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:gpa",
+      "3.42"
+     ],
+     [
+      "ExMTExMTExMTExMTExMTEw",
+      "vnu:totalCredits",
+      "136"
+     ],
+     [
+      "FBQUFBQUFBQUFBQUFBQUFA",
+      "vnu:courses",
+      [
+       {
+        "name": "Gi\u1ea3i t\u00edch 1",
+        "grade": "8.5",
+        "credits": "3"
+       },
+       {
+        "credits": "4",
+        "name": "\u0110\u1ea1i s\u1ed1 tuy\u1ebfn t\u00ednh",
+        "grade": "9"
+       }
+      ]
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "Kh\u1ed1i b\u0103m thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "khoi bam co truong la",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": [
+       "0x27a3221b28b28fbb9b0da1081ad3ebbbc311b50cea49d934b6c0fc9ffa22530e",
+       "0x35a57e52706c973e9f854bb3088b5fd0fda87c7f3d52a320a8c9be73c7b9052c",
+       "0x994a600917132034378d40ee5f6e522b6091bfa9b44e3cbcd80f13a9dd542c35",
+       "0xb222848075a17a3daf5096760e355c5433ec5bffb91e1ac6a17929d5505deebd",
+       "0xf17d77cff63d06d577e7ba505b13faacce1d9bebd05c659cd70597a10d17bb14"
+      ],
+      "note": "x"
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ],
+     [
+      "EREREREREREREREREREREQ",
+      "vnu:studentId",
+      "22028334"
+     ],
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:gpa",
+      "3.42"
+     ],
+     [
+      "ExMTExMTExMTExMTExMTEw",
+      "vnu:totalCredits",
+      "136"
+     ],
+     [
+      "FBQUFBQUFBQUFBQUFBQUFA",
+      "vnu:courses",
+      [
+       {
+        "name": "Gi\u1ea3i t\u00edch 1",
+        "grade": "8.5",
+        "credits": "3"
+       },
+       {
+        "credits": "4",
+        "name": "\u0110\u1ea1i s\u1ed1 tuy\u1ebfn t\u00ednh",
+        "grade": "9"
+       }
+      ]
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "Kh\u1ed1i b\u0103m thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "digests khong phai mang",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": {
+      "alg": "sha3-256",
+      "digests": "x"
+     }
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [
+     [
+      "EBAQEBAQEBAQEBAQEBAQEA",
+      "vnu:fullName",
+      "Ho\u00e0ng Th\u1ecb \u00c1nh Tuy\u1ebft"
+     ],
+     [
+      "EREREREREREREREREREREQ",
+      "vnu:studentId",
+      "22028334"
+     ],
+     [
+      "EhISEhISEhISEhISEhISEg",
+      "vnu:gpa",
+      "3.42"
+     ],
+     [
+      "ExMTExMTExMTExMTExMTEw",
+      "vnu:totalCredits",
+      "136"
+     ],
+     [
+      "FBQUFBQUFBQUFBQUFBQUFA",
+      "vnu:courses",
+      [
+       {
+        "name": "Gi\u1ea3i t\u00edch 1",
+        "grade": "8.5",
+        "credits": "3"
+       },
+       {
+        "credits": "4",
+        "name": "\u0110\u1ea1i s\u1ed1 tuy\u1ebfn t\u00ednh",
+        "grade": "9"
+       }
+      ]
+     ]
+    ],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "Kh\u1ed1i b\u0103m thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "vnu:sd la null",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": {
+     "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "vnu:sd": null
+    },
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "Kh\u1ed1i b\u0103m thu\u1ed9c t\u00ednh sai c\u1ea5u tr\u00fac.",
+   "disclosed": 0,
+   "hidden": 0
+  },
+  {
+   "name": "credentialSubject la mang",
+   "vc": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2",
+     {
+      "vnu": "https://vnu.edu.vn/credentials/v2#"
+     }
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+    "type": [
+     "VerifiableCredential",
+     "VNUTranscriptCredential"
+    ],
+    "name": "B\u1ea3ng \u0111i\u1ec3m",
+    "issuer": "did:vnu:0xabababababababababababababababababababababababababababababababab",
+    "validFrom": "2026-12-12T00:00:00.000Z",
+    "credentialSubject": [
+     {
+      "id": "did:vnu:0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+     }
+    ],
+    "vnu:salt": "Y2NjY2NjY2NjY2NjY2NjYw",
+    "vnu:disclosures": [],
+    "proof": {
+     "type": "DataIntegrityProof",
+     "proofValue": "zIgnored"
+    }
+   },
+   "problem": "C\u00f3 m\u1ee5c thu\u1ed9c t\u00ednh k\u00e8m theo nh\u01b0ng v\u0103n b\u1eb1ng kh\u00f4ng d\u00f9ng d\u1ea1ng ti\u1ebft l\u1ed9 ch\u1ecdn l\u1ecdc.",
+   "disclosed": 0,
+   "hidden": 0
+  }
+ ]
+}

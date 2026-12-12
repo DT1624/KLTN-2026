@@ -6,7 +6,7 @@ import { seedRole } from "../lib/seed.mjs";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID, createHash } from "node:crypto";
 import { fakeShareBlob } from "../lib/envelope.mjs";
-import { issueBatch, buildBatch, batchBody, freeIndices, plainVp } from "../lib/v2.mjs";
+import { issueBatch, buildBatch, batchBody, freeIndices, plainVp, disclose } from "../lib/v2.mjs";
 import { didDoc as didDocOf } from "../lib/did-doc.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
@@ -69,7 +69,7 @@ console.log("\n=== 3. Issuer cấp văn bằng (gói v2: lô Merkle + phong bì 
 // Gói v2: chuỗi chỉ giữ GỐC Merkle của lô + bit trạng thái; holder/CID/hash từng VC không lên chuỗi.
 // Phong bì mã hoá nằm trong bảng vc_envelopes (không còn IPFS), đọc qua tuyến có xác thực.
 const { b: batch, r: issue } = await issueBatch(call, API, issuer, holder, 1, {
-  fields: { "vnu:studentId": "21020123", "vnu:degreeName": "Cử nhân Công nghệ thông tin", "vnu:faculty": "Trường ĐH Công nghệ", "vnu:classification": "Giỏi" },
+  selective: true, fields: { "vnu:studentId": "21020123", "vnu:degreeName": "Cử nhân Công nghệ thông tin", "vnu:faculty": "Trường ĐH Công nghệ", "vnu:classification": "Giỏi" },
 });
 const vcId = batch.vcIds[0];
 const vc = batch.docs[0];
@@ -111,8 +111,11 @@ check("Hộp thư trả meta: chỉ số trạng thái + gốc Merkle + bằng c
   && !("ipfsCid" in meta) && !("onChainVcId" in meta), JSON.stringify(meta ?? null).slice(0, 120));
 
 console.log("\n=== 4. Holder tạo bản trình bày và chia sẻ ===");
+// Tiết lộ chọn lọc: người học chỉ đưa tên văn bằng và xếp loại, giấu mã sinh viên và khoa.
+const shown = disclose(vc, ["vnu:degreeName", "vnu:classification"]);
+check("Bản trình bày không chứa thuộc tính bị giấu", !/21020123|vnu:studentId|vnu:faculty|Trường ĐH/.test(JSON.stringify(shown)) && /Giỏi/.test(JSON.stringify(shown)));
 const vp = { "@context": ["https://www.w3.org/2018/credentials/v1"], type: ["VerifiablePresentation"],
-  holder: holder.did, verifiableCredential: [vc], created: new Date().toISOString() };
+  holder: holder.did, verifiableCredential: [shown], created: new Date().toISOString() };
 // P3: IPFS chỉ giữ bản trình bày ĐÃ MÃ HOÁ; khoá nằm trong fragment liên kết, trình
 // duyệt người xác minh giải mã rồi gửi bản rõ `vp` lên tuyến xác minh.
 // GD3 (DESIGN_HOLDER_CUSTODY C4): than chia se mang `blob` (khong con ghim IPFS / ipfsCid).
@@ -148,6 +151,8 @@ check("Chữ ký của holder được xác minh đúng",
   report.data?.data?.checks?.find(c => c.name.includes("Chữ ký"))?.passed === true);
 check("Toàn vẹn nội dung VP khớp",
   report.data?.data?.checks?.find(c => c.name.includes("Toàn vẹn"))?.passed === true);
+check("Văn bằng lộ 2/4 thuộc tính: bước thuộc tính ĐẠT, kết quả hợp lệ",
+  report.data?.data?.checks?.find(c => c.name === "Thuộc tính được tiết lộ khớp văn bằng")?.passed === true && report.data?.data?.overallValid === true);
 
 // C2 (quyết định 13/11/2026): thu hồi đơn vị cấp KHÔNG làm văn bằng họ đã cấp mất hiệu
 // lực — bước 6 chỉ còn là CẢNH BÁO. Trước đây bước này làm cả kết quả "không hợp lệ".

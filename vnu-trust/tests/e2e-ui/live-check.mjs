@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { findChrome, openPassed, readGroups } from "./lib.mjs";
+import { findChrome, openPassed, readGroups, discloseAll } from "./lib.mjs";
 
 const UI = process.env.UI_LIVE ?? "https://vnu-trust.vercel.app";
 const API = process.env.API_LIVE ?? "https://vnu-trust-go.onrender.com/api";
@@ -137,6 +137,7 @@ try {
       const cb = page.locator('article:has-text("Đang hiệu lực"), article:has-text("Còn hiệu lực")').locator('input[type=checkbox]:not([disabled])').first();
       await cb.check();
       if (process.env.SHARE_TTL) await page.selectOption("#ttl", process.env.SHARE_TTL); // thoi han lien ket (giay), mac dinh cua giao dien la 1 gio
+      await discloseAll(page);
       await page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
       await page.getByRole("heading", { name: "Liên kết đã sẵn sàng" }).waitFor({ timeout: 60000 });
       shareLink = await page.getByLabel("Liên kết chia sẻ").inputValue(); // từ commit 3bd54e7 liên kết nằm trong ô nhập (readOnly), không còn là văn bản
@@ -244,6 +245,7 @@ try {
       await art.locator('input[type=checkbox]').evaluate((el) => { el.disabled = false; });
       await art.locator('input[type=checkbox]').check();
       if (process.env.SHARE_TTL) await page.selectOption("#ttl", process.env.SHARE_TTL); // thoi han lien ket (giay), mac dinh cua giao dien la 1 gio
+      await discloseAll(page);
       await page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
       const ready = await page.getByRole("heading", { name: "Liên kết đã sẵn sàng" }).waitFor({ timeout: 60000 }).then(() => true, () => false);
       const link = ready ? await page.getByLabel("Liên kết chia sẻ").inputValue() : null;

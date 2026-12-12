@@ -17,12 +17,24 @@ export function canonical(v) {
 export const sha3 = (v) => "0x" + createHash("sha3-256").update(typeof v === "string" ? v : canonical(v)).digest("hex");
 /** Ban sao nong khong co "proof" (contentHash / la Merkle luon tinh tren VC BO proof). */
 export const stripProof = (d) => { const { proof: _p, ...rest } = d; return rest; };
+/** Noi dung de bam va de don vi cap ky: VC bo `proof` VA bo `vnu:disclosures` (cac muc thuoc tinh di kem). */
+export const credentialContent = (d) => { const { "vnu:disclosures": _d, ...rest } = stripProof(d); return rest; };
+
+/** Tiet lo chon loc, cai doc lap voi frontend/backend: bam muc = SHA3-256("vnu-trust/sd/v1" || 0x00 || JCS([muoi, ten, gia tri])). */
+export const sdDigest = (item) => sha3("vnu-trust/sd/v1\0" + canonical(item));
+/** { "vnu:…": gia tri } -> { sd: khoi "vnu:sd", items: cac muc di kem }. */
+export function conceal(attrs) {
+  const items = Object.entries(attrs).map(([k, v]) => [randomBytes(16).toString("base64url"), k, v]);
+  return { sd: { alg: "sha3-256", digests: items.map(sdDigest).sort() }, items };
+}
+/** Ban nguoi hoc dua ra: chi giu muc co ten trong `names`. */
+export const disclose = (doc, names) => ({ ...doc, "vnu:disclosures": doc["vnu:disclosures"].filter((x) => names.includes(x[1])) });
 
 /** W3C Data Integrity eddsa-jcs-2022, cai doc lap voi frontend/backend (crypto/sha256 cua node + base58 @scure/base).
- *  signBytes(Uint8Array(64)) -> Uint8Array(64). purpose: assertionMethod (VC, ky boi issuer) | authentication (VP, ky boi holder). */
-export function diSign(doc, did, purpose, signBytes, created = new Date().toISOString()) {
+ *  signBytes(Uint8Array(64)) -> Uint8Array(64). extra: {domain, challenge} cho ban trinh bay tra loi yeu cau. purpose: assertionMethod (VC, ky boi issuer) | authentication (VP, ky boi holder). */
+export function diSign(doc, did, purpose, signBytes, created = new Date().toISOString(), extra = {}) {
   const unsecured = stripProof(doc);
-  const head = { type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022", created, verificationMethod: `${did}#key-1`, proofPurpose: purpose };
+  const head = { type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022", created, verificationMethod: `${did}#key-1`, proofPurpose: purpose, ...extra };
   const sha = (x) => createHash("sha256").update(canonical(x)).digest();
   const data = Buffer.concat([sha({ "@context": unsecured["@context"], ...head }), sha(unsecured)]);
   return { ...unsecured, proof: { ...head, proofValue: "z" + base58.encode(signBytes(new Uint8Array(data))) } };
@@ -61,17 +73,20 @@ export function buildTree(leaves) {
  *  indices: mang chi so trang thai (tang dan) -- lay tu GET /issuer/status-list/free
  *  o.tweakDoc(i, doc, idx): sua VC TRUOC khi ky;  o.afterSign(i, doc, sig): sua SAU khi ky (la Merkle tinh tren ban cuoi);
  *  o.expiresAt: han + validUntil;  o.itemExpiresAt: ghi de han o hang gui len;  o.signer: ky bang khoa khac;
- *  o.vcType (mac dinh 1); o.fields: truong credentialSubject them vao.
+ *  o.vcType (mac dinh 1); o.fields: truong credentialSubject them vao;
+ *  o.selective: dang moi -- o.fields (ten "vnu:…") thanh cac muc tiet lo chon loc, docs[i] mang du muc o "vnu:disclosures"
+ *  (gan SAU khi ky va SAU o.afterSign). Mac dinh la dang cu (thuoc tinh phang) de ca hai dang deu duoc kiem.
  */
 export function buildBatch(base, who, holder, indices, o = {}) {
   const signer = o.signer ?? who;
   const sigs = [];
   const docs = indices.map((idx, i) => {
     const vcId = "urn:uuid:" + randomUUID();
+    const hidden = o.selective ? conceal(o.fields ?? {}) : null;
     let d = {
       "@context": ["https://www.w3.org/ns/credentials/v2"], id: vcId, type: ["VerifiableCredential", "VNUDegreeCredential"],
       issuer: who.did,
-      credentialSubject: { id: holder.did, degree: "Bachelor " + i, ...(o.fields ?? {}) },
+      credentialSubject: hidden ? { id: holder.did, "vnu:sd": hidden.sd } : { id: holder.did, degree: "Bachelor " + i, ...(o.fields ?? {}) },
       credentialStatus: ["revocation", "suspension"].map((p) => ({
         type: "BitstringStatusListEntry", statusPurpose: p, statusListIndex: String(idx),
         statusListCredential: `${base}/status/${who.address}/${p}`,
@@ -84,9 +99,10 @@ export function buildBatch(base, who, holder, indices, o = {}) {
     if (o.tweakDoc) d = o.tweakDoc(i, d, idx);
     const sig = String(signer.sign(canonical(d))).replace(/^0x/, "");
     sigs.push(sig);
-    return o.afterSign ? o.afterSign(i, d, sig) : d;
+    d = o.afterSign ? o.afterSign(i, d, sig) : d;
+    return hidden ? { ...d, "vnu:disclosures": hidden.items } : d;
   });
-  const contentHashes = docs.map((d) => sha3(stripProof(d)));
+  const contentHashes = docs.map((d) => sha3(credentialContent(d)));
   const { root, proofs } = buildTree(contentHashes.map(leafOf));
   const itemExpires = "itemExpiresAt" in o ? o.itemExpiresAt : (o.expiresAt ?? null);
   // GD4 (DESIGN_HOLDER_CUSTODY D1/D2): dac ta doi -- item KHONG con holderDid/holderAddress; phong bi lam mu muc holder

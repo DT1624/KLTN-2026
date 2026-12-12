@@ -10,6 +10,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { createProof, stripProof } from "../src/lib/dataIntegrity";
+import { credentialContent } from "../src/lib/selectiveDisclosure";
 import { buildApprovalVc } from "../src/lib/approvalVc";
 import { markSeen, seenOf } from "../src/lib/vpSeen";
 import { buildCredential, emptyRecipient, SALT_FIELD } from "../src/lib/vcBuild";
@@ -719,10 +720,10 @@ async function saltSection() {
     const built = [5, 6].map((i) => buildCredential(s.issuer, 1, form, i, "", null));
     const vcs = built.map((b) => {
       if (salted) return b.vc;
-      const raw = { ...stripProof(b.vc) } as Record<string, unknown>; delete raw[SALT_FIELD];
+      const raw = { ...credentialContent(b.vc) } as Record<string, unknown>; delete raw[SALT_FIELD];
       return createProof(raw, { wallet: s.issuer, purpose: "assertionMethod", created: iso(NOW - 3_600_000) });
     });
-    const { root, proofs } = buildTree(vcs.map((v) => leafOf(sha3_256Hex(stripProof(v)))));
+    const { root, proofs } = buildTree(vcs.map((v) => leafOf(sha3_256Hex(credentialContent(v)))));
     s.vcs = vcs as any; setRoot(s, root);
     s.evidence = vcs.map((v: any, i) => ({ vcId: v.id, issuerAddress: s.issuer.address, issuerPublicKeyHex: s.issuer.publicKeyHex, vcType: 1,
       statusIndex: 5 + i, merkleRoot: root, merkleProof: proofs[i]!, proofValue: v.proof.proofValue }));
