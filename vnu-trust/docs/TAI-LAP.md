@@ -25,7 +25,7 @@ Lưu ý: `eval/live/config.mjs` có giá trị mặc định `CONTRACT_ADDRESS` 
 
 | Thành phần | Yêu cầu | Nguồn |
 |---|---|---|
-| Go | `go 1.25.0`, `toolchain go1.26.11` (tự tải khi `GOTOOLCHAIN=auto`); đặt `GOFLAGS=-mod=mod` | `backend-go/go.mod`, `../CLAUDE.md` |
+| Go | `go 1.25.0`, `toolchain go1.26.12` (tự tải khi `GOTOOLCHAIN=auto`); đặt `GOFLAGS=-mod=mod` | `backend-go/go.mod`, `../CLAUDE.md` |
 | Node | 22 trở lên (`package.json` không khai `engines`) | `README.md` |
 | Postgres | 16 (`postgres:16-alpine`), container `vnu_trust_postgres`, DB/user `vnu_trust` | `docker-compose.yml` |
 | Docker | cần cho CSDL và `test.sh` | `README.md` |

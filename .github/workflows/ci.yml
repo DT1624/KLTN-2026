@@ -11,7 +11,7 @@
 #                rồi VERCEL_DEPLOY_HOOK, luôn cả hai. Đỏ thì không gọi gì, bản đang chạy giữ nguyên.
 #                Deploy KHÔNG đợi đột biến.
 #
-# Định kỳ 5 ngày / chạy tay (workflow_dispatch, input `mutation`):
+# Định kỳ thứ Hai hằng tuần / chạy tay (workflow_dispatch, input `mutation`):
 #   plan         Cron: bỏ qua cả lượt nếu vnu-trust/ và .github/ không đổi từ lượt định kỳ xanh gần nhất. Chạy tay luôn chạy.
 #   static + integration như trên, nhưng chạy cả bộ "Chế độ nghiêm ngặt" với fullnode thật (thử lại 1 lần vì hạn mức).
 #   mut-*        Toàn bộ kiểm thử đột biến, chia job (chia phần qua biến MUT_SHARD=i/n, i từ 0).
@@ -29,7 +29,7 @@ on:
   pull_request:
     paths: ["vnu-trust/**", "!vnu-trust/**/*.md", ".github/workflows/ci.yml"]
   schedule:
-    - cron: "0 19 */5 * *" # 02:00 giờ Việt Nam, các ngày 1, 6, 11, ... trong tháng
+    - cron: "17 19 * * 0" # 02:17 sáng thứ Hai giờ Việt Nam, mỗi tuần một lần (tránh phút 0: GitHub hay dồn lịch, trễ nhiều giờ)
   workflow_dispatch:
     inputs:
       mutation:
@@ -50,7 +50,7 @@ env:
   APTOS_CLI_VERSION: "7.11.1"
   NODE_VERSION: "24"
   GOFLAGS: -mod=mod
-  GOTOOLCHAIN: auto # go.mod ghi toolchain go1.26.11 (bản vá D-01); để Go tự tải đúng bản
+  GOTOOLCHAIN: auto # go.mod ghi toolchain go1.26.12 (bản vá D-01); để Go tự tải đúng bản
   FORCE_COLOR: "0"
 
 defaults:
