@@ -31,7 +31,7 @@ env:
   APTOS_CLI_VERSION: "7.11.1"
   NODE_VERSION: "24"
   GOFLAGS: -mod=mod
-  GOTOOLCHAIN: auto # go.mod ghi toolchain go1.26.11 (bản vá D-01); để Go tự tải đúng bản
+  GOTOOLCHAIN: auto # go.mod ghi toolchain go1.26.12 (bản vá D-01); để Go tự tải đúng bản
   FORCE_COLOR: "0"
 
 defaults:

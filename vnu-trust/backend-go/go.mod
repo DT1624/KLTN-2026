@@ -4,7 +4,7 @@ go 1.25.0
 
 // Thư viện chuẩn go1.26.4 dính 18 lỗ hổng (govulncheck, SECURITY_REVIEW D-01); Go và Render
 // tự tải đúng toolchain này khi build (GOTOOLCHAIN=auto).
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.2.2

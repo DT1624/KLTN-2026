@@ -423,7 +423,7 @@ MUTATIONS = [
     ("G-roster-filter", "mock-Go", "backend-go/internal/handlers/roster.go",
      'if want == "all" || status(it) == want {', "if true {"),
     ("G-roster-active-is-total", "mock-Go", "backend-go/internal/handlers/roster.go",
-     'return map[string]any{"active": counts["active"], "total": counts["all"]', 'return map[string]any{"active": counts["all"], "total": counts["all"]'),
+     'out := map[string]any{"active": counts["active"], "total": counts["all"]', 'out := map[string]any{"active": counts["all"], "total": counts["all"]'),
     ("G-roster-no-invalidate", "mock-Go", "backend-go/internal/handlers/roster.go",
      "\t\tif rec.status < 400 {\n\t\t\ta.rosters().invalidate()", "\t\tif false && rec.status < 400 {\n\t\t\ta.rosters().invalidate()"),
     ("G-roster-admins-open", "contract-Go", "backend-go/internal/handlers/roster.go",

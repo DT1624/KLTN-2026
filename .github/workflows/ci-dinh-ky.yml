@@ -10,7 +10,7 @@ name: CI định kỳ
 
 on:
   schedule:
-    - cron: "0 19 * * 0" # 02:00 sáng thứ Hai giờ Việt Nam, đúng 7 ngày một lần
+    - cron: "17 19 * * 0" # 02:17 sáng thứ Hai giờ Việt Nam, mỗi tuần một lần (tránh phút 0: GitHub hay dồn lịch, trễ nhiều giờ)
   workflow_dispatch:
     inputs:
       mutation:
