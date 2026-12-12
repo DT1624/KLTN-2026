@@ -23,7 +23,7 @@ Mọi phản hồi đều dùng chung một phong bì:
 | `403` | Sai vai trò, hoặc không có quyền thật trên chuỗi |
 | `404` | Không tìm thấy |
 | `409` | Trùng dữ liệu, hoặc chuyển trạng thái không hợp lệ |
-| `410` | Liên kết chia sẻ đã hết hạn hoặc bị thu hồi |
+| `410` | Liên kết chia sẻ đã hết hạn hoặc bị thu hồi; yêu cầu xác minh đã hết hạn |
 | `413` | Thân yêu cầu quá 2 MB, hoặc nội dung ghim IPFS quá 256 KB |
 | `429` | Vượt giới hạn tần suất |
 | `502` | Fullnode hoặc IPFS gateway lỗi. Phép kiểm quyền/vai trò trên chuỗi không đọc được ⇒ 502 "Không đọc được quyền trên chuỗi, thử lại sau" (không bao giờ thành 403 hay được coi là có quyền) |
@@ -51,6 +51,8 @@ Mọi phản hồi đều dùng chung một phong bì:
 | `POST` | `/api/inbox/open-batch` | **Không đăng nhập.** Thay `GET /api/inbox/{tag}` (đã bỏ → 404 "Không có tuyến"; ai biết tag cũng đọc được meta/contentHash nên nay phải có `ackSecret`). Thân `.strict()` `{items: [{tag: ^0x[0-9a-f]{32}$, ackSecret: ^0x[0-9a-f]{64}$}]}`, 1..50 mục. Thứ tự kiểm: thân/trường lạ/`items` không phải mảng (400) → số mục 0 hoặc > 50 (400) → mục sai định dạng hoặc có trường lạ (400 cả yêu cầu) → `tag` trùng trong yêu cầu (400 "items: có tag trùng lặp trong cùng yêu cầu"). Sau đó từng mục độc lập, đúng thứ tự gửi, luôn HTTP 200: `{items: [{tag, status: "ok", envelope, meta: {vcId, issuerAddress, issuerDid, vcType, issuedAt, expiresAt, statusIndex, merkleRoot, merkleProof, contentHash, proofValue, anchorTxHash}} \| {tag, status: "not_found"} \| {tag, status: "forbidden"}]}`. `not_found` = tag không có; `forbidden` = `SHA3-256(32 byte thô của ackSecret)` ≠ `ack_hash` (so hằng thời gian); hai trạng thái này không có `envelope`/`meta`. Không đổi trạng thái; không chứa gì về holder. Tính như 1 lời gọi khi giới hạn tần suất |
 | `POST` | `/api/inbox/ack-batch` | **Không đăng nhập.** Thân `.strict()` `{items: [{tag, ackSecret, keep: boolean}]}`, 1..50 mục, cùng thứ tự kiểm định dạng như `open-batch` (`keep` bắt buộc như ack đơn). Từng mục có ngữ nghĩa của `/inbox/{tag}/ack`, luôn HTTP 200: `{items: [{tag, status: "ok", deliveredAt, purgeAfter} \| {tag, status: "not_found"} \| {tag, status: "forbidden"}]}`, đúng thứ tự gửi |
 | `POST` | `/api/inbox/{tag}/ack` | **Không đăng nhập.** Thân `.strict()` `{ackSecret: ^0x[0-9a-f]{64}$, keep: boolean}`. Thứ tự: định dạng `tag` (400) → thân (400) → `tag` tồn tại (404) → `SHA3-256(32 byte thô của ackSecret)` = `ack_hash` (403 "Bí mật xác nhận không đúng") → `delivered_at = coalesce(delivered_at, now())`, `purge_after = keep ? NULL : now() + INBOX_RETENTION_DAYS` (mặc định 30 ngày; mỗi lần ack đặt lại). 200 `{deliveredAt, purgeAfter}`. Ticker (`PURGE_INTERVAL_SEC`, mặc định 3600) xoá `vc_envelopes` có `purge_after < now()`, và (nếu `INBOX_UNCLAIMED_TTL_DAYS` > 0, mặc định 90, `0` = tắt; âm hoặc không phải số → lỗi cấu hình lúc khởi động) xoá phong bì **chưa ai nhận** (`delivered_at IS NULL`) tạo quá số ngày đó; phong bì đã nhận / giữ hộ không bị đụng |
+| `POST` | `/api/vp-requests/{id}/answer` | **Yêu cầu xác minh, không đăng nhập.** Thân `.strict()` `{blob: {v:1, alg:"A256GCM", epk (32 byte), iv (12 byte), ct (16 byte..256 KiB)}}` (base64). 201 `{id}`. Nộp được đúng MỘT lần: không có / đã đọc → 404, hết hạn → 410, đã có trả lời → 409. Xem mục "Yêu cầu xác minh" |
+| `POST` | `/api/vp-requests/{id}/read` | **Yêu cầu xác minh, không đăng nhập.** Thân `.strict()` `{readSecret: ^0x[0-9a-f]{64}$}`. 200 `{blob}`, `blob = null` khi chưa có trả lời; có thì trả **và xoá hàng** trong cùng câu lệnh. Không có → 404, bí mật sai → 403, hết hạn → 410 |
 | `GET` | `/api/ipfs/{cid}` | Gateway: chỉ trả DID Document; JSON khác → 404. Từ C4 **không** phát lại phong bì văn bằng `{aad,alg,ct,iv,recipients,v}` và bản trình bày đã mã hoá `{alg,ct,iv,v}` (→ 404) |
 | `GET` | `/api/approvals/{cid}` | Công khai, không cần token: chỉ trả chứng thư `VNUDelegationCredential` (`type` là chuỗi hoặc mảng chứa nó) (để trình duyệt tự băm và so với `get_info` trên chuỗi). CID sai dạng → 400; không có CID / JSON loại khác → 404 "Không có chứng thư phê duyệt tại CID này" |
 
@@ -76,6 +78,7 @@ Mọi phản hồi đều dùng chung một phong bì:
 | `GET` | `/api/holder/presentations` · `/shares` | mọi tài khoản đã đăng nhập (holder, issuer, admin, root; mọi tuyến `/holder/*` cùng quy tắc). GD4: **đã bỏ** `GET /holder/credentials`, `/credentials/{vcId}`, `/credentials/{vcId}/envelope` (→ 404 "Không có tuyến"); holder nhận văn bằng qua `/api/inbox/*` |
 | `POST` | `/api/holder/presentations` | holder — thân `{vpId, verifierDid?, blob, vpHash, proofValue, challenge?, ttlSeconds?}`. C4: `blob` **thay** `ipfsCid` (gửi `ipfsCid` → 400, trường lạ): đối tượng đúng 4 khoá `v, alg, iv, ct`, `v = 1`, `alg = "A256GCM"`, `iv` 12 byte, `ct` 16 byte..256 KiB (base64); thiếu/thừa khoá hay sai → 400. GD4: **bỏ `vcIds`** (gửi → 400, trường lạ) và bỏ kiểm sở hữu / trạng thái VC; bảng `presentations` không còn cột `vc_ids`. `proofValue` = chữ ký của holder: VP có `proof` Data Integrity (`proofPurpose = authentication`, `verificationMethod = <holder_did>#key-1`) thì là bản sao `proof.proofValue` (`z`+base58btc), VP cũ thì hex; `vpHash` vẫn băm cả VP kể cả `proof`. Thứ tự kiểm: schema → ttl → cấu trúc `blob` → ghi. Blob nằm ở bảng `share_blobs` (hạn = hạn chia sẻ), ghi cùng giao dịch với VP và token |
 | `DELETE` | `/api/holder/shares/{token}` | holder — đặt `revoked_at` **và xoá blob** cùng giao dịch; không có → 404, của holder khác → 403 |
+| `POST` | `/api/vp-requests` | mọi tài khoản đã đăng nhập — mở hộp trả lời cho một yêu cầu xác minh. Thân `.strict()` `{id (22 ký tự base64url), readHash (^0x[0-9a-f]{64}$), ttlSeconds (60..3600)}` → 201 `{id, expiresAt}`; `id` đã có → 409 |
 | `POST` | `/api/verify/share/{token}/record` | mọi tài khoản đã đăng nhập |
 | `GET` | `/api/verify/history?limit=&offset=` | mọi tài khoản đã đăng nhập — chỉ lịch sử của chính mình; phân trang như mục "Phân trang danh sách (S2)" ở phần Gói v2 (ORDER BY `created_at` giảm dần, rồi `id`) |
 | `GET` | `/api/admin/overview` · `/analytics` · `/issuers` · `/admins` · `/check/{address}` · `/audit` | admin, root **+ quyền thật trên chuỗi** — `analytics` là số liệu biểu đồ: `credentials` (như `issuer/stats`, theo trạng thái đếm có `expired`), `topIssuers` (5 mục `{did, label, count, revoked, suspended}`, đếm theo cùng trạng thái đếm), `verifications`. `overview.roster.issuers` có thêm `expiringSoon` = số đơn vị `active` có `0 < expiresAt <= now + 30 ngày`, tính trên ảnh chụp sẵn có (không thêm lời gọi chuỗi) |
@@ -305,6 +308,30 @@ giải mã bằng khoá trong fragment, gửi `{ vp }` lên `POST /verify/share/
 các bước xác minh (kèm bước thời hạn hiệu lực) trên chính bản đó (bước 2: hash `vp` = `vp_hash` đã ghi lúc chia sẻ; bước 7: hash từng
 văn bằng **trong** `vp` = bản neo) và chỉ lưu báo cáo. Bản rõ có mặt trong RAM máy chủ đúng
 lúc xác minh — giới hạn đã chấp nhận.
+
+### Yêu cầu xác minh (12/12/2026)
+
+Bên xác minh phát yêu cầu có mã một lần, người học ký bản trình bày cho đúng yêu cầu đó. Cài đặt ở `frontend/src/lib/vpRequest.ts`.
+
+1. **Yêu cầu** `{v:1, id, aud, nonce, epk, types?, fields?, note?, exp}` nằm trọn trong phần `#` của liên kết `/request#r=…` (cũng là nội
+   dung mã QR), nên máy chủ không thấy. `aud` = DID bên xác minh, `nonce` = 16 byte ngẫu nhiên, `epk` = khoá công khai X25519 tạm, `exp` = giây
+   Unix lấy theo `expiresAt` máy chủ trả. Chữ ký Ed25519 của ví bên xác minh trên `"vnu-trust/vp-request/v1\n"` + tuần tự hoá tất định;
+   khoá công khai đi kèm và phải dẫn ra đúng địa chỉ trong `aud`.
+2. **Trả lời** = bản trình bày Data Integrity với `domain = aud`, `challenge = nonce`, mã hoá cho `epk`: X25519 → HKDF-SHA256 (salt = khoá tạm người
+   gửi ‖ `epk`) → AES-256-GCM; `info` và `aad` = `"vnu-trust/vp-answer/v1|"` + SHA3-256 của yêu cầu, nên bản mã gắn với toàn bộ nội dung yêu cầu.
+3. **Máy chủ** chỉ giữ hộp trả lời mù (bảng `vp_requests`: `id`, `read_hash` = SHA3-256 của 32 byte bí mật đọc, `blob`, `expires_at`); không lưu ai hỏi,
+   ai trả lời, không ghi nhật ký kiểm toán. Hàng bị xoá khi đọc xong, còn lại do lượt dọn định kỳ (`PURGE_INTERVAL_SEC`). Mọi phản hồi `no-store`.
+   Khoá tạm và bí mật đọc nằm trong `sessionStorage` của bên xác minh, xoá khi xong, huỷ hoặc hết hạn.
+4. **Xác minh**: khi mở trả lời cho yêu cầu của mình, `verifyPayload` nhận `ctx.request` và thêm phép **chính** "Bản trình bày đáp ứng đúng yêu cầu" (chữ ký Data
+   Integrity của người trình bày, `domain`, `challenge`, nhận trong hạn). Không có `ctx.request` thì hai trường này vẫn chỉ là cảnh báo như trước.
+
+Làm theo tinh thần OpenID4VP, **không tuyên bố tương thích**. Giới hạn đã biết:
+
+- Không chặn được kẻ đứng giữa chuyển tiếp **chính yêu cầu thật** của bên khác cho người học. Vì vậy màn hình trả lời luôn hiện DID bên hỏi; chỉ hiện tên
+  khi đơn vị đang hoạt động và chứng thư phê duyệt khớp chuỗi, còn lại cảnh báo và bắt người học tự xác nhận đã đối chiếu DID.
+- Ai thấy mã QR cũng nộp được một trả lời rác và chiếm lượt nộp duy nhất (bên xác minh thấy "không mở được", tạo yêu cầu mới).
+- Máy chủ vẫn thấy địa chỉ IP, thời điểm và kích thước bản mã của lượt nộp.
+- `fields` mới chỉ là lời đề nghị hiển thị cho người học; văn bằng được gửi nguyên vẹn cho tới khi có tiết lộ chọn lọc.
 
 ## Ba bất biến phải giữ giữa backend và giao diện
 

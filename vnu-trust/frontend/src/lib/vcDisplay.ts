@@ -36,6 +36,9 @@ const LABELS: Array<[string, string]> = [
 ];
 const KNOWN = new Map(LABELS);
 
+/** Nhãn tiếng Việt của một thuộc tính `vnu:…`; không biết thì trả nguyên tên. */
+export const fieldLabel = (key: string): string => (key === "vnu:courses" ? "Danh sách học phần" : KNOWN.get(key) ?? key);
+
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 /** Giá trị vô hướng thành chuỗi; đối tượng/mảng lạ thì tuần tự hoá JSON để không mất dữ liệu. */

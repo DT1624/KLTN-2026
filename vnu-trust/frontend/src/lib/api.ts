@@ -33,8 +33,8 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const token = session.get();
+async function request<T>(method: string, path: string, body?: unknown, anonymous = false): Promise<T> {
+  const token = anonymous ? null : session.get();
   const res = await fetch(base() + path, {
     method,
     headers: {
@@ -53,7 +53,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
 
   if (!res.ok) {
-    if (res.status === 401) session.clear();
+    if (res.status === 401 && !anonymous) session.clear();
     const msg = typeof payload === "object" && payload.error ? payload.error : `Lỗi ${res.status}`;
     throw new ApiError(res.status, msg);
   }
@@ -63,6 +63,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const api = {
   get: <T>(p: string) => request<T>("GET", p),
   post: <T>(p: string, b?: unknown) => request<T>("POST", p, b),
+  /** Như `post` nhưng KHÔNG gửi kèm phiên đăng nhập: dùng cho tuyến mù, để máy chủ không biết tài khoản nào đang gọi. */
+  postAnonymous: <T>(p: string, b: unknown) => request<T>("POST", p, b, true),
   del: <T>(p: string) => request<T>("DELETE", p),
 };
 

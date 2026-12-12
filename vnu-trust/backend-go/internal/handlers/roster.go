@@ -64,10 +64,12 @@ func (a *API) snapshot(ctx context.Context, maxAge time.Duration) (*chain.Roster
 // InvalidateRostersOnWrite bọc toàn bộ API: mọi yêu cầu GHI thành công (không phải GET/HEAD/
 // OPTIONS, mã < 400) đều có thể đổi quyền hoặc DID trên chuỗi (cấp/thu hồi/tạm ngưng vai trò,
 // đăng ký/khoá DID…), nên xoá bản đệm danh sách để lần xem kế tiếp đọc lại chuỗi. Không xoá
-// thì người vừa bấm "thu hồi" vẫn thấy trạng thái cũ thêm vài giây.
+// thì người vừa bấm "thu hồi" vẫn thấy trạng thái cũ thêm vài giây. Trừ hộp trả lời yêu cầu xác minh: không đổi
+// gì trên chuỗi, mà bên xác minh thăm dò mỗi vài giây sẽ khiến bản đệm mất tác dụng (429 ở nút công khai).
 func (a *API) InvalidateRostersOnWrite(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions ||
+			strings.HasPrefix(r.URL.Path, vpRequestsPath) {
 			next.ServeHTTP(w, r)
 			return
 		}

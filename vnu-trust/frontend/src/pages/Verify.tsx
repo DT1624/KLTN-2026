@@ -39,7 +39,7 @@ function statusListUrl(issuerDid: string): string | null {
   return m ? `${statusBase()}/status/${m[1]!.toLowerCase()}/revocation` : null;
 }
 
-interface VerifyResult {
+export interface VerifyResult {
   client: ClientReport | null;
   server: VerificationReport | null;
   serverErr: string | null;
@@ -186,7 +186,7 @@ function VcDetails({ checks, client }: { checks: ClientCheck[]; client: ClientRe
 }
 
 /** Kết luận chính: do CHÍNH TRÌNH DUYỆT này tính, hỏi thẳng chuỗi; máy chủ chỉ là đối chiếu phụ. */
-function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef: React.RefObject<HTMLHeadingElement> }) {
+export function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef: React.RefObject<HTMLHeadingElement> }) {
   const { client, server, serverErr, legacy, vp } = result;
   const vcs = Array.isArray(vp.verifiableCredential) ? (vp.verifiableCredential as unknown[]) : [];
   const disagree = client !== null && client.overallValid !== null && server !== null

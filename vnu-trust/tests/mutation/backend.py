@@ -103,6 +103,18 @@ MUTATIONS = [
      '\tif _, err := tx.Exec(ctx, `DELETE FROM share_blobs WHERE token = $1`, token); err != nil {\n\t\treturn "", err\n\t}\n', ""),
     ("G-share-expire-delete", "ttl-Go", "backend-go/internal/services/presentation.go",
      '\tif _, err := s.DB.Pool.Exec(ctx, `DELETE FROM share_blobs WHERE token = $1`, token); err != nil {\n\t\treturn nil, nil, err\n\t}\n', ""),
+    # 12/12/2026: yeu cau xac minh (hop tra loi mu). vp-request.mjs / vprequest_test.go phai do khi go tung rao.
+    ("VPR-once", "vpr-Go", "backend-go/internal/services/vprequest.go", "WHERE id = $1 AND blob IS NULL AND expires_at > now()`", "WHERE id = $1 AND expires_at > now()`"),
+    ("VPR-answer-expiry", "vpr-Go", "backend-go/internal/services/vprequest.go", "AND blob IS NULL AND expires_at > now()`", "AND blob IS NULL`"),
+    ("VPR-read-keeps-row", "vpr-Go", "backend-go/internal/services/vprequest.go",
+     "`DELETE FROM vp_requests WHERE id = $1 AND read_hash = $2 AND blob IS NOT NULL AND expires_at > now()\n\t\t RETURNING blob`",
+     "`SELECT blob FROM vp_requests WHERE id = $1 AND read_hash = $2 AND blob IS NOT NULL AND expires_at > now()`"),
+    ("VPR-read-secret", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "if !ackSecretMatches(secret, want) {", "if false && !ackSecretMatches(secret, want) {"),
+    ("VPR-read-expiry", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "\tif expired {", "\tif false && expired {"),
+    ("VPR-create-auth", "vpr-Go", "backend-go/internal/handlers/router.go", "noStore(authed(a.CreateVPRequest))", "noStore(httpx.Handler(a.CreateVPRequest))"),
+    ("VPR-ttl-max", "unit-Go", "backend-go/internal/handlers/vprequest.go", "maxVPRequestTTL = 3600", "maxVPRequestTTL = 86400"),
+    ("VPR-epk-len", "unit-Go", "backend-go/internal/handlers/vprequest.go", "} else if n != 32 {", "} else if n < 1 {"),
+    ("VPR-roster-cache", "unit-Go", "backend-go/internal/handlers/roster.go", "strings.HasPrefix(r.URL.Path, vpRequestsPath)", "strings.HasPrefix(r.URL.Path, vpRequestsPath+\"-x\")"),
     # Vong 99: Cache-Control no-store cho tuyen chia se (share-ttl.mjs ca 1, 2c, 3, 4 phai do).
     ("G-share-nostore-get", "ttl-Go", "backend-go/internal/handlers/router.go",
      'mux.Handle("GET /api/verify/share/{token}", noStore(httpx.Handler(a.OpenShare)))',
@@ -573,7 +585,7 @@ def stop(p):
             os.killpg(p.pid, signal.SIGKILL)
 
 
-SCRIPTS = {"flow": "full-flow.mjs", "sec": "security-regression.mjs", "tamper": "tamper-check.mjs", "ttl": "share-ttl.mjs",
+SCRIPTS = {"flow": "full-flow.mjs", "sec": "security-regression.mjs", "tamper": "tamper-check.mjs", "ttl": "share-ttl.mjs", "vpr": "vp-request.mjs",
            "inbox": "inbox.mjs", "gd5": "gd5.mjs", "contract": "contract.mjs", "pagination": "pagination.mjs"}
 TESTS = os.path.join(ROOT, "tests")
 

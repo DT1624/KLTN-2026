@@ -16,6 +16,7 @@ import { approvalDocProblem, keyFromVerificationMethod } from "./didProfile";
 import { approvalNameOf } from "./approvalVc";
 import { maskLabel, reasonLabel } from "./constants";
 import { hexToBytes } from "./bcs";
+import { checkAnswer, type AnswerContext } from "./vpRequest";
 
 export interface SharePayload {
   v: 2;
@@ -240,6 +241,8 @@ export function statusOf(own: ClientCheck[], vp: ClientCheck[]): VcStatus {
   if (c) return res("expired", "Đã hết hạn", c);
   c = pick((x) => x.passed === false && x.code === "not-yet-valid");
   if (c) return res("not-yet-valid", "Chưa tới ngày hiệu lực", c);
+  c = pick((x) => x.passed === false && x.code === "request-mismatch");
+  if (c) return res("invalid", "Không trả lời đúng yêu cầu", c);
   c = pick((x) => x.group === "validity" && x.passed === false);
   if (c) return res("invalid", "Không còn hiệu lực", c);
   c = pick((x) => x.group === "validity" && x.passed === null);
@@ -336,7 +339,7 @@ export function statusRetryDelay(unknown: number, fetches: number): number | fal
 
 export async function verifyPayload(
   p: SharePayload, views: ChainViews, now: number = Date.now(),
-  ctx?: { verifierDid?: string; seenChallenges?: Map<string, number> | Set<string> },
+  ctx?: { verifierDid?: string; seenChallenges?: Map<string, number> | Set<string>; request?: AnswerContext },
 ): Promise<ClientReport> {
   const checks: ClientCheck[] = [];
   const vcTypeByVcId: Record<string, number> = {};
@@ -666,6 +669,12 @@ export async function verifyPayload(
           : "Mã dùng một lần chưa từng thấy trên thiết bị này.",
         reused ? { advisory: true, code: "challenge-reused" } : { advisory: true });
     }
+  }
+
+  // Đang mở trả lời cho yêu cầu của chính bên xác minh: phép CHÍNH (khác hai phép tham khảo ở trên).
+  if (ctx?.request) {
+    const r = checkAnswer(vp, vpHasProof && holderCheck.passed === true, ctx.request, now);
+    add("validity", "Bản trình bày đáp ứng đúng yêu cầu", r.passed, r.detail, r.passed ? {} : { code: "request-mismatch" });
   }
 
   // ---------- từng văn bằng ----------

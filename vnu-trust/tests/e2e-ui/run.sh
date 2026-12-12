@@ -62,17 +62,18 @@ wait_up "http://localhost:4180/" "Vite (:4180)" 60 || exit 1
 # 4) kich ban: pha 1, 2, 3 roi a2 (moi pha tu bao cao; exit cua run.sh != 0 neu bat ky ca nao hong)
 cd "$HERE"
 export CHAIN_BASE=http://127.0.0.1:4189 UI_BASE=http://localhost:4180 CONTRACT_ADDRESS="$CONTRACT"
-PHASES=${PHASES:-"1 2 3 a2"}  # a2: A2 (85.6) mac dinh khong POST ban trinh bay; chi can Vite, moi /api bi gia lap
+PHASES=${PHASES:-"1 2 3 yc a2"}  # yc: yeu cau xac minh (request.mjs); a2: A2 (85.6) mac dinh khong POST ban trinh bay; chi can Vite, moi /api bi gia lap
 rc=0
 for ph in $PHASES; do
   rm -f "$OUT/report-phase$ph.json"  # tranh doc bao cao cu
   if [ "$ph" = 2 ]; then GO2_BASE=http://localhost:4182/api node phase2.mjs
   elif [ "$ph" = 3 ]; then node phase3.mjs   # 90.6: phan trang, giam goi nen, thu hoi lo >100; du lieu gieo vao CSDL + fullnode gia
+  elif [ "$ph" = yc ]; then node request.mjs
   elif [ "$ph" = a2 ]; then node a2-verify-default.mjs
   else node phase1.mjs; fi
   r=$?
   # phase1/2 luon thoat 0 (ca hong la ket qua). 85.8: exit cua run.sh phai phan anh ca HONG/FATAL; thieu bao cao cung la loi.
-  if [ "$ph" = 1 ] || [ "$ph" = 2 ] || [ "$ph" = 3 ]; then
+  if [ "$ph" = 1 ] || [ "$ph" = 2 ] || [ "$ph" = 3 ] || [ "$ph" = yc ]; then
     bad=$(node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((r.cases||[]).filter(c=>!c.ok).length)}catch(e){console.log("NOREPORT")}' "$OUT/report-phase$ph.json")
     echo "phase$ph: ca hong=$bad"
     if [ "$bad" = NOREPORT ] || [ "$bad" != 0 ]; then [ $r != 0 ] || r=1; fi

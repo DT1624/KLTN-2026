@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
 import { buildWallet, buildImported, persistWallet, restoreFromMnemonic, previewFromMnemonic,
@@ -9,6 +9,7 @@ import { isValidMnemonic, normalizeMnemonic } from "../lib/mnemonic";
 import MnemonicPanel from "../components/MnemonicPanel";
 import Pager from "../components/Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
+import { requestReturnPath } from "../lib/vpRequest";
 import { TabBar, TabPanel, type TabDef } from "../components/Tabs";
 import { markBackup } from "../lib/backup";
 import type { Entity } from "../lib/api";
@@ -33,17 +34,22 @@ export default function WalletPage() {
   const { keystores, loading, unlock, adopt, refreshKeystores, wallet } = useWallet();
   const [tab, setTab] = useState<"unlock" | "create" | "import">("unlock");
   const nav = useNavigate();
+  // Mở ví để trả lời một yêu cầu xác minh: xong thì quay lại đúng yêu cầu đó.
+  const back = requestReturnPath(useLocation().state);
   // Sau khi một luồng đăng nhập xong: chờ ví (đã đồng bộ vai trò) vào context rồi chuyển trang.
   const [arrived, setArrived] = useState(false);
   useEffect(() => {
-    if (arrived && wallet) nav(homeFor(wallet.role), { replace: true });
-  }, [arrived, wallet, nav]);
+    if (arrived && wallet) nav(back ?? homeFor(wallet.role), { replace: true });
+  }, [arrived, wallet, nav, back]);
   const finish = async (w: UnlockedWallet) => {
     await adopt(w);
     setArrived(true);
   };
 
   if (loading) return <Spinner label="Đang đọc ví trong trình duyệt…" />;
+
+  // Trang được dựng lại khi ví vừa mở (Layout), nên `arrived` có thể đã mất: chuyển ngay tại đây.
+  if (wallet && back) return <Navigate to={back} replace />;
 
   if (wallet) {
     return (
@@ -67,6 +73,8 @@ export default function WalletPage() {
           Khoá riêng được tạo và mã hoá ngay trong trình duyệt này. Mật khẩu không bao giờ rời khỏi máy.
         </p>
       </header>
+
+      {back && <Alert tone="info">Mở hoặc tạo ví để trả lời yêu cầu xác minh; xong bạn sẽ quay lại đúng yêu cầu đó.</Alert>}
 
       <TabBar tabs={WALLET_TABS} active={tab} onSelect={(id) => setTab(id as "unlock" | "create" | "import")} />
 
@@ -98,6 +106,7 @@ function UnlockPanel({ keystores, onUnlock, onAdopt, onDeleted, onEmpty }: {
   const [busy, setBusy] = useState(false);
   const [pageRaw, setPage] = useState(0);
   const nav = useNavigate();
+  const back = requestReturnPath(useLocation().state);
   const uid = useId();
   const pages = Math.max(1, Math.ceil(keystores.length / PAGE_SIZE));
   const page = Math.min(pageRaw, pages - 1);
@@ -119,7 +128,7 @@ function UnlockPanel({ keystores, onUnlock, onAdopt, onDeleted, onEmpty }: {
         try {
           const w = await onUnlock(selected, pass);
           setPass("");
-          nav(homeFor((w as { role: Role }).role));
+          nav(back ?? homeFor((w as { role: Role }).role));
         } catch (e2) {
           if (e2 instanceof NotRegisteredError) setNotReg(true);
           else setErr((e2 as Error).message);

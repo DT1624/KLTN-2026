@@ -34,6 +34,7 @@ const TARGETS = [
   ["tests/api/full-flow.mjs", "tests", false, ["API_BASE"]],
   ["tests/api/tamper-check.mjs", "tests", false, ["API_BASE"]],
   ["tests/api/share-ttl.mjs", "tests", false, ["API_BASE"]],
+  ["tests/api/vp-request.mjs", "tests", false, ["API_BASE"]],
   ["tests/api/gd5.mjs", "tests", false, ["API_BASE"]],
   ["tests/api/inbox.mjs", "tests", false, ["API_BASE"]],
   ["tests/api/status-signed.mjs", "tests", false, ["API_BASE"]],

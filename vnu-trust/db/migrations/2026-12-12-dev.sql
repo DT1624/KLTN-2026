@@ -9,3 +9,12 @@ CREATE TABLE IF NOT EXISTS status_list_signed (
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (issuer_address, purpose)
 );
+
+-- Yêu cầu xác minh: hộp trả lời mù.
+CREATE TABLE IF NOT EXISTS vp_requests (
+  id          TEXT        PRIMARY KEY,
+  read_hash   TEXT        NOT NULL,
+  blob        JSONB,
+  expires_at  TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_vp_requests_expires ON vp_requests(expires_at);

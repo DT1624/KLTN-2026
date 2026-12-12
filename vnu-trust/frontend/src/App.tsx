@@ -7,6 +7,7 @@ import Holder from "./pages/Holder";
 import Issuer from "./pages/Issuer";
 import Verifier from "./pages/Verifier";
 import Verify from "./pages/Verify";
+import AnswerRequest from "./pages/AnswerRequest";
 import Admin from "./pages/Admin";
 import Account from "./pages/Account";
 import Root from "./pages/Root";
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="account" element={<Protected><Account /></Protected>} />
         <Route path="verify" element={<Verify />} />
         <Route path="verify/:token" element={<Verify />} />
+        <Route path="request" element={<AnswerRequest />} />
         <Route path="holder" element={<Protected><Holder /></Protected>} />
         <Route path="issuer" element={<Protected roles={["issuer"]}><Issuer /></Protected>} />
         <Route path="verifier" element={<Protected><Verifier /></Protected>} />

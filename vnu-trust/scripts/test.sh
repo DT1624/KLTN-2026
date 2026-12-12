@@ -128,6 +128,7 @@ step_frontend() {
   run "Trang cấp: loại theo quyền, năm tốt nghiệp; két tự hỏi lại trạng thái" "cd '$ROOT/frontend' && $TSX tests/issue-form-check.ts | tee \$FULL | tail -1"   # vòng 144
   run "Hộp thư mù: quét, mở, xác nhận"                 "cd '$ROOT/frontend' && $TSX tests/inbox-check.ts | tee \$FULL | tail -1"       # GĐ4
   run "QR chia sẻ quét lại đúng liên kết"              "cd '$ROOT/frontend' && $TSX tests/qr-share-check.ts | tee \$FULL | tail -1"    # vòng 99
+  run "Yêu cầu xác minh: ký, mã hoá gọn, trả lời, phép chính" "cd '$ROOT/frontend' && $TSX tests/vp-request-check.ts | tee \$FULL | tail -1"
   # Gọi fullnode
   run "Fullnode: giới hạn thời gian mỗi lần gọi"       "cd '$ROOT/frontend' && $TSX tests/chain-timeout-check.ts | tee \$FULL | tail -1"
   run "Fullnode: dịch vm_status thành câu đọc được"    "cd '$ROOT/frontend' && $TSX tests/vmstatus-check.ts | tee \$FULL | tail -1"
@@ -191,6 +192,7 @@ step_api() {
   run "E2E: đăng nhập, DID, cấp, chia sẻ"              "$T/e2e.mjs | tee \$FULL | tail -2"
   run "Phát hiện sửa nội dung văn bằng"                "$T/tamper-check.mjs | tee \$FULL | tail -2"
   run "Chia sẻ có hạn"                                 "$T/share-ttl.mjs | tee \$FULL | tail -2"
+  run "Yêu cầu xác minh: nộp một lần, đọc xong xoá"    "$T/vp-request.mjs | tee \$FULL | tail -2"
   run "Hộp thư mù"                                     "$T/inbox.mjs | tee \$FULL | tail -2"          # GĐ4
   run "Phân trang"                                     "$T/pagination.mjs | tee \$FULL | tail -2"     # S2
   run "Kiểm khô lô cấp + chuỗi băm nhật ký kiểm toán"  "$T/gd5.mjs | tee \$FULL | tail -2"            # GĐ5

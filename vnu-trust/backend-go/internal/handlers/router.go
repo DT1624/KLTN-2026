@@ -71,6 +71,10 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/inbox/open-batch", httpx.Handler(a.InboxOpenBatch))
 	mux.Handle("POST /api/inbox/ack-batch", httpx.Handler(a.InboxAckBatch))
 	mux.Handle("POST /api/inbox/{tag}/ack", httpx.Handler(a.InboxAck))
+	// Yêu cầu xác minh: tạo hộp trả lời cần đăng nhập; nộp một lần và đọc-xong-xoá thì không.
+	mux.Handle("POST "+vpRequestsPath, noStore(authed(a.CreateVPRequest)))
+	mux.Handle("POST "+vpRequestsPath+"/{id}/answer", noStore(httpx.Handler(a.AnswerVPRequest)))
+	mux.Handle("POST "+vpRequestsPath+"/{id}/read", noStore(httpx.Handler(a.ReadVPRequest)))
 
 	// --- Cần đăng nhập ---
 	mux.Handle("GET /api/auth/me", authed(a.AuthMe))

@@ -267,3 +267,15 @@ CREATE TABLE IF NOT EXISTS status_list_signed (
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (issuer_address, purpose)
 );
+
+-- ---------- Yêu cầu xác minh (12/12/2026): hộp trả lời mù ----------
+-- Bên xác minh phát yêu cầu (nằm trọn trong phần # của liên kết, máy chủ không thấy); người học nộp MỘT trả lời đã mã hoá
+-- cho khoá tạm trong yêu cầu. Bảng chỉ giữ mã yêu cầu ngẫu nhiên, băm bí mật đọc, hạn và bản mã: không giữ ai hỏi, ai trả lời.
+-- Hàng bị xoá ngay khi bên xác minh đọc, hoặc khi dọn hàng quá hạn.
+CREATE TABLE IF NOT EXISTS vp_requests (
+  id          TEXT        PRIMARY KEY,
+  read_hash   TEXT        NOT NULL,
+  blob        JSONB,
+  expires_at  TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_vp_requests_expires ON vp_requests(expires_at);

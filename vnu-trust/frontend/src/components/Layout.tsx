@@ -51,7 +51,7 @@ export default function Layout() {
     ...(wallet
       ? [
           { to: "/holder", label: "Văn bằng của tôi", end: false },
-          { to: "/verifier", label: "Lịch sử xác minh", end: false },
+          { to: "/verifier", label: "Xác minh của tôi", end: false },
           ...(wallet.role === "issuer" ? [{ to: "/issuer", label: "Đơn vị cấp bằng", end: false }] : []),
           ...(wallet.role === "admin" || wallet.role === "root"
             ? [{ to: "/admin", label: "Quản trị", end: false }]

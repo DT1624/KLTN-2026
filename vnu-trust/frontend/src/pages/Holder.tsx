@@ -14,6 +14,7 @@ import { MAX_DOMAIN_LEN } from "../lib/dataIntegrity";
 import { chainViews, newChallenge, presentationPayload, statusReader, statusRetryDelay, STATUS_RETRY_MS, type ChainViews, type SharePayload } from "../lib/verify";
 import { vaultTitle } from "../lib/vcDisplay";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
+import { REQUEST_PATH } from "../lib/vpRequest";
 import { explorerTxUrl } from "../lib/chain";
 import { Section, Ledger, StatusBadge, Alert, Spinner, Empty, Mono, Badge } from "../components/ui";
 import { SplitPane } from "../components/Tabs";
@@ -26,7 +27,7 @@ import { PAGE_SIZE } from "../lib/pageSize";
 const SYNC_EVERY_MS = 5 * 60_000;
 
 /** Máy chủ từ chối bản trình bày quá 20 văn bằng. */
-const MAX_SHARE_VCS = 20;
+export const MAX_SHARE_VCS = 20;
 
 /** Số văn bằng mỗi trang trong két. */
 const VAULT_PAGE = PAGE_SIZE;
@@ -35,7 +36,7 @@ const VAULT_PAGE = PAGE_SIZE;
 const SHARES_PAGE = PAGE_SIZE;
 
 /** Khoá công khai của các đơn vị cấp (danh bạ công khai). Không tin máy chủ: verify.ts kiểm khoá dẫn ra đúng địa chỉ. */
-async function issuerKeysOf(addrs: string[]): Promise<Map<string, string>> {
+export async function issuerKeysOf(addrs: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   for (const addr of new Set(addrs)) {
     const e = await api.get<{ public_key_hex: string }>(`/entities/by-address/${addr}`);
@@ -63,7 +64,7 @@ function credentialOfRecord(r: VaultRecord, st: EffectiveStatus): Credential {
  * `readStatus` dùng chung cho cả két trong một lần làm mới (đệm theo đơn vị cấp).
  * Chuỗi không trả lời (null) ⇒ "unknown", không bao giờ coi là còn hiệu lực.
  */
-async function statusOfMeta(m: VaultMeta, views: ChainViews, readStatus: ReturnType<typeof statusReader>): Promise<EffectiveStatus> {
+export async function statusOfMeta(m: VaultMeta, views: ChainViews, readStatus: ReturnType<typeof statusReader>): Promise<EffectiveStatus> {
   if (!m.merkleRoot || m.statusIndex == null) return "unknown";
   const [root, bit] = await Promise.all([views.getRoot(m.merkleRoot), readStatus(m.issuerAddress, m.statusIndex)]);
   if (!root || !bit) return "unknown";
@@ -469,6 +470,7 @@ export default function Holder() {
           {records.length} văn bằng trên thiết bị này
           {records.length > 0 && `, ${active.length} còn hiệu lực trong trang đang xem`}.
         </p>
+        <p className="mt-2"><Link className="link" to={REQUEST_PATH}>Trả lời yêu cầu xác minh</Link></p>
       </header>
 
       {wallet && vault && <PendingCredentials wallet={wallet} vault={vault} onCount={setPendingCount} />}

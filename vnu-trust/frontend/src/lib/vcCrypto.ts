@@ -45,12 +45,12 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 // base64 theo khối — dùng spread cho cả mảng lớn sẽ tràn ngăn xếp.
-function b64(bytes: Uint8Array): string {
+export function b64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
-function unb64(s: string): Uint8Array {
+export function unb64(s: string): Uint8Array {
   const bin = atob(s);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -59,15 +59,15 @@ function unb64(s: string): Uint8Array {
 export const toB64url = (b: Uint8Array) => b64(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 export const fromB64url = (s: string) => unb64(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
 
-const concat = (a: Uint8Array, b: Uint8Array) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+export const concat = (a: Uint8Array, b: Uint8Array) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
 const normAddr = (a: string) => "0x" + a.replace(/^0x/i, "").toLowerCase().padStart(64, "0");
-const hexToBytes = (h: string) => Uint8Array.from((h.replace(/^0x/i, "").match(/../g) ?? []).map((x) => parseInt(x, 16)));
+export const hexToBytes = (h: string) => Uint8Array.from((h.replace(/^0x/i, "").match(/../g) ?? []).map((x) => parseInt(x, 16)));
 
 // TS 5.7+ coi Uint8Array<ArrayBufferLike> không phải BufferSource; mọi mảng ở đây đều
 // nằm trên ArrayBuffer thường nên ép kiểu là an toàn.
 const bs = (u: Uint8Array) => u as unknown as BufferSource;
 
-async function gcm(mode: "encrypt" | "decrypt", key: Uint8Array, iv: Uint8Array, data: Uint8Array, aad: string): Promise<Uint8Array> {
+export async function gcm(mode: "encrypt" | "decrypt", key: Uint8Array, iv: Uint8Array, data: Uint8Array, aad: string): Promise<Uint8Array> {
   const k = await crypto.subtle.importKey("raw", bs(key), { name: "AES-GCM" }, false, [mode]);
   const params = { name: "AES-GCM", iv: bs(iv), additionalData: bs(enc.encode(aad)) };
   const out = mode === "encrypt"

@@ -1,0 +1,290 @@
+/**
+ * YÊU CẦU XÁC MINH: bên xác minh phát yêu cầu có mã một lần, người học ký bản trình bày cho ĐÚNG yêu cầu đó.
+ *
+ *   yêu cầu  = {v, id, aud, nonce, epk, types?, fields?, note?, exp} + chữ ký Ed25519 của ví bên xác minh
+ *              → nằm trọn trong phần # của liên kết / mã QR, máy chủ không thấy.
+ *   trả lời  = bản trình bày (domain = aud, challenge = nonce) mã hoá cho khoá tạm `epk`:
+ *              X25519(khoá tạm người gửi, epk) → HKDF-SHA256(salt = epk gửi ‖ epk nhận, info = nhãn + băm yêu cầu)
+ *              → AES-256-GCM (aad = nhãn + băm yêu cầu), nên bản mã gắn với toàn bộ nội dung yêu cầu.
+ *
+ * Theo tinh thần OpenID4VP, KHÔNG tuyên bố tương thích. Giới hạn: kẻ đứng giữa chuyển tiếp chính yêu cầu thật thì chữ ký
+ * vẫn đúng, nên người học phải nhìn DID/tên bên hỏi rồi mới ký.
+ *
+ * Thuần: không đụng `import.meta.env`, chạy được dưới tsx.
+ */
+import { x25519 } from "@noble/curves/ed25519";
+import { hkdf } from "@noble/hashes/hkdf";
+import { sha256 } from "@noble/hashes/sha256";
+import { sha3_256 } from "@noble/hashes/sha3";
+import { bytesToHex, randomBytes } from "@noble/hashes/utils";
+import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, verifySignature, type UnlockedWallet } from "./wallet";
+import { b64, concat, fromB64url, gcm, hexToBytes, toB64url, unb64, VC_ALG, type ShareBlob } from "./vcCrypto";
+import { ISSUABLE_VC_TYPES } from "./constants";
+
+/** Nhãn phân tách miền: chữ ký yêu cầu không dùng lại được cho đăng nhập, văn bằng hay bản trình bày. */
+export const REQUEST_LABEL = "vnu-trust/vp-request/v1";
+const ANSWER_LABEL = "vnu-trust/vp-answer/v1";
+
+export interface VpRequest {
+  v: 1;
+  /** Mã hộp trả lời trên máy chủ (16 byte ngẫu nhiên, base64url). */
+  id: string;
+  /** DID bên xác minh. */
+  aud: string;
+  /** Mã một lần (16 byte ngẫu nhiên, base64url). */
+  nonce: string;
+  /** Khoá công khai X25519 tạm (32 byte, base64url). */
+  epk: string;
+  /** Bit loại văn bằng muốn xem, tăng dần; vắng = loại nào cũng được. */
+  types?: number[];
+  /** Thuộc tính muốn xem (khoá `vnu:…` của credentialSubject); vắng = không nêu riêng. */
+  fields?: string[];
+  note?: string;
+  /** Hạn, giây Unix. */
+  exp: number;
+}
+/** Yêu cầu kèm khoá công khai (hex, không 0x) và chữ ký (hex, không 0x). Khoá tự chứng thực: phải dẫn ra đúng địa chỉ trong `aud`. */
+export interface SignedRequest { req: VpRequest; pk: string; sig: string }
+
+/** Trả lời đã mã hoá; máy chủ kiểm đúng năm trường này. */
+export interface VpAnswerBlob extends ShareBlob { epk: string }
+
+/** Phần bên xác minh giữ trên thiết bị để mở trả lời. */
+export interface PendingRequest {
+  code: string; epkPriv: string; readSecret: string;
+  /** Trả lời vừa lấy về (máy chủ đã xoá bản của nó) và lúc nhận: giữ tới khi hiện xong báo cáo, để F5 hay rời trang không làm mất. */
+  answer?: { blob: VpAnswerBlob; at: number };
+}
+
+export const MAX_NOTE_LEN = 140;
+export const REQUEST_TTLS = [300, 900, 3600] as const;
+/** Thuộc tính bên xác minh chọn được, đúng khoá của vcBuild.ts. */
+export const REQUESTABLE_FIELDS = [
+  "vnu:fullName", "vnu:dateOfBirth", "vnu:studentId", "vnu:major", "vnu:faculty", "vnu:graduationYear", "vnu:classification",
+  "vnu:gpa", "vnu:totalCredits", "vnu:courses", "vnu:certificateName", "vnu:result",
+] as const;
+
+const BAD = "Liên kết hoặc mã QR này không phải yêu cầu xác minh hợp lệ của VNU-Trust.";
+const ID_RE = /^[A-Za-z0-9_-]{22}$/;
+const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
+const AUD_RE = /^did:vnu:(?:[a-z]+:)?(0x[0-9a-f]{64})$/;
+const FIELD_RE = /^vnu:[A-Za-z0-9]{1,40}$/;
+// Ký tự điều khiển, ký tự vô hình và đổi chiều chữ: có thể làm người học đọc sai lời nhắn.
+const NOTE_BAD_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+
+const enc = new TextEncoder();
+
+/** Địa chỉ ví trong DID bên xác minh. */
+export function addressOfAud(aud: string): string {
+  const m = AUD_RE.exec(aud);
+  if (!m) throw new Error(BAD);
+  return m[1]!;
+}
+
+/** Kiểm hình dạng yêu cầu (đúng trường, đúng giới hạn); sai thì ném lỗi. */
+function assertRequest(r: VpRequest): void {
+  const allBits = ISSUABLE_VC_TYPES.map((t) => t.bit);
+  const ok = r.v === 1 && ID_RE.test(r.id) && ID_RE.test(r.nonce) && KEY_RE.test(r.epk) && AUD_RE.test(r.aud)
+    && Number.isSafeInteger(r.exp) && r.exp > 0
+    && (r.types === undefined || (r.types.length > 0 && r.types.every((t, i) => allBits.includes(t) && (i === 0 || t > r.types![i - 1]!))))
+    && (r.fields === undefined || (r.fields.length > 0 && r.fields.length <= 20 && r.fields.every((f) => FIELD_RE.test(f))
+      && new Set(r.fields).size === r.fields.length))
+    && (r.note === undefined || (r.note.length > 0 && r.note.length <= MAX_NOTE_LEN && !NOTE_BAD_RE.test(r.note)));
+  if (!ok) throw new Error(BAD);
+}
+
+const signedText = (r: VpRequest) => `${REQUEST_LABEL}\n${canonicalize(r)}`;
+
+export function signRequest(wallet: UnlockedWallet, req: VpRequest): SignedRequest {
+  assertRequest(req);
+  return { req, pk: wallet.publicKeyHex.replace(/^0x/, ""), sig: signMessage(wallet, signedText(req)).replace(/^0x/, "") };
+}
+
+// ---------- Mã hoá gọn cho QR ----------
+
+/**
+ * `1.id.nonce.epk.exp.aud.pk.sig[.phụ]`: các đoạn vốn đã an toàn cho URL nên không bọc base64 lần nữa. Phần phụ (chỉ khi có)
+ * là base64url của JSON {t: mặt nạ loại, f: thuộc tính bỏ tiền tố vnu:, n: lời nhắn}.
+ */
+export function encodeRequest({ req, pk, sig }: SignedRequest): string {
+  const extra = {
+    ...(req.types ? { t: req.types.reduce((m, b) => m | b, 0) } : {}),
+    ...(req.fields ? { f: req.fields.map((f) => f.slice("vnu:".length)) } : {}),
+    ...(req.note ? { n: req.note } : {}),
+  };
+  const parts = [String(req.v), req.id, req.nonce, req.epk, String(req.exp), req.aud, toB64url(hexToBytes(pk)), toB64url(hexToBytes(sig))];
+  if (Object.keys(extra).length > 0) parts.push(toB64url(enc.encode(canonicalize(extra))));
+  return parts.join(".");
+}
+
+/** Đọc lại yêu cầu từ dạng gọn; chỉ kiểm hình dạng, chưa kiểm chữ ký (xem `requestProblem`). */
+export function decodeRequest(code: string): SignedRequest {
+  const p = code.split(".");
+  if (p.length < 8 || p.length > 9 || p[0] !== "1" || !/^[1-9][0-9]{0,15}$/.test(p[4]!)) throw new Error(BAD);
+  try {
+    const pk = fromB64url(p[6]!), sig = fromB64url(p[7]!);
+    if (pk.length !== 32 || sig.length !== 64) throw new Error(BAD);
+    const req: VpRequest = { v: 1, id: p[1]!, nonce: p[2]!, epk: p[3]!, exp: Number(p[4]), aud: p[5]! };
+    if (p[8] !== undefined) {
+      const x = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(fromB64url(p[8]))) as { t?: unknown; f?: unknown; n?: unknown };
+      if (Object.keys(x).some((k) => !["t", "f", "n"].includes(k))) throw new Error(BAD);
+      if (x.t !== undefined) {
+        const bits = ISSUABLE_VC_TYPES.map((v) => v.bit).filter((b) => (Number(x.t) & b) !== 0);
+        if (bits.reduce((m, b) => m | b, 0) !== x.t) throw new Error(BAD);
+        req.types = bits;
+      }
+      if (x.f !== undefined) req.fields = (x.f as string[]).map((f) => `vnu:${f}`);
+      if (x.n !== undefined) req.note = x.n as string;
+    }
+    assertRequest(req);
+    return { req, pk: bytesToHex(pk), sig: bytesToHex(sig) };
+  } catch {
+    throw new Error(BAD);
+  }
+}
+
+/** Vì sao KHÔNG nên trả lời yêu cầu này; null = chữ ký đúng, đúng chủ DID và còn hạn. */
+export function requestProblem({ req, pk, sig }: SignedRequest, now: number = Date.now()): { code: "owner" | "signature" | "expired"; text: string } | null {
+  let owner = "";
+  try { owner = addressFromPublicKeyHex(pk); } catch { owner = ""; }
+  if (owner === "" || owner !== addressOfAud(req.aud)) return { code: "owner", text: "Yêu cầu không do chủ của DID ghi trong đó ký. Đừng trả lời." };
+  if (!verifySignature(pk, signedText(req), sig)) return { code: "signature", text: "Chữ ký của yêu cầu không đúng: nội dung đã bị sửa. Đừng trả lời." };
+  if (now >= req.exp * 1000) return { code: "expired", text: "Yêu cầu đã hết hạn. Hãy xin bên xác minh tạo yêu cầu mới." };
+  return null;
+}
+
+// ---------- Liên kết ----------
+
+export const REQUEST_PATH = "/request";
+export const buildRequestLink = (origin: string, code: string): string => `${origin}${REQUEST_PATH}#r=${code}`;
+
+/** Lấy dạng gọn từ liên kết `…/request#r=<mã>` dán vào hoặc quét được (mọi origin: chỉ lấy mã, không điều hướng). */
+export function parseRequestLink(text: string): string {
+  let url: URL;
+  try { url = new URL(text.trim()); } catch { throw new Error(BAD); }
+  const code = url.hash.startsWith("#r=") ? url.hash.slice(3) : "";
+  if (!/^https?:$/.test(url.protocol) || url.pathname !== REQUEST_PATH || code === "") throw new Error(BAD);
+  decodeRequest(code);
+  return code;
+}
+
+/** Đường dẫn quay lại sau khi mở ví (state của router). Chỉ nhận đúng trang trả lời yêu cầu. */
+export function requestReturnPath(state: unknown): string | null {
+  const to = (state as { returnTo?: unknown } | null)?.returnTo;
+  return typeof to === "string" && to.startsWith(`${REQUEST_PATH}#r=`) ? to : null;
+}
+
+// ---------- Phía bên xác minh ----------
+
+export interface RequestOptions { types?: number[]; fields?: string[]; note?: string; ttlSeconds: number }
+
+/**
+ * Tạo hộp trả lời trên máy chủ rồi ký yêu cầu. Hạn trong yêu cầu lấy từ máy chủ trả về để hai bên cùng một mốc.
+ * `openBox` gọi `POST /vp-requests`; máy chủ chỉ nhận mã ngẫu nhiên, băm bí mật đọc và thời hạn.
+ */
+export async function createRequest(
+  wallet: UnlockedWallet, opts: RequestOptions,
+  openBox: (body: { id: string; readHash: string; ttlSeconds: number }) => Promise<{ expiresAt: string }>,
+): Promise<PendingRequest> {
+  const priv = x25519.utils.randomPrivateKey();
+  const secret = randomBytes(32);
+  const note = opts.note?.trim();
+  const draft: VpRequest = {
+    v: 1, id: toB64url(randomBytes(16)), aud: wallet.did, nonce: toB64url(randomBytes(16)), epk: toB64url(x25519.getPublicKey(priv)),
+    ...(opts.types?.length ? { types: [...opts.types].sort((a, b) => a - b) } : {}),
+    ...(opts.fields?.length ? { fields: opts.fields } : {}),
+    ...(note ? { note } : {}),
+    exp: Math.floor(Date.now() / 1000) + opts.ttlSeconds,
+  };
+  assertRequest(draft); // sai thì dừng trước khi gọi mạng
+  const box = await openBox({ id: draft.id, readHash: "0x" + bytesToHex(sha3_256(secret)), ttlSeconds: opts.ttlSeconds });
+  const signed = signRequest(wallet, { ...draft, exp: Math.floor(Date.parse(box.expiresAt) / 1000) });
+  return { code: encodeRequest(signed), epkPriv: toB64url(priv), readSecret: "0x" + bytesToHex(secret) };
+}
+
+/** Giãn cách thăm dò trả lời: 3 giây trong 2 phút đầu, sau đó 10 giây. */
+export const pollDelay = (elapsedMs: number): number => (elapsedMs < 120_000 ? 3_000 : 10_000);
+
+// Giữ trên thiết bị: sessionStorage nên sống qua F5, mất khi đóng tab; mỗi ví một yêu cầu đang chờ.
+const PENDING_PREFIX = "vnu-vp-request:";
+type KV = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+
+export function savePending(store: KV, address: string, p: PendingRequest): void {
+  try { store.setItem(PENDING_PREFIX + address.toLowerCase(), JSON.stringify(p)); } catch { /* chế độ riêng tư có thể chặn */ }
+}
+export function clearPending(store: KV, address: string): void {
+  try { store.removeItem(PENDING_PREFIX + address.toLowerCase()); } catch { /* bỏ qua */ }
+}
+/** Trả lời đã nhận kịp hạn mà chưa hiện xong được giữ thêm chừng này. */
+const ANSWER_GRACE_MS = 600_000;
+/** Yêu cầu đang chờ của ví này. Tiện thể xoá MỌI yêu cầu quá hạn hoặc hỏng (kể cả của ví khác) khỏi thiết bị. */
+export function loadPending(store: KV, address: string, now: number = Date.now()): { pending: PendingRequest; req: VpRequest } | null {
+  const mine = PENDING_PREFIX + address.toLowerCase();
+  let found: { pending: PendingRequest; req: VpRequest } | null = null;
+  try {
+    const keys = Array.from({ length: store.length }, (_, i) => store.key(i)).filter((k): k is string => !!k?.startsWith(PENDING_PREFIX));
+    for (const k of keys) {
+      try {
+        const pending = JSON.parse(store.getItem(k) ?? "") as PendingRequest;
+        const { req } = decodeRequest(pending.code);
+        if (now >= req.exp * 1000 + (pending.answer ? ANSWER_GRACE_MS : 0)) throw new Error("hết hạn");
+        if (k === mine) found = { pending, req };
+      } catch {
+        store.removeItem(k);
+      }
+    }
+  } catch { /* không có kho: coi như không có yêu cầu */ }
+  return found;
+}
+
+// ---------- Trả lời mã hoá cho khoá tạm ----------
+
+function answerKey(shared: Uint8Array, senderPub: Uint8Array, req: VpRequest): { key: Uint8Array; aad: string } {
+  const ctx = `${ANSWER_LABEL}|${sha3_256Hex(req)}`;
+  return { key: hkdf(sha256, shared, concat(senderPub, fromB64url(req.epk)), ctx, 32), aad: ctx };
+}
+
+export async function sealAnswer(payload: object, req: VpRequest): Promise<VpAnswerBlob> {
+  const eph = x25519.utils.randomPrivateKey();
+  const pub = x25519.getPublicKey(eph);
+  const { key, aad } = answerKey(x25519.getSharedSecret(eph, fromB64url(req.epk)), pub, req);
+  const iv = randomBytes(12);
+  const ct = await gcm("encrypt", key, iv, enc.encode(canonicalize(payload)), aad);
+  return { v: 1, alg: VC_ALG, epk: b64(pub), iv: b64(iv), ct: b64(ct) };
+}
+
+/** Mở trả lời bằng khoá tạm; sai khoá, bản mã bị sửa hoặc mã hoá cho yêu cầu khác thì ném lỗi. */
+export async function openAnswer(blob: VpAnswerBlob, req: VpRequest, epkPriv: string): Promise<Record<string, unknown>> {
+  const pub = unb64(blob.epk);
+  const { key, aad } = answerKey(x25519.getSharedSecret(fromB64url(epkPriv), pub), pub, req);
+  return JSON.parse(new TextDecoder().decode(await gcm("decrypt", key, unb64(blob.iv), unb64(blob.ct), aad))) as Record<string, unknown>;
+}
+
+// ---------- Bộ xác minh ----------
+
+/** Yêu cầu mà bản trình bày phải đáp ứng; chỉ truyền khi đang mở trả lời cho yêu cầu của chính mình. */
+export type AnswerContext = Pick<VpRequest, "aud" | "nonce" | "exp"> & {
+  /** Lúc nhận trả lời (ms): hạn tính theo mốc này, để kiểm lại với chuỗi sau đó không biến thành "hết hạn". Vắng = lúc kiểm. */
+  receivedAt?: number;
+};
+
+/**
+ * Bản trình bày có đáp ứng đúng yêu cầu không: do người trình bày ký theo Data Integrity (`signedByHolder`: chữ ký phủ
+ * domain/challenge), dành cho đúng bên hỏi, mang đúng mã một lần, và yêu cầu còn hạn lúc nhận. Gọi từ verify.ts.
+ */
+export function checkAnswer(vp: Record<string, unknown>, signedByHolder: boolean, want: AnswerContext, now: number): { passed: boolean; detail: string } {
+  const proof = (typeof vp.proof === "object" && vp.proof !== null ? vp.proof : {}) as { domain?: unknown; challenge?: unknown };
+  const bad = [
+    ...(signedByHolder ? [] : ["Bản trình bày không có chữ ký Data Integrity hợp lệ của người trình bày."]),
+    ...(proof.domain === want.aud ? [] : ["Bản trình bày không ghi dành cho DID của bạn."]),
+    ...(proof.challenge === want.nonce ? [] : ["Mã một lần không phải mã trong yêu cầu của bạn (có thể là bản trình bày cũ)."]),
+    ...((want.receivedAt ?? now) < want.exp * 1000 ? [] : ["Yêu cầu đã hết hạn."]),
+  ];
+  return bad.length > 0
+    ? { passed: false, detail: bad.join(" ") }
+    : { passed: true, detail: "Người trình bày đã ký đúng DID của bạn và mã một lần trong yêu cầu còn hạn." };
+}
+
+/** Văn bằng gửi về KHÔNG thuộc loại đã hỏi (loại lấy từ chuỗi, theo báo cáo xác minh). */
+export const offTypes = (types: number[] | undefined, vcTypeByVcId: Record<string, number>): string[] =>
+  types ? Object.keys(vcTypeByVcId).filter((id) => !types.includes(vcTypeByVcId[id]!)) : [];
