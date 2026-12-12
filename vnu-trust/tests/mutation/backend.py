@@ -291,6 +291,21 @@ MUTATIONS = [
     ('G-di-pv-len', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
      'if len(pv) > 100 {',
      'if false {'),   # TestVerifyRejects 'proofValue > 100 ky tu' (B1)
+    # 137.9 (137.5 #1): buoc "Van bang trong thoi han hieu luc" (verify.go timeProblem). Unit: TestTimeProblem; flow: full-flow.mjs muc 5c.
+    ("G-time-until-parse", "unit-Go", "backend-go/internal/handlers/verify.go",
+     "if t, ok := parseVCTime(until); !ok || !now.Before(t) {", "if t, ok := parseVCTime(until); ok && !now.Before(t) {"),   # TestTimeProblem 'validUntil sai/null' (+ 5c 'validUntil = null / sai dinh dang')
+    ("G-time-until-eq", "unit-Go", "backend-go/internal/handlers/verify.go",
+     "if t, ok := parseVCTime(until); !ok || !now.Before(t) {", "if t, ok := parseVCTime(until); !ok || now.After(t) {"),   # TestTimeProblem 'validUntil dung bang now => het han'
+    ("G-time-from-parse", "unit-Go", "backend-go/internal/handlers/verify.go",
+     'if t, ok := parseVCTime(doc["validFrom"]); !ok || t.After(now) {', 'if t, ok := parseVCTime(doc["validFrom"]); ok && t.After(now) {'),   # TestTimeProblem 'thieu/sai validFrom' (+ 5c 'thieu validFrom')
+    ("G-time-from-future", "flow-Go", "backend-go/internal/handlers/verify.go",
+     'if t, ok := parseVCTime(doc["validFrom"]); !ok || t.After(now) {', 'if t, ok := parseVCTime(doc["validFrom"]); !ok || (false && t.After(now)) {'),   # full-flow 5c 'validFrom o tuong lai' (Go unit cung do; chon flow de chung minh duong HTTP)
+    ("G-time-from-eq", "unit-Go", "backend-go/internal/handlers/verify.go",
+     'if t, ok := parseVCTime(doc["validFrom"]); !ok || t.After(now) {', 'if t, ok := parseVCTime(doc["validFrom"]); !ok || !t.Before(now) {'),   # TestTimeProblem 'validFrom dung bang now => dat'
+    ("G-time-db-expired", "flow-Go", "backend-go/internal/handlers/verify.go",
+     'effs[fetched[i].VCID].Status == "expired"', 'false'),   # full-flow 5c 'han theo CSDL da qua'
+    ("G-time-empty-ids", "flow-Go", "backend-go/internal/handlers/verify.go",
+     "len(ids) > 0 && timeOK == len(ids)", "timeOK == len(ids)"),   # full-flow 5c 'VC khong co id => 0/0 do'
     # Vong 140 (09/12/2026): danh sach vai tro / DID doc tu chuoi (chain/roster.go, handlers/roster.go). Moi rao mot ca
     # tx-binding R140 (mock) hoac contract.mjs "Vong 140" (offline) phai do. Chay nhanh rieng nhom nay:
     #   ONLY_ROLE_UNIFY=1 python3 tests/mutation/backend.py G-roster-parent-lost G-roster-expired ...

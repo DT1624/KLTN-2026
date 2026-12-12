@@ -188,6 +188,37 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 	return ""
 }
 
+// parseVCTime đọc ngày RFC 3339 (có hoặc không phần giây lẻ) hoặc ngày thuần YYYY-MM-DD, như
+// Date.parse của trình duyệt đủ dùng cho văn bằng.
+func parseVCTime(v any) (time.Time, bool) {
+	s, ok := v.(string)
+	if !ok {
+		return time.Time{}, false
+	}
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// timeProblem: kiểm thời hạn trên CHÍNH bản văn bằng người xác minh nhận được, đúng ngữ nghĩa
+// frontend/src/lib/verify.ts: validFrom phải đọc được và <= now; nếu có validUntil (kể cả null)
+// thì phải đọc được và now < validUntil. "" = đạt; "expired" (hết hạn hoặc validUntil sai, ưu
+// tiên như giao diện) | "not-yet-valid" (chưa tới ngày hoặc thiếu/sai validFrom).
+func timeProblem(doc map[string]any, now time.Time) string {
+	if until, has := doc["validUntil"]; has {
+		if t, ok := parseVCTime(until); !ok || !now.Before(t) {
+			return "expired"
+		}
+	}
+	if t, ok := parseVCTime(doc["validFrom"]); !ok || t.After(now) {
+		return "not-yet-valid"
+	}
+	return ""
+}
+
 // jsString đổi giá trị JSON về chuỗi như String(x) của JavaScript (đủ cho so sánh statusListIndex).
 func jsString(v any) string {
 	switch t := v.(type) {
@@ -411,6 +442,28 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 			}
 		}
 	}
+	// 5a. Thời hạn hiệu lực theo chính bản trình bày (không advisory). Kết hợp trạng thái
+	// "expired" từ CSDL để không yếu hơn bước 5.
+	now := time.Now()
+	timeOK := 0
+	timeBad := ""
+	for i, id := range ids {
+		prob := timeProblem(presented[id], now)
+		if prob == "" && fetched[i] != nil && effs[fetched[i].VCID].Status == "expired" {
+			prob = "expired"
+		}
+		switch prob {
+		case "":
+			timeOK++
+		case "expired":
+			timeBad += " — hết hạn: " + id
+		default:
+			timeBad += " — chưa tới ngày hiệu lực: " + id
+		}
+	}
+	checks = append(checks, newCheck("Văn bằng trong thời hạn hiệu lực", len(ids) > 0 && timeOK == len(ids),
+		strconv.Itoa(timeOK)+"/"+strconv.Itoa(len(ids))+" trong thời hạn"+timeBad))
+
 	// Các VC độc lập với nhau nên hỏi chuỗi song song. Một gốc chỉ hỏi chuỗi MỘT lần dù nhiều
 	// VC cùng lô.
 	var rmu sync.Mutex
