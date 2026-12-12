@@ -299,6 +299,12 @@ module vnu::did_registry {
     }
 
     #[view]
+    /// Dia chi da tung dang ky DID, ke ca dang tam ngung hoac da thu hoi.
+    public fun has_did(owner: address): bool acquires DIDRegistry {
+        smart_table::contains(&borrow_global<DIDRegistry>(@vnu).owner_to_id, owner)
+    }
+
+    #[view]
     public fun total_dids(): u64 acquires DIDRegistry {
         borrow_global<DIDRegistry>(@vnu).did_count
     }

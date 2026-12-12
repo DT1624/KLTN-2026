@@ -8,6 +8,7 @@ module vnu::verifier_view {
 
     use vnu::authority;
     use vnu::did_registry;
+    use vnu::key_history;
     use vnu::root_hold;
     use vnu::status_list;
     use vnu::trust_window;
@@ -62,6 +63,17 @@ module vnu::verifier_view {
         window_index: u64,
         /// = trust_window::get_successor(issuer); @0x0 neu khong co.
         successor: address,
+    }
+
+    /// VerifyBundle kem khoa (key_history): du de kiem chu ky don vi cap luc neo va chu ky
+    /// nguoi trinh bay luc nay ma khong goi them view nao.
+    struct VerifyBundleWithKeys has copy, drop, store {
+        /// = get_verify_bundle(issuer, holder, root)
+        bundle: VerifyBundle,
+        /// = key_history::check_key_at(issuer, issuer_public_key, batch.anchored_at); goc chua neo -> 0.
+        issuer_key_status: u8,
+        /// Khoa xac thuc hien hanh cua holder = key_history::get_current_key(holder).2
+        holder_auth_key: vector<u8>,
     }
 
     // ========== Views ==========
@@ -142,5 +154,24 @@ module vnu::verifier_view {
             window_index,
             successor: trust_window::get_successor(issuer),
         }
+    }
+
+    #[view]
+    /// Nhu get_verify_bundle, them trang thai khoa don vi cap tai thoi diem neo va khoa xac
+    /// thuc hien hanh cua nguoi giu. Khong abort voi dia chi / goc / khoa la.
+    public fun get_verify_bundle_with_keys(
+        issuer: address,
+        holder: address,
+        root: vector<u8>,
+        issuer_public_key: vector<u8>,
+    ): VerifyBundleWithKeys {
+        let bundle = get_verify_bundle(issuer, holder, root);
+        let issuer_key_status = if (bundle.batch.exists) {
+            key_history::check_key_at(issuer, issuer_public_key, bundle.batch.anchored_at)
+        } else {
+            0
+        };
+        let (_, _, holder_auth_key) = key_history::get_current_key(holder);
+        VerifyBundleWithKeys { bundle, issuer_key_status, holder_auth_key }
     }
 }

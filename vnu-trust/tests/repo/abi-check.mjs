@@ -180,6 +180,16 @@ for (const fn of ["root_hold::is_root_suspended", "trust_window::issuer_valid_at
   check(`view ${fn}: contract co va giao dien goi`, contract.view.has(fn) && feNames.has(fn), `Move=${contract.view.has(fn)} FE=${feNames.has(fn)}`);
 }
 
+// ---------- key_history: doi khoa giu nguyen dia chi ----------
+// Khoa tap ham cong khai. Go va giao dien noi vao sau (docs/DESIGN_KEY_ROTATION.md muc 7); luc do them phep "giao dien goi".
+console.log("\n=== key_history ===");
+const KH_ENTRY = ["key_history::rotate_key"];
+const KH_VIEW = ["key_history::get_key_history", "key_history::get_current_key", "key_history::get_key_at", "key_history::check_key_at",
+  "key_history::find_owner_by_key", "verifier_view::get_verify_bundle_with_keys", "did_registry::has_did"];
+const khEntry = [...contract.entry.keys()].filter((k) => k.startsWith("key_history::"));
+check("entry cua key_history == {rotate_key}", khEntry.length === 1 && khEntry[0] === KH_ENTRY[0], khEntry.join(", "));
+for (const fn of KH_VIEW) check(`view ${fn}: contract co`, contract.view.has(fn));
+
 const failed = rows.filter((r) => !r.ok);
 console.log(`\n${rows.length - failed.length}/${rows.length} KHỚP` +
   (failed.length ? `  — ${failed.length} LỆCH:\n  ${failed.map((f) => f.name).join("\n  ")}` : "  — contract, backend Go và giao diện gọi cùng một tập hàm"));

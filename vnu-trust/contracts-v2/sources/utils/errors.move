@@ -67,6 +67,19 @@ module vnu::errors {
     /// C1: DID da thu hoi la vinh vien - dia chi do khong dang ky lai duoc.
     const E_DID_PERMANENTLY_REVOKED:    u64 = 2013;
 
+    // ========== Key history (module key_history, dai 2020-2029) ==========
+
+    /// Khoa cong khai Ed25519 phai dung 32 byte.
+    const E_KEY_WRONG_LENGTH:           u64 = 2020;
+    /// Khoa moi da hoac dang la khoa cua chinh dia chi nay.
+    const E_KEY_ALREADY_USED:           u64 = 2021;
+    /// Khoa moi da la khoa cua mot dia chi khac.
+    const E_KEY_OF_OTHER_ADDRESS:       u64 = 2022;
+    /// Dia chi da dung het so khoang khoa (32).
+    const E_KEY_LIMIT_REACHED:          u64 = 2023;
+    /// Framework khong ap khoa moi vao tai khoan (khong the xay ra neu framework dung).
+    const E_KEY_NOT_APPLIED:            u64 = 2024;
+
     // ========== Credential ==========
 
     const E_VC_ALREADY_REVOKED:         u64 = 3004;
@@ -156,6 +169,13 @@ module vnu::errors {
     public fun did_not_bound_to_owner(): u64    { E_DID_NOT_BOUND_TO_OWNER }
     public fun owner_locked(): u64              { E_OWNER_LOCKED }
     public fun did_permanently_revoked(): u64   { E_DID_PERMANENTLY_REVOKED }
+
+    // === Key history ===
+    public fun key_wrong_length(): u64          { E_KEY_WRONG_LENGTH }
+    public fun key_already_used(): u64          { E_KEY_ALREADY_USED }
+    public fun key_of_other_address(): u64      { E_KEY_OF_OTHER_ADDRESS }
+    public fun key_limit_reached(): u64         { E_KEY_LIMIT_REACHED }
+    public fun key_not_applied(): u64           { E_KEY_NOT_APPLIED }
 
     // === Credential ===
     public fun vc_already_revoked(): u64        { E_VC_ALREADY_REVOKED }

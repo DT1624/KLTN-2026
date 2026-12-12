@@ -30,10 +30,13 @@ CN = "sources/utils/constants.move"
 R = "sources/root_hold.move"
 W = "sources/trust_window.move"
 VV = "sources/verifier_view.move"
+K = "sources/key_history.move"
+DR = "sources/did_registry.move"
 RC = "reason_code_test"
 RHT = "root_hold_test"
 TWT = "trust_window_test"
 VT = "verifier_view_test"
+KHT = "key_history_test"
 SL = "status_list_test"
 VA = "vc_anchor_test"
 
@@ -298,6 +301,65 @@ MUTATIONS = [
     ("VV-bundle-valid-at-batch-issuer", VV, "issuer_valid_at(issuer, batch.anchored_at)\n", "issuer_valid_at(batch.issuer, batch.anchored_at)\n", VT),
     ("VV-bundle-snapshot-batch-issuer", VV, "issuer: get_issuer_snapshot(issuer),", "issuer: get_issuer_snapshot(batch.issuer),", VT),
     ("VV-bundle-successor-batch-issuer", VV, "successor: trust_window::get_successor(issuer),", "successor: trust_window::get_successor(batch.issuer),", VT),
+    # --- key_history: rotate_key ---
+    ("KH-len-old", K, "vector::length(&old_public_key) == PUBLIC_KEY_BYTES && ", "", KHT),
+    ("KH-len-new", K, " && vector::length(&new_public_key) == PUBLIC_KEY_BYTES", "", KHT),
+    ("KH-did-required", K, "        assert!(did_registry::has_active_did(addr), errors::did_not_active());\n", "", KHT),
+    ("KH-did-any-status", K, "assert!(did_registry::has_active_did(addr),", "assert!(did_registry::has_did(addr),", KHT),
+    ("KH-fresh-removed", K, "        assert_fresh_key(h, addr, &old_public_key, &new_public_key);\n", "", KHT),
+    ("KH-same-key", K, "new_public_key != old_public_key && natural != addr", "natural != addr", KHT),
+    ("KH-native-key", K, "new_public_key != old_public_key && natural != addr", "new_public_key != old_public_key", KHT),
+    ("KH-key-of-other", K,
+     "            assert!(*smart_table::borrow(&h.owner_of_key, *new_public_key) == addr, errors::key_of_other_address());\n", "", KHT),
+    ("KH-other-did", K, "        assert!(!did_registry::has_did(natural), errors::key_of_other_address());\n", "", KHT),
+    ("KH-other-did-active-only", K, "!did_registry::has_did(natural)", "!did_registry::has_active_did(natural)", KHT),
+    ("KH-limit-removed", K, "        assert!(vector::length(list) <= MAX_PERIODS, errors::key_limit_reached());\n", "", KHT),
+    ("KH-limit-off-by-one", K, "vector::length(list) <= MAX_PERIODS", "vector::length(list) < MAX_PERIODS", KHT),
+    ("KH-index-old-missing", K, "            smart_table::add(&mut h.owner_of_key, old_public_key, addr);\n", "", KHT),
+    ("KH-index-old-steal", K, "        if (!smart_table::contains(&h.owner_of_key, old_public_key)) {\n            smart_table::add(",
+     "        {\n            smart_table::upsert(", KHT),
+    ("KH-index-new-missing", K, "        smart_table::add(&mut h.owner_of_key, new_public_key, addr);\n", "", KHT),
+    ("KH-framework-not-called", K,
+     "        account::rotate_authentication_key(\n            owner, ED25519_SCHEME, old_public_key, ED25519_SCHEME, new_public_key, proof_by_old, proof_by_new,\n        );\n",
+     "", KHT),
+    ("KH-applied-check", K, "chain_auth_key(addr) == auth_key_of(public_key)", "true", KHT),
+    ("KH-offer-rotation", K,
+     "        if (account::is_rotation_capability_offered(addr)) account::revoke_any_rotation_capability(owner);\n", "", KHT),
+    ("KH-offer-signer", K,
+     "        if (account::is_signer_capability_offered(addr)) account::revoke_any_signer_capability(owner);\n", "", KHT),
+    ("KH-event-drift", K, "new_public_key, drifted, at: now }", "new_public_key, drifted: false, at: now }", KHT),
+    # --- key_history: lich su khi doi khoa ngoai module ---
+    ("KH-drift-last-exact", K, "            last.exact = false;\n", "", KHT),
+    ("KH-drift-current-exact", K, "to: now, exact: !drifted }", "to: now, exact: true }", KHT),
+    ("KH-drift-current-from", K, "(true, last.from)", "(true, now)", KHT),
+    ("KH-no-drift-return", K, "            if (last.public_key == *current) return false;\n", "", KHT),
+    # --- key_history: ham doc ---
+    ("KH-state-native", K, "if (auth == bcs::to_bytes(&owner)) STATE_NATIVE else STATE_DRIFTED", "STATE_NATIVE", KHT),
+    ("KH-state-drifted", K, "        if (auth_key_of(&last.public_key) != auth) return (STATE_DRIFTED, vector[], auth);\n", "", KHT),
+    ("KH-at-from", K, "if (t >= p.from && (p.to == 0 || t < p.to)) {", "if (t > p.from && (p.to == 0 || t < p.to)) {", KHT),
+    ("KH-at-sure", K, "let sure = p.exact && (p.to != 0 || state == STATE_TRACKED);", "let sure = p.exact;", KHT),
+    ("KH-check-to-removed", K, "t >= p.from && (p.to == 0 || t <= p.to)) {", "t >= p.from) {", KHT),
+    ("KH-check-to-exclusive", K, "(p.to == 0 || t <= p.to)", "(p.to == 0 || t < p.to)", KHT),
+    ("KH-check-from-removed", K, "p.public_key == public_key && t >= p.from && ", "p.public_key == public_key && ", KHT),
+    ("KH-check-sure", K, "if (p.exact && (p.to != 0 || state == STATE_TRACKED)) return KEY_YES;", "if (p.exact) return KEY_YES;", KHT),
+    ("KH-check-inexact-yes", K, "if (p.exact && (p.to != 0 || state == STATE_TRACKED)) return KEY_YES;", "return KEY_YES;", KHT),
+    ("KH-check-native-missing", K, "        if (is_native && t <= first.to) best = KEY_UNCERTAIN;\n", "", KHT),
+    ("KH-check-native-forever", K, "if (is_native && t <= first.to)", "if (is_native)", KHT),
+    ("KH-check-onchain-missing", K, "        if (on_chain && t >= vector::borrow(&list, n - 1).from) best = KEY_UNCERTAIN;\n", "", KHT),
+    ("KH-check-onchain-always", K, "if (on_chain && t >= vector::borrow(&list, n - 1).from)", "if (on_chain)", KHT),
+    ("KH-check-len", K, "        if (vector::length(&public_key) != PUBLIC_KEY_BYTES) return KEY_NO;\n", "", KHT),
+    ("KH-find-current-history", K, "return (true, owner, chain_auth_key(owner) == auth)", "return (true, owner, true)", KHT),
+    ("KH-find-current-native", K, "(false, owner, chain_auth_key(owner) == auth)", "(false, owner, true)", KHT),
+    ("KH-account-missing", K, "if (account::exists_at(addr)) account::get_authentication_key(addr) else bcs::to_bytes(&addr)",
+     "account::get_authentication_key(addr)", KHT),
+    ("KH-history-no-resource", K, "        if (!exists<KeyHistories>(@vnu)) return vector[];\n", "", KHT),
+    ("KH-find-no-resource", K, "        if (exists<KeyHistories>(@vnu)) {", "        if (true) {", KHT),
+    ("DR-has-did-active-only", DR, "        smart_table::contains(&borrow_global<DIDRegistry>(@vnu).owner_to_id, owner)\n    }",
+     "        has_active_did(owner)\n    }", KHT),
+    # --- verifier_view: get_verify_bundle_with_keys ---
+    ("VV-keys-at-now", VV, "issuer_public_key, bundle.batch.anchored_at)", "issuer_public_key, 18446744073709551615)", KHT),
+    ("VV-keys-unanchored", VV, "if (bundle.batch.exists) {", "if (true) {", KHT),
+    ("VV-keys-holder-is-issuer", VV, "= key_history::get_current_key(holder);", "= key_history::get_current_key(issuer);", KHT),
 ]
 
 
@@ -306,7 +368,7 @@ def sha(path):
 
 
 def snapshot():
-    return {p: sha(os.path.join(PKG, p)) for p in (S, V, A, "sources/did_registry.move", "sources/utils/constants.move", R, W, VV)}
+    return {p: sha(os.path.join(PKG, p)) for p in (S, V, A, DR, "sources/utils/constants.move", R, W, VV, K)}
 
 
 def run_one(mid, path, old, new, flt, base):
