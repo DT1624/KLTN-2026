@@ -82,18 +82,21 @@ function RequestView({ signed, returnTo }: { signed: SignedRequest; returnTo: st
   const { req } = signed;
   // Tính một lần lúc mở: hết hạn giữa chừng không được đè lên thông báo "đã gửi"; buildAnswer vẫn kiểm lại trước khi ký.
   const [problem] = useState(() => requestProblem(signed));
+  // Hết hạn theo giờ máy này chỉ là cảnh báo (đồng hồ có thể lệch); hai lý do còn lại thì chặn.
+  const blocked = problem !== null && problem.code !== "expired";
   // DID và tên chỉ tra khi chữ ký đúng: yêu cầu giả thì DID trong đó không có nghĩa.
   const asker = useQuery({
     queryKey: ["vp-asker", req.aud],
     queryFn: () => lookupAsker(req.aud, chainViews()),
-    enabled: problem === null, staleTime: 60_000, retry: false,
+    enabled: !blocked, staleTime: 60_000, retry: false,
   });
   const [confirmed, setConfirmed] = useState(false);
-  if (problem) return <Alert tone={problem.code === "expired" ? "warn" : "bad"} title="Không trả lời được yêu cầu này">{problem.text}</Alert>;
+  if (blocked) return <Alert tone="bad" title="Không trả lời được yêu cầu này">{problem!.text}</Alert>;
 
   const known = Boolean(asker.data?.name);
   return (
     <>
+      {problem && <Alert tone="warn" title="Yêu cầu có thể đã hết hạn">{problem.text}</Alert>}
       <Section title="Ai đang hỏi">
         <dl className="space-y-3">
           {known && <Row label="Đơn vị"><strong>{asker.data!.name}</strong>{asker.data!.code ? ` · mã ${asker.data!.code}` : ""}</Row>}
@@ -107,7 +110,7 @@ function RequestView({ signed, returnTo }: { signed: SignedRequest; returnTo: st
             {req.types ? maskLabel(req.types.reduce((m, b) => m | b, 0)) : "Loại nào cũng được"}
             {(req.types?.length ?? 0) > 1 && <span className="block text-sm text-muted">Cần đủ mỗi loại ít nhất một văn bằng.</span>}
           </Row>
-          {req.fields && <Row label="Thuộc tính">{req.fields.map(fieldLabel).join(", ")}</Row>}
+          <Row label="Thuộc tính">{req.fields ? req.fields.map(fieldLabel).join(", ") : "Bên hỏi không nêu thuộc tính nào."}</Row>
           {req.note && <Row label="Lời nhắn của bên hỏi"><span className="break-words">{req.note}</span></Row>}
           <Row label="Hạn trả lời">{new Date(req.exp * 1000).toLocaleString("vi-VN")}</Row>
         </dl>
@@ -159,6 +162,15 @@ function AnswerForm({ wallet, signed, ready, confirm }: {
   const shown = matching.slice(cur * PAGE_SIZE, (cur + 1) * PAGE_SIZE);
   const ids = shown.map((r) => r.vcId).join(",");
 
+  // Khoá công khai của mọi đơn vị cấp trong danh sách, lấy ngay lúc mở trang: lấy sát lúc nộp thì máy chủ ghép được
+  // hai lượt gọi và đoán ra văn bằng đã chọn.
+  const issuers = [...new Set(matching.map((r) => r.meta.issuerAddress))].sort();
+  const keys = useQuery({
+    queryKey: ["vp-answer", "issuer-keys", issuers.join()],
+    // Từng đơn vị một: một đơn vị không tra được thì chỉ văn bằng của nó không gửi được.
+    queryFn: async () => new Map((await Promise.all(issuers.map((a) => issuerKeysOf([a]).catch(() => new Map<string, string>())))).flatMap((m) => [...m])),
+    enabled: issuers.length > 0, staleTime: Infinity,
+  });
   const opened = useQuery({
     queryKey: ["vp-answer", "opened", ids, wallet.address],
     queryFn: async () => new Map(await Promise.all(shown.map(async (r) => {
@@ -189,7 +201,11 @@ function AnswerForm({ wallet, signed, ready, confirm }: {
     mutationFn: async () => {
       const plains = await openPlains(recs, wallet);
       const items = recs.map((r) => ({ vcId: r.vcId, plain: plains.get(r.vcId)!, meta: r.meta }));
-      const payload = buildAnswer(wallet, items, await issuerKeysOf(recs.map((r) => r.meta.issuerAddress)), signed,
+      // Thiếu khoá thì tra lại CẢ danh sách, không chỉ đơn vị đã chọn.
+      const lacks = (m?: Map<string, string>) => recs.some((r) => !m?.has(r.meta.issuerAddress));
+      const issuerKeys = (lacks(keys.data) ? (await keys.refetch()).data : keys.data) ?? new Map<string, string>();
+      if (lacks(issuerKeys)) throw new Error("Chưa lấy được khoá công khai của đơn vị cấp văn bằng đã chọn. Kiểm tra mạng rồi thử lại.");
+      const payload = buildAnswer(wallet, items, issuerKeys, signed,
         { select: (it) => selectDisclosures(it.plain, namesOf(it.vcId, it.plain)) });
       await api.postAnonymous(`/vp-requests/${req.id}/answer`, { blob: await sealAnswer(payload, req) });
       return recs.length;
@@ -199,7 +215,7 @@ function AnswerForm({ wallet, signed, ready, confirm }: {
   if (send.isSuccess) {
     return (
       <div role="status"><Alert tone="ok" title="Đã gửi trả lời">
-        {send.data} văn bằng đã được ký cho đúng yêu cầu này và mã hoá cho bên hỏi. Máy chủ xoá bản mã ngay khi họ nhận, hoặc khi yêu cầu hết hạn.{" "}
+        {send.data} văn bằng đã được ký cho đúng yêu cầu này và mã hoá cho bên hỏi. Máy chủ xoá bản mã ngay khi họ nhận, hoặc khoảng 10 phút sau khi yêu cầu hết hạn.{" "}
         <Link className="link" to="/holder">Về Văn bằng của tôi</Link>
       </Alert></div>
     );

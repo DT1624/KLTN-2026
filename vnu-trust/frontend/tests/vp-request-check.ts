@@ -12,8 +12,8 @@ import { createProof } from "../src/lib/dataIntegrity";
 import { buildApprovalVc } from "../src/lib/approvalVc";
 import { presentationPayload, verifyPayload, type ChainViews, type ClientReport, type PresentItem, type SharePayload } from "../src/lib/verify";
 import {
-  addressOfAud, buildRequestLink, checkAnswer, clearPending, createRequest, decodeRequest, encodeRequest, loadPending, MAX_NOTE_LEN, offTypes,
-  openAnswer, parseRequestLink, pollDelay, REQUEST_LABEL, requestProblem, requestReturnPath, savePending, sealAnswer, signRequest,
+  addressOfAud, buildRequestLink, checkAnswer, clearPending, createRequest, decodeRequest, encodeRequest, keysOfPending, loadPending, MAX_NOTE_LEN, offTypes,
+  openAnswer, parseRequestLink, pollDelay, REQUEST_LABEL, requestKeys, requestProblem, requestReturnPath, savePending, sealAnswer, serverNow, signRequest, storeAnswer,
   type RequestOptions, type SignedRequest, type VpRequest,
 } from "../src/lib/vpRequest";
 import { buildAnswer, lookupAsker } from "../src/lib/vpAnswer";
@@ -47,11 +47,12 @@ const make = (w = V, o: Partial<RequestOptions> = {}) => createRequest(w, { ttlS
 console.log("\n=== A. Tao va doc yeu cau ===");
 const full = await make(V, { types: [8, 1], fields: ["vnu:fullName", "vnu:gpa"], note: "  Hồ sơ tuyển dụng đợt 2  ", ttlSeconds: 900 });
 const S = decodeRequest(full.code);
+const K = requestKeys(V, full.seed);
 check("A1 yeu cau mang du noi dung: aud = DID ben hoi, loai sap xep, thuoc tinh, loi nhan da cat khoang trang",
   S.req.aud === V.did && canonicalize(S.req.types) === "[1,8]" && canonicalize(S.req.fields) === '["vnu:fullName","vnu:gpa"]' && S.req.note === "Hồ sơ tuyển dụng đợt 2", canonicalize(S.req));
 check("A1 nonce va id: 22 ky tu base64url, khac nhau", /^[A-Za-z0-9_-]{22}$/.test(S.req.nonce) && /^[A-Za-z0-9_-]{22}$/.test(S.req.id) && S.req.nonce !== S.req.id);
-check("A1 epk la khoa cong khai X25519 cua khoa tam giu tren thiet bi",
-  Buffer.from(x25519.getPublicKey(Buffer.from(full.epkPriv, "base64url"))).toString("base64url") === S.req.epk);
+check("A1 epk la khoa cong khai X25519 cua khoa tam dan tu vi + seed",
+  Buffer.from(x25519.getPublicKey(Buffer.from(K.epkPriv, "base64url"))).toString("base64url") === S.req.epk);
 check("A1 yeu cau con han va dung chu ky => khong co van de", requestProblem(S) === null, JSON.stringify(requestProblem(S)));
 check("A2 chu ky phu nhan mien + ban tuan tu hoa tat dinh (kiem doc lap bang ed25519)",
   REQUEST_LABEL === "vnu-trust/vp-request/v1" && ed25519.verify(S.sig, new TextEncoder().encode("vnu-trust/vp-request/v1\n" + canonicalize(S.req)), S.pk));
@@ -62,12 +63,21 @@ const B = decodeRequest(bare.code);
 check("A3 yeu cau toi thieu: khong co khoa types/fields/note", canonicalize(Object.keys(B.req).sort()) === '["aud","epk","exp","id","nonce","v"]' && requestProblem(B) === null);
 const sent = boxes[0]!;
 check("A4 may chu chi nhan id, readHash, ttlSeconds", canonicalize(Object.keys(sent).sort()) === '["id","readHash","ttlSeconds"]' && sent.id === S.req.id && sent.ttlSeconds === 900);
-check("A4 readHash = SHA3-256 tren 32 byte tho cua bi mat doc", sent.readHash === "0x" + Buffer.from(sha3_256(Buffer.from(full.readSecret.slice(2), "hex"))).toString("hex"));
-check("A4 lien ket khong chua khoa tam rieng hay bi mat doc", !full.code.includes(full.epkPriv) && !full.code.includes(full.readSecret.slice(2)) && !full.code.includes(Buffer.from(full.readSecret.slice(2), "hex").toString("base64url")));
+check("A4 readHash = SHA3-256 tren 32 byte tho cua bi mat doc", sent.readHash === "0x" + Buffer.from(sha3_256(Buffer.from(K.readSecret.slice(2), "hex"))).toString("hex"));
+check("A4 phan giu tren thiet bi: khong co khoa tam hay bi mat doc", canonicalize(Object.keys(full).sort()) === '["code","seed","skew"]' && !JSON.stringify(full).includes(K.epkPriv) && !JSON.stringify(full).includes(K.readSecret.slice(2)));
+check("A4 lien ket khong chua khoa tam rieng hay bi mat doc", !full.code.includes(K.epkPriv) && !full.code.includes(K.readSecret.slice(2)) && !full.code.includes(Buffer.from(K.readSecret.slice(2), "hex").toString("base64url")));
 {
   const ms = Date.now() + 111_000;
   const p = await createRequest(V, { ttlSeconds: 300 }, async () => ({ expiresAt: new Date(ms).toISOString() }));
   check("A5 han trong yeu cau lay tu may chu (khong theo dong ho may minh)", decodeRequest(p.code).req.exp === Math.floor(ms / 1000));
+  // May chu cham hon may nay (300 - 111) giay: do lech = -189 giay, con lai tinh theo gio may chu dung 300 giay.
+  check("A5 do lech dong ho: thoi gian con lai = dung thoi han, khong phai 111 giay", Math.abs(p.skew + 189_000) < 2000 && Math.abs(ms - serverNow(p) - 300_000) < 2000, String(p.skew));
+}
+{
+  // useWallet ghi de khoa rieng bang 0 khi khoa vi; khoa vi dung luc cho may chu thi khong duoc de lai yeu cau chu ky hong.
+  const w = mkWallet(); const pub = { ...w };
+  check("A7 vi bi khoa khi dang cho may chu => bao ro, khong tra ra yeu cau",
+    /Ví đã khoá/.test(await errOfA(() => createRequest(pub, { ttlSeconds: 300 }, async (b) => { w.keyPair.privateKey.fill(0); return openBox(b); }))));
 }
 {
   const n0 = boxes.length;
@@ -112,6 +122,13 @@ for (const [n, c] of [
   ["phan phu co truong la", tail({ z: 1 })], ["mat na loai co bit la", tail({ t: 64 })], ["mat na loai = 0", tail({ t: 0 })], ["fields rong", tail({ f: [] })],
 ] as Array<[string, string]>) check(`B5 ma ${n} => tu choi`, BAD.test(errOf(() => decodeRequest(c))), errOf(() => decodeRequest(c)));
 
+for (const [n, o] of [
+  ["note la doi tuong {length:5}", { n: { length: 5 } }], ["note la mang", { n: ["a"] }], ["note la so", { n: 5 }], ["note null", { n: null }], ["note rong", { n: "" }],
+  ["fields la chuoi", { f: "gpa" }], ["fields la doi tuong", { f: { length: 1, 0: "gpa" } }], ["fields chua so", { f: [5] }], ["fields chua mang", { f: [["gpa"]] }], ["fields null", { f: null }],
+  ["mat na loai la chuoi", { t: "1" }], ["mat na loai la mang", { t: [1] }], ["mat na loai le", { t: 1.5 }], ["mat na loai null", { t: null }],
+  ["phan phu la mang", []], ["phan phu la so", 5], ["phan phu la doi tuong rong", {}], ["phan phu null", null],
+] as Array<[string, unknown]>) check(`B6 ${n} => tu choi`, BAD.test(errOf(() => decodeRequest(tail(o)))), "duoc nhan");
+
 // ---------- C. lien ket + QR ----------
 console.log("\n=== C. Lien ket va QR ===");
 const link = buildRequestLink("https://vnu.example", full.code);
@@ -142,14 +159,18 @@ console.log("\n=== D. Ma hoa tra loi cho khoa tam ===");
 const body = { v: 2, hello: "Nguyễn Văn A" };
 const blob = await sealAnswer(body, S.req);
 check("D1 dung nam truong may chu cho phep; epk 32, iv 12 byte", canonicalize(Object.keys(blob).sort()) === '["alg","ct","epk","iv","v"]' && Buffer.from(blob.epk, "base64").length === 32 && Buffer.from(blob.iv, "base64").length === 12);
-check("D1 mo bang dung khoa tam => dung noi dung", canonicalize(await openAnswer(blob, S.req, full.epkPriv)) === canonicalize(body));
+check("D1 mo bang dung khoa tam => dung noi dung", canonicalize(await openAnswer(blob, S.req, K.epkPriv)) === canonicalize(body));
 check("D1 hai lan ma hoa: khoa tam va ban ma khac nhau", (await sealAnswer(body, S.req)).epk !== blob.epk);
-check("D2 khoa tam khac => khong mo duoc", (await errOfA(() => openAnswer(blob, S.req, bare.epkPriv))) !== "");
+check("D2 khoa tam khac => khong mo duoc", (await errOfA(() => openAnswer(blob, S.req, requestKeys(V, bare.seed).epkPriv))) !== "");
+check("D2 cung seed nhung vi khac => khoa khac, khong mo duoc", requestKeys(V2, full.seed).epkPriv !== K.epkPriv && (await errOfA(() => openAnswer(blob, S.req, requestKeys(V2, full.seed).epkPriv))) !== "");
+check("D2 yeu cau dang cho: dung vi => dung khoa; khoa vi da doi (cung dia chi) => null, khong phai khoa sai",
+  canonicalize(keysOfPending(V, { pending: full, req: S.req })) === canonicalize(K) && keysOfPending({ ...V, keyPair: V2.keyPair }, { pending: full, req: S.req }) === null);
+check("D2 khoa tam va bi mat doc khac nhau, khong suy ra tu nhau bang bang so sanh truc tiep", Buffer.from(K.epkPriv, "base64url").toString("hex") !== K.readSecret.slice(2));
 check("D2 khoa vi cua ben xac minh cung khong mo duoc (khoa tam doc lap voi vi)", (await errOfA(() => openAnswer(blob, S.req, Buffer.from(V.keyPair.privateKey).toString("base64url")))) !== "");
-for (const [n, e] of edits) check(`D3 cung khoa tam nhung yeu cau khac o ${n} => khong mo duoc`, (await errOfA(() => openAnswer(blob, tamper(e).req, full.epkPriv))) !== "");
+for (const [n, e] of edits) check(`D3 cung khoa tam nhung yeu cau khac o ${n} => khong mo duoc`, (await errOfA(() => openAnswer(blob, tamper(e).req, K.epkPriv))) !== "");
 for (const f of ["ct", "iv", "epk"] as const) {
   const raw = Buffer.from(blob[f], "base64"); raw[0]! ^= 1;
-  check(`D4 sua ${f} => khong mo duoc`, (await errOfA(() => openAnswer({ ...blob, [f]: raw.toString("base64") }, S.req, full.epkPriv))) !== "");
+  check(`D4 sua ${f} => khong mo duoc`, (await errOfA(() => openAnswer({ ...blob, [f]: raw.toString("base64") }, S.req, K.epkPriv))) !== "");
 }
 
 // ---------- E. giu tren thiet bi ----------
@@ -159,22 +180,39 @@ console.log("\n=== E. Giu yeu cau dang cho tren thiet bi ===");
   const kv = { get length() { return m.size; }, key: (i: number) => [...m.keys()][i] ?? null, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
   m.set("khac", "giu nguyen");
   savePending(kv, V.address, full); savePending(kv, V2.address, await make(V2));
-  check("E1 luu roi doc lai dung cua vi minh", loadPending(kv, V.address)?.pending.readSecret === full.readSecret && loadPending(kv, V.address)?.req.id === S.req.id);
+  check("E1 luu roi doc lai dung cua vi minh", loadPending(kv, V.address)?.pending.seed === full.seed && loadPending(kv, V.address)?.req.id === S.req.id);
   check("E1 vi khac khong thay yeu cau cua minh", loadPending(kv, H.address) === null);
-  const bExp = S.req.exp * 1000;
-  check("E2 het han => null va XOA khoa, bi mat cua MOI vi khoi thiet bi; khong dung khoa khac", loadPending(kv, V.address, bExp) === null && [...m.keys()].join() === "khac", [...m.keys()].join());
-  const withAnswer = { ...full, answer: { blob: await sealAnswer({ v: 2 }, S.req), at: bExp - 1 } };
-  savePending(kv, V.address, withAnswer);
-  check("E2 tra loi da nhan kip han: con giu 10 phut de hien lai, roi cung bi xoa",
-    loadPending(kv, V.address, bExp)?.pending.answer?.at === bExp - 1 && loadPending(kv, V.address, bExp + 600_000) === null && m.size === 1);
+  const bExp = S.req.exp * 1000 - full.skew, grace = 600_000; // theo gio may nay
+  check("E2 het han nhung con trong an han 10 phut: van giu (tra loi co the da nop dung han)", loadPending(kv, V.address, bExp + grace - 2000)?.req.id === S.req.id);
+  check("E2 qua an han => null va XOA yeu cau cua MOI vi khoi thiet bi; khong dung khoa khac", loadPending(kv, V.address, bExp + grace + 2000) === null && [...m.keys()].join() === "khac", [...m.keys()].join());
+  savePending(kv, V.address, { ...full, skew: full.skew - 1_200_000 });
+  check("E2 may nay nhanh 20 phut: so han theo gio may chu, khong xoa nham", loadPending(kv, V.address, bExp + 1_200_000)?.req.id === S.req.id);
+  const got = { blob: await sealAnswer({ v: 2 }, S.req), at: bExp - 1, inTime: true };
+  storeAnswer(kv, V.address, S.req.id, got);
+  check("E6 cat tra loi cho dung yeu cau dang cho", loadPending(kv, V.address)?.pending.answer?.at === bExp - 1);
+  // Tra loi da cat co han rieng: 1 gio tinh tu luc nhan, vi may chu da xoa ban cua no.
+  check("E8 tra loi da cat: qua an han cua yeu cau van giu toi 1 gio sau luc nhan", loadPending(kv, V.address, bExp - 1 + 3_599_000)?.pending.answer?.at === bExp - 1);
+  savePending(kv, V.address, { ...full, answer: got });
+  check("E8 qua 1 gio sau luc nhan => null va xoa", loadPending(kv, V.address, got.at - full.skew + 3_600_000) === null && m.size === 1);
+  savePending(kv, V.address, { ...full, answer: { ...got, at: undefined as unknown as number } });
+  check("E8 moc nhan hong => null va xoa, khong giu mai", loadPending(kv, V.address) === null && m.size === 1);
+  savePending(kv, V.address, { ...full, answer: got });
+  clearPending(kv, V.address); storeAnswer(kv, V.address, S.req.id, got);
+  check("E6 da huy: tra loi den tre KHONG lam yeu cau song lai", m.size === 1);
+  savePending(kv, V.address, bare); storeAnswer(kv, V.address, S.req.id, got);
+  check("E6 da tao yeu cau khac: tra loi den tre khong de len", loadPending(kv, V.address)?.req.id === B.req.id && loadPending(kv, V.address)?.pending.answer === undefined);
+  m.set(`vnu-vp-request:${V.address}`, JSON.stringify({ code: full.code, epkPriv: "x", readSecret: "y" }));
+  check("E4 ban ghi kieu cu (con khoa dang ro) => null va xoa", loadPending(kv, V.address) === null && m.size === 1);
   savePending(kv, V.address, full); clearPending(kv, V.address);
   check("E3 don khi xong", m.size === 1);
   m.set(`vnu-vp-request:${V.address}`, "{hong");
   check("E4 ban ghi hong => null va xoa", loadPending(kv, V.address) === null && m.size === 1);
+  savePending(kv, V.address, { ...full, seed: "ngan" });
+  check("E4 seed hong => null va xoa", loadPending(kv, V.address) === null && m.size === 1);
   const dead = { get length(): number { throw new Error("bi chan"); }, key: () => null, getItem: () => { throw new Error("bi chan"); }, setItem: () => { throw new Error("bi chan"); }, removeItem: () => { throw new Error("bi chan"); } };
   check("E5 kho bi chan => khong nem loi", errOf(() => { savePending(dead, V.address, full); clearPending(dead, V.address); if (loadPending(dead, V.address) !== null) throw new Error("khac null"); }) === "");
 }
-check("E6 tham do: 3 giay luc dau, 10 giay sau 2 phut", pollDelay(0) === 3000 && pollDelay(119_999) === 3000 && pollDelay(120_000) === 10_000);
+check("E7 tham do: 3 giay luc dau, 10 giay sau 2 phut, tab an 30 giay", pollDelay(0) === 3000 && pollDelay(119_999) === 3000 && pollDelay(120_000) === 10_000 && pollDelay(0, true) === 30_000);
 
 // ---------- F. bo xac minh ----------
 console.log("\n=== F. Phep CHINH trong bo xac minh ===");
@@ -228,6 +266,11 @@ await bad("het han", good, S.req, /^Yêu cầu đã hết hạn\.$/, S.req.exp *
 {
   const r = await verifyPayload(good, views, S.req.exp * 1000 + 60_000, { request: { ...S.req, receivedAt: S.req.exp * 1000 - 1 } });
   check("F5 nhan kip han, kiem lai voi chuoi sau do 1 phut => van dat", row(r)[0]?.passed === true && r.overallValid === true);
+  const at = (ms: number, inTime?: boolean) => ({ ...S.req, receivedAt: S.req.exp * 1000 + ms, inTime });
+  const r2 = await verifyPayload(good, views, undefined, { request: at(540_000, true) });
+  check("F5 nop trong han, nhan sau han 9 phut (an han) => dat", row(r2)[0]?.passed === true && r2.overallValid === true, row(r2)[0]?.detail);
+  await bad("nhan sau han 9 phut nhung may chu khong xac nhan nop trong han", good, at(540_000) as VpRequest, /^Yêu cầu đã hết hạn\.$/);
+  await bad("may chu noi nop trong han nhung da qua an han 10 phut", good, at(600_000, true) as VpRequest, /^Yêu cầu đã hết hạn\.$/);
   await bad("nhan sau han du dong ho kiem lui lai", good, { ...S.req, receivedAt: S.req.exp * 1000 } as VpRequest, /^Yêu cầu đã hết hạn\.$/, S.req.exp * 1000 - 5000);
 }
 check("F5 checkAnswer: dung giay het han la khong dat", !checkAnswer(good.vp, true, S.req, S.req.exp * 1000).passed && checkAnswer(good.vp, true, S.req, S.req.exp * 1000 - 1).passed);
@@ -238,7 +281,8 @@ console.log("\n=== G. Dung tra loi, nhan dien ben hoi ===");
 const pf = good.vp.proof as Record<string, unknown>;
 check("G1 ban trinh bay ky voi domain = aud, challenge = nonce", pf.domain === V.did && pf.challenge === S.req.nonce && pf.proofPurpose === "authentication");
 check("G2 yeu cau bi sua => khong ky", /Chữ ký của yêu cầu không đúng/.test(errOf(() => buildAnswer(H, items, keys, tamper((r) => { r.note = "x"; })))));
-check("G2 yeu cau het han => khong ky", /hết hạn/.test(errOf(() => buildAnswer(H, items, keys, S, { now: S.req.exp * 1000 }))));
+check("G2 het han theo gio may nay (dong ho co the lech) => van ky, de may chu quyet", errOf(() => buildAnswer(H, items, keys, S, { now: S.req.exp * 1000 + 1 })) === "");
+check("G2 chu ky sai VA het han => van khong ky", /Chữ ký của yêu cầu không đúng/.test(errOf(() => buildAnswer(H, items, keys, tamper((r) => { r.note = "x"; }), { now: S.req.exp * 1000 + 1 }))));
 check("G2 khong chon van bang => khong ky", /Chưa chọn/.test(errOf(() => buildAnswer(H, [], keys, S))));
 {
   const seen: unknown[] = [];
@@ -247,7 +291,7 @@ check("G2 khong chon van bang => khong ky", /Chưa chọn/.test(errOf(() => buil
 }
 {
   // vong du: ky -> ma hoa -> mo -> xac minh
-  const got = await openAnswer(await sealAnswer(good, S.req), S.req, full.epkPriv);
+  const got = await openAnswer(await sealAnswer(good, S.req), S.req, K.epkPriv);
   check("G4 vong du qua ban ma: bo xac minh dat", (await verifyPayload(got as unknown as SharePayload, views, undefined, { request: S.req })).overallValid === true);
 }
 {

@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { useWallet } from "../hooks/useWallet";
 import { useAuthorityRoot } from "../hooks/useChain";
 import { CHAIN } from "../lib/chain";
+import { clearPending, REQUEST_PATH } from "../lib/vpRequest";
 import { roleLabel } from "./ui";
 import { IconClose, IconLock, IconMenu } from "./icons";
 import Rosette from "./Rosette";
@@ -16,9 +17,11 @@ type Item = { to: string; label: string; end: boolean };
 
 export default function Layout() {
   const { wallet, lock, secondsUntilLock } = useWallet();
-  const root = useAuthorityRoot();
   const nav = useNavigate();
   const loc = useLocation();
+  // Trang trả lời yêu cầu xác minh không gửi gì kèm phiên đăng nhập, để lượt nộp ẩn danh không bị ghép với tài khoản.
+  // Cả /wallet: mở ví xong thì URL đã về trang trả lời trong khi khung này còn vẽ thêm một nhịp với vị trí cũ.
+  const root = useAuthorityRoot(loc.pathname !== REQUEST_PATH && loc.pathname !== "/wallet");
   const [open, setOpen] = useState(false);
   const mobileRef = useRef<HTMLDivElement>(null);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
@@ -166,7 +169,7 @@ export default function Layout() {
               <span className="chip bg-warning-soft text-warning self-start">Khoá sau {mmss(countdown)}</span>
             )}
             <button type="button" className="btn-secondary w-full inline-flex items-center justify-center gap-1.5"
-              onClick={() => { setOpen(false); lock(); nav("/"); }}>
+              onClick={() => { setOpen(false); clearPending(sessionStorage, wallet.address); lock(); nav("/"); }}>
               <IconLock />Khoá ví
             </button>
           </div>

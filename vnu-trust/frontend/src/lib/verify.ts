@@ -1310,7 +1310,7 @@ export function chainViews(): ChainViews {
         v = (async () => {
           try {
             const { api } = await import("./api");
-            const d = await api.get<unknown>("/approvals/" + encodeURIComponent(cid));
+            const d = await api.getAnonymous<unknown>("/approvals/" + encodeURIComponent(cid));
             return isObj(d) ? { doc: d } : null;
           } catch (e) {
             return (e as { status?: unknown } | null)?.status === 404 ? { missing: true as const } : null;
@@ -1328,7 +1328,7 @@ export function chainViews(): ChainViews {
         v = (async () => {
           try {
             const { api } = await import("./api");
-            const d = await api.get<{ document?: unknown }>("/did/by-address/" + encodeURIComponent(address));
+            const d = await api.getAnonymous<{ document?: unknown }>("/did/by-address/" + encodeURIComponent(address));
             const vms = isObj(d?.document) ? d.document.verificationMethod : undefined;
             return Array.isArray(vms) ? keyFromVerificationMethod(vms[0]) : null;
           } catch {

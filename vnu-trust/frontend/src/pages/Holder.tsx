@@ -14,7 +14,7 @@ import { downloadVaultBackup } from "../lib/backup";
 import { MAX_DOMAIN_LEN } from "../lib/dataIntegrity";
 import { chainViews, newChallenge, presentationPayload, statusReader, statusRetryDelay, STATUS_RETRY_MS, type ChainViews, type SharePayload } from "../lib/verify";
 import { vaultTitle } from "../lib/vcDisplay";
-import { selectDisclosures } from "../lib/selectiveDisclosure";
+import { isSelective, selectDisclosures } from "../lib/selectiveDisclosure";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
 import { REQUEST_PATH } from "../lib/vpRequest";
 import { explorerTxUrl } from "../lib/chain";
@@ -42,7 +42,7 @@ const SHARES_PAGE = PAGE_SIZE;
 export async function issuerKeysOf(addrs: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   for (const addr of new Set(addrs)) {
-    const e = await api.get<{ public_key_hex: string }>(`/entities/by-address/${addr}`);
+    const e = await api.getAnonymous<{ public_key_hex: string }>(`/entities/by-address/${addr}`);
     out.set(addr, e.public_key_hex);
   }
   return out;
@@ -304,6 +304,12 @@ export default function Holder() {
   // Chưa hiện đủ phần chọn thuộc tính của mọi văn bằng (`ready`) thì chưa cho tạo liên kết.
   const pickedPlains = usePickedPlains(selectedRecords, wallet, MAX_SHARE_VCS);
 
+  // Văn bằng giấu được thuộc tính mà chưa chọn thuộc tính nào: vẫn cho tạo, nhưng người nhận sẽ không thấy nội dung.
+  const contentless = selectedRecords.filter((r) => {
+    const plain = pickedPlains.plains?.get(r.vcId);
+    return plain && isSelective(plain) && !disclose[r.vcId]?.length;
+  }).length;
+
   const share = useMutation({
     mutationFn: async () => {
       if (!wallet) throw new Error("Ví chưa mở");
@@ -426,6 +432,9 @@ export default function Holder() {
           </div>
           {picked.length > MAX_SHARE_VCS && (
             <Alert tone="bad">Mỗi lần chia sẻ tối đa {MAX_SHARE_VCS} văn bằng</Alert>
+          )}
+          {contentless > 0 && (
+            <Alert tone="warn">{contentless} văn bằng chưa chọn thuộc tính nào: người nhận chỉ thấy loại văn bằng, đơn vị cấp và hiệu lực, không thấy họ tên.</Alert>
           )}
           <button className="btn-primary" disabled={share.isPending || !pickedPlains.ready || picked.length > MAX_SHARE_VCS} onClick={() => share.mutate()}>
             {share.isPending ? "Đang tạo…" : "Tạo liên kết chia sẻ"}

@@ -226,3 +226,27 @@ func TestKeyedCacheInvalidate(t *testing.T) {
 		t.Error("độ dài dải bit đổi: sửa statusListDoc.ts cho khớp")
 	}
 }
+
+// Đồng hồ trình duyệt nhanh tối đa 5 phút vẫn được NHẬN bản ký, nhưng chưa tới validFrom thì chưa được phát.
+func TestSignedStatusNotServedBeforeValidFrom(t *testing.T) {
+	from := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	bits := []byte{1, 2, 3}
+	s := &signedStatus{validFrom: from, validUntil: from.Add(24 * time.Hour), bits: bits}
+	for _, c := range []struct {
+		name string
+		s    *signedStatus
+		bits []byte
+		now  time.Time
+		want bool
+	}{
+		{"một mili giây trước validFrom", s, bits, from.Add(-time.Millisecond), false},
+		{"đúng validFrom", s, bits, from, true},
+		{"hết hạn", s, bits, s.validUntil, false},
+		{"lệch chuỗi", s, []byte{1}, from, false},
+		{"chưa có bản ký", nil, bits, from, false},
+	} {
+		if got := c.s.servable(c.bits, c.now); got != c.want {
+			t.Errorf("%s: %v, mong %v", c.name, got, c.want)
+		}
+	}
+}

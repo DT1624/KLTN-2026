@@ -20,7 +20,7 @@ interface Health {
 export default function OfflineModeBanner() {
   const health = useQuery({
     queryKey: ["health", getBackend().id],
-    queryFn: () => api.get<Health>("/health"),
+    queryFn: () => api.getAnonymous<Health>("/health"),
     staleTime: 30_000,
     retry: false,
   });

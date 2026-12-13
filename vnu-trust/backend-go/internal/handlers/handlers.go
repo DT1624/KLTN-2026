@@ -35,6 +35,9 @@ type API struct {
 	// Danh sách vai trò / DID đọc từ chuỗi (roster.go), dựng lười.
 	rosterOnce sync.Once
 	roster     *snapshotCache
+
+	// Số yêu cầu xác minh còn hạn theo tài khoản (vprequest.go), chỉ trong bộ nhớ.
+	vpOpen vpOpenCount
 }
 
 func New(cfg *config.Config, st *services.Store, cc *chain.Client, ip *services.IPFS) *API {

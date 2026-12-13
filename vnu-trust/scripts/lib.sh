@@ -53,7 +53,8 @@ stop_port() { # dự phòng cho tiến trình không bật qua start_svc
 
 start_db() {
   if ! docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USER" >/dev/null 2>&1; then
-    (cd "$ROOT" && docker compose up -d >/dev/null 2>&1) || { err "không bật được Postgres (Docker đang chạy chưa?)"; return 1; }
+    # Container đã có thì chỉ bật lại: "compose up" từ một worktree khác sẽ dựng lại container dùng chung.
+    docker start "$PG_CONTAINER" >/dev/null 2>&1 || (cd "$ROOT" && docker compose up -d >/dev/null 2>&1) || { err "không bật được Postgres (Docker đang chạy chưa?)"; return 1; }
   fi
   # Chờ qua TCP (-h 127.0.0.1), KHÔNG qua socket: với volume mới, image postgres chạy một server TẠM chỉ nghe
   # socket để nạp docker-entrypoint-initdb.d (schema.sql), rồi tắt nó và bật server thật. Chờ qua socket thì

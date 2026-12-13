@@ -107,10 +107,20 @@ MUTATIONS = [
     ("VPR-once", "vpr-Go", "backend-go/internal/services/vprequest.go", "WHERE id = $1 AND blob IS NULL AND expires_at > now()`", "WHERE id = $1 AND expires_at > now()`"),
     ("VPR-answer-expiry", "vpr-Go", "backend-go/internal/services/vprequest.go", "AND blob IS NULL AND expires_at > now()`", "AND blob IS NULL`"),
     ("VPR-read-keeps-row", "vpr-Go", "backend-go/internal/services/vprequest.go",
-     "`DELETE FROM vp_requests WHERE id = $1 AND read_hash = $2 AND blob IS NOT NULL AND expires_at > now()\n\t\t RETURNING blob`",
-     "`SELECT blob FROM vp_requests WHERE id = $1 AND read_hash = $2 AND blob IS NOT NULL AND expires_at > now()`"),
+     "`DELETE FROM vp_requests WHERE id = $1 AND read_hash = $2 AND blob IS NOT NULL AND expires_at > $3\n\t\t RETURNING blob`",
+     "`SELECT blob FROM vp_requests WHERE id = $1 AND read_hash = $2 AND blob IS NOT NULL AND expires_at > $3`"),
     ("VPR-read-secret", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "if !ackSecretMatches(secret, want) {", "if false && !ackSecretMatches(secret, want) {"),
-    ("VPR-read-expiry", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "\tif expired {", "\tif false && expired {"),
+    ("VPR-read-expiry", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "if blob == nil && expired {", "if false && expired {"),
+    ("VPR-no-grace", "vpr-Go", "backend-go/internal/services/vprequest.go", "id, readHash, time.Now().Add(-vpAnswerGrace)).Scan", "id, readHash, time.Now()).Scan"),
+    ("VPR-grace-forever", "vpr-Go", "backend-go/internal/services/vprequest.go", "id, readHash, time.Now().Add(-vpAnswerGrace)).Scan", "id, readHash, time.Now().Add(-24*vpAnswerGrace)).Scan"),
+    ("VPR-purge-in-grace", "vpr-Go", "backend-go/internal/services/vprequest.go", "expires_at < $1`, time.Now().Add(-vpAnswerGrace))", "expires_at < $1`, time.Now())"),
+    ("VPR-purge-slow", "vpr-Go", "backend-go/cmd/server/main.go", "time.NewTicker(time.Minute)", "time.NewTicker(time.Hour)"),
+    ("VPR-open-cap", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "if n >= maxOpenVPRequests {", "if false && n >= maxOpenVPRequests {"),
+    ("VPR-read-keeps-slot", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "\t\ta.vpOpen.release(id)\n\t\tout = blob\n", "\t\tout = blob\n"),
+    ("VPR-create-fail-keeps-slot", "unit-Go", "backend-go/internal/handlers/vprequest.go", "\t\t\ta.vpOpen.release(id)\n", "\t\t\t_ = id\n"),
+    ("VPR-conflict-frees-slot", "unit-Go", "backend-go/internal/handlers/vprequest.go", "if !errors.As(err, &he) || he.Status != http.StatusConflict {", "if !errors.As(err, &he) || he != nil {"),
+    ("VPR-purge-never-wakes", "unit-Go", "backend-go/internal/services/vprequest.go", "\tdefer s.vpEmpty.Store(false)", "\t_ = s.vpEmpty.Load()"),
+    ("SL-serve-before-valid", "unit-Go", "backend-go/internal/handlers/status_signed.go", "&& !now.Before(s.validFrom)", ""),
     ("VPR-create-auth", "vpr-Go", "backend-go/internal/handlers/router.go", "noStore(authed(a.CreateVPRequest))", "noStore(httpx.Handler(a.CreateVPRequest))"),
     ("VPR-ttl-max", "unit-Go", "backend-go/internal/handlers/vprequest.go", "maxVPRequestTTL = 3600", "maxVPRequestTTL = 86400"),
     ("VPR-epk-len", "unit-Go", "backend-go/internal/handlers/vprequest.go", "} else if n != 32 {", "} else if n < 1 {"),
@@ -508,7 +518,7 @@ MUTATIONS = [
     ("G-sl-post-expired", "signed-Go", "backend-go/internal/handlers/status_signed.go", "if !now.Before(s.validUntil) {", "if false {"),                          # B5
     ("G-sl-post-future", "signed-Go", "backend-go/internal/handlers/status_signed.go", "if s.validFrom.After(now.Add(signedClockSkew)) {", "if false {"),         # B6
     ("G-sl-stale-served", "signed-Go", "backend-go/internal/handlers/status_signed.go",
-     'if s.state(chainBits, time.Now()) != "current" {', "if s == nil || s.bits == nil {"),                              # E2: ban ky cu che thu hoi moi
+     "if !s.servable(chainBits, time.Now()) {", "if s == nil || s.bits == nil {"),                              # E2: ban ky cu che thu hoi moi
     ("G-sl-no-invalidate", "signed-Go", "backend-go/internal/handlers/status_signed.go",
      'a.statusCache().Invalidate(ent.Address + "|" + purpose)', "_ = a.statusCache()"),                                  # D3
     ("G-sl-old-key-served", "signed-Go", "backend-go/internal/handlers/status_signed.go",

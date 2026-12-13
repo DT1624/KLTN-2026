@@ -8,6 +8,7 @@ const TYPE_BADGE: Record<TypeState, { tone: "ok" | "bad" | "warn"; text: string 
 };
 const FIELD_BADGE: Record<FieldState, { tone: "ok" | "bad" | "warn"; text: string }> = {
   given: { tone: "ok", text: "Đã đưa" }, withheld: { tone: "bad", text: "Người học không đưa" },
+  unclear: { tone: "warn", text: "Không thấy trong phần đã nhận" },
   absent: { tone: "bad", text: "Văn bằng đã nhận không có" }, unknown: { tone: "warn", text: "Chưa kiểm được" },
 };
 
@@ -26,6 +27,7 @@ export default function RequestMatch({ match }: { match: Match }) {
             <ul className="space-y-1">{match.problems.map((p) => <li key={p}>{p}</li>)}</ul>
           </Alert>
         )}
+      {match.noContent && <div className="mt-4"><Alert tone="warn">Bạn không hỏi thuộc tính nào nên không có nội dung.</Alert></div>}
       {rows.length > 0 && (
         <ul className="mt-4 border-t border-rule">
           {rows.map((r) => (

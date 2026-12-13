@@ -62,6 +62,8 @@ async function request<T>(method: string, path: string, body?: unknown, anonymou
 
 export const api = {
   get: <T>(p: string) => request<T>("GET", p),
+  /** Như `get` nhưng KHÔNG kèm phiên đăng nhập: cho tuyến công khai, để máy chủ không biết tài khoản nào đang tra gì. */
+  getAnonymous: <T>(p: string) => request<T>("GET", p, undefined, true),
   post: <T>(p: string, b?: unknown) => request<T>("POST", p, b),
   /** Như `post` nhưng KHÔNG gửi kèm phiên đăng nhập: dùng cho tuyến mù, để máy chủ không biết tài khoản nào đang gọi. */
   postAnonymous: <T>(p: string, b: unknown) => request<T>("POST", p, b, true),

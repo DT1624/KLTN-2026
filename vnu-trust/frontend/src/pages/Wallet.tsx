@@ -9,7 +9,7 @@ import { isValidMnemonic, normalizeMnemonic } from "../lib/mnemonic";
 import MnemonicPanel from "../components/MnemonicPanel";
 import Pager from "../components/Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
-import { requestReturnPath } from "../lib/vpRequest";
+import { loadPending, requestReturnPath } from "../lib/vpRequest";
 import { TabBar, TabPanel, type TabDef } from "../components/Tabs";
 import { markBackup } from "../lib/backup";
 import type { Entity } from "../lib/api";
@@ -19,6 +19,10 @@ import { Card, Alert, Mono, Spinner, Empty, Req, roleLabel } from "../components
 /** Trang làm việc theo vai trò đã đồng bộ từ máy chủ. */
 const homeFor = (role: Role) =>
   role === "issuer" ? "/issuer" : role === "admin" || role === "root" ? "/admin" : "/holder";
+
+/** Sau khi mở ví: còn yêu cầu xác minh đang chờ trả lời (ví tự khoá giữa chừng) thì về đó, không thì trang theo vai trò. */
+const landingFor = (w: Pick<UnlockedWallet, "address" | "role">) =>
+  loadPending(sessionStorage, w.address) ? "/verifier" : homeFor(w.role);
 
 /** Tên hiển thị mặc định khi người dùng để trống: `Tài khoản 0x1234…abcd`. */
 const defaultLabel = (address: string) => `Tài khoản ${address.slice(0, 6)}…${address.slice(-4)}`;
@@ -39,7 +43,7 @@ export default function WalletPage() {
   // Sau khi một luồng đăng nhập xong: chờ ví (đã đồng bộ vai trò) vào context rồi chuyển trang.
   const [arrived, setArrived] = useState(false);
   useEffect(() => {
-    if (arrived && wallet) nav(back ?? homeFor(wallet.role), { replace: true });
+    if (arrived && wallet) nav(back ?? landingFor(wallet), { replace: true });
   }, [arrived, wallet, nav, back]);
   const finish = async (w: UnlockedWallet) => {
     await adopt(w);
@@ -58,7 +62,7 @@ export default function WalletPage() {
         <Alert tone="ok" title="Ví đang mở">
           Bạn đang đăng nhập với tên <strong>{wallet.label}</strong>.
         </Alert>
-        <button className="btn-primary" onClick={() => nav(homeFor(wallet.role))}>
+        <button className="btn-primary" onClick={() => nav(landingFor(wallet))}>
           Vào khu vực làm việc
         </button>
       </div>
@@ -128,7 +132,7 @@ function UnlockPanel({ keystores, onUnlock, onAdopt, onDeleted, onEmpty }: {
         try {
           const w = await onUnlock(selected, pass);
           setPass("");
-          nav(back ?? homeFor((w as { role: Role }).role));
+          nav(back ?? landingFor(w as UnlockedWallet));
         } catch (e2) {
           if (e2 instanceof NotRegisteredError) setNotReg(true);
           else setErr((e2 as Error).message);

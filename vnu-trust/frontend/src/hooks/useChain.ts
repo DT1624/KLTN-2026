@@ -31,7 +31,7 @@ interface Health {
 export function useChainMode() {
   const health = useQuery({
     queryKey: ["health", getBackend().id],
-    queryFn: () => api.get<Health>("/health"),
+    queryFn: () => api.getAnonymous<Health>("/health"),
     staleTime: 30_000,
     retry: false,
   });
@@ -72,13 +72,13 @@ export interface RootSnapshot {
   source: string;
 }
 
-/** Ai đang là root, ai đang chờ ký nhận. Mọi tài khoản đã đăng nhập đều xem được. */
-export function useAuthorityRoot() {
+/** Ai đang là root, ai đang chờ ký nhận. Mọi tài khoản đã đăng nhập đều xem được. `enabled` = false thì chỉ dùng bản đã đệm. */
+export function useAuthorityRoot(enabled = true) {
   const { wallet } = useWallet();
   return useQuery({
     queryKey: ["authority", "root", wallet?.address, getBackend().id],
     queryFn: () => api.get<RootSnapshot>("/authority/root"),
-    enabled: Boolean(wallet),
+    enabled: enabled && Boolean(wallet),
     staleTime: 10_000,
   });
 }

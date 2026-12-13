@@ -4,6 +4,7 @@ package services
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,7 +13,11 @@ import (
 	"github.com/vnu-trust/backend-go/internal/httpx"
 )
 
-type Store struct{ DB *db.DB }
+type Store struct {
+	DB *db.DB
+	// vpEmpty: chắc chắn không còn hộp trả lời yêu cầu xác minh nào (vprequest.go), khỏi hỏi CSDL mỗi phút.
+	vpEmpty atomic.Bool
+}
 
 func NewStore(d *db.DB) *Store { return &Store{DB: d} }
 

@@ -20,8 +20,11 @@ const FIELDS = {
 export const fieldsOfType = (bit: number): string[] => (bit === 8 ? FIELDS.transcript : bit === 16 ? FIELDS.micro : FIELDS.degree);
 
 export type TypeState = "received" | "missing" | "unknown";
-/** absent = văn bằng hợp lệ đã nhận không có, hoặc đơn vị cấp để trống, thuộc tính này (khác với người học giấu đi: withheld). */
-export type FieldState = "given" | "withheld" | "absent" | "unknown";
+/**
+ * absent = văn bằng hợp lệ đã nhận không có, hoặc đơn vị cấp để trống, thuộc tính này (khác với người học giấu đi: withheld).
+ * unclear = có mục bị giấu nhưng không biết có phải thuộc tính này không.
+ */
+export type FieldState = "given" | "withheld" | "unclear" | "absent" | "unknown";
 export interface RequestMatch {
   /** true = đáp ứng đủ; false = có chỗ thiếu hoặc sai; null = chưa kết luận được vì chuỗi chưa trả lời. */
   state: boolean | null;
@@ -29,6 +32,8 @@ export interface RequestMatch {
   fields: { name: string; state: FieldState }[];
   /** Từng chỗ thiếu, sai hoặc chưa kiểm được; rỗng khi đủ. */
   problems: string[];
+  /** Yêu cầu không nêu thuộc tính và mọi văn bằng gửi về đều giấu hết: bên hỏi không nhận được nội dung nào. */
+  noContent: boolean;
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -38,6 +43,11 @@ const hasField = (vc: Record<string, unknown>, name: string): boolean => {
 };
 /** Văn bằng còn mục bị giấu và không đưa mục tên `name`; mục đã đưa mà trống là đơn vị cấp để trống, không phải người học giấu. */
 const couldHide = (vc: Record<string, unknown>, name: string): boolean => checkDisclosures(vc).hidden > 0 && !Object.hasOwn(disclosedSubject(vc), name);
+/** Văn bằng ghi đủ số thuộc tính của loại, nên mục vắng chắc chắn là bị giấu. Ít hơn (bảng điểm không ghi học phần) thì không biết. */
+const isComplete = (vc: Record<string, unknown>, type: number): boolean => {
+  const { disclosed, hidden } = checkDisclosures(vc);
+  return disclosed + hidden >= fieldsOfType(type).length;
+};
 const typeNames = (bits: number[]) => bits.map(maskLabel).join(", ");
 const fieldNames = (names: string[]) => names.map(fieldLabel).join(", ");
 
@@ -63,13 +73,17 @@ export function matchRequest(req: Pick<VpRequest, "types" | "fields">, report: C
     state: received.some((x) => x.type === bit) ? "received" as const
       : pending.some((x) => x.type === undefined || x.type === bit) ? "unknown" as const : "missing" as const,
   }));
-  const fields = (req.fields ?? []).map((name) => ({
-    name,
-    state: received.some((x) => hasField(x.vc, name)) ? "given" as const
-      // Còn văn bằng chưa kiểm được thì chưa biết nó có được tính không, loại gì: không nói người học giấu hay văn bằng không có.
-      : pending.length > 0 ? "unknown" as const
-        : received.some((x) => couldHide(x.vc, name) && fieldsOfType(x.type!).includes(name)) ? "withheld" as const : "absent" as const,
-  }));
+  const fields = (req.fields ?? []).map((name) => {
+    const hiding = received.filter((x) => couldHide(x.vc, name) && fieldsOfType(x.type!).includes(name));
+    return {
+      name,
+      state: received.some((x) => hasField(x.vc, name)) ? "given" as const
+        // Còn văn bằng chưa kiểm được thì chưa biết nó có được tính không, loại gì: không nói người học giấu hay văn bằng không có.
+        : pending.length > 0 ? "unknown" as const
+          : hiding.some((x) => isComplete(x.vc, x.type!)) ? "withheld" as const
+            : hiding.length > 0 ? "unclear" as const : "absent" as const,
+    };
+  });
 
   const typesIn = (s: TypeState) => types.filter((t) => t.state === s).map((t) => t.bit);
   const fieldsIn = (s: FieldState) => fields.filter((f) => f.state === s).map((f) => f.name);
@@ -81,12 +95,14 @@ export function matchRequest(req: Pick<VpRequest, "types" | "fields">, report: C
     ...(typesIn("missing").length > 0 ? [`Thiếu loại văn bằng: ${typeNames(typesIn("missing"))}.`] : []),
     ...(off.length > 0 ? [`${off.length} văn bằng không thuộc loại đã hỏi.`] : []),
     ...(fieldsIn("withheld").length > 0 ? [`Người học không đưa: ${fieldNames(fieldsIn("withheld"))}.`] : []),
+    ...(fieldsIn("unclear").length > 0 ? [`Phần đã nhận không có: ${fieldNames(fieldsIn("unclear"))}. Không rõ do người học không đưa hay văn bằng không ghi.`] : []),
     ...(fieldsIn("absent").length > 0 ? [`Văn bằng hợp lệ đã nhận không có: ${fieldNames(fieldsIn("absent"))}.`] : []),
   ];
   // overallValid là chốt cuối: phép chính nào chưa đạt mà chưa được gọi tên ở trên thì cũng không được coi là đủ.
   const state = wrong.length > 0 || report.overallValid === false ? false : report.overallValid === true && pending.length === 0 ? true : null;
+  const allHidden = list.every(({ vc }) => { const c = checkDisclosures(vc); return c.hidden > 0 && c.disclosed === 0; });
   return {
-    state, types, fields,
+    state, types, fields, noContent: !req.fields && list.length > 0 && allHidden,
     problems: [
       ...wrong,
       ...(state === false && wrong.length === 0 ? ["Có phép kiểm không đạt, xem báo cáo bên dưới."] : []),

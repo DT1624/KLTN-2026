@@ -3,7 +3,7 @@
 > **Ghi chú 05/12/2026:** backend TypeScript và `scripts/parity.mjs` nhắc trong tài liệu này đã gỡ; hệ thống chỉ còn backend Go
 > (`backend-go/`), các bộ kiểm ở `tests/api/`. Phần thân giữ nguyên làm đặc tả gốc.
 
-> **Trạng thái (26/11/2026):** **ĐÃ TRIỂN KHAI** GĐ1–GĐ5 (phụ lục B–E), trừ tiết lộ chọn lọc (A5). Bằng chứng: `./scripts/test.sh` TẤT CẢ
+> **Trạng thái (26/11/2026):** **ĐÃ TRIỂN KHAI** GĐ1–GĐ5 (phụ lục B–E); tiết lộ chọn lọc (A5) làm sau, 12/12/2026. Bằng chứng: `./scripts/test.sh` TẤT CẢ
 > ĐẠT (parity 266/266, tx-binding 495/495), đột biến frontend + backend đều bị bắt. Nhật ký chi tiết: `DECISION_LOG.md` vòng 58–59.
 > **Chưa áp lược đồ mới lên CSDL dev/Neon** (DROP cột `holder_*` làm mất liên kết dữ liệu cũ — chờ người dùng quyết). Không đổi hợp đồng.
 > Phần thân dưới đây là bản thiết kế gốc; chỗ nào đã đổi khi làm (scan trả `tag`, trần 20 VC, A7 thu hẹp thành đối soát) ghi ở phụ lục.
@@ -50,7 +50,7 @@ Vì vậy thiết kế này **không** đưa phong bì văn bằng lên IPFS cô
 
 **Ngoài phạm vi**
 
-- Tiết lộ chọn lọc (SD-JWT VC): đề xuất riêng, xem phụ lục A, mục A5.
+- Tiết lộ chọn lọc: không thuộc đợt này; đã làm riêng 12/12/2026, xem phụ lục A, mục A5.
 - Đổi hợp đồng: không cần. Chuỗi vẫn chỉ có gốc Merkle và bitstring trạng thái.
 - Kho dữ liệu cá nhân bên ngoài (Solid pod, Google Drive…): để sau, đã có tệp sao lưu thay thế.
 
@@ -248,7 +248,7 @@ GĐ 1 và 4 độc lập với máy chủ, nên làm trước được và lợi
 | A2 | Backend kiểm DID holder còn **ACTIVE trên chuỗi** khi cấp lô (`has_active_did`), cả hai backend + parity | Chưa xác minh lỗ hổng; ghi ở `contracts-v2/README.md` bất biến 10 |
 | A3 | Kiểm khô `/issuer/credentials/check` trả **toàn bộ** lỗi theo dòng thay vì lỗi đầu; gắn số dòng cho lỗi `sealCredential`; kiểm holder ngay khi nhập; cho bỏ dòng lỗi và cấp phần còn lại | Đề xuất |
 | A4 | Ghi rõ đánh đổi kích thước lô (gas, tất-cả-hoặc-không, phạm vi `admin_revoke_root`, quyền riêng tư) | Đề xuất, đưa vào tài liệu và khoá luận |
-| A5 | Tiết lộ chọn lọc bằng **SD-JWT VC** (không đổi hợp đồng; KB-JWT có `nonce`/`aud` chống phát lại); BBS+ để ở hướng phát triển | Đề xuất, cần thiết kế riêng |
+| A5 | Tiết lộ chọn lọc từng thuộc tính bằng **băm có muối** (nhãn `vnu-trust/sd/v1`, SHA3-256; không đổi hợp đồng). Không tuyên bố tương thích SD-JWT. Chống phát lại bằng `domain`/`challenge` trong chữ ký bản trình bày; BBS+ để ở hướng phát triển | **Đã làm** 12/12/2026 trên nhánh `dev`: `KE-HOACH-2026-12-12.md` mục 2.B, `API.md` (`vnu:sd`) |
 | A6 | Sửa chú thích cũ `vcCrypto.ts:37` ("thứ DUY NHẤT được ghim lên IPFS"), từ v2 phong bì nằm trong `vc_envelopes` | Đề xuất (nhỏ) |
 | A7 | Bộ lập chỉ mục từ sự kiện chuỗi + đối soát, để CSDL dựng lại được từ chuỗi | Đề xuất |
 | A8 | Neo băm `audit_log` định kỳ, hoặc dựa vào sự kiện chuỗi | Đề xuất |

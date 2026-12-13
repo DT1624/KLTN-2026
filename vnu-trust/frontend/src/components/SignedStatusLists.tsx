@@ -75,6 +75,7 @@ export default function SignedStatusLists() {
             </Row>
           ))}
         </dl>
+        <p className="text-sm text-muted">Bản ký không phản ánh việc tạm ngưng cả lô và cửa sổ bất tín nhiệm: hai thứ đó chỉ có trên chuỗi.</p>
         {resign && (
           <Alert tone="warn" title="Cần ký lại danh sách trạng thái">
             Bản ký không còn khớp chuỗi hoặc sắp hết hạn. Bản không còn khớp thì dịch vụ ngừng dùng và trả bản mới nhất không có

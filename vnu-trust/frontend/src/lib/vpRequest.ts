@@ -49,12 +49,21 @@ export interface SignedRequest { req: VpRequest; pk: string; sig: string }
 /** Trả lời đã mã hoá; máy chủ kiểm đúng năm trường này. */
 export interface VpAnswerBlob extends ShareBlob { epk: string }
 
-/** Phần bên xác minh giữ trên thiết bị để mở trả lời. */
+/**
+ * Phần bên xác minh giữ trên thiết bị để mở trả lời. Không có khoá hay bí mật nào ở dạng rõ: khoá tạm và bí mật đọc dẫn từ
+ * `seed` CÙNG khoá ví (requestKeys), nên ví đang khoá thì kho này vô dụng, còn xoá `seed` thì khoá ví cũng không mở lại được.
+ */
 export interface PendingRequest {
-  code: string; epkPriv: string; readSecret: string;
-  /** Trả lời vừa lấy về (máy chủ đã xoá bản của nó) và lúc nhận: giữ tới khi hiện xong báo cáo, để F5 hay rời trang không làm mất. */
-  answer?: { blob: VpAnswerBlob; at: number };
+  code: string;
+  /** 32 byte ngẫu nhiên của riêng yêu cầu này, base64url. */
+  seed: string;
+  /** Giờ máy chủ trừ giờ máy này (ms), đo lúc tạo: mọi so hạn dùng giờ máy chủ. */
+  skew: number;
+  /** Trả lời vừa lấy về (máy chủ đã xoá bản của nó): giữ tới khi hiện xong báo cáo, để F5 hay rời trang không làm mất. */
+  answer?: ReceivedAnswer;
 }
+/** `at`: lúc nhận theo giờ máy chủ (ms). `inTime`: máy chủ xác nhận trả lời được NỘP trong hạn. */
+export interface ReceivedAnswer { blob: VpAnswerBlob; at: number; inTime: boolean }
 
 export const MAX_NOTE_LEN = 140;
 export const REQUEST_TTLS = [300, 900, 3600] as const;
@@ -127,14 +136,18 @@ export function decodeRequest(code: string): SignedRequest {
     const req: VpRequest = { v: 1, id: p[1]!, nonce: p[2]!, epk: p[3]!, exp: Number(p[4]), aud: p[5]! };
     if (p[8] !== undefined) {
       const x = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(fromB64url(p[8]))) as { t?: unknown; f?: unknown; n?: unknown };
-      if (Object.keys(x).some((k) => !["t", "f", "n"].includes(k))) throw new Error(BAD);
+      const names = typeof x === "object" && x !== null && !Array.isArray(x) ? Object.keys(x) : [];
+      if (names.length === 0 || names.some((k) => !["t", "f", "n"].includes(k))) throw new Error(BAD);
+      // Kiểm KIỂU trước khi dùng: giá trị lạ (vd. lời nhắn là {length:5}) qua được phép kiểm độ dài rồi làm hỏng màn hình.
+      if ((x.t !== undefined && typeof x.t !== "number") || (x.n !== undefined && typeof x.n !== "string")
+        || (x.f !== undefined && !(Array.isArray(x.f) && x.f.every((f) => typeof f === "string")))) throw new Error(BAD);
       if (x.t !== undefined) {
         const bits = ISSUABLE_VC_TYPES.map((v) => v.bit).filter((b) => (Number(x.t) & b) !== 0);
         if (bits.reduce((m, b) => m | b, 0) !== x.t) throw new Error(BAD);
         req.types = bits;
       }
       if (x.f !== undefined) req.fields = (x.f as string[]).map((f) => `vnu:${f}`);
-      if (x.n !== undefined) req.note = x.n as string;
+      if (x.n !== undefined) req.note = x.n;
     }
     assertRequest(req);
     return { req, pk: bytesToHex(pk), sig: bytesToHex(sig) };
@@ -143,13 +156,16 @@ export function decodeRequest(code: string): SignedRequest {
   }
 }
 
-/** Vì sao KHÔNG nên trả lời yêu cầu này; null = chữ ký đúng, đúng chủ DID và còn hạn. */
+/**
+ * Vì sao KHÔNG nên trả lời yêu cầu này; null = chữ ký đúng, đúng chủ DID và còn hạn. "expired" tính theo đồng hồ máy này nên chỉ
+ * để cảnh báo: đồng hồ có thể lệch, máy chủ mới là bên quyết (410 khi nộp).
+ */
 export function requestProblem({ req, pk, sig }: SignedRequest, now: number = Date.now()): { code: "owner" | "signature" | "expired"; text: string } | null {
   let owner = "";
   try { owner = addressFromPublicKeyHex(pk); } catch { owner = ""; }
   if (owner === "" || owner !== addressOfAud(req.aud)) return { code: "owner", text: "Yêu cầu không do chủ của DID ghi trong đó ký. Đừng trả lời." };
   if (!verifySignature(pk, signedText(req), sig)) return { code: "signature", text: "Chữ ký của yêu cầu không đúng: nội dung đã bị sửa. Đừng trả lời." };
-  if (now >= req.exp * 1000) return { code: "expired", text: "Yêu cầu đã hết hạn. Hãy xin bên xác minh tạo yêu cầu mới." };
+  if (now >= req.exp * 1000) return { code: "expired", text: "Theo đồng hồ của máy này, yêu cầu đã hết hạn. Nếu máy bạn sai giờ thì vẫn gửi được; nếu máy chủ từ chối, hãy xin bên xác minh tạo yêu cầu mới." };
   return null;
 }
 
@@ -178,6 +194,18 @@ export function requestReturnPath(state: unknown): string | null {
 
 export interface RequestOptions { types?: number[]; fields?: string[]; note?: string; ttlSeconds: number }
 
+/** Khoá X25519 tạm (base64url) và bí mật đọc (0x + hex) của một yêu cầu, dẫn từ khoá ví cùng `seed` riêng của yêu cầu. */
+export function requestKeys(wallet: UnlockedWallet, seed: string): { epkPriv: string; readSecret: string } {
+  const derive = (what: string) => hkdf(sha256, wallet.keyPair.privateKey, fromB64url(seed), `${REQUEST_LABEL}|${what}`, 32);
+  return { epkPriv: toB64url(derive("epk")), readSecret: "0x" + bytesToHex(derive("read")) };
+}
+
+/** Khoá của yêu cầu đang chờ; null khi ví này không còn dẫn ra được (đã đổi khoá ví từ lúc tạo). */
+export function keysOfPending(wallet: UnlockedWallet, { pending, req }: { pending: PendingRequest; req: VpRequest }): ReturnType<typeof requestKeys> | null {
+  const k = requestKeys(wallet, pending.seed);
+  return toB64url(x25519.getPublicKey(fromB64url(k.epkPriv))) === req.epk ? k : null;
+}
+
 /**
  * Tạo hộp trả lời trên máy chủ rồi ký yêu cầu. Hạn trong yêu cầu lấy từ máy chủ trả về để hai bên cùng một mốc.
  * `openBox` gọi `POST /vp-requests`; máy chủ chỉ nhận mã ngẫu nhiên, băm bí mật đọc và thời hạn.
@@ -186,26 +214,35 @@ export async function createRequest(
   wallet: UnlockedWallet, opts: RequestOptions,
   openBox: (body: { id: string; readHash: string; ttlSeconds: number }) => Promise<{ expiresAt: string }>,
 ): Promise<PendingRequest> {
-  const priv = x25519.utils.randomPrivateKey();
-  const secret = randomBytes(32);
+  const seed = toB64url(randomBytes(32));
+  const { epkPriv, readSecret } = requestKeys(wallet, seed);
   const note = opts.note?.trim();
   const draft: VpRequest = {
-    v: 1, id: toB64url(randomBytes(16)), aud: wallet.did, nonce: toB64url(randomBytes(16)), epk: toB64url(x25519.getPublicKey(priv)),
+    v: 1, id: toB64url(randomBytes(16)), aud: wallet.did, nonce: toB64url(randomBytes(16)), epk: toB64url(x25519.getPublicKey(fromB64url(epkPriv))),
     ...(opts.types?.length ? { types: [...opts.types].sort((a, b) => a - b) } : {}),
     ...(opts.fields?.length ? { fields: opts.fields } : {}),
     ...(note ? { note } : {}),
     exp: Math.floor(Date.now() / 1000) + opts.ttlSeconds,
   };
   assertRequest(draft); // sai thì dừng trước khi gọi mạng
-  const box = await openBox({ id: draft.id, readHash: "0x" + bytesToHex(sha3_256(secret)), ttlSeconds: opts.ttlSeconds });
-  const signed = signRequest(wallet, { ...draft, exp: Math.floor(Date.parse(box.expiresAt) / 1000) });
-  return { code: encodeRequest(signed), epkPriv: toB64url(priv), readSecret: "0x" + bytesToHex(secret) };
+  const t0 = Date.now();
+  const box = await openBox({ id: draft.id, readHash: "0x" + bytesToHex(sha3_256(hexToBytes(readSecret))), ttlSeconds: opts.ttlSeconds });
+  const expiresAt = Date.parse(box.expiresAt);
+  const signed = signRequest(wallet, { ...draft, exp: Math.floor(expiresAt / 1000) });
+  // Ví bị khoá trong lúc chờ máy chủ thì khoá riêng đã bị ghi đè: chữ ký vô dụng, đừng để yêu cầu hỏng nằm lại trên thiết bị.
+  if (requestProblem(signed, 0)) throw new Error("Ví đã khoá khi đang tạo yêu cầu. Hãy mở ví rồi tạo lại.");
+  // Lúc máy chủ mở hộp = expiresAt − thời hạn; so với giữa lượt gọi theo giờ máy này.
+  const skew = Math.round(expiresAt - opts.ttlSeconds * 1000 - (t0 + Date.now()) / 2);
+  return { code: encodeRequest(signed), seed, skew };
 }
 
-/** Giãn cách thăm dò trả lời: 3 giây trong 2 phút đầu, sau đó 10 giây. */
-export const pollDelay = (elapsedMs: number): number => (elapsedMs < 120_000 ? 3_000 : 10_000);
+/** Giờ máy chủ (ms) theo độ lệch đo lúc tạo yêu cầu. */
+export const serverNow = (p: PendingRequest, now: number = Date.now()): number => now + p.skew;
 
-// Giữ trên thiết bị: sessionStorage nên sống qua F5, mất khi đóng tab; mỗi ví một yêu cầu đang chờ.
+/** Giãn cách thăm dò trả lời: 3 giây trong 2 phút đầu, sau đó 10 giây; tab ẩn thì 30 giây. */
+export const pollDelay = (elapsedMs: number, hidden = false): number => (hidden ? 30_000 : elapsedMs < 120_000 ? 3_000 : 10_000);
+
+// Giữ trên thiết bị: sessionStorage nên sống qua F5 và lúc ví tự khoá, mất khi đóng tab; mỗi ví một yêu cầu đang chờ.
 const PENDING_PREFIX = "vnu-vp-request:";
 type KV = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
@@ -215,8 +252,15 @@ export function savePending(store: KV, address: string, p: PendingRequest): void
 export function clearPending(store: KV, address: string): void {
   try { store.removeItem(PENDING_PREFIX + address.toLowerCase()); } catch { /* bỏ qua */ }
 }
-/** Trả lời đã nhận kịp hạn mà chưa hiện xong được giữ thêm chừng này. */
-const ANSWER_GRACE_MS = 600_000;
+/** Trả lời NỘP trong hạn còn nhận được thêm chừng này. Khớp vpAnswerGrace của backend-go/internal/services/vprequest.go. */
+export const ANSWER_GRACE_MS = 600_000;
+/** Trả lời đã nhận được giữ trên thiết bị tối đa chừng này kể từ lúc nhận: máy chủ đã xoá bản của nó, ví có thể đang khoá. */
+const ANSWER_KEEP_MS = 3_600_000;
+/** Cất trả lời vừa lấy về, CHỈ khi yêu cầu `id` vẫn là yêu cầu đang chờ của ví: đã huỷ hoặc đã tạo yêu cầu khác thì bỏ. */
+export function storeAnswer(store: KV, address: string, id: string, answer: ReceivedAnswer): void {
+  const cur = loadPending(store, address);
+  if (cur?.req.id === id) savePending(store, address, { ...cur.pending, answer });
+}
 /** Yêu cầu đang chờ của ví này. Tiện thể xoá MỌI yêu cầu quá hạn hoặc hỏng (kể cả của ví khác) khỏi thiết bị. */
 export function loadPending(store: KV, address: string, now: number = Date.now()): { pending: PendingRequest; req: VpRequest } | null {
   const mine = PENDING_PREFIX + address.toLowerCase();
@@ -227,7 +271,9 @@ export function loadPending(store: KV, address: string, now: number = Date.now()
       try {
         const pending = JSON.parse(store.getItem(k) ?? "") as PendingRequest;
         const { req } = decodeRequest(pending.code);
-        if (now >= req.exp * 1000 + (pending.answer ? ANSWER_GRACE_MS : 0)) throw new Error("hết hạn");
+        if (!KEY_RE.test(pending.seed) || !Number.isFinite(pending.skew)) throw new Error("hỏng");
+        const until = pending.answer ? pending.answer.at + ANSWER_KEEP_MS : req.exp * 1000 + ANSWER_GRACE_MS;
+        if (!(serverNow(pending, now) < until)) throw new Error("hết hạn");
         if (k === mine) found = { pending, req };
       } catch {
         store.removeItem(k);
@@ -266,11 +312,13 @@ export async function openAnswer(blob: VpAnswerBlob, req: VpRequest, epkPriv: st
 export type AnswerContext = Pick<VpRequest, "aud" | "nonce" | "exp"> & {
   /** Lúc nhận trả lời (ms): hạn tính theo mốc này, để kiểm lại với chuỗi sau đó không biến thành "hết hạn". Vắng = lúc kiểm. */
   receivedAt?: number;
+  /** Máy chủ xác nhận đã nộp trong hạn: chấp nhận nhận muộn, nhưng không quá ân hạn (không tin máy chủ vô hạn). */
+  inTime?: boolean;
 };
 
 /**
  * Bản trình bày có đáp ứng đúng yêu cầu không: do người trình bày ký theo Data Integrity (`signedByHolder`: chữ ký phủ
- * domain/challenge), dành cho đúng bên hỏi, mang đúng mã một lần, và yêu cầu còn hạn lúc nhận. Gọi từ verify.ts.
+ * domain/challenge), dành cho đúng bên hỏi, mang đúng mã một lần, và được nộp khi yêu cầu còn hạn. Gọi từ verify.ts.
  */
 export function checkAnswer(vp: Record<string, unknown>, signedByHolder: boolean, want: AnswerContext, now: number): { passed: boolean; detail: string } {
   const proof = (typeof vp.proof === "object" && vp.proof !== null ? vp.proof : {}) as { domain?: unknown; challenge?: unknown };
@@ -278,7 +326,7 @@ export function checkAnswer(vp: Record<string, unknown>, signedByHolder: boolean
     ...(signedByHolder ? [] : ["Bản trình bày không có chữ ký Data Integrity hợp lệ của người trình bày."]),
     ...(proof.domain === want.aud ? [] : ["Bản trình bày không ghi dành cho DID của bạn."]),
     ...(proof.challenge === want.nonce ? [] : ["Mã một lần không phải mã trong yêu cầu của bạn (có thể là bản trình bày cũ)."]),
-    ...((want.receivedAt ?? now) < want.exp * 1000 ? [] : ["Yêu cầu đã hết hạn."]),
+    ...((want.receivedAt ?? now) < want.exp * 1000 + (want.inTime ? ANSWER_GRACE_MS : 0) ? [] : ["Yêu cầu đã hết hạn."]),
   ];
   return bad.length > 0
     ? { passed: false, detail: bad.join(" ") }

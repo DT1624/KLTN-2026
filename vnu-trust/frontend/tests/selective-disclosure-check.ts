@@ -86,6 +86,13 @@ for (const type of [1, 8, 16]) {
   let n = 0; const salt = () => String(n++).padStart(22, "A");
   const many = (k: number) => Object.fromEntries(Array.from({ length: k }, (_, i) => [`vnu:a${i}`, i]));
   check(`dựng: ${MAX_ATTRIBUTES} thuộc tính được, nhiều hơn thì từ chối`, !throws(() => concealSubject("did:x", many(MAX_ATTRIBUTES), salt)) && throws(() => concealSubject("did:x", many(MAX_ATTRIBUTES + 1), salt)));
+  // Nửa cặp surrogate đứng lẻ: encoding/json của Go đổi thành U+FFFD nên băm hai bên lệch nhau.
+  const LONE = /ký tự hỏng/, why = (v: unknown) => { try { concealSubject("did:x", { "vnu:a": v }, salt); return ""; } catch (e) { return (e as Error).message; } };
+  for (const [name, v] of [["nửa đầu ở cuối", "An\ud83d"], ["nửa sau ở đầu", "\ude00An"], ["hai nửa ngược thứ tự", "\ude00\ud83d"], ["trong mảng đối tượng", [{ name: "Giải tích\ud800" }]], ["ở khoá lồng nhau", { "k\udc00": 1 }]] as [string, unknown][]) {
+    check(`dựng: surrogate lẻ (${name}) thì từ chối, nói rõ lý do`, LONE.test(why(v)), why(v));
+  }
+  check("dựng: biểu tượng đủ cặp, tiếng Việt, số và giá trị lồng nhau vẫn nhận", why([{ "tên 😀": "Giải tích 😀", n: 3, ok: true, x: null }]) === "");
+  check("cấp văn bằng có họ tên chứa surrogate lẻ thì từ chối", throws(() => buildCredential(issuer, 1, { ...FORMS[1]!, fullName: "An\ud83d" }, 7, "", null)));
   check("dựng: tên bị cấm thì từ chối", ["id", "type", "vnu:sd", "x"].every((k) => throws(() => concealSubject("did:x", { [k]: "1" }, salt))));
 }
 

@@ -1,16 +1,23 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgproto3"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/vnu-trust/backend-go/internal/auth"
 	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/config"
+	"github.com/vnu-trust/backend-go/internal/db"
+	"github.com/vnu-trust/backend-go/internal/services"
 )
 
 const (
@@ -130,5 +137,111 @@ func TestVPRequestKeepsRosterCache(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/did/save", nil))
 	if a.rosters().val != nil {
 		t.Fatal("yêu cầu ghi khác phải xoá bản đệm danh sách")
+	}
+}
+
+func TestVPOpenCount(t *testing.T) {
+	var c vpOpenCount
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	for i := range maxOpenVPRequests {
+		if !c.reserve("a", fmt.Sprint("a", i), now, now.Add(time.Duration(i+1)*time.Minute)) {
+			t.Fatalf("yêu cầu thứ %d phải được nhận", i+1)
+		}
+	}
+	if c.reserve("a", "x", now, now.Add(time.Minute)) {
+		t.Fatal("quá trần phải bị từ chối")
+	}
+	if !c.reserve("b", "b0", now, now.Add(time.Minute)) {
+		t.Fatal("tài khoản khác không bị ảnh hưởng")
+	}
+	c.release("a49")
+	if !c.reserve("a", "doc-xong", now, now.Add(time.Hour)) {
+		t.Fatal("hộp đã đọc xong thì phải trả chỗ: người hỏi nhiều ứng viên không bị chặn nhầm")
+	}
+	if c.reserve("a", "x", now, now.Add(time.Hour)) {
+		t.Fatal("chỉ trả đúng một chỗ")
+	}
+	if !c.reserve("a", "het-han", now.Add(time.Minute), now.Add(time.Hour)) {
+		t.Fatal("một yêu cầu hết hạn thì phải có chỗ lại")
+	}
+	if _, ok := c.open["b0"]; ok {
+		t.Fatal("hộp hết hạn của tài khoản khác phải được bỏ khỏi bộ nhớ")
+	}
+	if c.reserve("c", "doc-xong", now, now.Add(time.Minute)); c.open["doc-xong"].address != "a" {
+		t.Fatal("mã trùng không được chiếm chỗ của người tạo trước")
+	}
+}
+
+// fakePG: Postgres giả nói giao thức đơn giản, trả lời mọi câu lệnh bằng `reply`. Đủ để dựng nhánh "mã đã có" và "CSDL lỗi".
+func fakePG(t *testing.T, reply func() pgproto3.BackendMessage) *services.Store {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				b := pgproto3.NewBackend(c, c)
+				if _, err := b.ReceiveStartupMessage(); err != nil {
+					return
+				}
+				b.Send(&pgproto3.AuthenticationOk{})
+				b.Send(&pgproto3.ParameterStatus{Name: "standard_conforming_strings", Value: "on"})
+				b.Send(&pgproto3.ParameterStatus{Name: "client_encoding", Value: "UTF8"})
+				for {
+					b.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
+					if b.Flush() != nil {
+						return
+					}
+					if m, err := b.Receive(); err != nil {
+						return
+					} else if _, ok := m.(*pgproto3.Query); !ok {
+						return
+					}
+					b.Send(reply())
+				}
+			}()
+		}
+	}()
+	pool, err := pgxpool.New(context.Background(), "postgres://x:x@"+ln.Addr().String()+"/x?sslmode=disable&default_query_exec_mode=simple_protocol")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pool.Close(); ln.Close() })
+	return services.NewStore(&db.DB{Pool: pool})
+}
+
+func TestVPCreateFailureReleasesSlot(t *testing.T) {
+	var reply pgproto3.BackendMessage
+	cfg := &config.Config{JWTSecret: strings.Repeat("s", 48), AuthRateLimit: 1000}
+	a := &API{Cfg: cfg, Chain: chain.New(cfg), Store: fakePG(t, func() pgproto3.BackendMessage { return reply })}
+	h := a.Routes()
+	tok, err := auth.Sign(cfg.JWTSecret, time.Hour, issuerA, "did:vnu:"+issuerA, "holder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(want int) {
+		t.Helper()
+		if code, msg, _ := postJSON(t, h, vpRequestsPath, tok, `{"id":"`+vprID+`","readHash":"`+vprSecret+`","ttlSeconds":300}`); code != want {
+			t.Fatalf("HTTP %d %q, mong %d", code, msg, want)
+		}
+	}
+	reply = &pgproto3.ErrorResponse{Severity: "ERROR", Code: "53100", Message: "day dia"}
+	create(500)
+	if n := len(a.vpOpen.open); n != 0 {
+		t.Fatalf("CSDL lỗi nên không có hộp nào được mở, vẫn còn chiếm %d chỗ", n)
+	}
+	reply = &pgproto3.CommandComplete{CommandTag: []byte("INSERT 0 1")}
+	create(201)
+	reply = &pgproto3.CommandComplete{CommandTag: []byte("INSERT 0 0")}
+	create(409)
+	if _, ok := a.vpOpen.open[vprID]; !ok {
+		t.Fatal("mã trùng: chỗ của người tạo trước bị trả mất")
 	}
 }

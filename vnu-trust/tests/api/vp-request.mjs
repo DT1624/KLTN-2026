@@ -28,7 +28,7 @@ const answer = (extra = {}) => ({ v: 1, alg: "A256GCM", epk: b64(32), iv: b64(12
 const newId = () => randomBytes(16).toString("base64url");
 const newSecret = () => { const raw = randomBytes(32); return { readSecret: hex(raw), readHash: hex(sha3_256(raw)) }; };
 const rows = (id) => Number(sqlTest(`SELECT count(*) FROM vp_requests WHERE id = '${id}'`));
-const expire = (id) => sqlTest(`UPDATE vp_requests SET expires_at = now() - interval '1 second' WHERE id = '${id}'`);
+const expire = (id, by = "1 second") => sqlTest(`UPDATE vp_requests SET expires_at = now() - interval '${by}' WHERE id = '${id}'`);
 const auditRows = () => Number(sqlTest("SELECT count(*) FROM audit_log"));
 
 async function login() {
@@ -92,12 +92,20 @@ for (let round = 1; round <= 3; round++) {
   expire(a.id);
   is("(3) nop khi het han", await call(`/vp-requests/${a.id}/answer`, { blob: answer() }), 410, /hết hạn/);
   check("(3) nop khi het han khong ghi ban ma", sqlTest(`SELECT blob IS NULL FROM vp_requests WHERE id = '${a.id}'`) === "t");
-  await call(`/vp-requests/${b.id}/answer`, { blob: answer() });
+  is("(3) doc khi het han ma chua co tra loi", await call(`/vp-requests/${a.id}/read`, { readSecret: a.readSecret }), 410, /hết hạn/);
+  // An han 10 phut chi cho viec DOC mot tra loi da nop trong han.
+  const blobB = answer();
+  await call(`/vp-requests/${b.id}/answer`, { blob: blobB });
   expire(b.id);
-  const r = await call(`/vp-requests/${b.id}/read`, { readSecret: b.readSecret });
-  is("(3) doc khi het han", r, 410, /hết hạn/);
-  check("(3) 410 khong kem ban ma", !r.data?.data);
   is("(3) het han nhung bi mat sai => 403 (khong noi trang thai cho nguoi la)", await call(`/vp-requests/${b.id}/read`, { readSecret: newSecret().readSecret }), 403);
+  is("(3) da co tra loi, qua han: nop them van 410", await call(`/vp-requests/${b.id}/answer`, { blob: answer() }), 410, /hết hạn/);
+  const r = await call(`/vp-requests/${b.id}/read`, { readSecret: b.readSecret });
+  check("(3) nop trong han, doc sau han 1 giay => 200 dung ban ma, kem inTime = true", r.status === 200 && r.data.data.blob?.ct === blobB.ct && r.data.data.inTime === true, errOf(r));
+  const c = await open();
+  await call(`/vp-requests/${c.id}/answer`, { blob: answer() });
+  expire(c.id, "10 minutes 1 second");
+  const late = await call(`/vp-requests/${c.id}/read`, { readSecret: c.readSecret });
+  check("(3) qua an han 10 phut => 410, khong kem ban ma", late.status === 410 && !late.data?.data, errOf(late));
 }
 
 // --- (4) dau vao: truong la, dinh dang, kich thuoc, quyen ---
@@ -130,6 +138,33 @@ for (let round = 1; round <= 3; round++) {
   const cols = sqlTest("SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'vp_requests'");
   check("(5) bang chi co id, read_hash, blob, expires_at (khong co ai hoi, ai tra loi)", cols === "blob,expires_at,id,read_hash", cols);
   check("(5) khong them hang nao vao audit_log", auditRows() === audit0, `${audit0} -> ${auditRows()}`);
+}
+
+// --- (6) tran so hop dang mo cua mot tai khoan (dem trong bo nho) ---
+{
+  const t2 = await login();
+  const keep = { id: newId(), ...newSecret() };
+  const mk = (o = { id: newId(), readHash: newSecret().readHash }) => call("/vp-requests", { id: o.id, readHash: o.readHash, ttlSeconds: 300 }, t2);
+  const rs = [];
+  for (let i = 0; i < 51; i++) rs.push(await mk(i === 0 ? keep : undefined));
+  check("(6) 50 hop dau duoc mo, hop thu 51 => 429", rs.slice(0, 50).every((r) => r.status === 201) && rs[50].status === 429 && /quá nhiều yêu cầu/.test(rs[50].data?.error ?? ""), `${rs.filter((r) => r.status === 201).length} x 201; cuoi: ${errOf(rs[50])}`);
+  await call(`/vp-requests/${keep.id}/read`, { readSecret: keep.readSecret });
+  check("(6) doc khi chua co tra loi khong tra cho", (await mk()).status === 429);
+  await call(`/vp-requests/${keep.id}/answer`, { blob: answer() });
+  const taken = await call(`/vp-requests/${keep.id}/read`, { readSecret: keep.readSecret });
+  const again = [await mk(), await mk()].map((r) => r.status);
+  check("(6) doc xong mot hop => co lai dung MOT cho", taken.data?.data?.inTime === true && again.join() === "201,429", again.join());
+  check("(6) tai khoan khac khong bi anh huong", (await open()).r.status === 201);
+}
+
+// --- (7) luot don: chu ky ngan rieng (khong theo PURGE_INTERVAL_SEC mac dinh 3600), khong xoa trong an han ---
+{
+  const gone = await open(), grace = await open(), live = await open();
+  expire(gone.id, "11 minutes"); expire(grace.id, "9 minutes");
+  const t0 = performance.now();
+  while (rows(gone.id) !== 0 && performance.now() - t0 < 75_000) await new Promise((ok) => setTimeout(ok, 1000));
+  check("(7) hang qua an han bi don trong vong mot phut", rows(gone.id) === 0, `sau ${Math.round((performance.now() - t0) / 1000)} s van con`);
+  check("(7) hang con trong an han va hang con han duoc giu", rows(grace.id) === 1 && rows(live.id) === 1, `${rows(grace.id)} ${rows(live.id)}`);
 }
 
 console.log(`\n${pass}/${pass + fail} PASS`);

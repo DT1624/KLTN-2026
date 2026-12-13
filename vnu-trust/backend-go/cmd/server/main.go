@@ -107,12 +107,6 @@ func run() error {
 				} else if n > 0 {
 					slog.Info("đã dọn blob chia sẻ hết hạn", "số", n)
 				}
-				// Hộp trả lời yêu cầu xác minh quá hạn.
-				if n, err := store.PurgeExpiredVPRequests(ctx); err != nil {
-					slog.Warn("dọn yêu cầu xác minh lỗi", "err", err)
-				} else if n > 0 {
-					slog.Info("đã dọn yêu cầu xác minh hết hạn", "số", n)
-				}
 				// GĐ4 (D3): phong bì hộp thư quá hạn giữ hộ (purge_after < now()) bị xoá.
 				if n, err := store.PurgeExpiredEnvelopes(ctx); err != nil {
 					slog.Warn("dọn phong bì hộp thư lỗi", "err", err)
@@ -126,6 +120,24 @@ func run() error {
 					} else if n > 0 {
 						slog.Info("đã dọn phong bì chưa nhận quá hạn", "số", n)
 					}
+				}
+			}
+		}
+	}()
+
+	// Hộp trả lời yêu cầu xác minh sống tối đa một giờ và chứa bản mã tới 256 KiB: dọn mỗi phút, không theo chu kỳ chung.
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if n, err := store.PurgeExpiredVPRequests(ctx); err != nil {
+					slog.Warn("dọn yêu cầu xác minh lỗi", "err", err)
+				} else if n > 0 {
+					slog.Info("đã dọn yêu cầu xác minh hết hạn", "số", n)
 				}
 			}
 		}

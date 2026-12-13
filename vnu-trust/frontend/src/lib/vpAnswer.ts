@@ -22,7 +22,8 @@ export function buildAnswer(
   opts: { select?: SelectDisclosure; now?: number } = {},
 ): SharePayload {
   const problem = requestProblem(signed, opts.now);
-  if (problem) throw new Error(problem.text);
+  // Hết hạn theo giờ máy này không chặn: đồng hồ có thể lệch, máy chủ từ chối khi nộp (410).
+  if (problem && problem.code !== "expired") throw new Error(problem.text);
   if (items.length === 0) throw new Error("Chưa chọn văn bằng nào.");
   const { req } = signed;
   const sent = opts.select ? items.map((it) => ({ ...it, plain: opts.select!(it, req.fields) })) : items;

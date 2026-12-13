@@ -405,7 +405,10 @@ try {
     const mac = (await preview.innerText()).replace(/\s+/g, " ");
     rec("S4.40", "mac dinh khong lo thuoc tinh nao: xem truoc khong co ho ten, ma SV, GPA; noi ro 4 thuoc tinh khong duoc tiet lo", "'4 thuộc tính không được tiết lộ'; khong 'Nguyen Van H', '21020123', '3.42'", mac.slice(0, 220),
       /4 thuộc tính không được tiết lộ/.test(mac) && !/Nguyen Van H|21020123|3\.42/.test(mac));
+    const NONE = p.getByText(/chưa chọn thuộc tính nào: người nhận chỉ thấy loại văn bằng, đơn vị cấp và hiệu lực, không thấy họ tên/);
+    const warned = await visible(NONE, 3000);
     await discloseAll(p, ["Điểm trung bình"]);
+    rec("S4.40b", "chua chon thuoc tinh nao: canh bao canh nut tao lien ket, van tao duoc; chon mot thuoc tinh thi het canh bao", "thay; 0 sau khi chon", `thay=${warned} sau=${await NONE.count()}`, warned && (await NONE.count()) === 0);
     const sau = (await preview.innerText()).replace(/\s+/g, " ");
     const prev = Object.values(links).filter((x) => typeof x === "string" && x.includes("/verify/")).at(-1) ?? "";
     await p.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();

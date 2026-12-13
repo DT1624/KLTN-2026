@@ -88,6 +88,12 @@ func (s *signedStatus) state(chainBits []byte, now time.Time) string {
 	return "current"
 }
 
+// servable: bản ký phát được ngay lúc này. Lúc nhận cho đồng hồ trình duyệt nhanh tới signedClockSkew, nên bản ký có thể
+// chưa tới validFrom; phát sớm thì bên đọc theo chuẩn sẽ từ chối.
+func (s *signedStatus) servable(chainBits []byte, now time.Time) bool {
+	return s.state(chainBits, now) == "current" && !now.Before(s.validFrom)
+}
+
 // reStatusURL: URL tuyệt đối không có truy vấn/mảnh; phần đuôi /status/<địa chỉ>/<mục đích> kiểm riêng.
 var reStatusURL = regexp.MustCompile(`^https?://[^\s?#]{1,400}$`)
 
@@ -194,7 +200,7 @@ func (a *API) servableSignedStatus(ctx context.Context, ent *db.Entity, purpose 
 		slog.Warn("không đọc được bản ký của danh sách trạng thái", "err", err)
 		return nil
 	}
-	if s.state(chainBits, time.Now()) != "current" {
+	if !s.servable(chainBits, time.Now()) {
 		return nil
 	}
 	return s

@@ -51,6 +51,12 @@ const wellFormed = (d: unknown): d is Disclosure =>
   && typeof d[1] === "string" && NAME_RE.test(d[1]) && d[1] !== SD_KEY && d[1] !== DISCLOSURES_KEY
   && d[2] !== null && d[2] !== undefined;
 
+/** Nửa cặp surrogate đứng lẻ (cờ u: cặp đủ đọc thành một ký tự nên không khớp). Go đổi nó thành U+FFFD nên băm hai bên lệch nhau. */
+const LONE_RE = /\p{Surrogate}/u;
+/** Mọi chuỗi trong giá trị, kể cả khoá lồng nhau, đều là Unicode hợp lệ. */
+const textOk = (x: unknown): boolean =>
+  typeof x === "string" ? !LONE_RE.test(x) : typeof x !== "object" || x === null || Object.entries(x).flat().every(textOk);
+
 /**
  * Dựng phần chủ thể của văn bằng mới. `digests` xếp tăng dần nên không lộ thứ tự thuộc tính.
  * `newSalt` sinh muối 16 byte base64url, mỗi mục một muối.
@@ -61,6 +67,8 @@ export function concealSubject(
   const disclosures = Object.entries(attributes).map(([name, value]): Disclosure => [newSalt(), name, value]);
   if (disclosures.length > MAX_ATTRIBUTES) throw new Error(`Một văn bằng có tối đa ${MAX_ATTRIBUTES} thuộc tính`);
   if (!disclosures.every(wellFormed)) throw new Error("Thuộc tính văn bằng sai tên hoặc sai giá trị");
+  const broken = disclosures.find((d) => !textOk(d[2]));
+  if (broken) throw new Error(`Thuộc tính ${broken[1]} có ký tự hỏng (thường do biểu tượng bị cắt đôi khi sao chép). Hãy gõ lại rồi cấp.`);
   return {
     credentialSubject: { id, [SD_KEY]: { alg: SD_ALG, digests: disclosures.map(disclosureDigest).sort() } },
     disclosures,
