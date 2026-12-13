@@ -61,6 +61,7 @@ export const ENTRY_PARAMS: Record<string, MoveParam[]> = {
   "trust_window::add_window": ["address", "u64", "u64", "u8"],
   "trust_window::close_window": ["address", "u64", "u64"],
   "trust_window::link_successor": ["address", "address"],
+  "key_history::rotate_key": ["bytes", "bytes", "bytes", "bytes"],
 };
 
 /** Hex nghiêm ngặt: độ dài chẵn, chỉ ký tự hex — không lặng lẽ biến ký tự lạ thành 0. */

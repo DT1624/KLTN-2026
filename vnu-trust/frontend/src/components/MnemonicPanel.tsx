@@ -3,8 +3,8 @@ import { pickVerificationIndices } from "../lib/mnemonic";
 import { Alert } from "./ui";
 
 /** Chỉ báo bước của quy trình thật: vòng số, bước hiện tại chữ xanh đậm. */
-function Steps({ current }: { current: 1 | 2 | 3 }) {
-  const steps = ["Chép 12 từ", "Xác nhận", "Vào hệ thống"];
+function Steps({ current, last }: { current: 1 | 2 | 3; last: string }) {
+  const steps = ["Chép 12 từ", "Xác nhận", last];
   return (
     <ol className="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Các bước">
       {steps.map((s, i) => (
@@ -30,9 +30,13 @@ function Steps({ current }: { current: 1 | 2 | 3 }) {
 export default function MnemonicPanel({
   mnemonic,
   onConfirmed,
+  lastStep = "Vào hệ thống",
+  confirmLabel = "Xác nhận và vào hệ thống",
 }: {
   mnemonic: string;
   onConfirmed: () => void;
+  lastStep?: string;
+  confirmLabel?: string;
 }) {
   const words = useMemo(() => mnemonic.split(" "), [mnemonic]);
   const quiz = useMemo(() => pickVerificationIndices(3, words.length), [words.length]);
@@ -48,7 +52,7 @@ export default function MnemonicPanel({
   if (stage === "show") {
     return (
       <div className="space-y-4">
-        <Steps current={1} />
+        <Steps current={1} last={lastStep} />
         <Alert tone="warn" title="Chép 12 từ này ra giấy ngay bây giờ">
           Đây là cách <strong>duy nhất</strong> để đăng nhập tài khoản này trên máy khác, hoặc
           lấy lại ví nếu mất thiết bị. Chúng tôi không lưu cụm từ này ở bất kỳ đâu. Đóng
@@ -113,7 +117,7 @@ export default function MnemonicPanel({
         onConfirmed();
       }}
     >
-      <Steps current={2} />
+      <Steps current={2} last={lastStep} />
       <Alert tone="info" title="Xác nhận bạn đã chép đúng">
         Nhập lại {quiz.length} từ dưới đây theo đúng số thứ tự.
       </Alert>
@@ -143,7 +147,7 @@ export default function MnemonicPanel({
           Xem lại 12 từ
         </button>
         <button className="btn-primary" disabled={!allCorrect}>
-          Xác nhận và vào hệ thống
+          {confirmLabel}
         </button>
       </div>
     </form>

@@ -160,6 +160,18 @@ console.log("\n=== A. approvalDocProblem ===");
   check("A6 tài liệu không băm được (vòng lặp) ⇒ từ chối, không ném", approvalDocProblem(cyc, addr, info(ok)) === "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).");
 }
 
+// Ví vừa đổi khoá: tài liệu còn ghi khoá cũ.
+{
+  const fresh = (key: string) => ({ status: "active", integrityOk: true, document: { verificationMethod: [{ id: "#key-1", publicKeyHex: key }] } });
+  const K0 = "11".repeat(32), K1 = "22".repeat(32);
+  check("KR1 chưa biết khoá ví có hiện hành không ⇒ không ký đè khoá trong tài liệu", didUpdateGuards(fresh(K0), "0x" + K1, null, null)?.includes("khác khoá của ví") === true);
+  check("KR2 chuỗi xác nhận khoá ví hiện hành ⇒ được ký, không đòi quyền khi chỉ thay khoá", didUpdateGuards(fresh(K0), "0x" + K1, null, null, true) === null);
+  check("KR3 DID không hoạt động hoặc tài liệu lệch bản neo vẫn chặn", didUpdateGuards({ ...fresh(K0), status: "suspended" }, K1, null, null, true) !== null && didUpdateGuards({ ...fresh(K0), integrityOk: false }, K1, null, null, true) !== null);
+  check("KR4 cập nhật hồ sơ vẫn đòi quyền khớp chuỗi dù khoá hiện hành", didUpdateGuards(fresh(K1), K1, null, { roleVersion: 1, grantedAt: 1, grantedBy: "0x1" }, true) !== null);
+  const doc = buildDidDocument({ did: "did:vnu:0x1", publicKeyHex: "0x" + K1, prev: { verificationMethod: [{ id: "#key-1", publicKeyHex: K0 }], "vnu:profile": { name: "A" } } as any, profile: { name: "A" } as any });
+  check("KR5 tài liệu mới ghi khoá mới, giữ hồ sơ", keyFromVerificationMethod((doc.verificationMethod as any[])[0]) === K1 && (doc["vnu:profile"] as any).name === "A");
+}
+
 // ---------- AV. chứng thư phê duyệt dạng VC 2.0 có chữ ký (137.10 C, approvalVc.ts + approvalDocProblem dạng mới) ----------
 // Đặc tả: băm khớp chuỗi → type là mảng có VerifiableCredential+VNUDelegationCredential → credentialSubject.address = đơn vị →
 // name không rỗng → issuer = did:vnu:<approvedBy> → có khoá (thiếu ⇒ lỗi, KHÔNG đạt) → địa chỉ suy từ khoá = approvedBy → proof assertionMethod.
@@ -181,7 +193,9 @@ console.log("\n=== AV. approvalDocProblem dạng VC mới ===");
   const vcK1 = (() => { const { proof: _p, ...bare } = vc as any; return createProof(bare, { wallet: admin, purpose: "assertionMethod", created: AT }); })();
   const infoK1 = { hash: sha3_256Hex(vcK1), approvedBy: admin.address };
   // key: null = không truyền khoá (undefined sẽ rơi về giá trị mặc định là khoá admin).
-  const P = (d: Record<string, unknown>, i: { hash: string; approvedBy: string } = info, key: string | null = keyOf(admin), addr = unit.address) => approvalDocProblem(d, addr, i, key ?? undefined);
+  const P = (d: Record<string, unknown>, i: { hash: string; approvedBy: string } = info, key: string | null = keyOf(admin), addr = unit.address) => {
+    try { return approvalDocProblem(d, addr, i, key ?? undefined); } catch (e) { return `NÉM LỖI: ${(e as Error).message}`; } // bỏ một rào thì ca phải trượt, không làm văng cả bài
+  };
   /** Sửa doc rồi tính lại băm (băm khớp bản đã sửa ⇒ chỉ rào sau băm bắt). */
   const tweak = (f: (d: any) => void, key: string | null = keyOf(admin), by = admin.address) => { const d = structuredClone(vc) as any; f(d); return P(d, { hash: sha3_256Hex(d), approvedBy: by }, key); };
 

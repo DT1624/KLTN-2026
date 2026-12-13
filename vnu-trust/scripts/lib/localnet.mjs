@@ -2,12 +2,14 @@
 //
 //   node scripts/lib/localnet.mjs new-account    <node>/v1 <thư mục>   sinh ví, cấp gas, ghi root.key + root.address
 //   node scripts/lib/localnet.mjs check-rotation <node>/v1 <thư mục>   đăng ký DID, đổi khoá, đối chiếu
+//   node scripts/lib/localnet.mjs fund           <node>/v1 <thư mục> <địa chỉ>   cấp gas
 //
 // Chỉ chạy với nút trên máy. Gas lấy từ tài khoản tạo sẵn của chuỗi giả lập (mint.key trong thư mục nút).
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { rotationProof } from "../../tests/lib/rotation-proof.mjs";
 
 const req = createRequire(fileURLToPath(new URL("../../frontend/package.json", import.meta.url)));
 const { ed25519 } = req("@noble/curves/ed25519");
@@ -68,20 +70,6 @@ async function fund(address) {
   if (!t.success) throw new Error("Cấp gas hỏng: " + t.vm_status);
 }
 
-/**
- * Thông điệp hai khoá cùng ký: BCS(TypeInfo{0x1, "account", "RotationProofChallenge"}) ‖ BCS(challenge).
- * Ví (chặng C2) phải dựng đúng chuỗi byte này.
- */
-function rotationMessage(seq, address, currentAuth, newPub) {
-  const bytes = (b) => [b.length, ...b]; // ULEB128 một byte: mọi độ dài ở đây < 128
-  const u64 = new Uint8Array(8);
-  new DataView(u64.buffer).setBigUint64(0, seq, true);
-  return Uint8Array.from([
-    ...unhex("0x" + "1".padStart(64, "0")), ...bytes(Buffer.from("account")), ...bytes(Buffer.from("RotationProofChallenge")),
-    ...u64, ...unhex(address), ...unhex(currentAuth), ...bytes(newPub),
-  ]);
-}
-
 async function newAccount() {
   const k = newKey();
   const address = authKey(k.pub);
@@ -103,7 +91,7 @@ async function checkRotation() {
   const a = authKey(k0.pub);
   await fund(a);
   const rotateArgs = (from, to) => (seq) => {
-    const m = rotationMessage(seq, a, authKey(from.pub), to.pub);
+    const m = rotationProof({ sequence: seq, address: a, authKey: authKey(from.pub), newPublicKeyHex: hex(to.pub) });
     return [hex(from.pub), hex(to.pub), hex(ed25519.sign(m, from.priv)), hex(ed25519.sign(m, to.priv))];
   };
   const rotate = (signer, from, to) => send(a, signer, fn("key_history::rotate_key"), rotateArgs(from, to));
@@ -141,4 +129,4 @@ async function checkRotation() {
   process.exitCode = failed ? 1 : 0;
 }
 
-await ({ "new-account": newAccount, "check-rotation": checkRotation }[cmd] ?? (() => { throw new Error("Lệnh lạ: " + cmd); }))();
+await ({ "new-account": newAccount, "check-rotation": checkRotation, fund: () => fund(process.argv[5]) }[cmd] ?? (() => { throw new Error("Lệnh lạ: " + cmd); }))();

@@ -159,12 +159,22 @@ export function decodeRequest(code: string): SignedRequest {
 /**
  * Vì sao KHÔNG nên trả lời yêu cầu này; null = chữ ký đúng, đúng chủ DID và còn hạn. "expired" tính theo đồng hồ máy này nên chỉ
  * để cảnh báo: đồng hồ có thể lệch, máy chủ mới là bên quyết (410 khi nộp).
+ *
+ * `authKey`: khoá xác thực hiện hành của bên hỏi theo chuỗi (lookupAsker). Yêu cầu là chữ ký "bây giờ" nên chỉ khoá hiện hành được
+ * tính: khoá cũ có thể đã lộ. undefined = gói chưa có đổi khoá, địa chỉ suy từ khoá; null = không đọc được chuỗi ⇒ LUÔN "unverified",
+ * kể cả khi khoá suy ra đúng địa chỉ (khoá gốc đã bị thay vẫn suy ra địa chỉ): chưa cho trả lời, nhưng không kết luận là giả.
  */
-export function requestProblem({ req, pk, sig }: SignedRequest, now: number = Date.now()): { code: "owner" | "signature" | "expired"; text: string } | null {
-  let owner = "";
-  try { owner = addressFromPublicKeyHex(pk); } catch { owner = ""; }
-  if (owner === "" || owner !== addressOfAud(req.aud)) return { code: "owner", text: "Yêu cầu không do chủ của DID ghi trong đó ký. Đừng trả lời." };
+export interface RequestProblem { code: "owner" | "signature" | "unverified" | "expired"; text: string }
+export function requestProblem({ req, pk, sig }: SignedRequest, now: number = Date.now(), authKey?: string | null): RequestProblem | null {
+  let signer = "";
+  try { signer = addressFromPublicKeyHex(pk); } catch { signer = ""; }
+  const address = addressOfAud(req.aud);
+  if (authKey && authKey !== address && signer !== authKey) {
+    return { code: "owner", text: "Yêu cầu không ký bằng khoá hiện hành của bên hỏi: họ vừa đổi khoá, hoặc người khác ký thay. Đừng trả lời; hãy xin họ tạo yêu cầu mới." };
+  }
+  if (signer === "" || (authKey !== null && signer !== (authKey ?? address))) return { code: "owner", text: "Yêu cầu không do chủ của DID ghi trong đó ký. Đừng trả lời." };
   if (!verifySignature(pk, signedText(req), sig)) return { code: "signature", text: "Chữ ký của yêu cầu không đúng: nội dung đã bị sửa. Đừng trả lời." };
+  if (authKey === null) return { code: "unverified", text: "Không đọc được chuỗi để kiểm khoá của bên hỏi nên chưa trả lời được. Hãy thử lại khi có mạng." };
   if (now >= req.exp * 1000) return { code: "expired", text: "Theo đồng hồ của máy này, yêu cầu đã hết hạn. Nếu máy bạn sai giờ thì vẫn gửi được; nếu máy chủ từ chối, hãy xin bên xác minh tạo yêu cầu mới." };
   return null;
 }
@@ -230,7 +240,7 @@ export async function createRequest(
   const expiresAt = Date.parse(box.expiresAt);
   const signed = signRequest(wallet, { ...draft, exp: Math.floor(expiresAt / 1000) });
   // Ví bị khoá trong lúc chờ máy chủ thì khoá riêng đã bị ghi đè: chữ ký vô dụng, đừng để yêu cầu hỏng nằm lại trên thiết bị.
-  if (requestProblem(signed, 0)) throw new Error("Ví đã khoá khi đang tạo yêu cầu. Hãy mở ví rồi tạo lại.");
+  if (requestProblem(signed, 0, addressFromPublicKeyHex(wallet.publicKeyHex))) throw new Error("Ví đã khoá khi đang tạo yêu cầu. Hãy mở ví rồi tạo lại.");
   // Lúc máy chủ mở hộp = expiresAt − thời hạn; so với giữa lượt gọi theo giờ máy này.
   const skew = Math.round(expiresAt - opts.ttlSeconds * 1000 - (t0 + Date.now()) / 2);
   return { code: encodeRequest(signed), seed, skew };

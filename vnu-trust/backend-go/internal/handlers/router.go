@@ -28,12 +28,22 @@ func (a *API) Routes() http.Handler {
 		}
 		return e.Role, nil
 	}
-	authed := func(h httpx.Handler) httpx.Handler { return middleware.RequireAuth(secret, h) }
+	keyOf := func(ctx context.Context, address string) (string, error) {
+		if a.Store == nil { // bài kiểm đơn vị của phép kiểm đầu vào
+			return "", nil
+		}
+		e, err := a.Store.EntityByAddress(ctx, address)
+		if err != nil || e == nil {
+			return "", err
+		}
+		return e.PublicKeyHex, nil
+	}
+	authed := func(h httpx.Handler) httpx.Handler { return middleware.RequireAuth(secret, keyOf, h) }
 	role := func(h httpx.Handler, roles ...string) httpx.Handler {
-		return middleware.RequireAuth(secret, middleware.RequireRole(roleOf, h, roles...))
+		return middleware.RequireAuth(secret, keyOf, middleware.RequireRole(roleOf, h, roles...))
 	}
 	onchain := func(h httpx.Handler, kind string, roles ...string) httpx.Handler {
-		return middleware.RequireAuth(secret,
+		return middleware.RequireAuth(secret, keyOf,
 			middleware.RequireRole(roleOf, middleware.RequireOnChainRole(a.Chain, kind, h), roles...))
 	}
 

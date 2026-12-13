@@ -48,10 +48,12 @@ export async function acceptPending(page, ms = 60000) {
     const all = page.getByRole("button", { name: /^Nhận tất cả văn bằng đạt kiểm tra \([1-9]/ });
     // 120: moi lan luu phai qua khung xac nhan ("Luu ... vao ket?" + "Xac nhan luu [N van bang]"); bam nut nhan roi bam xac nhan.
     const confirm = page.getByRole("button", { name: /^Xác nhận lưu( \d+ văn bằng)?$/ });
-    if ((await confirm.count()) && (await confirm.first().isEnabled())) { await confirm.first().click(); await sleep(1000); continue; }
-    if ((await all.count()) && (await all.isEnabled())) { await all.click(); await sleep(500); continue; }
+    // Nut co the bien mat giua count() va isEnabled() (dang nhan do): hoi co han ngan, coi la chua bam duoc, khong treo 30 s.
+    const bamDuoc = async (l) => (await l.count()) > 0 && (await l.first().isEnabled({ timeout: 1000 }).catch(() => false));
+    if (await bamDuoc(confirm)) { await confirm.first().click(); await sleep(1000); continue; }
+    if (await bamDuoc(all)) { await all.click(); await sleep(500); continue; }
     const one = page.getByRole("button", { name: "Nhận vào két" });
-    if ((await one.count()) && (await one.first().isEnabled())) { await one.first().click(); await sleep(500); continue; }
+    if (await bamDuoc(one)) { await one.first().click(); await sleep(500); continue; }
     await sleep(500);
   }
   return false;
@@ -96,8 +98,8 @@ export function createHarness(phase) {
       const viewFn = /^POST .*\/v1\/view$/.test(key) ? (() => { try { return " " + (JSON.parse(r.request().postData() ?? "{}").function ?? "").split("::").slice(-2).join("::"); } catch { return ""; } })() : ""; // chan doan: ten view bi tu choi
       // 137.11 (#3): vi chua co DID thi view did_registry::get_did_by_owner abort (400); ham quet hop thu coi la "khong co moc" => quet tu dau (dac ta #3: moi loi => 0). Chi cho phep dung view nay.
       if (s === 400 && /^POST .*\/v1\/view$/.test(key)) { let fn = ""; try { fn = JSON.parse(r.request().postData() ?? "{}").function ?? ""; } catch {} if (/::did_registry::get_did_by_owner$/.test(fn)) { H.expected[norm + " get_did_by_owner"] = (H.expected[norm + " get_did_by_owner"] ?? 0) + 1; return; } }
-      // 07/12/2026: fullnode that tra 400 invalid_input cho view toi module CHUA CO tren goi (verifier_view, trust_window, root_hold); bo xac minh va khoi quan tri roi ve duong cu / hien "chua ho tro". Chi cho phep dung ba module nay.
-      if (s === 400 && /^POST .*\/v1\/view$/.test(key)) { let fn = ""; try { fn = JSON.parse(r.request().postData() ?? "{}").function ?? ""; } catch {} if (/::(verifier_view|trust_window|root_hold)::/.test(fn)) { H.expected[norm + " goi-chua-co-module"] = (H.expected[norm + " goi-chua-co-module"] ?? 0) + 1; return; } }
+      // 07/12/2026: fullnode that tra 400 invalid_input cho view toi module CHUA CO tren goi (verifier_view, trust_window, root_hold); bo xac minh va khoi quan tri roi ve duong cu / hien "chua ho tro". Chi cho phep dung cac module nay (key_history tu 12/12: khoi phuc vi hoi chu khoa).
+      if (s === 400 && /^POST .*\/v1\/view$/.test(key)) { let fn = ""; try { fn = JSON.parse(r.request().postData() ?? "{}").function ?? ""; } catch {} if (/::(verifier_view|trust_window|root_hold|key_history)::/.test(fn)) { H.expected[norm + " goi-chua-co-module"] = (H.expected[norm + " goi-chua-co-module"] ?? 0) + 1; return; } }
       if (INTENDED_4XX.some((re) => re.test(key))) { H.expected[norm] = (H.expected[norm] ?? 0) + 1; return; }
       H.find("http" + s, `[${who}] ${norm}${viewFn}`);
     });
@@ -181,6 +183,9 @@ export function createHarness(phase) {
     const { page } = a;
     await page.goto(UI + "/wallet"); await page.getByRole("tab", { name: "Khôi phục ví" }).click();
     await page.getByLabel(/Cụm từ khôi phục/).fill(words.join(" ")); await page.getByRole("button", { name: "Kiểm tra cụm từ" }).click();
+    // Buoc nay hoi chuoi khoa thuoc dia chi nao; bi chan thi bao dung thong diep tren man hinh thay vi het gio o o mat khau.
+    if (!(await page.getByLabel("Mật khẩu cho máy này").waitFor({ timeout: 30000 }).then(() => true, () => false)))
+      throw new Error("khoi phuc vi bi chan: " + (await page.getByRole("alert").allInnerTexts().catch(() => [])).join(" | ").replace(/\s+/g, " ").slice(0, 160));
     await page.getByLabel("Mật khẩu cho máy này").fill(pass); await page.getByLabel("Nhập lại mật khẩu").fill(pass);
     await page.getByRole("button", { name: "Khôi phục và đăng nhập" }).click();
     await H.enterWorkspace(page);

@@ -5,11 +5,11 @@ import { useWallet } from "../hooks/useWallet";
 import { useChainMode, useMe } from "../hooks/useChain";
 import { VIEW, view, chainConfigured } from "../lib/chain";
 import {
-  approvalDocProblem, checkProfileAgainstChain, deriveProfile, keyFromVerificationMethod, needsProfileUpdate, normAddress,
+  approvedName, checkProfileAgainstChain, deriveProfile, didDocumentKey, keyFromVerificationMethod, needsProfileUpdate, normAddress,
   readDelegator, readRoleRecord,
   type CheckState, type DidProfile, type RoleRecord,
 } from "../lib/didProfile";
-import { approvalNameOf } from "../lib/approvalVc";
+import { chainViews } from "../lib/verify";
 import { Alert, Badge, Mono, Row, roleLabel } from "./ui";
 
 type Json = Record<string, unknown>;
@@ -83,18 +83,9 @@ async function readGrant(address: string): Promise<ChainGrant | null> {
       const info = await view<unknown[]>(VIEW.getInfo, [addr]);
       const hash = String(info?.[3] ?? "").toLowerCase();
       const doc = await api.get<Json>(`/approvals/${encodeURIComponent(record.delegationCid)}`);
-      const approvedBy = normAddress(info?.[0]);
-      // Chứng thư dạng VC có chữ ký: cần khoá công khai của người phê duyệt, lấy từ DID của họ.
-      let approverKey: string | undefined;
-      if (Array.isArray(doc.type)) {
-        const ad = await api.get<ResolvedDid>(`/did/by-address/${approvedBy}`);
-        const vms = (ad.document as Json | null)?.verificationMethod;
-        approverKey = (Array.isArray(vms) ? keyFromVerificationMethod(vms[0]) : null) ?? undefined;
-      }
       // Cùng quy tắc với verify.ts (băm, loại, chủ thể, người ký, chữ ký, tên).
-      if (hash && approvalDocProblem(doc, addr, { hash, approvedBy }, approverKey) === null) {
-        approvalDoc = approvalNameOf(doc);
-      }
+      approvalDoc = await approvedName(doc, addr, { hash, approvedBy: normAddress(info?.[0]) },
+        async (by) => didDocumentKey((await api.get<ResolvedDid>(`/did/by-address/${by}`)).document), chainViews());
     } catch {
       approvalDoc = null;
     }

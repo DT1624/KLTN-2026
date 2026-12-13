@@ -87,7 +87,7 @@ if (process.argv.includes("--live")) {
 // Hàm mới (bản *_coded, root_hold, trust_window): chiều ngược lại. Mọi entry của mã Move thuộc nhóm này PHẢI có trong bảng
 // (thiếu thì ví từ chối ký); kiểu u8 lấy từ chữ ký Move (nguồn độc lập), không từ bảng.
 {
-  const wantNew = Object.keys(fromMove).filter((k) => /_coded$/.test(k) || /^(root_hold|trust_window)::/.test(k));
+  const wantNew = Object.keys(fromMove).filter((k) => /_coded$/.test(k) || /^(root_hold|trust_window|key_history)::/.test(k));
   const missing = wantNew.filter((k) => !(k in ENTRY_PARAMS));
   check(`mọi entry *_coded / root_hold / trust_window của Move (${wantNew.length}) có trong ENTRY_PARAMS`, wantNew.length >= 16 && missing.length === 0, missing.join(",") || String(wantNew.length));
   const coded = Object.entries(fromMove).filter(([k]) => /_coded$/.test(k));

@@ -13,7 +13,6 @@ import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { guardBases } from "../lib/guard.mjs";
-import { sqlTest } from "../lib/seed.mjs";
 import { diSign } from "../lib/v2.mjs";
 import { expandList, readStatus } from "../lib/external-status-verifier.mjs";
 guardBases(["API_BASE"]);
@@ -32,7 +31,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- fullnode gia ----------
 const norm = (a) => "0x" + String(a).replace(/^0x/, "").toLowerCase().padStart(64, "0");
-const chain = { issuers: new Set(), bits: new Map(), down: false, calls: new Map() }; // bits: "<dia chi>|<0|1>" -> Set chi so
+const chain = { issuers: new Set(), keys: new Map(), bits: new Map(), down: false, calls: new Map() }; // bits: "<dia chi>|<0|1>" -> Set chi so
 const bitSet = (addr, p) => { const k = `${norm(addr)}|${p}`; if (!chain.bits.has(k)) chain.bits.set(k, new Set()); return chain.bits.get(k); };
 const pack = (set) => { const b = Buffer.alloc(BYTES); for (const i of set) b[i >> 3] |= 0x80 >> (i & 7); return b; };
 const calls = () => [...chain.calls.values()].reduce((a, b) => a + b, 0);
@@ -41,6 +40,7 @@ function view(name, args) {
     case "authority::get_root_admin": return [CONTRACT];
     case "authority::is_active_admin": return [false];
     case "authority::is_active_issuer": return [chain.issuers.has(norm(args[0]))];
+    case "key_history::get_current_key": return [chain.keys.has(norm(args[0])) ? 1 : 0, "0x", chain.keys.get(norm(args[0])) ?? norm(args[0])];
     case "authority::can_delegate": return [false];
     case "did_registry::has_active_did": return [true];
     case "status_list::get_status_list": return ["0x" + pack(bitSet(args[0], Number(args[1]))).toString("hex")];
@@ -79,10 +79,13 @@ async function actor(issuer) {
   if (issuer) chain.issuers.add(address);
   const reg = await call("POST", "/entities/register", { address, publicKeyHex: pub, did, label: "Kiem thu ban ky" });
   if (reg.status !== 201) throw new Error(`dang ky: ${reg.status} ${reg.error}`);
+  return { address, did, pub, token: await login(address, acct), signBytes: (b) => acct.sign(b).toUint8Array() };
+}
+async function login(address, acct) {
   const ch = await call("POST", "/auth/challenge", { address });
   const signature = acct.sign(new TextEncoder().encode(ch.data.message)).toString();
-  const vf = await call("POST", "/auth/verify", { address, nonce: ch.data.nonce, signature });
-  return { address, did, pub, token: vf.data.token, signBytes: (b) => acct.sign(b).toUint8Array() };
+  const vf = await call("POST", "/auth/verify", { address, nonce: ch.data.nonce, signature, publicKeyHex: acct.publicKey.toString() });
+  return vf.data.token;
 }
 const listUrl = (who, purpose) => `${BASE}/status/${who.address}/${purpose}`;
 const enc = (buf) => "u" + gzipSync(buf).toString("base64url");
@@ -177,7 +180,7 @@ try {
   console.log("\n=== F. het han, doi khoa, mat quyen sau khi ky ===");
   {
     bitSet(A.address, 1).add(9);
-    const until = Date.now() + 2500;
+    const until = Date.now() + 1500;    // 1,5 + 1,2 + dong ho lui toi da 1,25 giay van < 5 giay dem, khong thi F2 xanh vo nghia
     const r = await post(A, build(A, "suspension", { edit: (d) => { d.validUntil = new Date(until).toISOString(); } }));
     const d1 = await getList(A, "suspension");    // nap dem khi con han
     check("F1 danh sach tam ngung co ban ky rieng", r.status === 201 && outside(A, "suspension", d1, 9) === 1, `${r.status} ${r.error}`);
@@ -194,7 +197,9 @@ try {
   }
   {
     // Don vi doi khoa: ban ky bang khoa cu khong con kiem duoc bang khoa hien hanh -> khong phuc vu nua.
-    sqlTest(`UPDATE entities SET public_key_hex = '0x${"11".repeat(32)}' WHERE address = '${A.address}'`);
+    const k1 = Account.generate();
+    chain.keys.set(A.address, k1.accountAddress.toStringLong());   // khoa xac thuc moi = dia chi suy tu khoa moi
+    A.token = await login(A.address, k1);
     check("F5 khoa don vi doi: ban ky cu thanh loi thoi", (await stateOf(A, "revocation")).state === "stale");
     await sleep(5200);
     check("F6 khoa don vi doi: GET roi ve ban khong ky", !(await getList(A, "revocation")).proof);

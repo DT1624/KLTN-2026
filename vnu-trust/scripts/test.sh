@@ -103,6 +103,8 @@ step_frontend() {
   run "Ví: khôi phục từ cụm từ khôi phục"              "cd '$ROOT/frontend' && $TSX tests/wallet-restore.ts | tee \$FULL | tail -1"
   run "Ví: một kiểu đăng ký, vai trò đọc từ chuỗi"     "cd '$ROOT/frontend' && $TSX tests/wallet-unify-check.ts | tee \$FULL | tail -1"   # DESIGN_ROLE_UNIFY
   run "Ví: giữ phiên qua tải lại trang"                "cd '$ROOT/frontend' && $TSX tests/session-check.ts | tee \$FULL | tail -1"
+  run "Ví: đổi khoá, đứt ở bước nào cũng không mất tài khoản" "cd '$ROOT/frontend' && $TSX tests/key-rotation-check.ts | tee \$FULL | tail -1"
+  run "Đổi khoá: xác minh, niêm phong, két, hộp thư" "cd '$ROOT/frontend' && $TSX tests/verify-key-rotation-check.ts | tee \$FULL | tail -1"
   run "Ví: nhắc sao lưu"                               "cd '$ROOT/frontend' && $TSX tests/backup-check.ts | tee \$FULL | tail -1"          # P4.3
   run "Hồ sơ DID: multibase, dựng tài liệu, đối chiếu quyền với chuỗi" "cd '$ROOT/frontend' && $TSX tests/did-profile-check.ts | tee \$FULL | tail -1"   # vòng 121
   run "Data Integrity eddsa-jcs-2022: véc-tơ W3C, vòng ký/kiểm, từ chối" "cd '$ROOT/frontend' && $TSX tests/data-integrity-check.ts | tee \$FULL | tail -1"   # vòng 121
@@ -226,6 +228,7 @@ step_chain() {
   if wait_up "http://localhost:4096/health" "Go nghiêm ngặt-giả (:4096)" 120; then
     run "Fullnode giả: đối chiếu giao dịch đủ tham số" "cd '$ROOT/tests' && GO_BASE=http://localhost:4096/api node api/tx-binding.mjs | tee \$FULL | tail -2"
     run "Fullnode giả: bản ký của danh sách trạng thái" "cd '$ROOT/tests' && API_BASE=http://localhost:4096/api node api/status-signed.mjs | tee \$FULL | tail -2"
+    run "Fullnode giả: đăng nhập, ghi danh, phiên sau khi đổi khoá" "cd '$ROOT/tests' && API_BASE=http://localhost:4096/api node api/key-rotation.mjs | tee \$FULL | tail -2"
   else not_up "Fullnode giả: đối chiếu giao dịch đủ tham số"; fi
 
   # S5 (DESIGN_ROLE_UNIFY): IPFS_PROVIDER=pinata với Pinata + gateway GIẢ (pinata-check.mjs tự bật máy chủ giả ở :4192, không gọi Pinata thật).

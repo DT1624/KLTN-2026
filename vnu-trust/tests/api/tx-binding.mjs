@@ -250,6 +250,7 @@ function view(fn, args) {
       const d = state.dids.get(String(args[0]).toLowerCase());
       return d ? [args[0], hexOf(d.cid), d.hash, d.status ?? 1, String(d.version ?? 1)] : null; // vong 121: version tang khi update_did_document
     }
+    case "key_history::get_current_key": return [0, "0x", norm(args[0])]; // chua ai doi khoa (doi khoa: key-rotation.mjs)
     case "did_registry::has_active_did": return [(state.ownerStatus.get(norm(args[0])) ?? 1) === 1];
     case "did_registry::resolve_did_by_owner": {
       const o = state.owners.get(norm(args[0]));

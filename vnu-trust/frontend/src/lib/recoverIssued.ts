@@ -10,7 +10,7 @@
  * Chỉ cất khi `vault.put` tự kiểm đạt, nên không bao giờ cất bản hỏng.
  */
 import { api as realApi, ApiError, type Credential } from "./api";
-import { decryptCredential, type VcEnvelope } from "./vcCrypto";
+import { decryptWithAny, openingKeys, type VcEnvelope } from "./vcCrypto";
 import { openVault, type Vault, type VaultStore, type VaultWallet } from "./vault";
 
 export interface RecoverResult {
@@ -35,7 +35,7 @@ export async function recoverIssued(rows: Credential[], wallet: VaultWallet, dep
     try {
       if (await vault.get("issuer", c.vc_id)) continue;
       const r = await api.get<{ envelope: VcEnvelope }>(`/issuer/credentials/${encodeURIComponent(c.vc_id)}/envelope`);
-      const plain = await decryptCredential(r.envelope, { address: wallet.address, privateKey: wallet.keyPair.privateKey });
+      const { plain } = await decryptWithAny(r.envelope, openingKeys(wallet));
       const subject = plain.credentialSubject as { id?: unknown } | undefined;
       if (typeof subject?.id !== "string" || !subject.id) throw new Error("Phong bì không có DID người nhận");
       await vault.put("issuer", c.vc_id, r.envelope, {

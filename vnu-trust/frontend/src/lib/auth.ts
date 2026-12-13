@@ -60,6 +60,7 @@ export async function login(wallet: UnlockedWallet): Promise<LoginResult> {
       address: wallet.address,
       nonce,
       signature,
+      publicKeyHex: wallet.publicKeyHex, // ví vừa đổi khoá thì máy chủ còn ghi khoá cũ
     });
   } catch (e) {
     if (isNotRegistered(e)) throw new NotRegisteredError((e as Error).message);

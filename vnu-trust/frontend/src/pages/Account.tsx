@@ -13,6 +13,7 @@ import { Alert, Mono, Badge, RoleBadge, Spinner, Section, roleLabel } from "../c
 import { useTitle } from "../hooks/useTitle";
 import Rosette from "../components/Rosette";
 import DidCard from "../components/DidCard";
+import KeyRotationCard from "../components/KeyRotation";
 import GasPanel from "../components/GasPanel";
 import TxProgress, { SignSheet } from "../components/ChainTx";
 
@@ -97,6 +98,7 @@ export default function Account() {
         <DidCard />
         <GasPanel />
       </div>
+      <KeyRotationCard />
       <BackupCard />
       <SelfLockCard />
 
@@ -205,7 +207,7 @@ function SelfLockCard() {
     <SignSheet tx={tx}>
       <h2 className="text-lg font-semibold">Khoá khẩn cấp</h2>
       <p className="text-muted max-w-prose mt-1 mb-4">
-        Nghi lộ khoá riêng hoặc 12 từ? Khoá DID ngay để không ai dùng được danh tính này.
+        Nghi lộ khoá riêng hoặc 12 từ? Khoá DID ngay để không ai dùng được danh tính này. Đổi khoá cần DID đang hoạt động, nên nếu định đổi khoá thì đổi ngay thay vì khoá.
       </p>
       {status === "active" ? (
         <>
@@ -314,7 +316,8 @@ function BackupCard() {
   const check = () => {
     const p = normalizeMnemonic(phrase);
     if (!isValidMnemonic(p)) { setResult("invalid"); return; }
-    const ok = previewFromMnemonic(p).address.toLowerCase() === wallet.address.toLowerCase();
+    // So khoá chứ không so địa chỉ: ví đã đổi khoá thì 12 từ đang dùng không dẫn ra địa chỉ ví.
+    const ok = previewFromMnemonic(p).publicKeyHex === wallet.publicKeyHex;
     setResult(ok ? "ok" : "bad");
     if (ok) { markBackup(wallet.address, "mnemonicAt"); markBackup(wallet.address, "checkedAt"); }
     setPhrase("");

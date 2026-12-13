@@ -39,8 +39,8 @@ func TestResolveRole_ChainFailureKeepsDBRole(t *testing.T) {
 
 func TestResolveRole_UnchangedDoesNotWrite(t *testing.T) {
 	yes, no := fixed(200, []any{true}), fixed(200, []any{false})
-	// root: get_root_admin == địa chỉ (so sau chuẩn hoá: "0xa1" ≡ dạng đầy đủ). Không đụng admin/issuer.
-	a := rolesAPI(t, fixed(200, []any{"0xa1"}), no, no)
+	// root: get_root_admin == địa chỉ (so sau chuẩn hoá: "0xa1" ≡ dạng đầy đủ). Như hợp đồng, is_active_admin(root) = true.
+	a := rolesAPI(t, fixed(200, []any{"0xa1"}), yes, no)
 	if got := a.resolveRole(ctx(), &db.Entity{Address: issuerA, Role: "root"}); got != "root" {
 		t.Errorf("root: %q", got)
 	}

@@ -12,12 +12,12 @@ import { vcIdHash } from "./vcid";
 import { addressFromPublicKeyHex } from "./wallet";
 import { leafOf, verifyProof } from "./merkle";
 import {
-  sealForInbox, decryptCredential, checkCredential, encryptShare, decryptShare,
+  sealForInbox, decryptWithAny, openingKeys, checkCredential, encryptShare, decryptShare,
   type SealedForInbox, type ShareBlob,
 } from "./vcCrypto";
 import type { VaultRecord } from "./vault";
 
-interface WalletLike { address: string; publicKeyHex: string; keyPair: { privateKey: Uint8Array } }
+interface WalletLike { address: string; publicKeyHex: string; keyPair: { privateKey: Uint8Array }; retiredKeys?: readonly { privateKey: Uint8Array }[] }
 
 export interface OpenedCredential { plain: Record<string, unknown>; problems: string[] }
 
@@ -27,7 +27,7 @@ export interface OpenedCredential { plain: Record<string, unknown>; problems: st
  */
 export async function openRecord(rec: VaultRecord, wallet: WalletLike): Promise<OpenedCredential> {
   const m = rec.meta;
-  const plain = await decryptCredential(rec.envelope, { address: wallet.address, privateKey: wallet.keyPair.privateKey });
+  const { plain } = await decryptWithAny(rec.envelope, openingKeys(wallet));
   const problems = checkCredential(plain, {
     vcId: rec.vcId, contentHash: m.contentHash, holderDid: m.holderDid, vcIdHash: vcIdHash(rec.vcId),
     statusIndex: m.statusIndex,
@@ -40,27 +40,42 @@ export async function openRecord(rec: VaultRecord, wallet: WalletLike): Promise<
 }
 
 /**
+ * Khoá công khai theo danh bạ của một địa chỉ. KHÔNG kèm phiên đăng nhập: kèm phiên thì máy chủ ghép được ai vừa nhận văn bằng của
+ * đơn vị nào, hoặc đơn vị đang cấp cho ai.
+ */
+export const directoryKey = async (address: string): Promise<string> =>
+  (await api.getAnonymous<{ public_key_hex: string }>(`/entities/by-address/${address}`)).public_key_hex;
+
+/**
  * Issuer niêm phong nội dung cho holder và chính mình; trả về PHONG BÌ (đối tượng) để
  * gửi thẳng trong thân `POST /issuer/credentials` — không ghim IPFS. Khoá công khai của
  * holder lấy từ danh bạ công khai — không cần holder trực tuyến.
+ *
+ * `authKey` (recipient.ts checkRecipient): khoá danh bạ phải là khoá HIỆN HÀNH của người nhận trên chuỗi, vì gửi cho khoá đã bị
+ * thay là để lộ nội dung cho kẻ giữ khoá lộ. null = chế độ không có chuỗi, quy tắc cũ: khoá suy ra địa chỉ.
  */
 export async function sealCredential(
   vc: Record<string, unknown>, vcIdHash: string, holderAddress: string, wallet: WalletLike,
+  authKey: string | null,
 ): Promise<SealedForInbox> {
-  const holder = await api.get<{ public_key_hex: string }>(`/entities/by-address/${holderAddress}`);
+  const holderKey = await directoryKey(holderAddress);
   // L-4: không tin khoá công khai do máy chủ trả — nó phải dẫn ra đúng địa chỉ người nhận,
   // nếu không văn bằng sẽ được mã hoá cho một khoá lạ.
   let derived: string;
   try {
-    derived = addressFromPublicKeyHex(holder.public_key_hex);
+    derived = addressFromPublicKeyHex(holderKey);
   } catch {
     throw new Error("Khoá công khai của người nhận do máy chủ trả về không hợp lệ — không mã hoá văn bằng");
   }
-  if (derived.toLowerCase() !== holderAddress.trim().toLowerCase()) {
+  const expected = authKey ?? holderAddress.trim();
+  if (derived.toLowerCase() !== expected.toLowerCase()) {
+    if (expected.toLowerCase() !== holderAddress.trim().toLowerCase()) {
+      throw new Error("Người nhận vừa đổi khoá ví nhưng danh bạ chưa cập nhật — nhờ họ mở lại ví rồi thử lại. Chưa mã hoá văn bằng");
+    }
     throw new Error("Khoá công khai của người nhận không khớp địa chỉ ví người nhận — không mã hoá văn bằng");
   }
   return sealForInbox(vc, vcIdHash, [
-    { address: holderAddress, role: "holder", ed25519PubHex: holder.public_key_hex },
+    { address: holderAddress, role: "holder", ed25519PubHex: holderKey },
     { address: wallet.address, role: "issuer", ed25519PubHex: wallet.publicKeyHex },
   ]);
 }

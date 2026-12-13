@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -57,6 +58,8 @@ type Client struct {
 	http    *http.Client
 	offline *offlineDB
 	sem     chan struct{}
+	// keyHistoryMissingUntil (UnixNano): xem keyHistoryRecheck.
+	keyHistoryMissingUntil atomic.Int64
 }
 
 func New(cfg *config.Config) *Client {

@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../lib/api";
 import type { UnlockedWallet } from "../lib/wallet";
 import type { Vault, VaultRecord } from "../lib/vault";
-import { openRecord } from "../lib/vcStore";
+import { directoryKey, openRecord } from "../lib/vcStore";
 import { addDeclined } from "../lib/inbox";
-import { chainViews, presentationPayload, verifyMany, type CheckGroup, type ClientCheck, type ClientReport } from "../lib/verify";
+import { chainViews, issuerKeyCandidates, presentationPayload, verifyMany, type IssuerKeys, type CheckGroup, type ClientCheck, type ClientReport } from "../lib/verify";
 import { credentialDescription, credentialTitle, vaultTitle } from "../lib/vcDisplay";
 import { Alert, Badge, Mono, Row, Section, Spinner } from "./ui";
 import CredentialFields from "./CredentialFields";
@@ -27,9 +26,9 @@ const factOf = (r: ClientReport, name: string, label: string) =>
 
 const KEY_FAIL_REASON = "Chưa lấy được khoá của đơn vị cấp từ máy chủ; thử kiểm lại.";
 
-/** Khoá công khai của đơn vị cấp; lỗi bất kỳ (mạng/5xx/429/404) ⇒ null, không bao giờ coi là đạt. */
-const fetchKey = async (a: string): Promise<string | null> => {
-  try { return (await api.get<{ public_key_hex: string }>(`/entities/by-address/${a}`)).public_key_hex || null; }
+/** Các khoá công khai của đơn vị cấp; lỗi bất kỳ (mạng/5xx/429/404, không đọc được lịch sử khoá) ⇒ null, không bao giờ coi là đạt. */
+const fetchKey = async (a: string): Promise<string[] | null> => {
+  try { return await issuerKeyCandidates(a, await directoryKey(a)); }
   catch { return null; }
 };
 
@@ -87,7 +86,7 @@ export default function PendingCredentials({ wallet, vault, onCount }: {
   const reports = useQuery({
     queryKey: ["pending", "verify", okIds, wallet.address],
     queryFn: async () => {
-      const keys = new Map<string, string>();
+      const keys: IssuerKeys = new Map();
       const failed = new Set<string>();
       for (const a of new Set(okRecs.map((r) => r.meta.issuerAddress))) {
         // Không lấy được khoá ⇒ không verify mục của đơn vị đó (chưa kiểm được, không phải "không đạt"); kiểm lại sẽ lấy khoá lại.

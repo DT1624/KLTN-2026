@@ -5,6 +5,7 @@
  *  - Khi mở ví, khoá riêng được bọc bằng một CryptoKey AES-256-GCM `extractable: false`
  *    (không xuất được, kể cả bởi mã trong trang), AAD = địa chỉ. Bản bọc + CryptoKey nằm
  *    ở IndexedDB RIÊNG (`vnu-trust-session`); sessionStorage chỉ giữ `sid` ngẫu nhiên.
+ *  - Ví đã đổi khoá: khoá cũ (chỉ để giải mã) nằm chung trong phần bọc, ngay sau khoá đang dùng.
  *  - Chỉ tab có đúng `sid` mới khôi phục được; tab khác, tab mới, đóng tab (sessionStorage
  *    mất) thì bản ghi mồ côi và bị dọn.
  *  - Hạn của bản ghi = hạn tự khoá còn lại (15 phút không thao tác); quá hạn thì xoá.
@@ -15,7 +16,7 @@
  *    (kèm sid) sang tab mới, tab đó khôi phục được trong hạn còn lại.
  */
 import { ed25519 } from "@noble/curves/ed25519";
-import type { UnlockedWallet } from "./wallet";
+import type { RetiredKey, UnlockedWallet } from "./wallet";
 
 export interface SessionRecord {
   sessionId: string;
@@ -43,6 +44,8 @@ export interface SidStore {
 
 const enc = new TextEncoder();
 const toHex = (b: Uint8Array) => Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
+const KEY_LEN = 32;
+const pubOf = (priv: Uint8Array) => "0x" + toHex(ed25519.getPublicKey(priv));
 
 export function createKeySession(deps: { store: SessionStore; sid: SidStore; now?: () => number }) {
   const { store, sid } = deps;
@@ -55,17 +58,22 @@ export function createKeySession(deps: { store: SessionStore; sid: SidStore; now
     const id = toHex(crypto.getRandomValues(new Uint8Array(16)));
     const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
     const iv = crypto.getRandomValues(new Uint8Array(12));
+    const all = [wallet.keyPair.privateKey, ...(wallet.retiredKeys ?? []).map((k) => k.privateKey)];
+    const keys = new Uint8Array(all.length * KEY_LEN);
+    all.forEach((k, i) => keys.set(k, i * KEY_LEN));
     const wrapped = new Uint8Array(
       await crypto.subtle.encrypt(
         { name: "AES-GCM", iv: iv as BufferSource, additionalData: enc.encode(wallet.address) as BufferSource },
         key,
-        wallet.keyPair.privateKey as BufferSource,
+        keys as BufferSource,
       ),
     );
-    // Mọi trường công khai ngoài keyPair; tuyệt đối không mnemonic.
-    const { keyPair: _kp, mnemonic: _m, ...meta } = wallet;
+    keys.fill(0);
+    // Chỉ các trường công khai; tuyệt đối không khoá riêng (kể cả khoá cũ), không mnemonic.
+    const { keyPair: _kp, mnemonic: _m, retiredKeys: _rk, ...meta } = wallet;
     void _kp;
     void _m;
+    void _rk;
     sid.set(id);
     await store.put({
       sessionId: id,
@@ -94,15 +102,23 @@ export function createKeySession(deps: { store: SessionStore; sid: SidStore; now
         rec.key,
         rec.wrapped as BufferSource,
       );
-      const priv = new Uint8Array(plain);
-      const pub = "0x" + toHex(ed25519.getPublicKey(priv));
-      if (pub.toLowerCase() !== String(rec.publicKeyHex).toLowerCase()) {
+      const keys = new Uint8Array(plain);
+      const priv = keys.slice(0, KEY_LEN);
+      if (pubOf(priv).toLowerCase() !== String(rec.publicKeyHex).toLowerCase()) {
         priv.fill(0);
+        keys.fill(0);
         await store.delete(id);
         return null;
       }
+      const retiredKeys: RetiredKey[] = [];
+      for (let i = KEY_LEN; i < keys.length; i += KEY_LEN) {
+        const privateKey = keys.slice(i, i + KEY_LEN);
+        retiredKeys.push({ publicKeyHex: pubOf(privateKey), privateKey });
+      }
+      keys.fill(0);
       const wallet = {
         ...rec.meta,
+        ...(retiredKeys.length ? { retiredKeys } : {}),
         address: rec.address,
         publicKeyHex: rec.publicKeyHex,
         keyPair: { privateKey: priv, publicKeyHex: rec.publicKeyHex, address: rec.address },

@@ -8,7 +8,7 @@ import { useTitle } from "../hooks/useTitle";
 import { buildApprovalVc } from "../lib/approvalVc";
 import { vcIdHash } from "../lib/vcid";
 import { leafOf, buildTree } from "../lib/merkle";
-import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg, reasonBody, reasonLabel, explorerTxUrl, chainConfigured } from "../lib/chain";
+import { ENTRY, bytesArg, hashArg, u64Arg, reasonBody, reasonLabel, explorerTxUrl, chainConfigured } from "../lib/chain";
 import { pickFreeIndices, retryOnIndexUsed, MAX_INDEX_RETRY } from "../lib/statusPick";
 import { chainViews } from "../lib/verify";
 import { ISSUABLE_VC_TYPES, VC_TYPE_DELEGATION, issuableTypesFor, maskLabel } from "../lib/constants";
@@ -26,6 +26,7 @@ import ReviewPanel from "../components/ReviewPanel";
 import ReasonSelect from "../components/ReasonSelect";
 import { ProfileUpdateBanner } from "../components/DidProfileView";
 import { openRecord, sealCredential } from "../lib/vcStore";
+import { checkRecipient, NO_CHAIN_CHECK } from "../lib/recipient";
 import { openVault, type VaultBackupFile, type VaultRecord } from "../lib/vault";
 import { recoverIssued } from "../lib/recoverIssued";
 import { disclosedSubject } from "../lib/selectiveDisclosure";
@@ -362,44 +363,6 @@ function DelegationPanel() {
 /** Số văn bằng tối đa một lô — khớp MAX_BATCH_ITEMS của hợp đồng và hai backend. */
 const MAX_BATCH_ITEMS = 256;
 
-const NO_CHAIN_CHECK = "Không kiểm được DID người nhận trên chuỗi";
-const normAddr = (a: string) => "0x" + a.trim().replace(/^0x/i, "").toLowerCase().padStart(64, "0");
-const utf8OfHex = (h: string) =>
-  new TextDecoder().decode(Uint8Array.from((h.replace(/^0x/i, "").match(/../g) ?? []).map((x) => parseInt(x, 16))));
-
-/**
- * M-1 / A2 chuyển từ máy chủ sang trình duyệt đơn vị cấp (GĐ4): máy chủ không còn biết người nhận,
- * nên TRƯỚC khi niêm phong, trình duyệt kiểm với chuỗi rằng DID khai cho người nhận đúng là DID
- * đang hoạt động của ví đó. Trả thông điệp lỗi hoặc `null` nếu ổn.
- *
- * - Luôn kiểm: DID kết thúc bằng địa chỉ ví đã khai.
- * - `live` (VERIFY_ONCHAIN bật): `getDidByOwner(ví) == holderDid` và `hasActiveDid(ví) == true`;
- *   chuỗi không trả lời ⇒ CHẶN (không bao giờ coi là đạt).
- * - Không `live` (VERIFY_ONCHAIN=false, không có chuỗi để hỏi): chỉ kiểm định dạng và danh bạ
- *   (/entities/by-address, do sealCredential làm khi niêm phong). Đây là chế độ diễn tập, không phải bảo đảm.
- */
-async function recipientChainProblem(r: { holderAddress: string; holderDid: string }, live: boolean): Promise<string | null> {
-  const addr = r.holderAddress.trim();
-  const did = r.holderDid.trim();
-  if (!did.includes(":") || normAddr(did.slice(did.lastIndexOf(":") + 1)) !== normAddr(addr)) {
-    return "DID người nhận phải kết thúc bằng địa chỉ ví người nhận";
-  }
-  if (!live) return null;
-  const active = await chainViews().hasActiveDid(addr);
-  if (active === null) return NO_CHAIN_CHECK;
-  if (!active) return "Người nhận chưa có DID đang hoạt động trên chuỗi";
-  let onChainDid: string;
-  try {
-    const rec = await view<[{ did_string?: string }]>(VIEW.getDidByOwner, [addr]);
-    if (typeof rec?.[0]?.did_string !== "string") return NO_CHAIN_CHECK;
-    onChainDid = utf8OfHex(rec[0].did_string);
-  } catch {
-    return NO_CHAIN_CHECK;
-  }
-  if (onChainDid !== did) return "DID khai cho người nhận không khớp DID đã đăng ký cho ví này trên chuỗi";
-  return null;
-}
-
 /**
  * Kiểm cục bộ những điều backend sẽ từ chối SAU khi chuỗi đã nhận giao dịch (H-1):
  * tự cấp cho chính mình, người nhận trùng trong lô, thân yêu cầu quá lớn (máy chủ giới hạn 2 MB).
@@ -638,15 +601,16 @@ function IssueCard() {
         // M-1 / A2 (GĐ4): kiểm DID từng người nhận với chuỗi TRƯỚC khi niêm phong, vì máy chủ không còn biết người nhận.
         // Kiểm HẾT mọi dòng rồi đánh dấu từng dòng lỗi (không dừng ở dòng đầu). Chuỗi không trả lời thì là lỗi chung
         // (thử lại sau), không đánh dấu dòng để không ai bỏ nhầm người nhận hợp lệ.
-        const probs = await mapChunked(snapshot, 8, (r) => recipientChainProblem(r, isLive));
+        const checks = await mapChunked(snapshot, 8, (r) => checkRecipient(r, isLive));
         const byRow: Record<number, string[]> = {};
         const bad: number[] = [];
         let unchecked = 0;
-        probs.forEach((p, i) => {
-          if (p === null) return;
-          if (p === NO_CHAIN_CHECK) { unchecked++; return; }
-          (byRow[i] ??= []).push(`Dòng ${i + 1}: ${p}`);
+        const authKeys = checks.map((c, i) => {
+          if (c.problem === null) return c.authKey;
+          if (c.problem === NO_CHAIN_CHECK) { unchecked++; return null; }
+          (byRow[i] ??= []).push(`Dòng ${i + 1}: ${c.problem}`);
           bad.push(i);
+          return null;
         });
         if (bad.length || unchecked) {
           setProblemsByRow(byRow);
@@ -658,11 +622,11 @@ function IssueCard() {
         }
         const indices = await takeFreeIndices(snapshot.length, { address: wallet.address, live: isLive, exclude });
         indices.forEach((x) => exclude.add(x));
-        const built = snapshot.map((r, i) => ({ r, b: buildCredential(wallet, type, r, indices[i]!, expiresAt, null) }));
+        const built = snapshot.map((r, i) => ({ r, b: buildCredential(wallet, type, r, indices[i]!, expiresAt, null), authKey: authKeys[i]! }));
         // P3 + GĐ4: nội dung KHÔNG rời trình duyệt dạng rõ — niêm phong cho hộp thư mù của holder và
         // chính mình; phong bì đi thẳng trong thân yêu cầu cùng thẻ hộp thư và băm xác nhận.
-        const sealed = await mapChunked(built, 8, ({ r, b }) =>
-          sealCredential(b.vc, vcIdHash(b.vcId), r.holderAddress.trim(), wallet));
+        const sealed = await mapChunked(built, 8, ({ r, b, authKey }) =>
+          sealCredential(b.vc, vcIdHash(b.vcId), r.holderAddress.trim(), wallet, authKey));
         holders = built.map(({ r }) => ({ holderDid: r.holderDid.trim(), holderAddress: r.holderAddress.trim() }));
         const { root, proofs } = buildTree(built.map(({ b }) => leafOf(b.contentHash)));
         batch = {
@@ -1232,12 +1196,12 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
             throw new Error("DID của ví cũ vẫn đang hoạt động nên chưa đổi sang ví khác được. Hãy nhờ quản trị viên khoá hoặc thu hồi DID cũ.");
           }
         }
-        const rp = await recipientChainProblem(snap, isLive);
-        if (rp) throw new Error(rp);
+        const rc = await checkRecipient(snap, isLive);
+        if (rc.problem !== null) throw new Error(rc.problem);
         const [newIdx] = await takeFreeIndices(1, { address: wallet.address, live: isLive, exclude });
         exclude.add(newIdx!);
         const built = buildCredential(wallet, old.vc_type, snap, newIdx!, expiresAt, old.vc_id);
-        const sealed = await sealCredential(built.vc, vcIdHash(built.vcId), snap.holderAddress.trim(), wallet);
+        const sealed = await sealCredential(built.vc, vcIdHash(built.vcId), snap.holderAddress.trim(), wallet, rc.authKey);
         // Cây một lá: gốc = lá, bằng chứng rỗng.
         const { root, proofs } = buildTree([leafOf(built.contentHash)]);
         sent = {

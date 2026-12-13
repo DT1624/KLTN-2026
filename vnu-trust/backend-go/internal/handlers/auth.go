@@ -63,6 +63,8 @@ func (a *API) AuthVerify(w http.ResponseWriter, r *http.Request) error {
 		Address   string `json:"address"`
 		Nonce     string `json:"nonce"`
 		Signature string `json:"signature"`
+		// Khoá ví đang dùng; bỏ trống = khoá đã ghi danh. Cần khi ví vừa đổi khoá.
+		PublicKeyHex string `json:"publicKeyHex"`
 	}
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		return err
@@ -77,6 +79,13 @@ func (a *API) AuthVerify(w http.ResponseWriter, r *http.Request) error {
 	}
 	if len(body.Nonce) < 8 {
 		return httpx.BadRequest("nonce: không hợp lệ")
+	}
+
+	pub := ""
+	if body.PublicKeyHex != "" {
+		if pub, err = httpx.PublicKey(body.PublicKeyHex, "publicKeyHex"); err != nil {
+			return err
+		}
 	}
 
 	// Lấy và đánh dấu đã dùng trong CÙNG một câu lệnh — hai yêu cầu song song
@@ -97,14 +106,20 @@ func (a *API) AuthVerify(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Unauthorized("Tài khoản chưa đăng ký trong hệ thống")
 	}
 
-	if !auth.VerifySignature(e.PublicKeyHex, auth.ChallengeMessage(address, body.Nonce), signature) {
+	if pub == "" {
+		pub = e.PublicKeyHex
+	}
+	if !auth.VerifySignature(pub, auth.ChallengeMessage(address, body.Nonce), signature) {
 		return httpx.Unauthorized("Chữ ký không hợp lệ")
+	}
+	if err := a.confirmLoginKey(r.Context(), e, pub); err != nil {
+		return err
 	}
 
 	// S2: vai trò hiệu lực theo chuỗi (ghi đệm CSDL nếu khác); JWT và entity mang vai trò mới.
 	a.resolveRole(r.Context(), e)
 
-	token, err := auth.Sign(a.Cfg.JWTSecret, a.Cfg.JWTExpiry, e.Address, e.DID, e.Role)
+	token, err := auth.Sign(a.Cfg.JWTSecret, a.Cfg.JWTExpiry, e.Address, e.DID, e.Role, e.PublicKeyHex)
 	if err != nil {
 		return err
 	}
@@ -225,7 +240,10 @@ func (a *API) RegisterEntity(w http.ResponseWriter, r *http.Request) error {
 	// Địa chỉ phải là địa chỉ của CHÍNH khoá công khai được khai (S-01). Thiếu
 	// bước này thì ai cũng ghi danh được địa chỉ của người khác — kể cả admin hay
 	// root trên chuỗi chưa ghi danh — bằng khoá của mình, rồi ký challenge mà đăng nhập.
-	if auth.DeriveAddress(pub) != address {
+	// Tài khoản đã đổi khoá thì khoá không còn suy ra địa chỉ: hỏi chuỗi, và chỉ khi đó mới hỏi.
+	if ok, err := a.isKeyOfAddress(r.Context(), address, pub); err != nil {
+		return err
+	} else if !ok {
 		return httpx.BadRequest("Địa chỉ ví không khớp khoá công khai (địa chỉ = SHA3-256(khoá công khai ‖ 0x00))")
 	}
 

@@ -13,6 +13,7 @@ Truoc het chay MOT LUOT MOC chua sua: moc phai xanh thi "do" moi co nghia.
 Loai test (bo test o tests/api/):
   mock-Go     : backend nghiem ngat + fullnode GIA (tx-binding.mjs).
   signed-Go   : nhu mock-Go nhung chay status-signed.mjs (ban ky cua danh sach trang thai).
+  rotate-Go   : nhu mock-Go nhung chay key-rotation.mjs (dang nhap, ghi danh, phien sau khi doi khoa).
   unit-Go     : go test ./... cua backend-go.
   contract-Go : backend offline + contract.mjs (ma trang thai, thong diep tung tuyen). Truoc 05/12/2026 la
                 "parity" (doi chieu voi backend TS); backend TS da go, cac dot bien do chuyen sang contract.mjs.
@@ -72,7 +73,7 @@ MUTATIONS = [
      "intact[i] = true || (rec != nil && rec.Issuer == vc.IssuerAddress && rec.VCType == vc.VCType)"),
     # Vong 44 (ban sua ra soat v2): moi rao M-1 / M-3 / L-1 phai co ca tx-binding chuyen do khi go rao.
     ("G-m3-signature", "mock-Go", "backend-go/internal/handlers/verify.go",
-     "if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {", "if false && !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {"),
+     "if !auth.VerifySignature(key, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {", "if false && !auth.VerifySignature(key, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {"),
     ("G-free-used-bit", "mock-Go", "backend-go/internal/handlers/status.go",
      "\t\t\t\ttaken[i] = true\n\t\t\t\tsetBits++", "\t\t\t\tsetBits++"),
     # Vong 51: P-1 (loi fullnode o phep kiem quyen -> 502, khong 403 nham, khong dem loi; buoc 6 bao khong doc duoc)
@@ -167,7 +168,7 @@ MUTATIONS = [
     ("G-role-no-root", "mock-Go", "backend-go/internal/handlers/role.go",
      "if root != \"\" && rootErr == nil && selfErr == nil && gotRoot == self {", "if false && root != \"\" && rootErr == nil && selfErr == nil && gotRoot == self {"),
     ("G-role-err-promote", "mock-Go", "backend-go/internal/handlers/role.go",
-     'giữ vai trò CSDL", "address", e.Address, "err", err)\n\t\treturn e.Role\n\t}\n\twant := "holder"',
+     'giữ vai trò CSDL", "address", e.Address, "err", err)\n\t\treturn e.Role\n\t}\n\twant := "holder"',   # is_active_admin loi
      'giữ vai trò CSDL", "address", e.Address, "err", err)\n\t\t_, _ = a.Store.UpdateEntityRole(ctx, e.Address, "issuer")\n\t\te.Role = "issuer"\n\t\treturn e.Role\n\t}\n\twant := "holder"'),
     # S1: DID phai DUNG BANG did:vnu:<dia chi>; ban dot bien nhan them doan giua. parity muc M.
     ("G-reg-did-prefix", "contract-Go", "backend-go/internal/handlers/auth.go",
@@ -211,7 +212,7 @@ MUTATIONS = [
     ("G-didupd-did-match", "contract-Go", "backend-go/internal/handlers/did_update.go",
      "\tif did != e.DID {", "\tif false && did != e.DID {"),                       # ca 'DID cua nguoi khac -> DID khong khop'
     ("G-didupd-key-same", "contract-Go", "backend-go/internal/handlers/did_update.go",
-     "if !okA || !okB || !bytes.Equal(ka, kb) {", "if !okA || !okB || (false && !bytes.Equal(ka, kb)) {"),             # ca 'doi khoa -> khong duoc doi khoa'
+     "if !bytes.Equal(ka, kb) {", "if false && !bytes.Equal(ka, kb) {"),             # ca 'doi khoa -> khong duoc doi khoa'
     ("G-didupd-multikey-ctx", "contract-Go", "backend-go/internal/handlers/did_update.go",
      "if s, _ := c.(string); s == contextMultikey {", 'if s, _ := c.(string); s != "" {'),   # ca 'Multikey nhung thieu multikey/v1'
     # (Da GO G-didupd-multikey-nohex: tuong duong — Multikey co ca publicKeyHex lan publicKeyMultibase da bi validateNewDIDDoc
@@ -244,7 +245,7 @@ MUTATIONS = [
     ("G-sd-override", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
      "if _, dup := subj[name]; dup {", "if _, dup := subj[name]; dup && false {"),
     ("G-sd-order", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
-     "if !digestRe.MatchString(s) || s <= prev {", "if !digestRe.MatchString(s) {"),
+     "if !digestRe.MatchString(s) || s <= prev {", "if !digestRe.MatchString(s) || (false && s <= prev) {"),
     ("G-sd-limit", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
      "if len(digests) > maxAttributes {", "if false {"),
     ("G-di-vm-check", "unit-Go", "backend-go/internal/dataintegrity/dataintegrity.go",
@@ -526,6 +527,35 @@ MUTATIONS = [
      'if err != nil || doc.Subject.StatusPurpose != purpose {\n\t\tb, _ := inflateStatusList(doc.Subject.EncodedList)\n\t\tu, _ := httpx.Datetime(doc.ValidUntil)\n\t\treturn &signedStatus{doc: doc, bits: b, validUntil: u}, nil\n\t}'),   # F5, F6
     ("G-sl-expiry-in-cache", "signed-Go", "backend-go/internal/handlers/status.go",
      "s != nil && time.Now().Before(s.validUntil) {", "s != nil {"),                                                     # F2
+    # 12/12/2026: doi khoa giu nguyen dia chi. rotate-Go = key-rotation.mjs (fullnode gia co trang thai khoa); unit-Go = accountkey_test, keys_test, middleware_test.
+    ("G-kr-old-key-logs-in", "rotate-Go", "backend-go/internal/handlers/accountkey.go",
+     "if auth.DeriveAddress(pub) != strings.ToLower(cur.AuthKey) {", "if !known && auth.DeriveAddress(pub) != strings.ToLower(cur.AuthKey) {"),   # B1, B2
+    ("G-kr-index-not-updated", "rotate-Go", "backend-go/internal/handlers/accountkey.go",
+     "if err := a.Store.UpdateEntityKey(ctx, e.Address, pub); err != nil {", "if err := error(nil); err != nil {"),                                # B3, C5, C6
+    ("G-kr-down-accepts-any", "rotate-Go", "backend-go/internal/handlers/accountkey.go",
+     "\tif err != nil {\n\t\tif known {", "\tif err != nil {\n\t\tif true {"),                                                                    # C2, C3, C6
+    ("G-kr-old-session-lives", "rotate-Go", "backend-go/internal/middleware/middleware.go",
+     'if pub != "" && !sessionKeyOK(claims, pub) {', 'if false && pub != "" && !sessionKeyOK(claims, pub) {'),                                     # B4, B5, C5
+    ("G-kr-register-any-key", "rotate-Go", "backend-go/internal/handlers/accountkey.go",
+     "return derived == strings.ToLower(cur.AuthKey), nil", "return true, nil"),                                                                 # D1
+    ("G-kr-sign-key-ignored", "rotate-Go", "backend-go/internal/handlers/auth.go",
+     "if !auth.VerifySignature(pub, auth.ChallengeMessage(address, body.Nonce), signature) {", "if !auth.VerifySignature(pub, auth.ChallengeMessage(address, body.Nonce), signature) && false {"),                                    # A7
+    ("G-kr-missing-any-error", "unit-Go", "backend-go/internal/chain/keys.go",
+     "reFunctionMissing.MatchString(e.Message) {", "true {"),                                                                                    # TestKeyView_OtherErrorsAreNotMissing
+    ("G-kr-missing-not-remembered", "unit-Go", "backend-go/internal/chain/keys.go",
+     "c.keyHistoryMissingUntil.Store(time.Now().Add(keyHistoryRecheck).UnixNano())", "_ = keyHistoryRecheck"),                                   # TestKeyView_PackageWithoutModule
+    ("G-kr-issuer-any-time", "unit-Go", "backend-go/internal/handlers/accountkey.go",
+     "if anchoredAt >= p.From && (p.To == 0 || anchoredAt <= p.To) {", "if true {"),                                                           # TestIssuerKeysAt, TestBindingProblem_RotatedIssuer
+    ("G-kr-issuer-native-first", "unit-Go", "backend-go/internal/handlers/accountkey.go",
+     "if anchoredAt <= history[0].To && auth.DeriveAddress(p.PublicKey) ==", "if false && auth.DeriveAddress(p.PublicKey) =="),               # TestIssuerKeysAt_RotatedOutside
+    ("G-kr-issuer-current-unknown", "unit-Go", "backend-go/internal/handlers/accountkey.go",
+     "if anchoredAt >= history[len(history)-1].From && current != \"\" &&", "if false && current != \"\" &&"),                                   # TestIssuerKeysAt_RotatedOutside
+    ("G-kr-issuer-current-unchecked", "unit-Go", "backend-go/internal/handlers/accountkey.go",
+     "current != \"\" && auth.DeriveAddress(e.PublicKeyHex) == current {", "current != \"\" {"),                                                # TestIssuerKeysAt_RotatedOutside
+    ("G-kr-holder-old-key", "unit-Go", "backend-go/internal/handlers/accountkey.go",
+     "if cur != nil && auth.DeriveAddress(e.PublicKeyHex) != strings.ToLower(cur.AuthKey) {", "if cur != nil && false {"),                                   # TestHolderKeyProblem
+    ("G-kr-diddoc-any-key", "unit-Go", "backend-go/internal/handlers/did_update.go",
+     "if i != 0 || err != nil || !bytes.Equal(kb, acct) {", "if i != 0 || err != nil || (false && !bytes.Equal(kb, acct)) {"),                   # TestSameVerificationMethods_KeyChange
 ]
 
 
@@ -646,11 +676,12 @@ def run_tests(kind):
             r = subprocess.run(["node", f"api/{SCRIPTS[group]}"], cwd=TESTS,
                                env=dict(os.environ, API_BASE="http://localhost:4011/api", DB_NAME=DB),
                                capture_output=True, text=True)
-        elif group in ("mock", "signed"):
+        elif group in ("mock", "signed", "rotate"):
             p = start(4096, True)
             if not p:
                 return None
-            script, base = ("tx-binding.mjs", "GO_BASE") if group == "mock" else ("status-signed.mjs", "API_BASE")
+            script, base = {"mock": ("tx-binding.mjs", "GO_BASE"), "signed": ("status-signed.mjs", "API_BASE"),
+                            "rotate": ("key-rotation.mjs", "API_BASE")}[group]
             r = subprocess.run(["node", f"api/{script}"], cwd=TESTS,
                                env={**os.environ, "MOCK_PORT": "4099", "DB_NAME": DB, base: "http://localhost:4096/api"},
                                capture_output=True, text=True)
@@ -733,6 +764,8 @@ def run(chosen):
             ok = run_tests(kind)
         restored = sha(path) == before
         verdict = "KHONG-KHOI-DONG" if ok is None else ("SONG-SOT" if ok else "BI-BAT")
+        if verdict == "BI-BAT" and "[build failed]" in run_tests.last:
+            verdict = "KHONG-BIEN-DICH"     # dot bien viet hong, khong co ca nao truot: khong tinh la bi bat
         bad += verdict != "BI-BAT" or not restored
         dt = time.time() - t0
         spent += dt

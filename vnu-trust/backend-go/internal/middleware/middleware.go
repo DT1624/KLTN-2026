@@ -26,8 +26,12 @@ func ClaimsFrom(ctx context.Context) *auth.Claims {
 	return c
 }
 
-// RequireAuth kiểm JWT và gắn claims vào context.
-func RequireAuth(secret string, next httpx.Handler) httpx.Handler {
+// KeyLookup trả khoá công khai hiện hành của một địa chỉ trong chỉ mục ("" nếu chưa có tài khoản).
+type KeyLookup func(ctx context.Context, address string) (string, error)
+
+// RequireAuth kiểm JWT, đối chiếu khoá của phiên với khoá hiện hành (chủ ví đổi khoá thì phiên mở
+// bằng khoá cũ, kể cả của kẻ lấy được khoá, hết hiệu lực) và gắn claims vào context. Chỉ đọc CSDL.
+func RequireAuth(secret string, keyOf KeyLookup, next httpx.Handler) httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		h := r.Header.Get("Authorization")
 		if !strings.HasPrefix(h, "Bearer ") {
@@ -37,8 +41,24 @@ func RequireAuth(secret string, next httpx.Handler) httpx.Handler {
 		if err != nil {
 			return err
 		}
+		pub, err := keyOf(r.Context(), claims.Address)
+		if err != nil {
+			return err
+		}
+		// Chưa có tài khoản: để handler tự trả lỗi như trước.
+		if pub != "" && !sessionKeyOK(claims, pub) {
+			return httpx.Unauthorized("Khoá của ví đã được đổi, phiên này hết hiệu lực: hãy đăng nhập lại")
+		}
 		return next(w, r.WithContext(context.WithValue(r.Context(), claimsKey, claims)))
 	}
+}
+
+// sessionKeyOK: token cấp trước khi có trường kf chỉ còn dùng được với tài khoản chưa từng đổi khoá.
+func sessionKeyOK(c *auth.Claims, currentPub string) bool {
+	if c.KeyFP == "" {
+		return auth.DeriveAddress(currentPub) == c.Address
+	}
+	return c.KeyFP == auth.KeyFingerprint(currentPub)
 }
 
 // RoleLookup trả vai trò hiện hành của một địa chỉ ("" nếu không còn tài khoản).

@@ -29,6 +29,8 @@ const form = { ...emptyRecipient(), holderAddress: holder.address, holderDid: ho
 const build = (idx: number, replaces: string | null = null) => buildCredential(issuer, 1, form, idx, "", replaces);
 
 console.log("== Muối của văn bằng");
+// Trước khi dựng văn bằng: muối sai cỡ thì buildCredential ném lỗi, các ca dưới không chạy tới.
+check("newSalt cho đúng 16 byte", Buffer.from(newSalt(), "base64url").length === 16);
 const a = build(10), b = build(10);
 const sa = a.vc[SALT_FIELD] as string, sb = b.vc[SALT_FIELD] as string;
 check("văn bằng có trường muối", typeof sa === "string", String(sa));

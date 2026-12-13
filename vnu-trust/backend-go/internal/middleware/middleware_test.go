@@ -271,12 +271,12 @@ func TestRequireRoleUsesLookupNotJWT(t *testing.T) {
 }
 
 func TestRequireAuth(t *testing.T) {
-	good, err := auth.Sign(secret, time.Hour, "0xabc", "did:vnu:0xabc", "holder")
+	good, err := auth.Sign(secret, time.Hour, "0xabc", "did:vnu:0xabc", "holder", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _ := auth.Sign("ffffffffffffffffffffffffffffffff", time.Hour, "0xabc", "d", "admin")
-	expired, _ := auth.Sign(secret, -time.Hour, "0xabc", "d", "admin")
+	other, _ := auth.Sign("ffffffffffffffffffffffffffffffff", time.Hour, "0xabc", "d", "admin", "")
+	expired, _ := auth.Sign(secret, -time.Hour, "0xabc", "d", "admin", "")
 	noneTok, _ := jwt.NewWithClaims(jwt.SigningMethodNone, auth.Claims{Address: "0xabc", Role: "admin"}).SignedString(jwt.UnsafeAllowNoneSignatureType)
 
 	var seen *auth.Claims
@@ -285,7 +285,7 @@ func TestRequireAuth(t *testing.T) {
 		w.WriteHeader(200)
 		return nil
 	}
-	h := RequireAuth(secret, next)
+	h := RequireAuth(secret, func(context.Context, string) (string, error) { return "", nil }, next)
 	do := func(authz string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", "/", nil)
 		if authz != "" {
@@ -317,6 +317,45 @@ func TestRequireAuth(t *testing.T) {
 	}
 	if w := do("Bearer   " + good + "  "); w.Code != 200 {
 		t.Errorf("khoang trang thua quanh token: %d", w.Code)
+	}
+}
+
+// Đổi khoá: phiên gắn với khoá lúc đăng nhập. Khoá hiện hành trong chỉ mục khác đi thì phiên cũ hết hiệu lực.
+func TestRequireAuth_SessionKey(t *testing.T) {
+	k0, k1 := "0x"+strings.Repeat("11", 32), "0x"+strings.Repeat("22", 32)
+	addr := auth.DeriveAddress(k0)
+	tok := func(pub string) string {
+		s, err := auth.Sign(secret, time.Hour, addr, "did:vnu:"+addr, "holder", pub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for name, c := range map[string]struct {
+		token, current string
+		err            error
+		want           int
+	}{
+		"khoá chưa đổi":                            {tok(k0), k0, nil, 200},
+		"chỉ mục ghi hoa/thường khác nhau":         {tok(k0), strings.ToUpper(k0[2:]), nil, 200},
+		"đã đổi khoá, phiên mở bằng khoá cũ":       {tok(k0), k1, nil, 401},
+		"đã đổi khoá, phiên mở bằng khoá mới":      {tok(k1), k1, nil, 200},
+		"token cũ không có kf, chưa từng đổi khoá": {tok(""), k0, nil, 200},
+		"token cũ không có kf, tài khoản đã đổi":   {tok(""), k1, nil, 401},
+		"chưa có tài khoản: để handler tự trả lỗi": {tok(k0), "", nil, 200},
+		"không đọc được chỉ mục":                   {tok(k0), "", httpx.Upstream("x"), 502},
+	} {
+		h := RequireAuth(secret, func(_ context.Context, a string) (string, error) {
+			if a != addr {
+				t.Errorf("%s: hỏi địa chỉ %s", name, a)
+			}
+			return c.current, c.err
+		}, func(w http.ResponseWriter, _ *http.Request) error { w.WriteHeader(200); return nil })
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Authorization", "Bearer "+c.token)
+		if w := serve(h, r); w.Code != c.want {
+			t.Errorf("%s: %d %s, mong %d", name, w.Code, w.Body.String(), c.want)
+		}
 	}
 }
 

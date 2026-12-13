@@ -7,7 +7,7 @@ import { useTitle } from "../hooks/useTitle";
 import { openPlains, usePickedPlains } from "../hooks/usePickedPlains";
 import { openVault } from "../lib/vault";
 import { openRecord } from "../lib/vcStore";
-import { chainViews, statusReader } from "../lib/verify";
+import { chainViews, statusReader, type IssuerKeys } from "../lib/verify";
 import { selectDisclosures } from "../lib/selectiveDisclosure";
 import { answerGaps } from "../lib/requestMatch";
 import { buildAnswer, lookupAsker, requestedNames, type AskerInfo } from "../lib/vpAnswer";
@@ -80,23 +80,31 @@ function OpenRequest() {
 function RequestView({ signed, returnTo }: { signed: SignedRequest; returnTo: string }) {
   const { wallet } = useWallet();
   const { req } = signed;
-  // Tính một lần lúc mở: hết hạn giữa chừng không được đè lên thông báo "đã gửi"; buildAnswer vẫn kiểm lại trước khi ký.
-  const [problem] = useState(() => requestProblem(signed));
-  // Hết hạn theo giờ máy này chỉ là cảnh báo (đồng hồ có thể lệch); hai lý do còn lại thì chặn.
-  const blocked = problem !== null && problem.code !== "expired";
-  // DID và tên chỉ tra khi chữ ký đúng: yêu cầu giả thì DID trong đó không có nghĩa.
+  // Mốc giờ lấy một lần lúc mở: hết hạn giữa chừng không được đè lên thông báo "đã gửi"; buildAnswer vẫn kiểm lại trước khi ký.
+  const [openedAt] = useState(() => Date.now());
+  // DID, tên và khoá hiện hành chỉ tra khi chữ ký đúng: yêu cầu giả thì DID trong đó không có nghĩa.
   const asker = useQuery({
     queryKey: ["vp-asker", req.aud],
     queryFn: () => lookupAsker(req.aud, chainViews()),
-    enabled: !blocked, staleTime: 60_000, retry: false,
+    enabled: requestProblem(signed, openedAt, null)?.code !== "signature", staleTime: 60_000, retry: false,
   });
   const [confirmed, setConfirmed] = useState(false);
+  const problem = requestProblem(signed, openedAt, asker.data ? asker.data.authKey : null);
+  // Hết hạn theo giờ máy này chỉ là cảnh báo (đồng hồ có thể lệch). Chưa kiểm được khoá bên hỏi thì chưa cho gửi, nhưng không nói là giả.
+  const blocked = problem?.code === "owner" || problem?.code === "signature";
+  const unverified = problem?.code === "unverified";
   if (blocked) return <Alert tone="bad" title="Không trả lời được yêu cầu này">{problem!.text}</Alert>;
 
   const known = Boolean(asker.data?.name);
   return (
     <>
-      {problem && <Alert tone="warn" title="Yêu cầu có thể đã hết hạn">{problem.text}</Alert>}
+      {problem?.code === "expired" && <Alert tone="warn" title="Yêu cầu có thể đã hết hạn">{problem.text}</Alert>}
+      {unverified && asker.data && (
+        <Alert tone="warn" title="Chưa kiểm được bên hỏi">
+          {problem.text}
+          <button type="button" className="btn-secondary mt-3" disabled={asker.isFetching} onClick={() => { void asker.refetch(); }}>Kiểm lại</button>
+        </Alert>
+      )}
       <Section title="Ai đang hỏi">
         <dl className="space-y-3">
           {known && <Row label="Đơn vị"><strong>{asker.data!.name}</strong>{asker.data!.code ? ` · mã ${asker.data!.code}` : ""}</Row>}
@@ -122,7 +130,7 @@ function RequestView({ signed, returnTo }: { signed: SignedRequest; returnTo: st
           </div>
         </Section>
       ) : (
-        <AnswerForm wallet={wallet} signed={signed} ready={asker.data !== undefined}
+        <AnswerForm wallet={wallet} signed={signed} ready={asker.data !== undefined && !unverified} askerKey={asker.data?.authKey}
           confirm={known ? undefined : { checked: confirmed, set: setConfirmed }} />
       )}
     </>
@@ -142,10 +150,11 @@ function AskerNote({ info }: { info: AskerInfo }) {
   );
 }
 
-function AnswerForm({ wallet, signed, ready, confirm }: {
+function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
   wallet: UnlockedWallet; signed: SignedRequest;
-  /** Đã tra xong bên hỏi. */
+  /** Đã tra xong bên hỏi và khoá của họ. */
   ready: boolean;
+  askerKey: string | null | undefined;
   /** Có khi không biết tên bên hỏi: người học phải tự xác nhận đã đối chiếu DID rồi mới gửi được. */
   confirm?: { checked: boolean; set: (v: boolean) => void };
 }) {
@@ -168,7 +177,7 @@ function AnswerForm({ wallet, signed, ready, confirm }: {
   const keys = useQuery({
     queryKey: ["vp-answer", "issuer-keys", issuers.join()],
     // Từng đơn vị một: một đơn vị không tra được thì chỉ văn bằng của nó không gửi được.
-    queryFn: async () => new Map((await Promise.all(issuers.map((a) => issuerKeysOf([a]).catch(() => new Map<string, string>())))).flatMap((m) => [...m])),
+    queryFn: async () => new Map((await Promise.all(issuers.map((a) => issuerKeysOf([a]).catch((): IssuerKeys => new Map())))).flatMap((m) => [...m])),
     enabled: issuers.length > 0, staleTime: Infinity,
   });
   const opened = useQuery({
@@ -202,11 +211,11 @@ function AnswerForm({ wallet, signed, ready, confirm }: {
       const plains = await openPlains(recs, wallet);
       const items = recs.map((r) => ({ vcId: r.vcId, plain: plains.get(r.vcId)!, meta: r.meta }));
       // Thiếu khoá thì tra lại CẢ danh sách, không chỉ đơn vị đã chọn.
-      const lacks = (m?: Map<string, string>) => recs.some((r) => !m?.has(r.meta.issuerAddress));
-      const issuerKeys = (lacks(keys.data) ? (await keys.refetch()).data : keys.data) ?? new Map<string, string>();
+      const lacks = (m?: IssuerKeys) => recs.some((r) => !m?.has(r.meta.issuerAddress));
+      const issuerKeys = (lacks(keys.data) ? (await keys.refetch()).data : keys.data) ?? new Map();
       if (lacks(issuerKeys)) throw new Error("Chưa lấy được khoá công khai của đơn vị cấp văn bằng đã chọn. Kiểm tra mạng rồi thử lại.");
       const payload = buildAnswer(wallet, items, issuerKeys, signed,
-        { select: (it) => selectDisclosures(it.plain, namesOf(it.vcId, it.plain)) });
+        { select: (it) => selectDisclosures(it.plain, namesOf(it.vcId, it.plain)), askerKey });
       await api.postAnonymous(`/vp-requests/${req.id}/answer`, { blob: await sealAnswer(payload, req) });
       return recs.length;
     },

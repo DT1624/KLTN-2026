@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
 import { buildWallet, buildImported, persistWallet, restoreFromMnemonic, previewFromMnemonic,
-  unlockWallet, listKeystores, importKeystoreFile, deleteKeystore,
+  publicKeyOfPrivate, listKeystores, importKeystoreFile, deleteKeystore,
   checkPassphraseStrength, type Role, type UnlockedWallet } from "../lib/wallet";
 import { isValidMnemonic, normalizeMnemonic } from "../lib/mnemonic";
 import MnemonicPanel from "../components/MnemonicPanel";
@@ -13,6 +13,10 @@ import { loadPending, requestReturnPath } from "../lib/vpRequest";
 import { TabBar, TabPanel, type TabDef } from "../components/Tabs";
 import { markBackup } from "../lib/backup";
 import type { Entity } from "../lib/api";
+import { accountAuthKey } from "../lib/chain";
+import { accountToRestore, type KeyAccount } from "../lib/accountKey";
+import { openWallet } from "../lib/keyRotation";
+import { takeWalletNotice } from "../components/KeyRotation";
 import { registerEntity, lookupEntity, ensureRegistered, NotRegisteredError } from "../lib/auth";
 import { Card, Alert, Mono, Spinner, Empty, Req, roleLabel } from "../components/ui";
 
@@ -35,6 +39,7 @@ const WALLET_TABS: TabDef[] = [
 
 export default function WalletPage() {
   useTitle("Ví");
+  const [notice] = useState(takeWalletNotice);
   const { keystores, loading, unlock, adopt, refreshKeystores, wallet } = useWallet();
   const [tab, setTab] = useState<"unlock" | "create" | "import">("unlock");
   const nav = useNavigate();
@@ -79,6 +84,8 @@ export default function WalletPage() {
       </header>
 
       {back && <Alert tone="info">Mở hoặc tạo ví để trả lời yêu cầu xác minh; xong bạn sẽ quay lại đúng yêu cầu đó.</Alert>}
+
+      {notice && <Alert tone="warn" title="Mở lại ví">{notice}</Alert>}
 
       <TabBar tabs={WALLET_TABS} active={tab} onSelect={(id) => setTab(id as "unlock" | "create" | "import")} />
 
@@ -164,7 +171,7 @@ function UnlockPanel({ keystores, onUnlock, onAdopt, onDeleted, onEmpty }: {
             onClick={async () => {
               setErr(""); setBusy(true);
               try {
-                const w = await unlockWallet(selected, pass);
+                const w = await openWallet(selected, pass);
                 await ensureRegistered(w);
                 await onAdopt(w);
                 setPass(""); setNotReg(false);
@@ -356,7 +363,7 @@ function ImportPanel({ onDone, onRestored }: {
                 const f = e.target.files?.[0];
                 if (!f) return;
                 try {
-                  const rec = await importKeystoreFile(await f.text());
+                  const rec = await importKeystoreFile(await f.text(), accountAuthKey);
                   await onRestored();
                   setMsg(`Đã nạp ví "${rec.label}". Chuyển sang tab Mở ví để đăng nhập.`);
                 } catch (e2) { setErr((e2 as Error).message); }
@@ -371,7 +378,9 @@ function ImportPanel({ onDone, onRestored }: {
             e.preventDefault(); setErr(""); setBusy(true);
             try {
               // Dựng trong bộ nhớ → tra/đăng ký máy chủ → mới ghi IndexedDB (lỗi thì không để keystore).
-              let w = await buildImported(privKey, pass, "");
+              // Ví đã đổi khoá thì địa chỉ không suy ra từ khoá: hỏi chuỗi, không đăng ký nhầm địa chỉ suy ra.
+              const account = await accountToRestore(publicKeyOfPrivate(privKey));
+              let w = await buildImported(privKey, pass, "", account?.address);
               w = { ...w, label: label.trim() || defaultLabel(w.address) };
               if ((await listKeystores()).some((k) => k.address === w.address)) {
                 throw new Error("Ví này đã có sẵn trong trình duyệt");
@@ -430,7 +439,7 @@ function ImportPanel({ onDone, onRestored }: {
 /**
  * Đăng nhập trên thiết bị mới bằng 12 từ.
  *
- * Khoá được sinh lại từ chính cụm từ nên ra đúng địa chỉ cũ. Sau đó hỏi máy chủ
+ * Khoá được sinh lại từ chính cụm từ; địa chỉ thì hỏi chuỗi (ví có thể đã đổi khoá). Sau đó hỏi máy chủ
  * xem địa chỉ này đã ghi danh chưa: nếu rồi thì lấy luôn vai trò và tên cũ,
  * người dùng không phải nhớ và cũng không thể khai sai.
  */
@@ -441,6 +450,8 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
   // Tuyến công khai không trả tên hiển thị (P-05) — chỉ vai trò và DID.
   const [found, setFound] = useState<Entity | null>(null);
   const [checked, setChecked] = useState(false);
+  // Tài khoản mà chuỗi trả lời cho khoá này; ví đã đổi khoá thì địa chỉ không suy ra từ 12 từ.
+  const [account, setAccount] = useState<KeyAccount>();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const uid = useId();
@@ -452,7 +463,10 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
   async function lookup() {
     setErr(""); setBusy(true); setChecked(false); setFound(null);
     try {
-      const { address } = previewFromMnemonic(phrase);
+      const derived = previewFromMnemonic(phrase);
+      const owner = await accountToRestore(derived.publicKeyHex);
+      setAccount(owner);
+      const address = owner?.address ?? derived.address;
       // 404 ⇒ null: chưa ghi danh, bước khôi phục sẽ đăng ký tài khoản mới. Lỗi khác thì báo.
       setFound(await lookupEntity(address));
       setChecked(true);
@@ -517,8 +531,9 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
               try {
                 const w = await restoreFromMnemonic(
                   phrase, pass,
-                  found?.label || defaultLabel(previewFromMnemonic(phrase).address),
+                  found?.label || defaultLabel(account?.address ?? previewFromMnemonic(phrase).address),
                   found?.did,
+                  account,
                 );
                 // Khôi phục được bằng 12 từ nghĩa là người dùng đang giữ chúng (P4.3).
                 markBackup(w.address, "mnemonicAt");

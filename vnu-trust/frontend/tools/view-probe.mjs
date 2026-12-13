@@ -1,5 +1,5 @@
-// Kiem hinh dang phan hoi cua cac view ma giao dien dung (verify.ts chainViews, Issuer.tsx
-// recipientChainProblem) tren fullnode THAT. Chi goi POST /view va GET: khong ghi, khong mo phong, khong faucet.
+// Kiem hinh dang phan hoi cua cac view ma giao dien dung (verify.ts chainViews, recipient.ts
+// checkRecipient) tren fullnode THAT. Chi goi POST /view va GET: khong ghi, khong mo phong, khong faucet.
 //   V2_PACKAGE=0x... node frontend/tools/view-probe.mjs
 // Mac dinh tro goi thu 0x1fce... (so do khoa luan); goc/issuer lay tu luong do tren goi thu (DECISION_LOG vong 49);
 // ghi de bang V2_ROOT / V2_ISSUER. Khong tim thay thi cac phep "that" bao FAIL (khong am tham bo qua).

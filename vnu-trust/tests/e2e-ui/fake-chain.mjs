@@ -17,6 +17,7 @@ import { signingMessage, hexToBytes } from "../../frontend/src/lib/bcs.ts";
 import { privateKeyFromMnemonic } from "../../frontend/src/lib/mnemonic.ts";
 import { ed25519 } from "../../frontend/node_modules/@noble/curves/ed25519.js";
 import { sha3_256 } from "../../frontend/node_modules/@noble/hashes/sha3.js";
+import { rotationProof } from "../lib/rotation-proof.mjs";
 import { ROOT_MNEMONIC, PORTS } from "./config.mjs";
 
 const CONTRACT = (process.env.CONTRACT_ADDRESS ?? "").toLowerCase();
@@ -43,14 +44,18 @@ const freshData = () => ({
   lists: new Map(),                          // issuer -> {used,revoked,suspended:Set, ...}
   held: new Map(),                           // root_hold: goc (hex) -> {by, at, code}
   successor: new Map(),                      // trust_window: don vi -> don vi ke nhiem
+  auth: new Map(),                           // 0x1::account: dia chi -> khoa xac thuc (chi khi da doi khoa)
+  origin: new Map(),                         // 0x1::account OriginatingAddress: khoa xac thuc -> dia chi
+  keyOwner: new Map(), keys: new Map(),      // key_history: khoa cong khai -> dia chi; dia chi -> khoang khoa
 });
 const S = {
   d: freshData(), version: 1000, accounts: new Map(), txs: new Map(), log: [],
   unsupported: new Set(), faucetMints: 0, viewCalls: {}, // viewCalls: ten view -> so lan goi (76.1: kiem ben xac minh khong goi get_status)
-  ctl: { failViews: false, hangViews: false, hangMs: 30000, badEncode: false, failTx: false, roleVersionSkew: 0, coded: true, rootHold: false, trustWindow: false },
+  ctl: { failViews: false, hangViews: false, hangMs: 30000, badEncode: false, failTx: false, roleVersionSkew: 0, coded: true, rootHold: false, trustWindow: false, keyHistory: false, ledgerAhead: 0 },
 };
 const acct = (a) => { a = full(a); if (!S.accounts.has(a)) S.accounts.set(a, { seq: 0, balance: 0n, exists: false }); return S.accounts.get(a); };
-const now = () => Math.floor(Date.now() / 1000);
+const now = () => Math.floor(Date.now() / 1000) + Number(S.ctl.ledgerAhead); // ctl.ledgerAhead (giay): cho gio chuoi chay toi
+const authOf = (a) => S.d.auth.get(full(a)) ?? full(a);
 
 class Abort extends Error { constructor(mod, code) { super(`abort ${code}`); this.mod = mod; this.code = code; } }
 const A = (mod, code) => { throw new Abort(mod, code); };
@@ -375,6 +380,30 @@ const FN = {
     S.d.held.delete(root);
     return [ev("root_hold", "RootReinstatedEvent", { root, by: short(s), at: String(now()) })];
   },
+  // key_history.move: cung thu tu kiem; framework kiem khoa cu va hai chu ky chung minh. Doi khoa ngoai module: POST /__rotate.
+  "key_history::rotate_key"(s, [oldPub, newPub, byOld, byNew], sequence) {
+    if (u8(oldPub).length !== 32 || u8(newPub).length !== 32) A("key_history", 2020);
+    if (!didActive(s)) A("key_history", 2003);
+    const natural = addrOf(u8(newPub));
+    if (newPub === oldPub || natural === s || S.d.keyOwner.get(newPub) === s) A("key_history", 2021);
+    if (S.d.keyOwner.has(newPub) || S.d.dids.has(natural)) A("key_history", 2022);
+    const t = now(), list = [...(S.d.keys.get(s) ?? [])], last = list.at(-1); // close_current
+    let drifted = !last && addrOf(u8(oldPub)) !== s;
+    if (last) { last.to = t; if (last.public_key !== oldPub) { last.exact = false; drifted = true; } }
+    if (!last || drifted) list.push({ public_key: oldPub, from: last ? last.from : 0, to: t, exact: !drifted });
+    list.push({ public_key: newPub, from: t, to: 0, exact: true });
+    if (list.length > 32) A("key_history", 2023);
+    if (addrOf(u8(oldPub)) !== authOf(s)) throw new Error("Move abort in 0x1::account: EWRONG_CURRENT_PUBLIC_KEY(0x10007): ");
+    const m = rotationProof({ sequence, address: s, authKey: authOf(s), newPublicKeyHex: newPub });
+    if (!ed25519.verify(u8(byOld), m, u8(oldPub)) || !ed25519.verify(u8(byNew), m, u8(newPub))) {
+      throw new Error("Move abort in 0x1::account: EINVALID_PROOF_OF_KNOWLEDGE(0x10008): ");
+    }
+    S.d.keys.set(s, list);
+    if (!S.d.keyOwner.has(oldPub)) S.d.keyOwner.set(oldPub, s);
+    S.d.keyOwner.set(newPub, s);
+    S.d.origin.delete(authOf(s)); S.d.origin.set(natural, s); S.d.auth.set(s, natural);
+    return [ev("key_history", "KeyRotatedEvent", { owner: short(s), old_public_key: oldPub, new_public_key: newPub, drifted, at: String(t) })];
+  },
   "status_list::revoke"(s, [i, ix, r]) { return statusChange(s, i, ix, r, 0); },
   "status_list::suspend"(s, [i, ix, r]) { return statusChange(s, i, ix, r, 1); },
   "status_list::reinstate"(s, [i, ix, r]) { return statusChange(s, i, ix, r, 2); },
@@ -385,10 +414,11 @@ const FN = {
 // ly do ghi len chuoi la "RC" + 2 chu so (constants::reason_bytes) nen su kien/audit mang dung chuoi do (hex cua "RC04" ...).
 // ctl.coded=false => goi CHUA co cac ham *_coded (module van co): fullnode tra dung thong diep that "could not find entry function by".
 // Cac module moi root_hold / trust_window / verifier_view thi KHONG co o ca hai che do (giong production luc do: "Module ... can't be found").
-const MISSING_MODULES = new Set(["root_hold", "trust_window", "verifier_view"]);
+const MISSING_MODULES = new Set(["root_hold", "trust_window", "verifier_view", "key_history"]);
 // 143.17: ctl.rootHold=true => goi CO module root_hold (CO TRANG THAI: S.d.held); mac dinh false giu hanh vi cu (module thieu).
 const isMissingMod = (mod) => MISSING_MODULES.has(mod) && !(mod === "root_hold" && S.ctl.rootHold === true)
-  && !(mod === "trust_window" && S.ctl.trustWindow === true); // ctl.trustWindow: goi CO trust_window, trang thai S.d.successor (chua gia lap cua so)
+  && !(mod === "trust_window" && S.ctl.trustWindow === true) // ctl.trustWindow: goi CO trust_window, trang thai S.d.successor (chua gia lap cua so)
+  && !((mod === "key_history" || mod === "verifier_view") && S.ctl.keyHistory === true); // ctl.keyHistory: goi CO doi khoa (kem verifier_view)
 const CODED_OF = ["authority::revoke_admin", "authority::suspend_issuer", "authority::reactivate_issuer", "authority::revoke_issuer",
   "authority::admin_suspend_did", "authority::admin_reactivate_did", "authority::admin_revoke_did", "vc_anchor::admin_revoke_root",
   "status_list::revoke", "status_list::suspend", "status_list::reinstate"];
@@ -412,11 +442,49 @@ const lookupFn = (mod, name) => {
 // ---------------- view ----------------
 const roleTuple = (r) => [short(r.approved_by), String(r.vc_type_mask), r.delegation_vc_cid, r.delegation_vc_hash, String(r.expires_at), r.status];
 const bitmap = (set) => { const b = Buffer.alloc(16384); for (const i of set) b[i >> 3] |= 128 >> (i % 8); return "0x" + b.toString("hex"); };
+// key_history.move: get_current_key (state) va check_key_at.
+const keyState = (a) => { const l = S.d.keys.get(full(a)); return l ? (addrOf(u8(l.at(-1).public_key)) === authOf(a) ? 1 : 2) : authOf(a) === full(a) ? 0 : 2; };
+function checkKeyAt(owner, pub, t) {
+  if (u8(pub).length !== 32) return 0;
+  const auth = addrOf(u8(pub)), native = auth === full(owner), onChain = auth === authOf(owner), state = keyState(owner), list = S.d.keys.get(full(owner));
+  if (!list) return state === 0 ? (native ? 1 : 0) : native || onChain ? 2 : 0;
+  let best = 0;
+  for (const p of list) if (p.public_key === pub && t >= p.from && (p.to === 0 || t <= p.to)) { if (p.exact && (p.to !== 0 || state === 1)) return 1; best = 2; }
+  return (native && t <= list[0].to) || (onChain && t >= list.at(-1).from) ? 2 : best;
+}
+// verifier_view.move: chi co khi ctl.keyHistory.
+const issuerSnap = (a) => {
+  const r = cur(S.d.issuers, a), l = listOf(a);
+  return { did_active: didActive(a), role_exists: !!r, active: issuerError(a, now()) === OK, approved_by: short(r?.approved_by ?? ZERO), vc_type_mask: String(r?.vc_type_mask ?? 0),
+    expires_at: String(r?.expires_at ?? 0), status: r?.status ?? 0, delegation_vc_cid: r?.delegation_vc_cid ?? "0x", delegation_vc_hash: r?.delegation_vc_hash ?? "0x",
+    used: bitmap(l?.used ?? []), revoked: bitmap(l?.revoked ?? []), suspended: bitmap(l?.suspended ?? []) };
+};
+const batchSnap = (root) => {
+  const [exists, issuer, vc_type, count, anchored_at, revoked, revoked_at] = VIEWS["vc_anchor::get_root"]([root]);
+  const [held, held_by, held_at, held_reason] = VIEWS["root_hold::is_root_suspended"]([root]);
+  return { exists, issuer, vc_type, count, anchored_at, revoked, revoked_at, indices: VIEWS["vc_anchor::get_root_indices"]([root])[0], held, held_by, held_at, held_reason };
+};
+const bundleOf = (i, h, r) => ({ issuer: issuerSnap(i), batch: batchSnap(r), holder_did_active: didActive(h), valid_at_anchor: true,
+  window_index: "18446744073709551615", successor: short(S.d.successor.get(full(i)) ?? ZERO) });
 const VIEWS = {
   "root_hold::is_root_suspended": ([root]) => { const h = S.d.held.get(String(root).toLowerCase()); return h ? [true, short(h.by), String(h.at), h.code] : [false, short(ZERO), "0", 0]; },
   "trust_window::get_windows": () => [[]],
   "trust_window::issuer_valid_at": () => [true, "18446744073709551615"], // khong co cua so nao: (true, NO_WINDOW)
   "trust_window::get_successor": ([a]) => [short(S.d.successor.get(full(a)) ?? ZERO)],
+  "key_history::get_current_key": ([a]) => { const s = keyState(a); return [s, s === 1 ? S.d.keys.get(full(a)).at(-1).public_key : "0x", authOf(a)]; },
+  "key_history::get_key_history": ([a]) => [(S.d.keys.get(full(a)) ?? []).map((p) => ({ ...p, from: String(p.from), to: String(p.to) }))],
+  "verifier_view::get_issuer_snapshot": ([a]) => [issuerSnap(a)],
+  "verifier_view::get_batch_snapshot": ([r]) => [batchSnap(r)],
+  "verifier_view::get_verify_bundle": ([i, h, r]) => [bundleOf(i, h, r)],
+  "verifier_view::get_verify_bundle_with_keys": ([i, h, r, k]) => {
+    const b = bundleOf(i, h, r);
+    return [{ bundle: b, issuer_key_status: b.batch.exists ? checkKeyAt(i, String(k).toLowerCase(), Number(b.batch.anchored_at)) : 0, holder_auth_key: authOf(h) }];
+  },
+  "key_history::find_owner_by_key": ([k]) => {
+    if (u8(k).length !== 32) A("key_history", 2020);
+    const auth = addrOf(u8(k)), owner = S.d.keyOwner.get(String(k).toLowerCase());
+    return owner ? [true, short(owner), authOf(owner) === auth] : [false, short(auth), authOf(auth) === auth];
+  },
   "did_registry::has_active_did": ([a]) => [didActive(a)],
   "did_registry::resolve_did_by_owner": ([a]) => { const x = S.d.dids.get(full(a)); if (!x) A("did_registry", 2006); return [x.did_string, x.document_cid, x.document_hash, x.status, String(x.version)]; },
   "did_registry::resolve_did": ([h]) => { const x = [...S.d.dids.values()].find((y) => y.did_string === String(h).toLowerCase()); if (!x) A("did_registry", 2002); return [x.did_string, x.document_cid, x.document_hash, x.status, String(x.version)]; },
@@ -480,13 +548,15 @@ const cors = { "access-control-allow-origin": "*", "access-control-allow-headers
 const send = (res, code, body, extra = {}) => { res.writeHead(code, { "content-type": "application/json", ...cors, ...extra }); res.end(body === undefined ? "" : JSON.stringify(body)); };
 const readBody = (req) => new Promise((ok) => { let d = ""; req.on("data", (c) => (d += c)); req.on("end", () => ok(d)); });
 const parseFn = (f) => { const [a, m, n] = String(f).split("::"); return { addr: full(a), mod: m, name: n }; };
+/** Nut tu choi giao dich truoc khi chay, dung than loi that (do tren scripts/localnet.sh). */
+const INVALID_TX = (code, vm_error_code) => ({ message: `Invalid transaction: Type: Validation Code: ${code}`, error_code: "vm_error", vm_error_code });
 const abortStatus = (e) => `Move abort in ${short(CONTRACT)}::${e.mod}: 0x${e.code.toString(16)}`;
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x"); const p = url.pathname.replace(/^\/v1/, "");
   if (req.method === "OPTIONS") return send(res, 204);
   try {
-    if (req.method === "GET" && (p === "/" || p === "")) return send(res, 200, { chain_id: CHAIN_ID, ledger_version: String(S.version), node_role: "full_node" });
+    if (req.method === "GET" && (p === "/" || p === "")) return send(res, 200, { chain_id: CHAIN_ID, ledger_version: String(S.version), ledger_timestamp: String(now() * 1e6), node_role: "full_node" });
     if (req.method === "GET" && p === "/estimate_gas_price") return send(res, 200, { gas_estimate: 100, deprioritized_gas_estimate: 100, prioritized_gas_estimate: 100 });
     if (req.method === "GET" && p === "/__txs") return send(res, 200, { log: S.log, faucetMints: S.faucetMints, viewCalls: S.viewCalls, unsupported: [...S.unsupported], ctl: S.ctl });
     if (req.method === "POST" && p === "/__ctl") { Object.assign(S.ctl, JSON.parse(await readBody(req))); return send(res, 200, S.ctl); }
@@ -506,6 +576,12 @@ const server = http.createServer(async (req, res) => {
       if (b.held === false) S.d.held.delete(root); else S.d.held.set(root, { by: S.d.root, at: now(), code: Number(b.code ?? 0) });
       return send(res, 200, { ok: true, held: S.d.held.size });
     }
+    // Chu tai khoan doi khoa NGOAI goi nay (goi thang framework): chi khoa xac thuc va OriginatingAddress doi.
+    if (req.method === "POST" && p === "/__rotate") {
+      const b = JSON.parse(await readBody(req)); const a = full(b.address), auth = addrOf(u8(b.publicKeyHex));
+      S.d.origin.delete(authOf(a)); S.d.origin.set(auth, a); S.d.auth.set(a, auth);
+      return send(res, 200, { ok: true });
+    }
     // Gieo truc tiep don vi ke nhiem (nhu link_successor thanh cong, khong kiem quyen).
     if (req.method === "POST" && p === "/__successor") {
       const b = JSON.parse(await readBody(req)); S.d.successor.set(full(b.issuer), full(b.successor));
@@ -514,7 +590,7 @@ const server = http.createServer(async (req, res) => {
     let m;
     if (req.method === "GET" && (m = p.match(/^\/accounts\/(0x[0-9a-fA-F]+)$/))) {
       const a = acct(m[1]); if (!a.exists) return send(res, 404, { message: "Account not found", error_code: "account_not_found" });
-      return send(res, 200, { sequence_number: String(a.seq), authentication_key: full(m[1]) });
+      return send(res, 200, { sequence_number: String(a.seq), authentication_key: authOf(m[1]) });
     }
     if (req.method === "GET" && (m = p.match(/^\/accounts\/(0x[0-9a-fA-F]+)\/balance\//))) {
       const a = acct(m[1]); if (!a.exists) return send(res, 404, { message: "Account not found", error_code: "account_not_found" });
@@ -528,6 +604,7 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse(await readBody(req)); const { addr, mod, name } = parseFn(b.function);
       if (S.ctl.hangViews) { await new Promise((r) => setTimeout(r, S.ctl.hangMs)); return res.destroy(); }
       if (S.ctl.failViews) return send(res, 500, { message: "mock: fullnode loi noi bo (failViews)", error_code: "internal_error" });
+      if (b.function === "0x1::account::originating_address") { const o = S.d.origin.get(full(b.arguments[0])); return send(res, 200, [{ vec: o ? [short(o)] : [] }]); }
       if (addr !== CONTRACT) return send(res, 400, { message: "wrong module address", error_code: "module_not_found" });
       S.viewCalls[`${mod}::${name}`] = (S.viewCalls[`${mod}::${name}`] ?? 0) + 1;
       if (isMissingMod(mod)) return send(res, 400, { message: lookupFn(mod, name).missing, error_code: "invalid_input", vm_error_code: null }); // thong diep THAT cua fullnode, khong tinh la "unsupported"
@@ -550,24 +627,25 @@ const server = http.createServer(async (req, res) => {
       const t = JSON.parse(await readBody(req)); const sig = t.signature ?? {};
       const msg = signingMessage(t, CHAIN_ID);
       const pub = hexToBytes(sig.public_key); const sender = full(t.sender);
-      if (addrOf(pub) !== sender) return send(res, 400, { message: "INVALID_AUTH_KEY", error_code: "vm_error" });
+      if (addrOf(pub) !== authOf(sender)) return send(res, 400, INVALID_TX("INVALID_AUTH_KEY", 2));
       if (!ed25519.verify(hexToBytes(sig.signature), msg, pub)) return send(res, 400, { message: "INVALID_SIGNATURE", error_code: "vm_error" });
       if (S.ctl.failTx) return send(res, 503, { message: "mock: failTx", error_code: "internal_error" });
       const a = acct(sender);
       if (!a.exists || a.balance < 100000n) return send(res, 400, { message: "INSUFFICIENT_BALANCE_FOR_TRANSACTION_FEE", error_code: "vm_error" });
       if (Number(t.sequence_number) < a.seq) return send(res, 400, { message: "SEQUENCE_NUMBER_TOO_OLD", error_code: "vm_error" });
       if (Number(t.sequence_number) > a.seq) return send(res, 400, { message: "SEQUENCE_NUMBER_TOO_NEW", error_code: "vm_error" });
+      if (Number(t.expiration_timestamp_secs) <= now()) return send(res, 400, { message: `'UserTransactionRequest' invalid: Expiration time for transaction is in the past, ${t.expiration_timestamp_secs}`, error_code: "invalid_input", vm_error_code: null });
       const { addr, mod, name } = parseFn(t.payload.function);
       let success = true, vm = "Executed successfully", events = [];
       const snap = structuredClone(S.d);
       try {
         const f = addr === CONTRACT ? lookupFn(mod, name).f : null;
         if (!f) { S.unsupported.add(`${mod}::${name}`); throw new Error(`MOCK_UNSUPPORTED: ${mod}::${name}`); }
-        events = f(sender, t.payload.arguments);
+        events = f(sender, t.payload.arguments, t.sequence_number);
       } catch (e) {
         success = false; vm = e instanceof Abort ? abortStatus(e) : String(e.message); events = [];
         S.d = snap;
-        if (!(e instanceof Abort) && !/MOCK_UNSUPPORTED/.test(vm)) console.error("fake-chain loi ham:", e);
+        if (!(e instanceof Abort) && !/MOCK_UNSUPPORTED|^Move abort/.test(vm)) console.error("fake-chain loi ham:", e);
       }
       a.seq++; a.balance -= 1000n; S.version++;
       const hash = "0x" + hex(sha3_256(new Uint8Array([...msg, ...hexToBytes(sig.signature)])));

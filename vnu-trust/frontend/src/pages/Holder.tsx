@@ -7,12 +7,12 @@ import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
 import { openPlains, usePickedPlains } from "../hooks/usePickedPlains";
 import { sha3_256Hex } from "../lib/wallet";
-import { openRecord, sealPresentation, type OpenedCredential } from "../lib/vcStore";
+import { directoryKey, openRecord, sealPresentation, type OpenedCredential } from "../lib/vcStore";
 import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
 import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
 import { downloadVaultBackup } from "../lib/backup";
 import { MAX_DOMAIN_LEN } from "../lib/dataIntegrity";
-import { chainViews, newChallenge, presentationPayload, statusReader, statusRetryDelay, STATUS_RETRY_MS, type ChainViews, type SharePayload } from "../lib/verify";
+import { chainViews, issuerKeyCandidates, newChallenge, presentationPayload, statusReader, statusRetryDelay, STATUS_RETRY_MS, type ChainViews, type IssuerKeys, type SharePayload } from "../lib/verify";
 import { vaultTitle } from "../lib/vcDisplay";
 import { isSelective, selectDisclosures } from "../lib/selectiveDisclosure";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
@@ -38,12 +38,11 @@ const VAULT_PAGE = PAGE_SIZE;
 /** Số liên kết chia sẻ mỗi trang (limit gửi lên máy chủ). */
 const SHARES_PAGE = PAGE_SIZE;
 
-/** Khoá công khai của các đơn vị cấp (danh bạ công khai). Không tin máy chủ: verify.ts kiểm khoá dẫn ra đúng địa chỉ. */
-export async function issuerKeysOf(addrs: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+/** Khoá công khai của các đơn vị cấp (danh bạ công khai, kèm khoá cũ theo chuỗi). Không tin máy chủ: verify.ts kiểm khoá với chuỗi. */
+export async function issuerKeysOf(addrs: string[]): Promise<IssuerKeys> {
+  const out: IssuerKeys = new Map();
   for (const addr of new Set(addrs)) {
-    const e = await api.getAnonymous<{ public_key_hex: string }>(`/entities/by-address/${addr}`);
-    out.set(addr, e.public_key_hex);
+    out.set(addr, await issuerKeyCandidates(addr, await directoryKey(addr)));
   }
   return out;
 }

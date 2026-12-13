@@ -3,10 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, type ResolvedDid } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useChainTx, useMe } from "../hooks/useChain";
-import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg } from "../lib/chain";
-import { sha3_256Hex } from "../lib/wallet";
+import { ENTRY, VIEW, accountAuthKey, view, bytesArg, hashArg, u64Arg } from "../lib/chain";
+import { addressFromPublicKeyHex, sha3_256Hex } from "../lib/wallet";
 import {
-  buildDidDocument, didUpdateGuards, normAddress, readRoleRecord, type DidProfile,
+  buildDidDocument, didDocumentKey, didUpdateGuards, normAddress, readRoleRecord, type DidProfile,
 } from "../lib/didProfile";
 import { Alert, Mono, Badge, Row, roleLabel } from "./ui";
 import TxProgress, { SignSheet } from "./ChainTx";
@@ -35,12 +35,15 @@ export default function DidCard() {
   const [nameIn, setNameIn] = useState<string | undefined>(undefined);
   const [codeIn, setCodeIn] = useState<string | undefined>(undefined);
   const [formErr, setFormErr] = useState("");
-  const [lastOp, setLastOp] = useState<"register" | "update">("register");
+  const [lastOp, setLastOp] = useState<"register" | "update" | "key">("register");
 
   if (!wallet) return null;
 
   const onChainOk = me.data?.onChain.hasActiveDid ?? false;
   const registered = Boolean(existing.data) || onChainOk;
+  // Đọc từ tài liệu chứ không từ việc vừa bấm đổi khoá: đứt giữa hai giao dịch thì lần sau mở trang vẫn thấy việc còn lại.
+  const docKey = didDocumentKey(existing.data?.document);
+  const staleKey = st.live && existing.data?.status === "active" && docKey !== null && docKey !== wallet.publicKeyHex.slice(2);
 
   async function register() {
     if (!wallet) return;
@@ -88,7 +91,6 @@ export default function DidCard() {
     const code = (codeIn ?? base.code ?? "").trim();
     if (!name) { setFormErr("Hãy nhập tên đơn vị hoặc tên hiển thị."); return; }
     setFormErr("");
-    setLastOp("update");
     // Quyền chỉ lấy từ chuỗi; tên/mã là hai trường duy nhất người dùng sửa. Bỏ khoá khi rỗng.
     const profile: DidProfile = {
       name,
@@ -100,6 +102,13 @@ export default function DidCard() {
       roleVersion: base.roleVersion,
       ...(base.approvalCid ? { approvalCid: base.approvalCid } : {}),
     };
+    await pushDocument("update", profile, base);
+  }
+
+  /** `profile` null: giữ hồ sơ đang có trong tài liệu, chỉ thay khoá ví (vừa đổi khoá). */
+  async function pushDocument(op: "update" | "key", profile: DidProfile | null, base: DidProfile | null) {
+    if (!wallet) return;
+    setLastOp(op);
     let doc: Record<string, unknown> = {};
     let documentHash = "";
     let cid = "";
@@ -110,8 +119,11 @@ export default function DidCard() {
       args: async () => {
         // Đọc lại ngay trước khi ký: tài liệu hiện hành, version trên chuỗi, quyền chưa đổi.
         const fresh = await api.get<ResolvedDid>(`/did/by-address/${wallet.address}`);
-        const rec = await readRoleRecord(wallet.address);
-        const guard = didUpdateGuards(fresh, wallet.publicKeyHex, rec, base);
+        const rec = base ? await readRoleRecord(wallet.address) : null;
+        // Tài liệu ghi khoá khác khoá ví: chỉ thay khi chuỗi nói khoá ví là khoá hiện hành.
+        const replaces = didDocumentKey(fresh.document) !== wallet.publicKeyHex.slice(2);
+        const current = replaces && await accountAuthKey(normAddress(wallet.address)) === addressFromPublicKeyHex(wallet.publicKeyHex);
+        const guard = didUpdateGuards(fresh, wallet.publicKeyHex, rec, base, current);
         if (guard) throw new Error(guard);
         const prev = fresh.document as Record<string, unknown>;
         const own = await view<unknown[]>(VIEW.getDidByOwner, [normAddress(wallet.address)]);
@@ -119,7 +131,8 @@ export default function DidCard() {
         if (!Number.isSafeInteger(ver) || ver < 1) throw new Error("Không đọc được phiên bản DID trên chuỗi.");
         version = ver;
 
-        doc = buildDidDocument({ did: wallet.did, publicKeyHex: wallet.publicKeyHex, prev, profile });
+        doc = buildDidDocument({ did: wallet.did, publicKeyHex: wallet.publicKeyHex, prev,
+          profile: profile ?? (prev["vnu:profile"] as DidProfile | undefined) });
         documentHash = sha3_256Hex(doc);
         const pinned = await api.post<{ cid: string }>("/ipfs/pin", {
           json: doc,
@@ -190,6 +203,18 @@ export default function DidCard() {
 
         {existing.data && <DidProfileView document={existing.data.document} did={existing.data.did} />}
 
+        {staleKey && (
+          <div className="rounded-sheet border border-rule p-4 space-y-3">
+            <h3 className="text-base font-semibold">Tài liệu DID còn ghi khoá cũ</h3>
+            <p className="text-sm text-muted max-w-prose">
+              Ví đã đổi khoá nhưng tài liệu DID chưa ghi khoá mới. Ví và văn bằng vẫn dùng được; cập nhật để bên ngoài đọc tài liệu DID thấy đúng khoá.
+            </p>
+            <button className="btn-primary" type="button" disabled={tx.busy} onClick={() => void pushDocument("key", null, null)}>
+              {tx.busy ? tx.label : "Ký và ghi khoá mới vào tài liệu DID"}
+            </button>
+          </div>
+        )}
+
         {existing.data && st.live && st.needsUpdate && st.profile && (
           <div className="rounded-sheet border border-rule p-4 space-y-3">
             <h3 className="text-base font-semibold">Cập nhật hồ sơ DID</h3>
@@ -245,7 +270,7 @@ export default function DidCard() {
           </>
         )}
 
-        <TxProgress tx={tx} okTitle={lastOp === "update" ? "Đã cập nhật hồ sơ DID" : "Đã đăng ký DID"} />
+        <TxProgress tx={tx} okTitle={lastOp === "key" ? "Tài liệu DID đã ghi khoá mới" : lastOp === "update" ? "Đã cập nhật hồ sơ DID" : "Đã đăng ký DID"} />
       </div>
     </SignSheet>
   );

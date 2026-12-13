@@ -77,6 +77,8 @@ function watch(page, who) {
   page.on("response", (r) => {
     const s = r.status(); if (s < 400) return;
     const key = `${r.request().method()} ${r.url().split("?")[0]}`;
+    // 12/12/2026: goi chua co key_history; giao dien do find_owner_by_key (khoi phuc vi, an/hien muc doi khoa) roi ve quy tac cu. Chi cho phep dung view nay.
+    if (s === 400 && /^POST .*\/v1\/view$/.test(key) && /::key_history::find_owner_by_key"/.test(r.request().postData() ?? "")) { expected[key + " goi-chua-co-doi-khoa"] = (expected[key + " goi-chua-co-doi-khoa"] ?? 0) + 1; return; }
     // 137.11 (#3): vi chua co DID => view get_did_by_owner abort (400); quet hop thu coi la "khong co moc". Chi cho phep dung view nay.
     if (s === 400 && /^POST .*\/v1\/view$/.test(key)) { let fn = ""; try { fn = JSON.parse(r.request().postData() ?? "{}").function ?? ""; } catch {} if (/::did_registry::get_did_by_owner$/.test(fn)) { expected[key + " get_did_by_owner"] = (expected[key + " get_did_by_owner"] ?? 0) + 1; return; } }
     if (INTENDED_4XX.some((re) => re.test(key))) { expected[key.replace(/0x[0-9a-f]{64}/g, "0x<addr>")] = (expected[key.replace(/0x[0-9a-f]{64}/g, "0x<addr>")] ?? 0) + 1; return; }

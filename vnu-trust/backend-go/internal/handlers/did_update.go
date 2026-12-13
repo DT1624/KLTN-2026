@@ -178,8 +178,10 @@ func validateNewDIDDoc(doc map[string]any, did, pubKeyHex string) error {
 	return nil
 }
 
-// sameVerificationMethods: cùng số phần tử, cùng id/type/controller, cùng khoá.
-func sameVerificationMethods(old, cur any) bool {
+// sameVerificationMethods: cùng số phần tử, cùng id/type/controller, cùng khoá. Ngoại lệ: khoá của
+// #key-1 (phần tử đầu) được thay bằng accountKeyHex, khoá hiện hành của tài khoản (chuỗi đã xác nhận
+// lúc đăng nhập), vì ví vừa đổi khoá.
+func sameVerificationMethods(old, cur any, accountKeyHex string) bool {
 	a, ok1 := old.([]any)
 	b, ok2 := cur.([]any)
 	if !ok1 || !ok2 || len(a) != len(b) {
@@ -218,8 +220,14 @@ func sameVerificationMethods(old, cur any) bool {
 		}
 		ka, okA := vmKeyBytes(ma)
 		kb, okB := vmKeyBytes(mb)
-		if !okA || !okB || !bytes.Equal(ka, kb) {
+		if !okA || !okB {
 			return false
+		}
+		if !bytes.Equal(ka, kb) {
+			acct, err := hex.DecodeString(strings.TrimPrefix(strings.ToLower(accountKeyHex), "0x"))
+			if i != 0 || err != nil || !bytes.Equal(kb, acct) {
+				return false
+			}
 		}
 	}
 	return true
@@ -341,7 +349,7 @@ func (a *API) UpdateDID(w http.ResponseWriter, r *http.Request) error {
 	if existing == nil {
 		return httpx.NotFound("Chưa có DID để cập nhật")
 	}
-	if !sameVerificationMethods(existing.DocJSON["verificationMethod"], doc["verificationMethod"]) {
+	if !sameVerificationMethods(existing.DocJSON["verificationMethod"], doc["verificationMethod"], e.PublicKeyHex) {
 		return httpx.BadRequest("docJson.verificationMethod: không được đổi khoá hay nội dung so với bản trước")
 	}
 	if msg, ok := contextOK(doc["@context"].([]any), doc["verificationMethod"]); !ok {

@@ -4,6 +4,7 @@
 #   scripts/localnet.sh up               bật nút (dữ liệu mới mỗi lần), chờ API sẵn sàng
 #   scripts/localnet.sh publish          publish gói hiện tại bằng ví sinh mới; ghi .run/localnet/chain.env
 #   scripts/localnet.sh check-rotation   đổi khoá thật qua key_history::rotate_key rồi đối chiếu
+#   scripts/localnet.sh check-wallet     như trên nhưng bằng mã thật của ví (frontend/src/lib): đổi khoá, khôi phục
 #   scripts/localnet.sh status
 #   scripts/localnet.sh down             tắt nút (theo PID/scope của chính nó) và xoá .run/localnet
 #
@@ -81,6 +82,11 @@ check_rotation() {
   node scripts/lib/localnet.mjs check-rotation "$NODE_URL/v1" "$DIR"
 }
 
+check_wallet() {
+  [ -f "$DIR/chain.env" ] || die "Chưa publish: scripts/localnet.sh publish"
+  tests/node_modules/.bin/tsx scripts/lib/localnet-wallet.mts "$NODE_URL/v1" "$DIR"
+}
+
 status() {
   if ! alive; then echo "Nút tắt."; return; fi
   ledger | jq -c '{chain_id, block_height}' || true
@@ -98,7 +104,8 @@ case "${1:-}" in
   up) up ;;
   publish) publish ;;
   check-rotation) check_rotation ;;
+  check-wallet) check_wallet ;;
   status) status ;;
   down) down ;;
-  *) sed -n '2,14p' "$0"; exit 2 ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
 esac

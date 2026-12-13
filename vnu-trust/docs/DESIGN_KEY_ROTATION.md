@@ -1,6 +1,6 @@
 # Đổi khoá giữ nguyên địa chỉ và DID
 
-Chặng C1 (đợt 12/12/2026, nhánh `f/c-doi-khoa`): khả thi, hợp đồng, test Move. Chặng C2: dịch vụ, ví, bộ xác minh.
+Chặng C1 (đợt 12/12/2026, nhánh `f/c-doi-khoa`): khả thi, hợp đồng, test Move. Chặng C2 (dịch vụ, ví, bộ xác minh, màn hình): mục 8 tới 10.
 Hợp đồng: `contracts-v2/sources/key_history.move`, `verifier_view::get_verify_bundle_with_keys`, `did_registry::has_did`.
 
 ## 1. Khả thi
@@ -217,3 +217,148 @@ Việc cần Supervisor quyết:
 - Đổi khoá và cập nhật tài liệu DID đang là hai giao dịch. Gộp vào một (`rotate_key` nhận thêm CID, băm, phiên bản) thì không có khoảng tài liệu DID ghi khoá cũ,
   nhưng phải thêm một hàm vào. Bộ xác minh không lấy khoá từ tài liệu DID (trừ chứng thư dạng `#key-1`) nên đề xuất giữ hai giao dịch.
 - Trạng thái 2 (đổi ngoài module) coi là đạt kèm cảnh báo, hay coi là không đạt.
+
+## 8. Chặng C2, phần dịch vụ, ví và phiên (đã làm)
+
+Supervisor đã quyết hai việc ở cuối mục 7: giữ hai giao dịch; trạng thái 2 là đạt kèm cảnh báo, chỉ cho chữ ký có mốc neo.
+
+### Ví trên máy (`frontend/src/lib/wallet.ts`, `keyRotation.ts`)
+
+Bản ghi ví thêm ba trường, đều không bắt buộc nên tệp sao lưu cũ vẫn đọc được: `rotated` (địa chỉ không suy ra từ khoá chính), `next` (khoá mới
+chưa xong, kèm 12 từ, đều mã hoá bằng mật khẩu ví; `sentUntil` = hạn của giao dịch đã hoặc sắp gửi), `retired[]` (khoá cũ, chỉ để giải mã).
+
+Quy tắc:
+
+1. Khoá mới ghi xuống đĩa (`durability: "strict"`), đọc lại và giải mã được rồi mới đưa 12 từ cho người dùng.
+2. `sentUntil` ghi TRƯỚC khi gửi và chính là hạn ghi trong giao dịch, nên biết chắc lúc nào giao dịch không thể vào khối nữa.
+3. Khoá nào đang dùng luôn hỏi chuỗi (`/accounts/<địa chỉ>`), không suy từ việc giao dịch báo lỗi hay hết giờ chờ.
+4. Không bước nào xoá khoá cũ. `next` chỉ bị bỏ khi người dùng huỷ, sau khi giờ chuỗi vượt hạn giao dịch 60 giây và chuỗi vẫn dùng khoá cũ.
+5. Mọi lần sửa bản ghi là một giao dịch IndexedDB đọc rồi ghi, nên hai thẻ không đè nhau.
+6. Giao dịch chỉ gửi cho đúng khoá của 12 từ người dùng vừa xác nhận (`executeRotation` nhận khoá công khai đó).
+
+| Đứt ở đâu | Lần mở sau | Ca (`frontend/tests/key-rotation-check.ts`) |
+|---|---|---|
+| Ghi khoá mới xuống máy hỏng, hoặc đọc lại không được | Không đưa 12 từ / không gửi; khoá cũ | C2, C3 |
+| Đóng tab sau khi sinh khoá, chưa gửi | Khoá cũ, kể cả khi mất mạng; làm tiếp với đúng 12 từ đã chép | C1, C1b, C1c |
+| Đóng tab sau khi ghi dấu, trước khi gửi | Khoá cũ; làm tiếp được | C4, C4b |
+| Mất mạng lúc gửi | Khoá cũ; gửi lại được | C5 |
+| Giao dịch vào khối, đóng tab trước khi nhận trả lời | Tự hoàn tất sang khoá mới | C6 |
+| Giao dịch vào khối, mất phản hồi | Hoàn tất ngay tại chỗ | C7 |
+| Quá hạn chờ, giao dịch vào khối sau | Lúc đầu khoá cũ; khi đã vào thì khoá mới, phiên F5 cũ bị bỏ | C8, C8b, C8c |
+| Giao dịch thất bại trên chuỗi | Khoá cũ, nói rõ lý do | C9 |
+| Hết gas | Khoá cũ, khoá mới còn giữ | C10 |
+| Chuỗi đã áp, không hỏi lại được | Không mở bừa; có mạng thì hoàn tất | C11, C11b, C11c |
+| Chuỗi đã áp, ghi xuống máy hỏng hoặc đóng tab trước khi chuyển khoá | Khoá mới | C12, C13, C13b |
+| Đổi xong, chưa đăng nhập lại được | Khoá ví; mở lại là đăng nhập bằng khoá mới | C14, C14b |
+| Hai thẻ cùng đổi; một thẻ huỷ rồi làm lại | Chỉ một khoá mới; không đổi sang khoá chưa chép | D1 tới D6 |
+| Huỷ khi giao dịch còn hạn, hoặc chuỗi đã áp | Không cho huỷ | E1 tới E4 |
+| Nạp tệp sao lưu cũ, tệp chụp giữa chừng, tệp mang khoá dở khác | Không đè khoá đang có | F7, F9, F10 |
+| Quên mật khẩu giữa chừng | Đặt lại bằng 12 từ; khoá dở còn nguyên, phải huỷ rồi làm lại | F12, F12b |
+
+Khôi phục từ 12 từ hay khoá riêng hỏi `find_owner_by_key`, khoá chưa có trong lịch sử thì hỏi thêm `originating_address`. Khoá đã bị thay: từ chối và nói
+rõ. Chuỗi im lặng: chỉ khôi phục khi dịch vụ đang ghi đúng khoá đó cho địa chỉ suy ra từ nó, còn lại báo thử lại, không tự lập tài khoản.
+
+Phiên giữ qua F5 bọc cả khoá cũ trong phần mã hoá; không dùng lại phiên khi khoá chính trên máy đã đổi.
+
+Chi phí với tài khoản chưa đổi khoá: mở ví và F5 không thêm lời gọi chuỗi nào (G2); đăng nhập vẫn 3 lời gọi (A3 ở `tests/api/key-rotation.mjs`);
+khôi phục thêm 2 lời gọi, gói chưa có module thì 1 (G4, G5).
+
+### Khoảng hở đã biết: chuỗi im lặng ngay sau khi đổi khoá
+
+`confirmLoginKey` hỏi chuỗi ở mọi lần đăng nhập. Khi không đọc được chuỗi, khoá đã ghi danh trong chỉ mục vẫn được vào, nếu không thì mỗi lần fullnode sập
+là cả hệ thống không đăng nhập được. Hệ quả: từ lúc đổi khoá tới lần đăng nhập ĐẦU TIÊN bằng khoá mới, chỉ mục còn ghi khoá cũ, nên
+
+- chuỗi sập thì khoá cũ đăng nhập được (C4);
+- phiên mở bằng khoá cũ trước đó vẫn sống, kể cả khi chuỗi bình thường.
+
+Phần lộ chỉ là ĐỌC và những tuyến không cần giao dịch (chia sẻ, hộp thư của địa chỉ đó); mọi ghi có tham chiếu chuỗi đều cần giao dịch ký bằng khoá mới.
+
+Cách đóng: ví đăng nhập ngay trong `executeRotation` (B7). Lần đó ghi khoá mới vào chỉ mục, cắt mọi phiên của khoá cũ và từ đó khoá cũ bị từ chối cả khi
+chuỗi sập (C5, C6). Không đăng nhập được thì ví tự khoá và nhắc mở lại. Cột `public_key_hex` đổi ngay cả khi người dùng đổi khoá ngoài hệ thống rồi đăng nhập.
+
+Dịch vụ nhớ "gói chưa có module" 10 phút. Sau khi nâng cấp gói phải khởi động lại dịch vụ, hoặc chờ 10 phút rồi mới đổi khoá.
+
+## 9. Chặng C2, bộ xác minh và giải mã nhiều khoá (đã làm)
+
+### Bộ xác minh trong trình duyệt
+
+Một lời gọi gộp `get_verify_bundle_with_keys` thay `get_verify_bundle`, số lời gọi không tăng (A2, B4). Thiếu hàm thì về `get_verify_bundle`; thiếu cả
+module thì bỏ qua cả hai, nên gói production cũng không tốn thêm lời gọi (F2).
+
+| Chữ ký | Khoá được chấp nhận | Chuỗi không trả lời |
+|---|---|---|
+| Đơn vị cấp | `issuer_key_status` tại lúc neo: 1 đạt, 2 đạt kèm phép tham khảo "Thời điểm dùng khoá của đơn vị cấp được ghi nhận", 0 không đạt | Chưa kiểm được |
+| Người trình bày | Khoá hiện hành (`holder_auth_key`). Khoá cũ: không đạt, báo tạo lại bản trình bày | Chưa kiểm được |
+| Trả lời yêu cầu xác minh | Như người trình bày | Chưa kiểm được, không kết luận là trả lời sai |
+| Chứng thư phê duyệt | Khoá suy ra địa chỉ người phê duyệt, hoặc khoá họ từng dùng theo `get_key_history` | Chưa kiểm được (phép tham khảo) |
+
+- Khoá người trình bày lấy từ bằng chứng ĐẦU TIÊN hỏi được, không phải `evidence[0]`: nếu không, cố ý làm hỏng bằng chứng đầu là khoá cũ lọt qua (C1b).
+  Không bằng chứng nào hỏi được (vd. gốc viết `0X…`) thì khoá hiện hành là "chưa kiểm được", không rơi về quy tắc cũ (C1c).
+- Chứng thư phê duyệt không xét thời điểm (khác mục 3): băm của chứng thư do chính địa chỉ người phê duyệt neo, nên chuỗi đã kiểm khoá lúc phê duyệt.
+  Chỉ hỏi lịch sử khi khoá ký không suy ra địa chỉ của họ.
+- Dựng bản trình bày: ví lấy khoá danh bạ, đơn vị đã đổi khoá thì thêm các khoá cũ theo chuỗi (một lời gọi mỗi đơn vị), rồi chọn khoá khớp chữ ký của
+  từng văn bằng. Không đọc được lịch sử thì báo lỗi, không dựng bản sai khoá.
+
+### Dịch vụ (`verify.go`, chỉ để tham khảo)
+
+Đơn vị đã đổi khoá (khoá trong chỉ mục không suy ra địa chỉ): `GetKeyHistory` một lần mỗi đơn vị, chọn khoá theo đúng các nhánh
+của `check_key_at` (phủ lúc neo; khoá gốc trước mốc đầu tiên; khoá hiện hành mà lịch sử chưa biết, chỉ khi đó mới hỏi thêm `get_current_key`). Người trình bày: thêm
+`get_current_key`, tức một lời gọi mỗi lượt `/verify` ở gói có module.
+
+### Niêm phong và mở
+
+- Niêm phong cho người nhận đòi khoá danh bạ là khoá hiện hành trên chuỗi; lệch hoặc không đọc được thì không niêm phong. Vẫn hai lời gọi mỗi
+  người nhận như trước khi có đổi khoá, ở mọi gói (`recipient.ts`): bản ghi DID (chuỗi DID và trạng thái) và khoá của tài khoản, đều thử lại khi nút bận. Gói gọn
+  không giúp được ở đây: nó không trả chuỗi DID, và ở gói chưa có hàm thì thành ba (G7, G8).
+- Mở phong bì, quét hộp thư, khôi phục của đơn vị cấp thử lần lượt khoá đang dùng rồi các khoá cũ. Lời gọi gửi tới dịch vụ không đổi.
+- Két **niêm phong lại** cho khoá mới, khác đề xuất ban đầu ở mục 5 (tệp sao lưu mang theo khoá cũ). `rekey()` chạy nền sau mỗi lần mở ví còn khoá cũ, chuyển cả khoá
+  của hàng lẫn phong bì bên trong; `put` cũng chuyển ngay phong bì về sau. Xuất tệp sao lưu chờ `rekey()` xong, gồm cả ngăn chờ; không chuyển được thì báo lỗi, không
+  xuất tệp thiếu ruột (H21-H24). Đổi khoá lần hai giữ nguyên thẻ hộp thư gốc (H25). Nhờ vậy két và tệp sao lưu két mới chỉ cần khoá mới: máy mới có 12 từ mới và tệp
+  `.vnuvault` là đọc được hết (H7), và không khoá riêng cũ nào nằm trong tệp sao lưu két. Thẻ và bí mật xác nhận của phong bì gốc giữ kèm trong bản ghi vì máy chủ
+  chỉ biết thẻ đó (H12, H13). Đứt giữa chừng thì lần sau làm tiếp, hàng chưa chuyển vẫn mở bằng khoá cũ (H3).
+- Giới hạn: hàng trong ngăn chờ nhận về SAU khi đổi khoá mà niêm phong cho khoá cũ thì chỉ được chuyển khi nhận hoặc ở lần mở ví sau.
+
+Ca kiểm: `frontend/tests/verify-key-rotation-check.ts` (mọi văn bằng, chứng thư, lần đổi khoá là giao dịch trên fullnode giả có trạng thái).
+
+## 10. Chặng C2, màn hình, khôi phục và yêu cầu xác minh (đã làm)
+
+### Màn hình (`components/KeyRotation.tsx`, trang Tài khoản)
+
+Hiện khi gói có `key_history`; chỉ ẩn khi fullnode báo thiếu hàm. Không hỏi được chuỗi thì báo và cho thử lại; lần đổi dở đọc từ máy nên vẫn hiện (K9). Thứ tự: nhận hết văn bằng đang chờ, mật khẩu, 12 từ mới và nhập lại ba từ, kiểm phí, gửi, đăng nhập lại. Lần đổi dở
+thì nút thành "Làm tiếp" (đúng 12 từ lần trước) và có nút huỷ.
+
+Việc còn lại sau khi đổi được nối tiếp từ trạng thái thật, không từ việc trang còn mở:
+
+| Việc | Nhận ra bằng | Đứt thì |
+|---|---|---|
+| Chuyển khoá trên máy | Khoá dở trong bản ghi ví + khoá xác thực trên chuỗi | Mở ví lại là hoàn tất (E2E K5) |
+| Dịch vụ ghi khoá mới (`entities.public_key_hex`) | Mọi lần đăng nhập | Ví tự khoá và nhắc mở lại |
+| Ghi khoá mới vào tài liệu DID | Khoá trong tài liệu khác khoá ví (`DidCard`) | Vẫn nhắc sau F5 (K2); ví và văn bằng vẫn dùng được |
+| Ký lại danh sách trạng thái (đơn vị cấp) | Bản ký không còn kiểm được bằng khoá hiện hành | Dịch vụ phát bản không ký (K4c) |
+| Sao lưu lại, tạo lại liên kết chia sẻ | Lời nhắc giữ trên máy tới khi người dùng ẩn | |
+
+Tài liệu DID chỉ được ghi đè khoá khi chuỗi xác nhận khoá ví là khoá hiện hành (`didUpdateGuards`).
+
+### Khoá cũ trên máy khác
+
+12 từ mới không dẫn ra khoá cũ. Mục "Khoá cũ để mở văn bằng trước khi đổi khoá" nhận 12 từ cũ (hỏi chuỗi khoá đó từng thuộc ví), hoặc mật khẩu trước nếu máy còn khoá cũ
+mã hoá bằng mật khẩu đã đặt lại. Thêm khoá xong thì quét lại hộp thư từ đầu. Khoá này chỉ để đọc.
+Vì vậy giao diện dặn giữ 12 từ cũ tới khi đã tải tệp sao lưu văn bằng mới và chuyển xong các thiết bị khác (K9a).
+
+### Yêu cầu xác minh
+
+- Chữ ký yêu cầu so với khoá hiện hành của bên hỏi. `lookupAsker` lấy khoá, DID và quyền trong MỘT lời gọi gộp (trước là ba). Chuỗi im lặng thì LUÔN "chưa kiểm
+  được": chưa cho gửi, có nút Kiểm lại, không nói là giả. Khoá suy ra đúng địa chỉ không đủ để cho qua, vì khoá gốc đã lộ và đã bị thay vẫn suy ra địa chỉ đó.
+  Gói chưa có đổi khoá (fullnode báo thiếu hàm): quy tắc cũ, địa chỉ suy từ khoá.
+- Yêu cầu đang chờ dẫn khoá tạm từ khoá ví, và người học sẽ từ chối yêu cầu ký bằng khoá cũ, nên đổi khoá thì HUỶ: báo trước khi đổi, và nhắc tạo lại sau khi đổi (K6).
+
+### Riêng tư
+
+Tra khoá danh bạ của đơn vị cấp (xem văn bằng chờ nhận, chia sẻ, trả lời) và của người nhận (niêm phong) không kèm phiên đăng nhập: `directoryKey` ở `vcStore.ts`.
+
+### Vận hành
+
+Dịch vụ nhớ "gói chưa có module" 10 phút: nâng cấp gói xong phải khởi động lại dịch vụ. Triển khai dịch vụ trước giao diện: giao diện mới gửi `publicKeyHex` khi đăng nhập, dịch vụ cũ từ
+chối trường lạ.
+
+E2E: `PHASES=dk ./tests/e2e-ui/run.sh`. Nút thật trên máy: `scripts/localnet.sh check-rotation`, `check-wallet`.

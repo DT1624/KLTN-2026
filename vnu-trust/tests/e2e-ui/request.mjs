@@ -384,6 +384,24 @@ try {
     await p.unroute(pat); await p.getByRole("button", { name: "Huỷ yêu cầu" }).click();
   });
 
+  await seg("Y22-nguoi-hoc-mat-chuoi", async () => {
+    // Khoa goc cua ben hoi co the da bi thay ma van suy ra dung dia chi, nen chua doc duoc chuoi thi chua cho gui.
+    const p = A.H.page, pat = "**/v1/view", l = await newReq(), WARN = p.getByText("Chưa kiểm được bên hỏi");
+    H.allow.push({ re: /http503 .*\/v1\/view/, why: "Y22 nguoi hoc mat chuoi luc mo yeu cau" });
+    await p.route(pat, (route) => route.fulfill({ status: 503, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"message":"ban"}' }));
+    await p.goto("about:blank"); await p.goto(l); // tai lai: bo ket qua tra ben hoi con nho tu cac yeu cau truoc
+    const warned = await visible(WARN, 60000), on = (await sendBtn(p).count()) > 0 && (await sendBtn(p).isEnabled());
+    await H.inspect(A.H, "chua-kiem-duoc-ben-hoi");
+    await p.unroute(pat); await p.getByRole("button", { name: "Kiểm lại", exact: true }).click();
+    const cleared = await WARN.waitFor({ state: "detached", timeout: 30000 }).then(() => true, () => false);
+    // Trang thai van bang cung doc luc mat chuoi: o chon con khoa cho toi khi kiem lai (nut rieng).
+    const cb = p.locator("li", { hasText: "Bằng cử nhân" }).getByRole("checkbox"), locked = await cb.isDisabled();
+    await p.getByRole("button", { name: "Kiểm lại trạng thái" }).click(); for (let i = 0; i < 60 && !(await cb.isEnabled()); i++) await sleep(500);
+    const sent = cleared && await pickAndSend(l);
+    rec("Y22", "nguoi hoc mat chuoi: chua cho gui, khong noi la gia; bam Kiem lai khi co chuoi thi gui duoc", "canh bao; nut tat; het canh bao; gui duoc", `canhBao=${warned} nutBat=${on} het=${cleared} oKhoa=${locked} gui=${sent}`, warned && !on && cleared && locked && sent);
+    if (sent) await goodReport(); else await A.V.page.getByRole("button", { name: "Huỷ yêu cầu" }).click();
+  });
+
   await seg("Y8-rieng-tu-tren-mang", async () => {
     const anon = wire.filter((w) => /\/(answer|read)$/.test(w.path)), create = wire.filter((w) => /\/vp-requests$/.test(w.path));
     rec("Y8", "nop va doc KHONG kem phien dang nhap", "0/n co Authorization", `${anon.filter((w) => w.auth).length}/${anon.length}`, anon.length > 2 && anon.every((w) => !w.auth));

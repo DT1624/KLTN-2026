@@ -11,13 +11,24 @@ type Claims struct {
 	Address string `json:"address"`
 	DID     string `json:"did"`
 	Role    string `json:"role"`
+	// KeyFP: dấu vết khoá công khai lúc đăng nhập. Đổi khoá thì phiên cũ hết hiệu lực.
+	KeyFP string `json:"kf,omitempty"`
 	jwt.RegisteredClaims
 }
 
-func Sign(secret string, expiry time.Duration, address, did, role string) (string, error) {
+// KeyFingerprint rút gọn khoá công khai để gắn vào token (64 bit đầu của khoá xác thực).
+func KeyFingerprint(publicKeyHex string) string {
+	a := DeriveAddress(publicKeyHex)
+	if a == "" {
+		return ""
+	}
+	return a[2:18]
+}
+
+func Sign(secret string, expiry time.Duration, address, did, role, publicKeyHex string) (string, error) {
 	now := time.Now()
 	c := Claims{
-		Address: address, DID: did, Role: role,
+		Address: address, DID: did, Role: role, KeyFP: KeyFingerprint(publicKeyHex),
 		RegisteredClaims: jwt.RegisteredClaims{
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(expiry)),

@@ -32,7 +32,7 @@ MUT = {
     # 143.17: r1/r2/r3 (P10) va w2 (Verify) bi trung khoa voi r1..r3 (R141) va w2 (RosterView) o phan sau => Python giu muc SAU, muc nay am tham mat. Doi ten: r1p10 r2p10 r3p10 w2v.
     # 07/12/2026 (TASK 138.21): fullnode gia tra DUNG thong diep that khi goi chua co module/ham (400 invalid_input). r1: bo hai nhanh regex moi cua
     # isFunctionMissing (dang truoc fixer) => root_hold bi coi la loi chuoi, *_coded khong ve duoc ham cu => P10.1/P10.3 do. r2: bo ve ham cu. r3: TrustWindows khong nhan ra "thieu".
-    "r1p10": dict(file="frontend/src/lib/chain.ts", segs="P10", expect=r"HONG P10\.(1|3)",
+    "r1p10": dict(file="frontend/src/lib/chain.ts", segs="P10", expect=r"HONG (P10\.(1|3)|SEG-S0-root .*khoi phuc vi bi chan: \S)",
                old=r"|ModuleId \{[\s\S]{0,300}?\} can't be found|could not find (?:entry |view )?function by/i.test(raw);", new="/i.test(raw);",
                why="isFunctionMissing khong nhan thong diep that (1)(2)(3) cua fullnode Movement"),
     "r2p10": dict(file="frontend/src/hooks/useChain.ts", segs="P10", expect=r"HONG P10\.3",
@@ -95,8 +95,8 @@ MUT = {
     # de lot truong hop chua kiem xong (ho ten lo ra trang khi chuoi hong: S5.1c phai do). (Ban v2 cu "dung san noi dung
     # trong <details> dong" la dot bien TUONG DUONG: <details> dong thi noi dung van khong hien, nen da bo.)
     "v1": dict(file=FE + "Issuer.tsx", phase="2", segs="S2-cap-lo", expect=r"HONG S2\.7",
-               old="        probs.forEach((p, i) => {\n          if (p === null) return;",
-               new="        probs.slice(0, probs.findIndex((x) => x !== null) + 1).forEach((p, i) => { // MUTATION v1\n          if (p === null) return;",
+               old="          bad.push(i);\n          return null;",
+               new="          if (bad.length === 0) bad.push(i); else delete byRow[i]; // MUTATION v1\n          return null;",
                why="cap lo chi danh dau dong loi dau tien"),
     "v2": dict(file=FE + "Verify.tsx", phase="2", segs="S5-chuoi", expect=r"HONG S5\.1c",
                old="  if (note !== \"ok\") {\n    return (\n      <div className=\"mt-3\">",
@@ -314,7 +314,7 @@ MUT = {
     "yc3": dict(file=FE + "AnswerRequest.tsx", phase="yc", segs="", expect=r"HONG Y8 ",
                 old="await api.postAnonymous(`/vp-requests/${req.id}/answer`", new="await api.post(`/vp-requests/${req.id}/answer`",
                 why="nop tra loi kem phien dang nhap cua nguoi hoc"),
-    "yc4": dict(file=FE + "Holder.tsx", phase="yc", segs="", expect=r"HONG Y8c ",
+    "yc4": dict(file="frontend/src/lib/vcStore.ts", phase="yc", segs="", expect=r"HONG Y8c ",
                 old="await api.getAnonymous<{ public_key_hex: string }>", new="await api.get<{ public_key_hex: string }>",
                 why="lay khoa don vi cap kem phien dang nhap ngay trang tra loi"),
     "yc5": dict(file="frontend/src/components/Layout.tsx", phase="yc", segs="", expect=r"HONG Y8c ",
@@ -325,7 +325,7 @@ MUT = {
                 old="    if (!document.hidden) { clear(); return; }", new="    clear(); if (!document.hidden) return; // MUTATION yc6",
                 why="xoa tra loi ngay ca khi tab an: vi tu khoa la mat bao cao"),
     "yc7": dict(file="frontend/src/components/VerifyRequestPanel.tsx", phase="yc", segs="", expect=r"HONG Y18d ",
-                old="timer = setTimeout(clear, SEEN_AFTER_MS);", new="clear(); void SEEN_AFTER_MS; // MUTATION yc7",
+                old="timer = setTimeout(clear, SEEN_AFTER_MS);", new="clear(); void SEEN_AFTER_MS; void timer; /* MUTATION yc7 */",
                 why="xoa ngay luc tab hien lai: vi qua gio khoa trong nhip sau la mat bao cao"),
     "yc8": dict(file="frontend/src/components/VerifyRequestPanel.tsx", phase="yc", segs="", expect=r"HONG Y19 ",
                 old="if (!deliver() && !done) {", new="if (!deliver() && false) {",
@@ -348,6 +348,18 @@ MUT = {
     "kn2": dict(file="frontend/src/components/TrustWindows.tsx", segs="KN", expect=r"HONG KN\.3",
                 old="<SuccessorNote address={successor} name={successor ? knownName?.(successor) : undefined} />", new="{/* MUTATION kn2 */}{void knownName}{void SuccessorNote}",
                 why="khung quan tri don vi khong con dong don vi ke nhiem"),
+    "dk1": dict(file="frontend/src/components/DidCard.tsx", phase="dk", segs="", expect=r"HONG (K2|SEG-K2)",
+                old="docKey !== null && docKey !== wallet.publicKeyHex.slice(2);", new="docKey !== null && false;",
+                why="doi khoa xong ma tai lieu DID con khoa cu: khong con nhac, viec dut giua chung bi quen"),
+    "dk2": dict(file="frontend/src/components/KeyRotation.tsx", phase="dk", segs="", expect=r"HONG K8 ",
+                old="if (!wallet || !live || supported.data === false) return null;", new="if (!wallet || !live) return null;",
+                why="goi chua co module van hien muc doi khoa"),
+    "dk4": dict(file="frontend/src/components/KeyRotation.tsx", phase="dk", segs="", expect=r"HONG K9 ",
+                old="  if (supported.data === undefined) {", new="  if (supported.data === undefined) return null;\n  if (supported.data === undefined) {",
+                why="mat chuoi thi muc doi khoa va canh bao lan doi do bien mat"),
+    "dk3": dict(file="frontend/src/hooks/useWallet.tsx", phase="dk", segs="", expect=r"HONG (K5|SEG-K5)",
+                old="const w = await openWallet(address, passphrase);", new="const { unlockWallet } = await import(\"../lib/wallet\"); const w = await unlockWallet(address, passphrase); void openWallet;",
+                why="mo vi khong hoi chuoi khi con khoa moi do: mo bang khoa da bi thay, khong vao duoc"),
 }
 
 def sha(p):

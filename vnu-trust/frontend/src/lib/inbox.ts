@@ -9,7 +9,7 @@
  *
  * Tệp này KHÔNG đọc import.meta.env ở cấp module và không import ./api tĩnh, để chạy được dưới Node.
  */
-import { ackSecretOf, ackSecretFromEpk, inboxTagOf, inboxTagFromEpk, type VcEnvelope } from "./vcCrypto";
+import { ackSecretOf, ackSecretFromEpk, inboxTagOf, inboxTagFromEpk, openingKeys, type VcEnvelope } from "./vcCrypto";
 import type { Vault, VaultMeta, VaultWallet } from "./vault";
 import type { InboxScanItem, InboxScanResponse, InboxMetaResponse } from "./api";
 
@@ -87,6 +87,11 @@ function writeCursor(address: string, seq: number): void {
   try { localStorage.setItem(cursorKey(address), String(seq)); } catch { /* chế độ riêng tư có thể chặn */ }
 }
 
+/** Quét lại từ đầu ở lần đồng bộ sau: ví vừa có thêm khoá cũ nên mục từng bỏ qua có thể là của mình. */
+export function rescanInbox(address: string): void {
+  try { localStorage.removeItem(cursorKey(address)); } catch { /* bỏ qua */ }
+}
+
 /** Công tắc "Cho máy chủ giữ hộ bản mã": mặc định TẮT. */
 export function getEscrow(address: string): boolean {
   try { return localStorage.getItem(escrowKey(address)) === "1"; } catch { return false; }
@@ -126,12 +131,17 @@ export interface SyncResult { received: number; failed: InboxFailure[] }
  */
 export type SyncInto = "holder" | "pending";
 
-const keyOf = (w: VaultWallet) => ({ address: w.address, privateKey: w.keyPair.privateKey });
+/** Kết quả đầu tiên khác null theo từng khoá (khoá đang dùng trước). */
+function firstOf<K, T>(keys: readonly K[], f: (k: K) => T | null): T | null {
+  for (const k of keys) { const r = f(k); if (r !== null) return r; }
+  return null;
+}
 
 /**
  * Quét hộp thư từ con trỏ `vnu-inbox:<địa chỉ>`, nhận mọi phong bì của ví này vào két rồi ack.
  * `keep` = true ⇒ xin máy chủ giữ hộ bản mã (không xoá sau thời hạn). Con trỏ chỉ tiến tới
- * trước mục lỗi đầu tiên, nên mục lỗi được thử lại ở lần đồng bộ sau.
+ * trước mục lỗi đầu tiên, nên mục lỗi được thử lại ở lần đồng bộ sau. Ví đã đổi khoá thì nhận cả phong bì gửi cho khoá cũ;
+ * lời gọi gửi đi giống hệt, dịch vụ không biết ví có mấy khoá.
  */
 export async function syncInbox(
   wallet: VaultWallet, vault: Vault,
@@ -140,7 +150,7 @@ export async function syncInbox(
   const fetchJson = opts.fetchJson ?? defaultFetchJson;
   const into: SyncInto = opts.into ?? "holder";
   const declined = into === "pending" ? getDeclined(wallet.address) : new Set<string>();
-  const key = keyOf(wallet);
+  const keys = openingKeys(wallet);
   const failed: InboxFailure[] = [];
   let received = 0;
 
@@ -157,7 +167,8 @@ export async function syncInbox(
     const cand: { i: number; tag: string; ackSecret: string }[] = [];
     items.forEach((it, i) => {
       const tag = it.tag;
-      if (!tag || inboxTagFromEpk(it.epk, key) !== tag) return; // không phải của ví này: không gọi mạng
+      const key = tag ? keys.find((k) => inboxTagFromEpk(it.epk, k) === tag) : undefined;
+      if (!tag || !key) return; // không phải của ví này: không gọi mạng
       const ackSecret = ackSecretFromEpk(it.epk, key);
       if (!ackSecret) { failed.push({ reason: "Không tính được bí mật xác nhận cho mục hộp thư" }); ok[i] = false; return; }
       cand.push({ i, tag, ackSecret });
@@ -190,7 +201,7 @@ export async function syncInbox(
         const { envelope, meta } = got;
         // Phong bì máy chủ trả không khớp mục đã quét (tráo/nhầm): ở MỌI chế độ đều không cất, không ack — ack sẽ
         // làm máy chủ dọn mất bản thật; để lần sau thử lại.
-        if (ackSecretOf(envelope, key) !== c.ackSecret) {
+        if (firstOf(keys, (k) => ackSecretOf(envelope, k)) !== c.ackSecret) {
           failed.push({ vcId: meta.vcId, reason: "Phong bì không mở được bằng ví này" });
           ok[c.i] = false;
           continue;
@@ -270,12 +281,13 @@ export interface ReackResult { acked: number; gone: number; failed: InboxFailure
 export async function reackAll(
   wallet: VaultWallet, vault: Vault, keep: boolean, fetchJson: FetchJson = defaultFetchJson,
 ): Promise<ReackResult> {
-  const key = keyOf(wallet);
+  const keys = openingKeys(wallet);
   const out: ReackResult = { acked: 0, gone: 0, failed: [] };
   const todo: { vcId: string; tag: string; ackSecret: string }[] = [];
   for (const rec of [...await vault.list("holder"), ...await vault.list("pending")]) {
-    const tag = inboxTagOf(rec.envelope, key);
-    const ackSecret = ackSecretOf(rec.envelope, key);
+    // Bản đã niêm phong lại cho khoá mới (vault.ts) giữ kèm thẻ gốc, vì máy chủ chỉ biết thẻ của phong bì ban đầu.
+    const tag = rec.inbox?.tag ?? firstOf(keys, (k) => inboxTagOf(rec.envelope, k));
+    const ackSecret = rec.inbox?.ackSecret ?? firstOf(keys, (k) => ackSecretOf(rec.envelope, k));
     if (!tag || !ackSecret) {
       out.failed.push({ vcId: rec.vcId, reason: "Phong bì trong két không có mục holder của ví này" });
       continue;

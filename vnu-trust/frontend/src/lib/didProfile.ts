@@ -12,6 +12,7 @@ import { hexToBytes } from "./bcs";
 import { base58Decode, base58Encode } from "./base58";
 import { addressFromPublicKeyHex, sha3_256Hex } from "./wallet";
 import { keyFromDidKey, verifyProof } from "./dataIntegrity";
+import { approvalNameOf } from "./approvalVc";
 
 export type ViewFn = (fn: string, args: unknown[]) => Promise<unknown[]>;
 export type ProfileRole = "admin" | "issuer";
@@ -273,6 +274,8 @@ export function approvalDocProblem(
    * không kiểm được chữ ký nên KHÔNG tính là đạt. Dạng cũ (phẳng, không chữ ký) bỏ qua tham số này.
    */
   approverKeyHex?: string,
+  /** Các khoá người phê duyệt từng dùng (`approverPastKeys`), khi khoá ký không suy ra địa chỉ của họ. */
+  pastKeys: readonly string[] = [],
 ): string | null {
   let docHash = "";
   try {
@@ -281,7 +284,7 @@ export function approvalDocProblem(
     docHash = "";
   }
   if (docHash === "" || docHash !== info.hash.toLowerCase()) return "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).";
-  if (Array.isArray(doc.type)) return approvalVcProblem(doc, addr, info, approverKeyHex);
+  if (Array.isArray(doc.type)) return approvalVcProblem(doc, addr, info, approverKeyHex, pastKeys);
   if (doc.type !== "VNUDelegationCredential" || normAddress(doc.subject) !== normAddress(addr)) return "Chứng thư phê duyệt không dành cho đơn vị cấp này.";
   if (normAddress(doc.issuerAddress) !== normAddress(info.approvedBy)) return "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.";
   if (typeof doc.name !== "string" || doc.name.trim() === "") return "Chứng thư phê duyệt không ghi tên đơn vị.";
@@ -293,7 +296,8 @@ function approvalVcProblem(
   doc: Record<string, unknown>,
   addr: string,
   info: { approvedBy: string },
-  approverKeyHex?: string,
+  approverKeyHex: string | undefined,
+  pastKeys: readonly string[],
 ): string | null {
   const types = doc.type as unknown[];
   if (!types.includes("VerifiableCredential") || !types.includes("VNUDelegationCredential")) {
@@ -312,37 +316,83 @@ function approvalVcProblem(
   if (!m || normAddress(m[1]) !== normAddress(info.approvedBy)) return "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.";
   // Chứng thư tự chứng thực (did:key): khoá lấy từ chính proof, không cần DID của người phê duyệt.
   let keyHex = approverKeyHex;
-  const pr0 = doc.proof;
-  const vm = typeof pr0 === "object" && pr0 !== null ? (pr0 as Record<string, unknown>).verificationMethod : undefined;
-  if (typeof vm === "string" && vm.startsWith("did:key:")) {
+  const vm = didKeyOfProof(doc);
+  if (vm !== null) {
     const k = keyFromDidKey(vm);
     if (k === null) return "Khoá trong chứng thư không hợp lệ.";
-    if (approverKeyHex && cleanHex(approverKeyHex).toLowerCase() !== k) return "Khoá trong chứng thư khác khoá của người phê duyệt.";
+    if (approverKeyHex && pastKeys.length === 0 && cleanHex(approverKeyHex).toLowerCase() !== k) return "Khoá trong chứng thư khác khoá của người phê duyệt.";
     keyHex = k;
   }
   if (!keyHex) return "Chưa có khoá công khai của người phê duyệt để kiểm chữ ký chứng thư.";
-  // Khoá ký phải thuộc về người phê duyệt: địa chỉ suy từ khoá (sha3_256(khoá ‖ 0x00)) phải bằng approvedBy.
-  let keyAddr = "";
-  try {
-    keyAddr = normAddress(addressFromPublicKeyHex(keyHex));
-  } catch {
-    keyAddr = "";
-  }
-  if (keyAddr === "" || keyAddr !== normAddress(info.approvedBy)) return "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.";
-  const pr = verifyProof(doc, keyHex, { purpose: "assertionMethod", controllerDid: issuer as string });
-  if (!pr.ok) return `Chữ ký chứng thư phê duyệt không hợp lệ (${pr.reason ?? "không rõ"}).`;
-  return null;
+  // Khoá ký phải thuộc về người phê duyệt: địa chỉ suy từ khoá (sha3_256(khoá ‖ 0x00)) bằng approvedBy, hoặc là khoá họ từng
+  // dùng theo chuỗi. Không cần xét thời điểm: băm của chứng thư do chính địa chỉ đó neo nên chuỗi đã kiểm khoá lúc phê duyệt.
+  const past = pastKeys.map((k) => cleanHex(k).toLowerCase());
+  const signer = cleanHex(keyHex).toLowerCase();
+  if (!keyDerives(keyHex, info.approvedBy) && !past.includes(signer)) return "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.";
+  // Chứng thư #key-1 không nói khoá nào đã ký: tài liệu DID của người phê duyệt nay ghi khoá mới, nên thử cả khoá cũ.
+  const tries = vm !== null ? [signer] : [signer, ...past.filter((k) => k !== signer)];
+  const rs = tries.map((k) => verifyProof(doc, k, { purpose: "assertionMethod", controllerDid: issuer as string }));
+  return rs.some((r) => r.ok) ? null : `Chữ ký chứng thư phê duyệt không hợp lệ (${rs[0]!.reason ?? "không rõ"}).`;
+}
+
+/** Khoá có suy ra đúng địa chỉ này không (tài khoản chưa đổi khoá). */
+function keyDerives(keyHex: string, address: string): boolean {
+  try { return normAddress(addressFromPublicKeyHex(keyHex)) === normAddress(address); } catch { return false; }
+}
+
+/** `did:key:…` trong proof của chứng thư tự mang khoá; dạng khác ⇒ null. */
+function didKeyOfProof(doc: Record<string, unknown>): string | null {
+  const vm = (doc.proof as { verificationMethod?: unknown } | null | undefined)?.verificationMethod;
+  return typeof vm === "string" && vm.startsWith("did:key:") ? vm : null;
+}
+
+/**
+ * Các khoá người phê duyệt từng dùng, để kiểm chứng thư ký trước hoặc sau khi họ đổi khoá. Chỉ hỏi chuỗi khi khoá ký không suy
+ * ra địa chỉ của họ; tài khoản chưa đổi khoá thì không thêm lời gọi nào. null = không đọc được chuỗi.
+ */
+export async function approverPastKeys(
+  doc: Record<string, unknown>, approvedBy: string, approverKeyHex: string | undefined,
+  views: { getKeyHistory?(address: string): Promise<string[] | { missing: true } | null> },
+): Promise<string[] | null> {
+  const vm = didKeyOfProof(doc);
+  const key = vm !== null ? keyFromDidKey(vm) : approverKeyHex;
+  if (!Array.isArray(doc.type) || !key || keyDerives(key, approvedBy) || !views.getKeyHistory) return [];
+  const r = await views.getKeyHistory(approvedBy).catch(() => null);
+  return r === null ? null : Array.isArray(r) ? r : [];
+}
+
+/**
+ * Tên, mã đơn vị trong chứng thư phê duyệt, CHỈ khi chứng thư qua hết `approvalDocProblem`; không đạt hoặc không đọc được ⇒ null.
+ */
+export async function approvedName(
+  doc: Record<string, unknown>, addr: string, info: { hash: string; approvedBy: string },
+  didKeyOf: (address: string) => Promise<string | null>,
+  views: Parameters<typeof approverPastKeys>[3],
+): Promise<ReturnType<typeof approvalNameOf> | null> {
+  // Chứng thư ký bằng did:key tự mang khoá: tài liệu DID của người phê duyệt có thể đã ghi khoá mới, hoặc họ không có DID.
+  const needsDid = Array.isArray(doc.type) && didKeyOfProof(doc) === null;
+  const key = needsDid ? (await didKeyOf(info.approvedBy)) ?? undefined : undefined;
+  const past = await approverPastKeys(doc, info.approvedBy, key, views);
+  return info.hash && past && approvalDocProblem(doc, addr, info, key, past) === null ? approvalNameOf(doc) : null;
+}
+
+/** Khoá (hex thường, không 0x) ở phần tử đầu của tài liệu DID, là khoá ví; không đọc được ⇒ null. */
+export function didDocumentKey(document: unknown): string | null {
+  const vms = (document as Json | null | undefined)?.verificationMethod;
+  return keyFromVerificationMethod(Array.isArray(vms) ? vms[0] : undefined);
 }
 
 /**
  * Các rào TRƯỚC khi ký cập nhật hồ sơ DID, trên dữ liệu vừa đọc lại: trả câu báo lỗi hoặc `null` (được ký).
  * Thứ tự: DID còn hoạt động, tài liệu khớp bản neo, đã tải được tài liệu, khoá khớp ví, quyền trên chuỗi chưa đổi.
+ * Tài liệu còn ghi khoá cũ thì chỉ được ký khi `walletIsCurrent`: chuỗi xác nhận khoá ví là khoá hiện hành (ví đã đổi khoá).
  */
 export function didUpdateGuards(
   fresh: { status: string; integrityOk: boolean | null | undefined; document: unknown },
   walletPubHex: string,
   rec: RoleRecord | null,
-  base: Pick<DidProfile, "roleVersion" | "grantedAt" | "grantedBy">,
+  base: Pick<DidProfile, "roleVersion" | "grantedAt" | "grantedBy"> | null,
+  walletIsCurrent = false,
 ): string | null {
   if (fresh.status !== "active") return "DID không còn hoạt động nên không cập nhật được.";
   if (fresh.integrityOk === false) return "Tài liệu DID hiện hành không khớp bản neo trên chuỗi, không cập nhật.";
@@ -350,13 +400,13 @@ export function didUpdateGuards(
   if (typeof prev !== "object" || prev === null || Array.isArray(prev)) {
     return "Chưa tải được tài liệu DID hiện hành; thử lại sau.";
   }
-  const vms = (prev as Json).verificationMethod;
-  const oldKey = keyFromVerificationMethod(Array.isArray(vms) ? vms[0] : undefined);
-  if (!oldKey || oldKey !== cleanHex(walletPubHex).toLowerCase()) {
+  const oldKey = didDocumentKey(prev);
+  if (!oldKey || (oldKey !== cleanHex(walletPubHex).toLowerCase() && !walletIsCurrent)) {
     return "Khoá trong tài liệu DID hiện hành khác khoá của ví này, không ký.";
   }
-  if (!rec || rec.version !== base.roleVersion || rec.approvedAt !== base.grantedAt
-    || normAddress(rec.approvedBy) !== normAddress(base.grantedBy)) {
+  // `base` null: chỉ thay khoá, giữ nguyên hồ sơ đang có nên không cần đối chiếu quyền.
+  if (base && (!rec || rec.version !== base.roleVersion || rec.approvedAt !== base.grantedAt
+    || normAddress(rec.approvedBy) !== normAddress(base.grantedBy))) {
     return "Quyền trên chuỗi vừa thay đổi, hãy tải lại trang rồi thử lại.";
   }
   return null;

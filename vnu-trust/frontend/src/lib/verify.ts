@@ -13,7 +13,7 @@ import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, verifySignature, ty
 import { createProof, stripProof, verifyProof as verifyDI } from "./dataIntegrity";
 import { checkDisclosures, credentialContent, stripDisclosures } from "./selectiveDisclosure";
 import { leafOf, verifyProof } from "./merkle";
-import { approvalDocProblem, keyFromVerificationMethod } from "./didProfile";
+import { approvalDocProblem, approverPastKeys, keyFromVerificationMethod } from "./didProfile";
 import { approvalNameOf } from "./approvalVc";
 import { maskLabel, reasonLabel } from "./constants";
 import { hexToBytes } from "./bcs";
@@ -57,12 +57,19 @@ export function newChallenge(): string {
 /**
  * Dựng bản trình bày do CHÍNH ví này ký, kèm bằng chứng lấy từ két (không từ máy chủ). Dùng cho chia sẻ,
  * và để người học tự chạy `verifyPayload` trên văn bằng đang chờ nhận. `issuerKeys`: khoá công khai theo địa
- * chỉ đơn vị cấp (lấy từ danh bạ; verifyPayload tự kiểm khoá dẫn ra đúng địa chỉ nên không cần tin nguồn).
+ * chỉ đơn vị cấp (`issuerKeyCandidates`; verifyPayload tự kiểm khoá với chuỗi nên không cần tin nguồn). Đơn vị đã đổi khoá
+ * thì có nhiều khoá: mỗi văn bằng đi kèm đúng khoá đã ký nó, bên xác minh mới là nơi xét khoá đó có hiệu lực lúc neo.
  */
+export type IssuerKeys = Map<string, string | readonly string[]>;
+
 export function presentationPayload(
-  wallet: UnlockedWallet, items: PresentItem[], issuerKeys: Map<string, string>, created: string = new Date().toISOString(),
+  wallet: UnlockedWallet, items: PresentItem[], issuerKeys: IssuerKeys, created: string = new Date().toISOString(),
   audience?: { domain?: string; challenge?: string },
 ): SharePayload {
+  const signerOf = (x: PresentItem): string => {
+    const k = issuerKeys.get(x.meta.issuerAddress) ?? "";
+    return typeof k === "string" ? k : k.find((y) => issuerSignatureProblem(x.plain, y, x.meta.proofValue) === null) ?? k[0] ?? "";
+  };
   // VP mới: @context credentials/v2, không còn "created" ở thân (thời điểm nằm trong proof), proof authentication.
   const vp = createProof({
     "@context": ["https://www.w3.org/ns/credentials/v2"],
@@ -75,10 +82,10 @@ export function presentationPayload(
     vp,
     holderProof: (vp.proof as { proofValue: string }).proofValue,
     holderPublicKeyHex: wallet.publicKeyHex,
-    evidence: items.map(({ vcId, plain, meta: m }) => ({
+    evidence: items.map(({ vcId, plain, meta: m }, i) => ({
       vcId: typeof plain.id === "string" ? plain.id : vcId,
       issuerAddress: m.issuerAddress,
-      issuerPublicKeyHex: issuerKeys.get(m.issuerAddress) ?? "",
+      issuerPublicKeyHex: signerOf(items[i]!),
       vcType: m.vcType,
       statusIndex: m.statusIndex ?? -1,
       merkleRoot: m.merkleRoot ?? "",
@@ -86,6 +93,34 @@ export function presentationPayload(
       proofValue: m.proofValue,
     })),
   };
+}
+
+/** Chữ ký đơn vị cấp trên văn bằng với đúng khoá này: null = đúng, còn lại là lý do ("" khi bản cũ không nêu được lý do). */
+function issuerSignatureProblem(vc: Record<string, unknown>, publicKeyHex: string, proofValue: string): string | null {
+  try {
+    // VC có "proof" ⇒ BẮT BUỘC Data Integrity và evidence.proofValue phải trùng proof.proofValue.
+    if (isObj(vc.proof) && vc.proof.type === "DataIntegrityProof") {
+      const r = verifyDI(stripDisclosures(vc), publicKeyHex, { purpose: "assertionMethod", controllerDid: typeof vc.issuer === "string" ? vc.issuer : "" });
+      if (!r.ok) return r.reason ?? "";
+      return proofValue === vc.proof.proofValue ? null : "proofValue trong bằng chứng không trùng proof.proofValue của văn bằng.";
+    }
+    return verifySignature(publicKeyHex, canonicalize(credentialContent(vc)), proofValue) ? null : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Các khoá mà đơn vị cấp có thể đã ký văn bằng: khoá hiện hành theo danh bạ, thêm các khoá cũ theo chuỗi. Chỉ hỏi chuỗi khi khoá
+ * danh bạ không suy ra địa chỉ, tức là đơn vị đã đổi khoá. Không đọc được lịch sử ⇒ ném lỗi, không dựng bản trình bày sai khoá.
+ */
+export async function issuerKeyCandidates(
+  address: string, directoryKey: string, views: Pick<ChainViews, "getKeyHistory"> = chainViews(),
+): Promise<string[]> {
+  if (normAddr(addressFromPublicKeyHex(directoryKey)) === normAddr(address)) return [directoryKey];
+  const past = (await views.getKeyHistory?.(address)) ?? null;
+  if (past === null) throw new Error("Không đọc được lịch sử khoá của đơn vị cấp trên chuỗi, thử lại sau");
+  return isMissing(past) ? [directoryKey] : [...new Set([directoryKey.toLowerCase(), ...past])];
 }
 
 /**
@@ -128,11 +163,20 @@ export interface VerifyBundle {
   windowIndex: string;
   /** Đơn vị kế nhiệm bước đầu; "" nếu không có. */
   successor: string;
+  /**
+   * Hai trường khoá (get_verify_bundle_with_keys); không có = gói chưa có đổi khoá, địa chỉ luôn suy từ khoá.
+   * issuerKeyStatus: khoá đơn vị cấp hỏi kèm có phải khoá của họ lúc neo: 0 không, 1 có, 2 không chắc (đã đổi khoá ngoài hệ thống).
+   */
+  issuerKeyStatus?: 0 | 1 | 2;
+  /** Khoá xác thực hiện hành của người giữ = SHA3-256(khoá đang dùng ‖ 0x00). */
+  holderAuthKey?: string;
 }
 
 export interface ChainViews {
-  /** Gói gọn theo (đơn vị cấp khai trong bằng chứng, người giữ, gốc); { missing } ⇒ gói chưa có, dùng đường cũ; null ⇒ không đọc được. Tuỳ chọn. */
-  getVerifyBundle?(issuer: string, holder: string, root: string): Promise<VerifyBundle | ChainMissing | null>;
+  /** Gói gọn theo (đơn vị cấp khai trong bằng chứng, người giữ, gốc); { missing } ⇒ gói chưa có, dùng đường cũ; null ⇒ không đọc được. `issuerKey`: khoá đơn vị cấp cần hỏi kèm. Tuỳ chọn. */
+  getVerifyBundle?(issuer: string, holder: string, root: string, issuerKey?: string): Promise<VerifyBundle | ChainMissing | null>;
+  /** Mọi khoá (hex thường) một địa chỉ từng dùng theo key_history; [] = chưa đổi lần nào; { missing } ⇒ gói chưa có; null ⇒ không đọc được. Tuỳ chọn. */
+  getKeyHistory?(address: string): Promise<string[] | ChainMissing | null>;
   /** Ảnh chụp đơn vị cấp; { missing } ⇒ gói chưa có, dùng các phép lẻ; null ⇒ không đọc được. Tuỳ chọn. */
   getIssuerSnapshot?(issuer: string): Promise<IssuerSnapshot | ChainMissing | null>;
   /** Ảnh chụp lô theo gốc Merkle; { missing } ⇒ dùng getRoot + getRootIndices; null ⇒ không đọc được. Tuỳ chọn. */
@@ -534,7 +578,9 @@ export async function verifyPayload(
       if (k === null) return { passed: null, detail: "Không lấy được khoá của người phê duyệt để kiểm chữ ký chứng thư.", facts: idFacts };
       approverKey = k;
     }
-    const problem = approvalDocProblem(doc, addr, { hash: info.hash, approvedBy: info.approvedBy }, approverKey);
+    const past = await approverPastKeys(doc, info.approvedBy, approverKey, views);
+    if (past === null) return { passed: null, detail: "Không đọc được lịch sử khoá của người phê duyệt để kiểm chứng thư.", facts: idFacts };
+    const problem = approvalDocProblem(doc, addr, { hash: info.hash, approvedBy: info.approvedBy }, approverKey, past);
     if (problem) return bad(problem);
     const { name: nm, code } = approvalNameOf(doc);
     const name = nm ?? "";
@@ -572,30 +618,39 @@ export async function verifyPayload(
   const ROOT_RE = /^(0x)?[0-9a-fA-F]{64}$/;
   const bundleCache = new Map<string, Promise<VerifyBundle | null | "legacy">>();
   const seed = <T,>(m: Map<string, Promise<T>>, k: string, val: T) => { if (!m.has(k)) m.set(k, Promise.resolve(val)); };
-  const primeBundle = async (issuer: string, root: unknown): Promise<void> => {
-    if (typeof views.getVerifyBundle !== "function" || typeof root !== "string"
-      || !ADDR_RE.test(issuer) || !ADDR_RE.test(holderAddr) || !ROOT_RE.test(root)) return;
-    const k = `${issuer}|${holderAddr}|${root.toLowerCase()}`;
+  // Khoá xác thực hiện hành của người giữ; undefined = gói chưa có đổi khoá. primeBundle trả trạng thái khoá đơn vị cấp lúc neo.
+  let holderAuth: string | null | undefined;
+  const bundleable = (issuer: string, root: unknown): root is string =>
+    typeof root === "string" && ADDR_RE.test(issuer) && ADDR_RE.test(holderAddr) && ROOT_RE.test(root);
+  const primeBundle = async (issuer: string, root: unknown, issuerKey: unknown): Promise<0 | 1 | 2 | null | undefined> => {
+    if (typeof views.getVerifyBundle !== "function" || !bundleable(issuer, root)) return undefined;
+    const key = typeof issuerKey === "string" && ROOT_RE.test(issuerKey) ? "0x" + issuerKey.replace(/^0x/, "").toLowerCase() : "0x";
+    const k = `${issuer}|${root.toLowerCase()}|${key}`;
     let v = bundleCache.get(k);
     if (!v) {
       bundleCache.set(k, (v = (async () => {
-        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root));
+        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root, key));
         if (r === null) return null;
         return isMissing(r) ? ("legacy" as const) : r;
       })()));
     }
     const b = await v;
-    if (b === "legacy") return;
+    if (b === "legacy") return undefined;
+    if (!didCache.has(holderAddr)) holderAuth = b === null ? null : b.holderAuthKey;
     seed(issuerSnapCache, issuer, b === null ? null : b.issuer);
     seed(batchSnapCache, root.toLowerCase(), b === null ? null : b.batch);
     seed(didCache, holderAddr, b === null ? null : b.holderDidActive);
     if (!firstSucc.has(issuer)) firstSucc.set(issuer, b === null ? null : b.successor);
     // Cửa sổ chỉ xét khi gốc tồn tại và có thời điểm neo (khớp điều kiện ở phép kiểm bên dưới).
     if (b !== null && b.batch.exists && b.batch.anchoredAt > 0) seed(validAtCache, `${issuer}|${b.batch.anchoredAt}`, b.validAtAnchor);
+    return b === null ? null : b.issuerKeyStatus;
   };
-  // Lần đầu gọi trước phép kiểm DID người trình bày (gói gọn trả luôn DID người giữ).
-  const ev0 = evs[0];
-  if (isObj(ev0)) await primeBundle(normAddr(ev0.issuerAddress), ev0.merkleRoot);
+  // Lần đầu gọi trước phép kiểm người trình bày (gói gọn trả luôn DID và khoá hiện hành của họ). Lấy bằng chứng ĐẦU TIÊN hỏi được:
+  // nếu chỉ xét evs[0] thì cố ý làm hỏng nó là khoá cũ của người trình bày lọt qua theo quy tắc cũ.
+  const ev0 = evs.find((e): e is Record<string, unknown> => isObj(e) && bundleable(normAddr(e.issuerAddress), e.merkleRoot));
+  if (ev0) await primeBundle(normAddr(ev0.issuerAddress), ev0.merkleRoot, ev0.issuerPublicKeyHex);
+  // Không có bằng chứng nào để hỏi gói gọn thì khoá hiện hành là CHƯA BIẾT, không phải "gói cũ": quy tắc cũ sẽ nhận khoá đã bị thay.
+  else if (typeof views.getVerifyBundle === "function" && ADDR_RE.test(holderAddr)) holderAuth = null;
 
   // ---------- người giữ văn bằng ----------
   // VP có "proof" ⇒ BẮT BUỘC đường Data Integrity (không rơi về đường cũ); không có ⇒ chữ ký tách rời cũ.
@@ -619,19 +674,27 @@ export async function verifyPayload(
   } catch {
     holderKeyAddr = "";
   }
-  const holderKeyOk = holderKeyAddr !== "" && holderKeyAddr === holderAddr;
+  // Người trình bày ký "bây giờ" nên chỉ khoá HIỆN HÀNH trên chuỗi được tính: khoá cũ có thể đã lộ.
+  const holderKeyOk = holderKeyAddr === "" ? false : holderAuth === null ? null : holderKeyAddr === (holderAuth ?? holderAddr);
   const holderCheck = mergeParts([
     {
       ok: holderSigOk,
       bad: vpHasProof && holderSigWhy ? `Chữ ký người trình bày không đạt: ${holderSigWhy}` : "Chữ ký người trình bày không khớp nội dung bản trình bày.",
     },
-    { ok: holderKeyOk, bad: "Khoá công khai không khớp DID người trình bày." },
+    {
+      ok: holderKeyOk,
+      bad: holderAuth && holderAuth !== holderAddr
+        ? "Khoá ký không phải khoá hiện hành của người trình bày: họ đã đổi khoá, cần tạo lại bản trình bày."
+        : "Khoá công khai không khớp DID người trình bày.",
+      unknown: "Không đọc được chuỗi để kiểm khoá hiện hành của người trình bày.",
+    },
   ], "Chữ ký đúng và khoá khớp DID người trình bày.");
   add("integrity", "Chữ ký người trình bày", holderCheck.passed, holderCheck.detail,
     { facts: [
       ...hex("Khoá công khai người giữ", p?.holderPublicKeyHex), ...txt("Thuật toán chữ ký", "Ed25519"),
       ...txt("Dạng chữ ký", vpHasProof ? DI_LABEL : LEGACY_LABEL),
       ...hex("Địa chỉ suy ra từ khoá", holderKeyAddr), ...hex("Địa chỉ trong DID", holderAddr),
+      ...(holderAuth && holderAuth !== holderAddr ? hex("Khoá xác thực hiện hành (theo chuỗi)", holderAuth) : []),
     ] });
 
   const structCheck = mergeParts([
@@ -674,8 +737,10 @@ export async function verifyPayload(
 
   // Đang mở trả lời cho yêu cầu của chính bên xác minh: phép CHÍNH (khác hai phép tham khảo ở trên).
   if (ctx?.request) {
-    const r = checkAnswer(vp, vpHasProof && holderCheck.passed === true, ctx.request, now);
-    add("validity", "Bản trình bày đáp ứng đúng yêu cầu", r.passed, r.detail, r.passed ? {} : { code: "request-mismatch" });
+    // Chưa kiểm được khoá người trình bày với chuỗi thì phép này cũng chưa kiểm được, không phải là trả lời sai.
+    const r = checkAnswer(vp, vpHasProof && holderCheck.passed !== false, ctx.request, now);
+    if (r.passed && holderCheck.passed === null) add("validity", "Bản trình bày đáp ứng đúng yêu cầu", null, holderCheck.detail);
+    else add("validity", "Bản trình bày đáp ứng đúng yêu cầu", r.passed, r.detail, r.passed ? {} : { code: "request-mismatch" });
   }
 
   // ---------- từng văn bằng ----------
@@ -724,25 +789,8 @@ export async function verifyPayload(
     // Phạm vi để giao diện gộp: theo đơn vị cấp, theo lô (gốc Merkle + đơn vị).
     const exI = { ...ex, scope: "issuer" as const, scopeKey: issuerAddr };
     const exB = { ...ex, scope: "batch" as const, scopeKey: `${String(e.merkleRoot).toLowerCase()}|${issuerAddr}` };
-    // VC có "proof" ⇒ BẮT BUỘC Data Integrity và evidence.proofValue phải trùng proof.proofValue.
     const vcHasProof = isObj(vc.proof) && vc.proof.type === "DataIntegrityProof";
-    let sigWhy = "";
-    const sigOk = (() => {
-      try {
-        if (vcHasProof) {
-          const r = verifyDI(stripDisclosures(vc), e.issuerPublicKeyHex, { purpose: "assertionMethod", controllerDid: typeof vc.issuer === "string" ? vc.issuer : "" });
-          if (!r.ok) { sigWhy = r.reason ?? ""; return false; }
-          if (e.proofValue !== (vc.proof as Record<string, unknown>).proofValue) {
-            sigWhy = "proofValue trong bằng chứng không trùng proof.proofValue của văn bằng.";
-            return false;
-          }
-          return true;
-        }
-        return verifySignature(e.issuerPublicKeyHex, canonicalize(credentialContent(vc)), e.proofValue);
-      } catch {
-        return false;
-      }
-    })();
+    const sigWhy = issuerSignatureProblem(vc, e.issuerPublicKeyHex, e.proofValue);
     let keyAddr = "";
     try {
       keyAddr = normAddr(addressFromPublicKeyHex(e.issuerPublicKeyHex));
@@ -750,11 +798,23 @@ export async function verifyPayload(
       keyAddr = "";
     }
     const vcIssuerAddr = didAddress(vc.issuer);
-    const issuerAddrOk = keyAddr !== "" && keyAddr === issuerAddr && issuerAddr === vcIssuerAddr;
+    // Khoá đơn vị cấp xét tại THỜI ĐIỂM NEO (họ có thể đã đổi khoá sau đó). Gói chưa có đổi khoá, hoặc gốc chưa neo nên không có
+    // mốc thời gian: quy tắc cũ, địa chỉ suy từ khoá.
+    const keyStatus = await primeBundle(issuerAddr, e.merkleRoot, e.issuerPublicKeyHex);
+    const root = await getRoot(e.merkleRoot);
+    const keyOk = keyAddr === "" || issuerAddr !== vcIssuerAddr ? false
+      : keyStatus === undefined || (root !== null && !root.exists) ? keyAddr === issuerAddr
+        : keyStatus === null ? null : keyStatus !== 0;
     const sigCheck = mergeParts([
-      { ok: sigOk, bad: sigWhy ? `Chữ ký đơn vị cấp không đạt: ${sigWhy}` : "Chữ ký đơn vị cấp không khớp nội dung văn bằng." },
-      { ok: issuerAddrOk, bad: "Khoá đơn vị cấp không khớp địa chỉ trong bằng chứng hoặc văn bằng." },
-    ], "Chữ ký đúng và khoá khớp địa chỉ đơn vị cấp.");
+      { ok: sigWhy === null, bad: sigWhy ? `Chữ ký đơn vị cấp không đạt: ${sigWhy}` : "Chữ ký đơn vị cấp không khớp nội dung văn bằng." },
+      {
+        ok: keyOk,
+        bad: keyStatus === 0 && keyAddr === issuerAddr && root?.exists
+          ? "Khoá ký không phải khoá của đơn vị cấp tại thời điểm neo: đơn vị đã đổi khoá trước đó."
+          : "Khoá đơn vị cấp không khớp địa chỉ trong bằng chứng hoặc văn bằng.",
+        unknown: "Không đọc được chuỗi để kiểm khoá của đơn vị cấp tại thời điểm neo.",
+      },
+    ], keyAddr === issuerAddr ? "Chữ ký đúng và khoá khớp địa chỉ đơn vị cấp." : "Chữ ký đúng và khoá là khoá của đơn vị cấp tại thời điểm neo.");
     add("issuer", "Chữ ký của đơn vị cấp", sigCheck.passed, sigCheck.detail,
       { ...ex, facts: [
         ...hex("Khoá công khai đơn vị cấp", e.issuerPublicKeyHex), ...txt("Thuật toán chữ ký", "Ed25519"),
@@ -762,9 +822,12 @@ export async function verifyPayload(
         ...hex("Địa chỉ suy ra từ khoá", keyAddr), ...hex("Địa chỉ trong bằng chứng", issuerAddr),
         ...hex("Địa chỉ trong DID đơn vị cấp", vcIssuerAddr),
       ] });
+    if (keyStatus === 2 && sigCheck.passed) {
+      add("issuer", "Thời điểm dùng khoá của đơn vị cấp được ghi nhận", false,
+        "Đơn vị cấp từng đổi khoá ngoài hệ thống nên không chắc khoá này còn dùng lúc neo. Gốc Merkle vẫn do đúng địa chỉ của đơn vị neo.",
+        { ...exI, advisory: true, code: "issuer-key-uncertain" });
+    }
 
-    await primeBundle(issuerAddr, e.merkleRoot);
-    const root = await getRoot(e.merkleRoot);
     let anchoredByIssuer = false;
     if (root === null) {
       const d = "Không đọc được chuỗi để kiểm gốc Merkle.";
@@ -993,9 +1056,9 @@ export function chainViews(): ChainViews {
   // `onMissing`: gọi khi fullnode báo gói chưa có hàm/module này (không phải lỗi mạng: nút vẫn trả lời, không bật cầu dao).
   const call = async (
     pick: "getRoot" | "getStatusList" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices" | "getInfo"
-      | "getIssuerSnapshot" | "getBatchSnapshot" | "issuerValidAt" | "getSuccessor" | "getVerifyBundle",
+      | "getIssuerSnapshot" | "getBatchSnapshot" | "issuerValidAt" | "getSuccessor" | "getVerifyBundle" | "getVerifyBundleWithKeys" | "getKeyHistory",
     args: unknown[],
-    onMissing?: () => void,
+    onMissing?: (e: Error) => void,
   ): Promise<unknown[] | null> => {
     try {
       const c = await import("./chain");
@@ -1020,7 +1083,7 @@ export function chainViews(): ChainViews {
         } catch (e) {
           if (onMissing && c.isFunctionMissing(e)) {
             chainDown = false; // nút đã trả lời (400/404): chuỗi không "chết"
-            onMissing();
+            onMissing(e as Error);
             return null;
           }
           // Chỉ thử lại lỗi đến NHANH (429, bị chặn CORS). Lỗi sau một lần treo lâu là nút không trả lời:
@@ -1059,10 +1122,15 @@ export function chainViews(): ChainViews {
   const callM = async (pick: Parameters<typeof call>[0], args: unknown[]): Promise<unknown[] | null | ChainMissing> => {
     if (missingPicks.has(pick)) return { missing: true };
     let missing = false;
-    const r = await call(pick, args, () => { missing = true; });
+    const r = await call(pick, args, (e) => {
+      missing = true;
+      // Thiếu cả module thì hàm gộp bản trước cũng không có: khỏi hỏi thêm một lần.
+      if (pick === "getVerifyBundleWithKeys" && /can't be found/.test(e.message)) missingPicks.add("getVerifyBundle");
+    });
     if (missing) { missingPicks.add(pick); return { missing: true }; }
     return r;
   };
+  const historyMemo = new Map<string, Promise<string[] | ChainMissing | null>>();
   const bundleMemo = new Map<string, Promise<VerifyBundle | ChainMissing | null>>();
   const issuerSnapMemo = new Map<string, Promise<IssuerSnapshot | ChainMissing | null>>();
   const batchSnapMemo = new Map<string, Promise<BatchSnapshot | ChainMissing | null>>();
@@ -1262,17 +1330,38 @@ export function chainViews(): ChainViews {
         return parseBatchSnap(r[0]);
       });
     },
-    getVerifyBundle(issuer, holder, root) {
-      return memo(bundleMemo, `${issuer.toLowerCase()}|${holder.toLowerCase()}|${root.toLowerCase()}`, async () => {
+    getKeyHistory(address) {
+      return memo(historyMemo, address.toLowerCase(), async () => {
+        const r = await callM("getKeyHistory", [address]);
+        if (r === null || isMissing(r)) return r;
+        const rows: unknown[] | null = Array.isArray(r[0]) ? r[0] : null;
+        const keys = rows?.map((p) => (isObj(p) && typeof p.public_key === "string" && /^0x[0-9a-f]{64}$/i.test(p.public_key) ? p.public_key.toLowerCase() : ""));
+        return keys && keys.every((k) => k !== "") ? keys : null;
+      });
+    },
+    getVerifyBundle(issuer, holder, root, issuerKey = "0x") {
+      return memo(bundleMemo, `${issuer.toLowerCase()}|${holder.toLowerCase()}|${root.toLowerCase()}|${issuerKey}`, async () => {
         let arg: string;
         try {
           arg = await hashArgOf(root);
         } catch {
           return null;
         }
-        const r = await callM("getVerifyBundle", [issuer, holder, arg]);
-        if (r === null || isMissing(r)) return r;
-        const b = r[0];
+        let keys: Pick<VerifyBundle, "issuerKeyStatus" | "holderAuthKey"> = {};
+        let b: unknown;
+        const k = await callM("getVerifyBundleWithKeys", [issuer, holder, arg, issuerKey]);
+        if (k === null) return null;
+        if (isMissing(k)) {
+          const r = await callM("getVerifyBundle", [issuer, holder, arg]);
+          if (r === null || isMissing(r)) return r;
+          b = r[0];
+        } else {
+          const w = k[0];
+          const st = isObj(w) ? Number(w.issuer_key_status) : NaN;
+          if (!isObj(w) || (st !== 0 && st !== 1 && st !== 2) || typeof w.holder_auth_key !== "string" || !/^0x[0-9a-f]{64}$/i.test(w.holder_auth_key)) return null;
+          keys = { issuerKeyStatus: st, holderAuthKey: w.holder_auth_key.toLowerCase() };
+          b = w.bundle;
+        }
         // Sai dạng bất kỳ phần nào ⇒ null (không đạt), không đoán.
         if (!isObj(b) || typeof b.holder_did_active !== "boolean" || typeof b.valid_at_anchor !== "boolean"
           || (typeof b.window_index !== "string" && typeof b.window_index !== "number") || !/^\d+$/.test(String(b.window_index))
@@ -1283,7 +1372,7 @@ export function chainViews(): ChainViews {
         const succ = normAddr(b.successor);
         return {
           issuer: issuerSnap, batch, holderDidActive: b.holder_did_active, validAtAnchor: b.valid_at_anchor,
-          windowIndex: String(b.window_index), successor: /^0x0*$/.test(succ) ? "" : succ,
+          windowIndex: String(b.window_index), successor: /^0x0*$/.test(succ) ? "" : succ, ...keys,
         };
       });
     },

@@ -71,11 +71,15 @@ type rootRead struct {
 	rec  *chain.OnChainRoot
 }
 
-// issuerRead đảm bảo thực thể của một issuer chỉ đọc CSDL MỘT lần dù nhiều VC cùng issuer.
+// issuerRead đảm bảo khoá của một issuer chỉ đọc MỘT lần (CSDL, và lịch sử khoá trên chuỗi nếu đã
+// đổi khoá) dù nhiều VC cùng issuer.
 type issuerRead struct {
-	once sync.Once
-	ent  *db.Entity
-	err  error
+	once    sync.Once
+	ent     *db.Entity
+	history []chain.KeyPeriod
+	current string // khoá xác thực hiện hành, xem issuerKeyHistory
+	histErr error
+	err     error
 }
 
 // credentialStatusEntries: `credentialStatus` của VC — một mục (đối tượng) hoặc một mảng.
@@ -102,13 +106,12 @@ func sameMillis(s string, expires time.Time) bool {
 
 // bindingProblem (M-3): nội dung văn bằng phải nhất quán với hàng CSDL đã được chuỗi neo. Trả lý
 // do đầu tiên không đạt, "" nếu đạt. Thứ tự: issuer → người nhận → credentialStatus (đủ hai mục
-// đích, đúng URL danh sách của issuer) → chữ ký issuer → hạn. Khoá công khai lấy từ
-// entities.public_key_hex (địa chỉ ví = SHA3-256(khoá ‖ 0x00) đã được kiểm lúc ghi danh).
-// Giống bindingProblem trong vp.service.ts.
+// đích, đúng URL danh sách của issuer) → chữ ký issuer → hạn. issuerKeys: các khoá được tính là của
+// đơn vị lúc neo (issuerKeysAt), thường chỉ một. Giống bindingProblem trong vp.service.ts.
 //
 // GĐ4 (D4): máy chủ không còn lưu người nhận nên subject.id so với DID của NGƯỜI TRÌNH BÀY
 // (presentations.holder_did) chứ không phải hàng CSDL; thêm: subject.id != issuer (không tự cấp).
-func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, holderDID string) string {
+func bindingProblem(doc map[string]any, vc *db.Credential, issuerKeys []string, holderDID string) string {
 	var issID any
 	switch t := doc["issuer"].(type) {
 	case string:
@@ -162,20 +165,17 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 			}
 		}
 	}
-	if issuer == nil {
+	if len(issuerKeys) == 0 {
 		return "không tìm thấy khoá công khai của đơn vị cấp"
 	}
-	// Có proof dạng Data Integrity thì BẮT BUỘC đi đường này, không rơi về đường cũ.
-	if proof != nil && proof["type"] == dataintegrity.ProofType {
-		pub, err := hex.DecodeString(strings.TrimPrefix(strings.ToLower(issuer.PublicKeyHex), "0x"))
-		if err != nil {
-			return "khoá công khai của đơn vị cấp không hợp lệ"
+	sigProblem := ""
+	for _, key := range issuerKeys {
+		if sigProblem = issuerSigProblem(doc, proof, vc, key); sigProblem == "" {
+			break
 		}
-		if err := dataintegrity.Verify(disclosure.Strip(doc), pub, "assertionMethod", vc.IssuerDID); err != nil {
-			return "chữ ký Data Integrity của đơn vị cấp không hợp lệ: " + err.Error()
-		}
-	} else if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {
-		return "chữ ký của đơn vị cấp không khớp nội dung văn bằng"
+	}
+	if sigProblem != "" {
+		return sigProblem
 	}
 
 	_, hasUntil := doc["validUntil"]
@@ -185,6 +185,25 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 		}
 	} else if s, ok := doc["validUntil"].(string); !ok || !sameMillis(s, *vc.ExpiresAt) {
 		return "validUntil không khớp hạn đã ghi"
+	}
+	return ""
+}
+
+// issuerSigProblem: chữ ký đơn vị cấp trên văn bằng với đúng khoá này; "" = đúng.
+func issuerSigProblem(doc, proof map[string]any, vc *db.Credential, key string) string {
+	// Có proof dạng Data Integrity thì BẮT BUỘC đi đường này, không rơi về đường cũ.
+	if proof != nil && proof["type"] == dataintegrity.ProofType {
+		pub, err := hex.DecodeString(strings.TrimPrefix(strings.ToLower(key), "0x"))
+		if err != nil {
+			return "khoá công khai của đơn vị cấp không hợp lệ"
+		}
+		if err := dataintegrity.Verify(disclosure.Strip(doc), pub, "assertionMethod", vc.IssuerDID); err != nil {
+			return "chữ ký Data Integrity của đơn vị cấp không hợp lệ: " + err.Error()
+		}
+		return ""
+	}
+	if !auth.VerifySignature(key, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {
+		return "chữ ký của đơn vị cấp không khớp nội dung văn bằng"
 	}
 	return ""
 }
@@ -346,6 +365,11 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		}
 		ok, detail := false, "Không tìm thấy khoá công khai của holder"
 		if holder != nil {
+			if p := a.holderKeyProblem(ctx, holder); p != "" {
+				holder, detail = nil, p
+			}
+		}
+		if holder != nil {
 			vpProof, _ := vpDoc["proof"].(map[string]any)
 			if vpProof != nil && vpProof["type"] == dataintegrity.ProofType {
 				// Data Integrity: proof nhúng, proofValue phải trùng bản đã lưu.
@@ -504,10 +528,10 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		rr.once.Do(func() { rr.rec = a.Chain.GetRoot(ctx, root) })
 		return rr.rec
 	}
-	// M-3: khoá công khai issuer đọc MỘT lần mỗi issuer (entities.public_key_hex).
+	// M-3: khoá công khai issuer đọc MỘT lần mỗi issuer.
 	var imu sync.Mutex
 	issuerReads := map[string]*issuerRead{}
-	issuerEntity := func(addr string) (*db.Entity, error) {
+	issuerKeys := func(addr string) *issuerRead {
 		imu.Lock()
 		ir := issuerReads[addr]
 		if ir == nil {
@@ -515,8 +539,12 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 			issuerReads[addr] = ir
 		}
 		imu.Unlock()
-		ir.once.Do(func() { ir.ent, ir.err = a.Store.EntityByAddress(ctx, addr) })
-		return ir.ent, ir.err
+		ir.once.Do(func() {
+			if ir.ent, ir.err = a.Store.EntityByAddress(ctx, addr); ir.err == nil && rotatedKey(ir.ent) {
+				ir.history, ir.current, ir.histErr = a.issuerKeyHistory(ctx, ir.ent)
+			}
+		})
+		return ir
 	}
 	intact := make([]bool, len(ids))
 	problems := make([]string, len(ids)) // lý do không đạt (M-3), cùng thứ tự với ids
@@ -533,12 +561,22 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 			if !statusEntriesMatch(doc, *vc.StatusIndex) {
 				return
 			}
-			issuer, ierr := issuerEntity(vc.IssuerAddress)
-			if ierr != nil {
-				errs[i] = ierr
+			ir := issuerKeys(vc.IssuerAddress)
+			if ir.err != nil {
+				errs[i] = ir.err
 				return
 			}
-			if p := bindingProblem(doc, vc, issuer, holderDID); p != "" {
+			if ir.histErr != nil {
+				problems[i] = ids[i] + ": " + ir.histErr.Error()
+				return
+			}
+			var anchoredAt int64
+			if len(ir.history) > 0 {
+				if rec := readRoot(*vc.MerkleRoot); rec != nil {
+					anchoredAt = rec.AnchoredAt
+				}
+			}
+			if p := bindingProblem(doc, vc, issuerKeysAt(ir.ent, ir.history, ir.current, anchoredAt), holderDID); p != "" {
 				problems[i] = ids[i] + ": " + p
 				return
 			}

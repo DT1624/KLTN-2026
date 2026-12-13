@@ -95,6 +95,13 @@ func (s *Store) UpdateEntityRole(ctx context.Context, address, role string) (str
 	return out, nil
 }
 
+// UpdateEntityKey ghi khoá công khai mới sau khi chuỗi xác nhận đó là khoá hiện hành của địa chỉ.
+func (s *Store) UpdateEntityKey(ctx context.Context, address, publicKeyHex string) error {
+	_, err := s.DB.Pool.Exec(ctx,
+		`UPDATE entities SET public_key_hex = $2, updated_at = now() WHERE address = $1`, address, publicKeyHex)
+	return err
+}
+
 // DemoteOtherRoots hạ mọi hàng role='root' khác xuống 'holder'. Chuỗi chỉ giữ
 // đúng một root_admin nên chỉ mục cũng chỉ được có một root. Root cũ về holder
 // vì trên chuỗi họ KHÔNG có bản ghi admin nào — trước đây chỉ mục ghi "admin",

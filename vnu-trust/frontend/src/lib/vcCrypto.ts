@@ -154,7 +154,30 @@ export async function sealForInbox(
   return { envelope, inboxTag: inbox.tag, ackHash: ackHashOf(inbox.ackSecret), ackSecret: inbox.ackSecret };
 }
 
-type Wallet = { address: string; privateKey: Uint8Array };
+export type Wallet = { address: string; privateKey: Uint8Array };
+
+/** Các khoá của một ví để MỞ phong bì: khoá đang dùng trước, rồi các khoá đã thôi dùng (ví đã đổi khoá). */
+export function openingKeys(w: {
+  address: string; keyPair: { privateKey: Uint8Array }; retiredKeys?: readonly { privateKey: Uint8Array }[];
+}): Wallet[] {
+  return [w.keyPair, ...(w.retiredKeys ?? [])].map(({ privateKey }) => ({ address: w.address, privateKey }));
+}
+
+/**
+ * Mở phong bì bằng khoá đầu tiên mở được; `key` là khoá đó. Phải thử thật chứ không chọn theo mục người nhận: mục của đơn vị cấp
+ * ghi địa chỉ, mà địa chỉ không đổi khi đổi khoá. Không khoá nào mở được ⇒ ném lỗi của khoá đang dùng.
+ */
+export async function decryptWithAny(env: VcEnvelope, keys: readonly Wallet[]): Promise<{ plain: Record<string, unknown>; key: Wallet }> {
+  let first: unknown;
+  for (const key of keys) {
+    try {
+      return { plain: await decryptCredential(env, key), key };
+    } catch (e) {
+      first ??= e;
+    }
+  }
+  throw first ?? new Error("Ví không có khoá nào để mở văn bằng");
+}
 
 /** Mục holder mà ví này mở được: thử từng mục role holder, tính thẻ từ khoá riêng + epk rồi so với kid. */
 function findHolderEntry(env: VcEnvelope, wallet: Wallet) {

@@ -90,7 +90,7 @@ for (const [label, names] of [["Go", goNames], ["Giao diện", feNames]]) {
 // backend từ chối ghi chỉ mục — hỏng nửa chừng, kiểu hỏng khó chẩn đoán nhất.
 console.log("\n=== Giao diện ↔ backend Go ===");
 // root_hold / trust_window: giao dien gui, chi ghi chuoi (xem muc "Goi nang cap" o duoi: danh sach CHAIN_ONLY_FE).
-const CHAIN_ONLY_PRE = /^(root_hold|trust_window)::/;
+const CHAIN_ONLY_PRE = /^(root_hold|trust_window|key_history)::/;
 const feNotGo = [...feNames].filter((n) => contract.entry.has(n) && !goNames.has(n) && !CHAIN_ONLY_PRE.test(n));
 if (feNotGo.length) console.log(`       giao diện có mà Go thiếu: ${feNotGo.join(", ")}`);
 check("Mọi hàm entry giao diện gửi đều có trong bảng của backend Go", feNotGo.length === 0,
@@ -181,7 +181,7 @@ for (const fn of ["root_hold::is_root_suspended", "trust_window::issuer_valid_at
 }
 
 // ---------- key_history: doi khoa giu nguyen dia chi ----------
-// Khoa tap ham cong khai. Go va giao dien noi vao sau (docs/DESIGN_KEY_ROTATION.md muc 7); luc do them phep "giao dien goi".
+// Khoa tap ham cong khai. Giao dien gui rotate_key; dich vu chi DOC khoa hien hanh (chuoi la nguon su that, khong co bang chi muc).
 console.log("\n=== key_history ===");
 const KH_ENTRY = ["key_history::rotate_key"];
 const KH_VIEW = ["key_history::get_key_history", "key_history::get_current_key", "key_history::get_key_at", "key_history::check_key_at",
@@ -189,6 +189,9 @@ const KH_VIEW = ["key_history::get_key_history", "key_history::get_current_key",
 const khEntry = [...contract.entry.keys()].filter((k) => k.startsWith("key_history::"));
 check("entry cua key_history == {rotate_key}", khEntry.length === 1 && khEntry[0] === KH_ENTRY[0], khEntry.join(", "));
 for (const fn of KH_VIEW) check(`view ${fn}: contract co`, contract.view.has(fn));
+
+check("rotate_key: giao dien goi, Go khong goi", feNames.has(KH_ENTRY[0]) && !goNames.has(KH_ENTRY[0]));
+check("view find_owner_by_key: giao dien goi (khoi phuc vi)", feNames.has("key_history::find_owner_by_key"));
 
 const failed = rows.filter((r) => !r.ok);
 console.log(`\n${rows.length - failed.length}/${rows.length} KHỚP` +

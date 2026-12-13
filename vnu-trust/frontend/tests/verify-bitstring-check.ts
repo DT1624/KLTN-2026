@@ -85,6 +85,8 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     }
     // get_verify_bundle (goi gon): khi bundle="off" => thong diep THAT cua goi chua co (module chua co khi snap.on=false, ham chua co khi
     // snap.on=true); "on" => object long dung ten truong Move.
+    // Goi truoc khi co doi khoa: module verifier_view co the da co, rieng ham nay thi chua (duong co khoa: verify-key-rotation-check.ts).
+    if (name === "get_verify_bundle_with_keys") { res.statusCode = 400; return out(snap.on ? functionMissingBody("verifier_view", name) : moduleMissingBody("verifier_view")); }
     if (name === "get_verify_bundle") {
       if (snap.bundle === "http500") { res.statusCode = 500; return out({ message: "loi gia lap" }); }
       if (snap.bundle === "off") { res.statusCode = 400; return out(snap.on ? functionMissingBody("verifier_view", name) : moduleMissingBody("verifier_view")); }
@@ -396,7 +398,7 @@ for (const m of ["short", "nothex", "http500"] as const) {
   const rL = await verify(wL.payload); const callsL = [...calls];
   const cL = (fn: string) => callsL.filter((c) => c.fn === fn).length;
   check("G3 module chua co ('Module ModuleId ... can't be found'): bundle 1 lan, snapshot moi loai 1 lan, roi ve duong cu (get_status_list x3, get_root 1, get_root_indices 1, is_active_issuer 1)",
-    cL("get_verify_bundle") === 1 && cL("get_issuer_snapshot") === 1 && cL("get_batch_snapshot") === 1 && cL("get_status_list") === 3 && cL("get_root") === 1 && cL("get_root_indices") === 1 && cL("is_active_issuer") === 1, JSON.stringify(callsL.map((c) => c.fn)));
+    cL("get_verify_bundle_with_keys") === 1 && cL("get_verify_bundle") === 0 && cL("get_issuer_snapshot") === 1 && cL("get_batch_snapshot") === 1 && cL("get_status_list") === 3 && cL("get_root") === 1 && cL("get_root_indices") === 1 && cL("is_active_issuer") === 1, JSON.stringify(callsL.map((c) => c.fn)));
   check("G3 duong cu cho cung ket luan nhu bundle (tru phep tam giu/cua so chi co khi co goi moi)", sigG(rL, wL) === sigG(rB, w), "\n" + sigG(rL, wL));
 
   // G4: dai bit sai do dai trong bundle => ba phep trang thai null, KHONG roi ve get_status_list, overallValid khong true

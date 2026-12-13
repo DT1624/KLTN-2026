@@ -162,4 +162,19 @@ const throws = async (p: Promise<unknown>) => { try { await p; return false; } c
   check("(vii) sau touch, restore con han va tra expiresAt moi", r?.expiresAt === 3_500_000, String(r?.expiresAt));
 }
 
+// (viii) vi da doi khoa: khoa cu (chi de giai ma) di theo qua F5, nhung khong nam dang ro trong ban ghi
+{
+  const e = makeEnv(); const w = makeWallet(); const old = [makeWallet(), makeWallet()];
+  w.retiredKeys = old.map((o) => ({ publicKeyHex: o.publicKeyHex, privateKey: o.keyPair.privateKey }));
+  await e.ks.save(w, 2_000_000);
+  const rec = [...e.recs.values()][0];
+  check("(viii) meta khong mang khoa cu", !("retiredKeys" in rec.meta) && !JSON.stringify(rec.meta).includes(old[0]!.publicKeyHex), Object.keys(rec.meta).join());
+  const has = (b: Uint8Array, k: Uint8Array) => hex(b).includes(hex(k));
+  check("(viii) phan boc khong chua khoa nao dang ro", ![w, ...old].some((x) => has(rec.wrapped, x.keyPair.privateKey)));
+  const r = await e.ks.restore();
+  check("(viii) restore tra dung khoa dang dung va tung khoa cu", !!r && sameBytes(r.wallet.keyPair.privateKey, w.keyPair.privateKey)
+    && r.wallet.retiredKeys?.length === 2 && old.every((o, i) => sameBytes(r.wallet.retiredKeys![i]!.privateKey, o.keyPair.privateKey) && r.wallet.retiredKeys![i]!.publicKeyHex === o.publicKeyHex));
+  check("(viii) luu phien khong xoa khoa cua vi dang mo", !w.keyPair.privateKey.every((b) => b === 0) && !old[0]!.keyPair.privateKey.every((b) => b === 0));
+}
+
 finish();

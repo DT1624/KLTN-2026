@@ -52,6 +52,7 @@ const MODULE = {
   statusList: `${CHAIN.contract}::status_list`,
   rootHold: `${CHAIN.contract}::root_hold`,
   trustWindow: `${CHAIN.contract}::trust_window`,
+  keyHistory: `${CHAIN.contract}::key_history`,
   verifierView: `${CHAIN.contract}::verifier_view`,
 } as const;
 
@@ -111,6 +112,9 @@ export const ENTRY = {
   addWindow: `${MODULE.trustWindow}::add_window`,
   closeWindow: `${MODULE.trustWindow}::close_window`,
   linkSuccessor: `${MODULE.trustWindow}::link_successor`,
+
+  /** Đổi khoá giữ nguyên địa chỉ (lib/keyRotation.ts). */
+  rotateKey: `${MODULE.keyHistory}::rotate_key`,
 } as const;
 
 export const VIEW = {
@@ -147,6 +151,12 @@ export const VIEW = {
   getBatchSnapshot: `${MODULE.verifierView}::get_batch_snapshot`,
   /** Gói gọn cho bên xác minh (đơn vị, người giữ, gốc): thay 5 lời gọi lẻ bằng một. */
   getVerifyBundle: `${MODULE.verifierView}::get_verify_bundle`,
+  /** Như getVerifyBundle, thêm trạng thái khoá đơn vị cấp lúc neo và khoá xác thực hiện hành của người giữ. */
+  getVerifyBundleWithKeys: `${MODULE.verifierView}::get_verify_bundle_with_keys`,
+  /** Mọi khoá địa chỉ từng dùng; [] = chưa đổi khoá lần nào. */
+  getKeyHistory: `${MODULE.keyHistory}::get_key_history`,
+  /** (in_history, owner, is_current): địa chỉ của một khoá công khai. */
+  findOwnerByKey: `${MODULE.keyHistory}::find_owner_by_key`,
 } as const;
 
 /** Bảng mã lý do (u8) nằm ở constants.ts để verify.ts dùng được; xuất lại ở đây cho nơi gửi giao dịch. */
@@ -331,6 +341,29 @@ export async function getBalance(address: string): Promise<bigint> {
   }
 }
 
+/**
+ * Khoá xác thực thật của tài khoản (= SHA3-256(khoá đang dùng ‖ 0x00)), đọc thẳng từ framework nên đúng với mọi gói, kể cả
+ * khi khoá được đổi ngoài hệ thống này. Không đọc được ⇒ ném lỗi, không đoán.
+ */
+export async function accountAuthKey(address: string): Promise<string> {
+  const acc = await node<{ authentication_key?: unknown }>(`/accounts/${address}`).catch((e: unknown) => {
+    // Tài khoản chưa có trên chuỗi: chưa từng đổi khoá, khoá xác thực là chính địa chỉ (như key_history::chain_auth_key).
+    if (e instanceof ChainError && e.status === 404 && (e.detail as { error_code?: unknown } | null)?.error_code === "account_not_found") return { authentication_key: address };
+    throw e;
+  });
+  if (typeof acc?.authentication_key !== "string" || !/^0x[0-9a-f]{64}$/i.test(acc.authentication_key)) {
+    throw new ChainError("Không đọc được khoá của tài khoản trên chuỗi");
+  }
+  return acc.authentication_key.toLowerCase();
+}
+
+/** Giờ chuỗi (giây), để biết một giao dịch đã quá hạn hay chưa mà không dựa vào đồng hồ máy. */
+export async function ledgerTime(): Promise<number> {
+  const t = Math.floor(Number((await node<{ ledger_timestamp?: unknown }>("/"))?.ledger_timestamp) / 1e6);
+  if (!(t > 0)) throw new ChainError("Không đọc được giờ của chuỗi");
+  return t;
+}
+
 export const OCTAS = 100_000_000n;
 export const formatMove = (octas: bigint): string =>
   (Number(octas) / Number(OCTAS)).toLocaleString("vi-VN", { maximumFractionDigits: 4 });
@@ -393,7 +426,7 @@ export interface TxOutcome {
 }
 
 const MAX_GAS = "200000";
-const EXPIRY_SECONDS = 120;
+export const EXPIRY_SECONDS = 120;
 
 let cachedGasPrice: string | null = null;
 async function gasUnitPrice(): Promise<string> {
@@ -423,15 +456,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function submitEntry(
   wallet: UnlockedWallet,
   fn: string,
-  args: unknown[],
-  opts: { live?: boolean; onPhase?: (phase: "signing" | "waiting") => void } = {},
+  /** Tham số, hoặc hàm dựng tham số từ số thứ tự của CHÍNH giao dịch này (chữ ký chứng minh đổi khoá cần nó). */
+  argsOrBuild: unknown[] | ((sequence: string) => unknown[]),
+  /** `expiresAt`: hạn của giao dịch (giây) khi bên gọi cần biết trước; bỏ trống = 120 giây kể từ lúc ký. */
+  opts: { live?: boolean; expiresAt?: number; onPhase?: (phase: "signing" | "waiting") => void } = {},
 ): Promise<TxOutcome> {
   const live = opts.live !== false;
   const phase = opts.onPhase ?? (() => {});
 
   if (!live) {
     phase("signing");
-    return signLocally(wallet, fn, args);
+    return signLocally(wallet, fn, typeof argsOrBuild === "function" ? argsOrBuild("0") : argsOrBuild);
   }
   if (!chainConfigured()) {
     throw new ChainError(
@@ -439,24 +474,23 @@ export async function submitEntry(
     );
   }
 
-  const payload = {
-    type: "entry_function_payload",
-    function: fn,
-    type_arguments: [] as string[],
-    arguments: args,
-  };
-
   const [sequence, price] = await Promise.all([
     getSequenceNumber(wallet.address),
     gasUnitPrice(),
   ]);
+  const payload = {
+    type: "entry_function_payload",
+    function: fn,
+    type_arguments: [] as string[],
+    arguments: typeof argsOrBuild === "function" ? argsOrBuild(sequence) : argsOrBuild,
+  };
 
   const tx = {
     sender: wallet.address,
     sequence_number: sequence,
     max_gas_amount: MAX_GAS,
     gas_unit_price: price,
-    expiration_timestamp_secs: String(Math.floor(Date.now() / 1000) + EXPIRY_SECONDS),
+    expiration_timestamp_secs: String(opts.expiresAt ?? Math.floor(Date.now() / 1000) + EXPIRY_SECONDS),
     payload,
   };
 
@@ -488,7 +522,10 @@ export async function submitEntry(
         signature: toHex(signature),
       },
     }),
-  );
+  ).catch((e: unknown) => {
+    if (e instanceof ChainError && /INVALID_AUTH_KEY/.test(e.message)) throw new ChainError(readableVmStatus(e.message), e.detail, e.status);
+    throw e;
+  });
 
   phase("waiting");
   return waitForTx(pending.hash);
@@ -575,11 +612,12 @@ export function readableVmStatus(raw: string): string {
   if (code !== null) {
     const known = ABORT_MESSAGES[code];
     if (known) return `${known} (mã lỗi ${code})`;
-    const mod = raw.match(/::(authority|did_registry|vc_anchor|status_list|root_hold|trust_window)\b/i);
+    const mod = raw.match(/::(authority|did_registry|vc_anchor|status_list|root_hold|trust_window|key_history)\b/i);
     if (mod?.[1]) return `Giao dịch bị chuỗi từ chối (${mod[1]}, mã lỗi ${code})`;
   }
   const table: [RegExp, string][] = [
     [/INSUFFICIENT_BALANCE|OUT_OF_GAS/i, "Không đủ gas — bấm “Nhận token” rồi thử lại"],
+    [/INVALID_AUTH_KEY/i, "Khoá của ví này đã được thay trên chuỗi — hãy khoá ví rồi mở lại; vẫn lỗi thì khôi phục bằng 12 từ mới nhất"],
     [/SEQUENCE_NUMBER_TOO_OLD/i, "Số thứ tự giao dịch đã cũ — thử lại"],
   ];
   for (const [re, msg] of table) if (re.test(raw)) return msg;
@@ -597,7 +635,7 @@ export function readableVmStatus(raw: string): string {
  * dịch nhầm. Gói v2 không còn `vc_registry`; thay bằng `vc_anchor` và `status_list`.
  */
 export function moveAbortCode(raw: string): number | null {
-  const m = raw.match(/::(?:authority|did_registry|vc_anchor|status_list|root_hold|trust_window)\b[^:]*:\s*(?:[A-Za-z_]+\()?0x([0-9a-f]+)\b/i);
+  const m = raw.match(/::(?:authority|did_registry|vc_anchor|status_list|root_hold|trust_window|key_history)\b[^:]*:\s*(?:[A-Za-z_]+\()?0x([0-9a-f]+)\b/i);
   return m?.[1] ? parseInt(m[1], 16) : null;
 }
 
@@ -643,6 +681,11 @@ export const ABORT_MESSAGES: Record<number, string> = {
   2011: "Chuỗi DID phải kết thúc bằng chính địa chỉ ví của bạn",
   2012: "DID do chính chủ tự khoá — chỉ chủ sở hữu mở lại được",
   2013: "DID của địa chỉ này đã bị thu hồi vĩnh viễn — hãy lập ví mới và nhờ admin cấp lại văn bằng",
+  2020: "Khoá công khai không đúng 32 byte",
+  2021: "Khoá này ví đã từng dùng — hãy tạo khoá mới",
+  2022: "Khoá này thuộc về một địa chỉ khác",
+  2023: "Ví này đã đổi khoá đến số lần tối đa",
+  2024: "Chuỗi chưa áp khoá mới — khoá cũ vẫn dùng được",
   // Credential (gói v2): 3004, 3011, 3017-3027. Các mã chỉ có ở gói v1 đã xoá khỏi errors.move nên không dịch nữa.
   3004: "Văn bằng đã bị thu hồi",
   3011: "Danh sách không hợp lệ: 1–256 văn bằng, không trùng, sắp theo số hiệu tăng dần",

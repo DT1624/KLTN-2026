@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,7 +64,7 @@ func TestAssertVPAnswer(t *testing.T) {
 func vpRequestServer(t *testing.T) (http.Handler, string) {
 	t.Helper()
 	cfg := &config.Config{JWTSecret: strings.Repeat("s", 48), AuthRateLimit: 1000}
-	tok, err := auth.Sign(cfg.JWTSecret, time.Hour, issuerA, "did:vnu:"+issuerA, "holder")
+	tok, err := auth.Sign(cfg.JWTSecret, time.Hour, issuerA, "did:vnu:"+issuerA, "holder", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestVPOpenCount(t *testing.T) {
 }
 
 // fakePG: Postgres giả nói giao thức đơn giản, trả lời mọi câu lệnh bằng `reply`. Đủ để dựng nhánh "mã đã có" và "CSDL lỗi".
-func fakePG(t *testing.T, reply func() pgproto3.BackendMessage) *services.Store {
+func fakePG(t *testing.T, reply func(sql string) pgproto3.BackendMessage) *services.Store {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -199,12 +200,15 @@ func fakePG(t *testing.T, reply func() pgproto3.BackendMessage) *services.Store 
 					if b.Flush() != nil {
 						return
 					}
-					if m, err := b.Receive(); err != nil {
-						return
-					} else if _, ok := m.(*pgproto3.Query); !ok {
+					m, err := b.Receive()
+					if err != nil {
 						return
 					}
-					b.Send(reply())
+					q, ok := m.(*pgproto3.Query)
+					if !ok {
+						return
+					}
+					b.Send(reply(q.String))
 				}
 			}()
 		}
@@ -219,10 +223,20 @@ func fakePG(t *testing.T, reply func() pgproto3.BackendMessage) *services.Store 
 
 func TestVPCreateFailureReleasesSlot(t *testing.T) {
 	var reply pgproto3.BackendMessage
+	// Chỉ lệnh tạo hộp nhận `reply`. Tra khoá phiên lúc xác thực luôn chạy được (không có hàng): lỗi ở đó thì yêu cầu dừng
+	// trước khi giữ chỗ và ca này xanh vô nghĩa.
+	var inserts atomic.Int32
+	answer := func(sql string) pgproto3.BackendMessage {
+		if !strings.Contains(sql, "INSERT INTO vp_requests") {
+			return &pgproto3.CommandComplete{CommandTag: []byte("SELECT 0")}
+		}
+		inserts.Add(1)
+		return reply
+	}
 	cfg := &config.Config{JWTSecret: strings.Repeat("s", 48), AuthRateLimit: 1000}
-	a := &API{Cfg: cfg, Chain: chain.New(cfg), Store: fakePG(t, func() pgproto3.BackendMessage { return reply })}
+	a := &API{Cfg: cfg, Chain: chain.New(cfg), Store: fakePG(t, answer)}
 	h := a.Routes()
-	tok, err := auth.Sign(cfg.JWTSecret, time.Hour, issuerA, "did:vnu:"+issuerA, "holder")
+	tok, err := auth.Sign(cfg.JWTSecret, time.Hour, issuerA, "did:vnu:"+issuerA, "holder", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,6 +248,9 @@ func TestVPCreateFailureReleasesSlot(t *testing.T) {
 	}
 	reply = &pgproto3.ErrorResponse{Severity: "ERROR", Code: "53100", Message: "day dia"}
 	create(500)
+	if inserts.Load() == 0 {
+		t.Fatal("yêu cầu chưa tới lệnh tạo hộp: lỗi 500 đến từ chỗ khác")
+	}
 	if n := len(a.vpOpen.open); n != 0 {
 		t.Fatalf("CSDL lỗi nên không có hộp nào được mở, vẫn còn chiếm %d chỗ", n)
 	}

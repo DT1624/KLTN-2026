@@ -37,6 +37,8 @@ const at = NOW.getTime() + 60_000;
 const read = (doc: Doc, i: number, o: { key?: string; purpose?: string; now?: number } = {}): number | string => {
   try { return readStatus({ doc, publicKeyHex: o.key ?? V.publicKeyHex, entry: entry(i, o.purpose), now: o.now ?? at }); } catch (e) { return (e as Error).message; }
 };
+/** Không giải nén được ⇒ rỗng, để ca trượt thay vì làm văng cả bài. */
+const expand = (d: Doc): Buffer => { try { return Buffer.from(expandList(d)); } catch { return Buffer.alloc(0); } };
 const PROBE = [0, 1, 6, 7, 8, 9, 4094, 4095, 4096, 131070, 131071];
 const wants = (doc: Doc, set: number[]) => PROBE.every((i) => read(doc, i) === (set.includes(i) ? 1 : 0));
 
@@ -46,18 +48,18 @@ const signed = await signStatusList({ wallet, purpose: "revocation", bits: bitsO
 {
   const body = (d: Doc) => { const { proof, ...r } = d; const { proofValue: _v, ...p } = proof; return JSON.stringify({ ...r, credentialSubject: { ...r.credentialSubject, encodedList: "" }, p }); };
   check("V2 thư viện giao diện dựng đúng phần thân như véc-tơ", body(signed) === body(V.doc));
-  check("V2 cùng dải bit sau giải nén", Buffer.compare(expandList(signed), expandList(V.doc)) === 0);
+  check("V2 cùng dải bit sau giải nén", Buffer.compare(expand(signed), expand(V.doc)) === 0);
 }
 
 console.log("\n=== K. ký và kiểm bên ngoài ===");
 check("K1 bên ngoài kiểm chữ ký và đọc đúng bit ở biên, ở giữa", wants(signed, V.indices));
-check("K2 encodedList là 'u' + base64url không đệm, giải ra đúng 16.384 byte", /^u[A-Za-z0-9_-]+$/.test(signed.credentialSubject.encodedList) && expandList(signed).length === 16384);
+check("K2 encodedList là 'u' + base64url không đệm, giải ra đúng 16.384 byte", /^u[A-Za-z0-9_-]+$/.test(signed.credentialSubject.encodedList) && expand(signed).length === 16384);
 {
   // Dải bit ngẫu nhiên: không nén được, là trường hợp dài nhất; trần của dịch vụ là 24.576 ký tự.
   const rnd = new Uint8Array(16384); crypto.getRandomValues(rnd);
   const d = await signStatusList({ wallet, purpose: "revocation", bits: rnd, url, now: NOW }) as Doc;
   const n = d.credentialSubject.encodedList.length as number;
-  check("K3 dải bit không nén được vẫn khứ hồi đúng và dưới trần của dịch vụ", Buffer.compare(expandList(d), Buffer.from(rnd)) === 0 && n <= 24576, `${n} ký tự`);
+  check("K3 dải bit không nén được vẫn khứ hồi đúng và dưới trần của dịch vụ", Buffer.compare(expand(d), Buffer.from(rnd)) === 0 && n <= 24576, `${n} ký tự`);
 }
 {
   let msg = "";

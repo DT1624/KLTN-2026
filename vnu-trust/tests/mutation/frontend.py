@@ -9,16 +9,16 @@ LIB = os.path.join(ROOT, "src", "lib")
 TSX = os.path.join(ROOT, "..", "tests", "node_modules", ".bin", "tsx")
 M = [
  ("a_vault_no_verifyProof", "vault.ts", "vault-check", [("if (meta.merkleRoot != null && !verifyProof(", "if (false && !verifyProof(")]),
- ("b_vault_fixed_aad", "vault.ts", "vault-check", [('enc.encode(JSON.stringify(rec)), id);', 'enc.encode(JSON.stringify(rec)), "x");'), ('fromB64url(row.ct), row.id);', 'fromB64url(row.ct), "x");')]),
+ ("b_vault_fixed_aad", "vault.ts", "vault-check", [('enc.encode(JSON.stringify(rec)), id);', 'enc.encode(JSON.stringify(rec)), "x");'), ("await openWith(vaultKeys, row, row.id);", 'await openWith(vaultKeys, row, "x");')]),
  # b2: AAD co dinh BI CHE boi phep so idOf(rec)!==row.id trong unseal (hai lop rao); bo ca hai thi test phai do.
- ("b2_vault_no_aad_no_idcheck", "vault.ts", "vault-check", [('enc.encode(JSON.stringify(rec)), id);', 'enc.encode(JSON.stringify(rec)), "x");'), ('fromB64url(row.ct), row.id);', 'fromB64url(row.ct), "x");'), ("if (idOf(rec.side, rec.vcId) !== row.id) return null;", "")]),
- ("c_verify_no_issuer_sig", "verify.ts", "verify-check", [("return verifySignature(e.issuerPublicKeyHex, canonicalize(credentialContent(vc)), e.proofValue);", "return true;")]),
+ ("b2_vault_no_aad_no_idcheck", "vault.ts", "vault-check", [('enc.encode(JSON.stringify(rec)), id);', 'enc.encode(JSON.stringify(rec)), "x");'), ("await openWith(vaultKeys, row, row.id);", 'await openWith(vaultKeys, row, "x");'), ("if (idOf(rec.side, rec.vcId) !== row.id) return null;", "")]),
+ ("c_verify_no_issuer_sig", "verify.ts", "verify-check", [("return verifySignature(publicKeyHex, canonicalize(credentialContent(vc)), proofValue) ? null : \"\";", "return null;")]),
  ("d_verify_null_is_ok", "verify.ts", "verify-check", [("core.some((c) => c.passed === null)", "false")]),
  ("e_verify_no_subject_eq", "verify.ts", "verify-check", [("subj === holderDid && ", "")]),
  ("f_verify_no_revoked_bit", "verify.ts", "verify-check", [('add("validity", "Văn bằng chưa bị thu hồi", !st.revoked,', 'add("validity", "Văn bằng chưa bị thu hồi", true,')]),
  # GD4 (hop thu mu). g: muc holder dung dia chi lam kid; h: bo so tag cuc bo; i1/i2: ack khong sau put thanh cong; j: keep co dinh true.
  ("g_seal_holder_kid_is_address", "vcCrypto.ts", "inbox-check", [("      kid = k.tag;", "      kid = normAddr(r.address);")]),
- ("h_inbox_no_local_tag_match", "inbox.ts", "inbox-check", [("if (!tag || inboxTagFromEpk(it.epk, key) !== tag) return; // không phải của ví này: không gọi mạng", "if (!tag) return;")]),
+ ("h_inbox_no_local_tag_match", "inbox.ts", "inbox-check", [("keys.find((k) => inboxTagFromEpk(it.epk, k) === tag) : undefined;", "keys[0] : undefined;")]),
  ("i1_inbox_ack_ignores_put_failure", "inbox.ts", "inbox-check", [('await vault.put(into, meta.vcId, envelope, vm);', 'await vault.put("holder", meta.vcId, envelope, vm).catch(() => {});')]),
  ("i2_inbox_ack_before_put", "inbox.ts", "inbox-check", [('            await vault.put(into, meta.vcId, envelope, vm);', '            await fetchJson("POST", "/inbox/ack-batch", { items: [{ tag: c.tag, ackSecret: c.ackSecret, keep: opts.keep }] }).catch(() => {});\n            await vault.put(into, meta.vcId, envelope, vm);')]),
  ("j_inbox_keep_always_true", "inbox.ts", "inbox-check", [("{ tag: c.tag, ackSecret: c.ackSecret, keep: opts.keep }", "{ tag: c.tag, ackSecret: c.ackSecret, keep: true }")]),
@@ -32,7 +32,7 @@ M = [
  ("l2_chain_no_timer", "chain.ts", "chain-timeout-check", [("    }, ms);\n    if (outer) {", "    }, 1e9);\n    if (outer) {")]),
  # TASK 90.9 (hop thu theo lo, verify). m1: bo kiem ackSecretOf(envelope)===ackSecret sau khi mo; m2: BATCH 50 -> 1; m3: bo so evidence.vcType voi root.vcType;
  # m4: phep DID don vi cap thanh bat buoc (bo advisory); m5: bo FAST_FAIL_MS (o day chi duoc ghi neu audit85/verify-check bat).
- ("m1_inbox_no_ackSecret_recheck", "inbox.ts", "inbox-check", [("if (ackSecretOf(envelope, key) !== c.ackSecret) {", "if (false) {")]),
+ ("m1_inbox_no_ackSecret_recheck", "inbox.ts", "inbox-check", [("if (firstOf(keys, (k) => ackSecretOf(envelope, k)) !== c.ackSecret) {", "if (false) {")]),
  ("m2_inbox_batch_1", "inbox.ts", "inbox-check", [("const BATCH = 50;", "const BATCH = 1;")]),
  ("m3_verify_no_evidence_vctype_eq", "verify.ts", "verify-audit85-check", [("const evOk = Number(e.vcType) === Number(root.vcType);", "const evOk = true;")]),
  ("m4_verify_issuer_did_not_advisory", "verify.ts", "verify-audit85-check", [('t.detail, {\n        advisory: true, ...exI,\n', 't.detail, {\n        ...exI,\n')]),   # 138.18: lenh goi nhieu dong (them facts ke nhiem); 126: phep gop 'tin cay' (DID + quyen) van la tham khao
@@ -68,7 +68,7 @@ M = [
  ("r5_verify_fact_hash_wrong_object", "verify.ts", "verify-check", [("contentHash = sha3_256Hex(credentialContent(vc));", "contentHash = sha3_256Hex(vc.credentialSubject);")]),
  # 112 (van bang cho nhan). s1: nhan khong kiem; s2: khong doc duoc ngan cho; s3: cat holder khong don muc cho; s4: bo danh sach tu choi;
  # s5: bo qua che do pending; s6: nhan doi vao ngan cho; s7: reackAll bo ngan cho.
- ("s1_vault_accept_without_check", "vault.ts", "vault-check", [('return vault.put("holder", vcId, p.envelope, p.meta);', 'const rec = { ...p, side: "holder" as const }; await store.put(await seal(rec)); await store.delete(idOf("pending", vcId)); return rec;')]),
+ ("s1_vault_accept_without_check", "vault.ts", "vault-check", [('return vault.put("holder", vcId, p.envelope, p.meta, p.inbox);', 'const rec = { ...p, side: "holder" as const }; await store.put(await seal(rec)); await store.delete(idOf("pending", vcId)); return rec;')]),
  ("s2_vault_pending_unreadable", "vault.ts", "vault-check", [("!SIDES.includes(rec.side)", '(rec.side !== "holder" && rec.side !== "issuer")')]),
  ("s3_vault_holder_keeps_pending", "vault.ts", "vault-check", [('      if (side === "holder") await store.delete(idOf("pending", vcId));\n', "")]),
  ("s4_inbox_ignores_declined", "inbox.ts", "inbox-check", [('(declined.has(meta.vcId) || !!(await vault.get("pending", meta.vcId)))', '!!(await vault.get("pending", meta.vcId))')]),
@@ -76,7 +76,7 @@ M = [
  ("s6_inbox_duplicate_pending", "inbox.ts", "inbox-check", [('(declined.has(meta.vcId) || !!(await vault.get("pending", meta.vcId)))', "declined.has(meta.vcId)")]),
  ("s7_inbox_reack_skips_pending", "inbox.ts", "inbox-check", [('[...await vault.list("holder"), ...await vault.list("pending")]', 'await vault.list("holder")')]),
  # presentationPayload dung chung chia se + kiem van bang cho nhan. t1: bo khoa cong khai don vi cap; t2: holder ky sai noi dung.
- ("t1_present_drops_issuer_key", "verify.ts", "verify-check", [('issuerPublicKeyHex: issuerKeys.get(m.issuerAddress) ?? "",', 'issuerPublicKeyHex: "",')]),
+ ("t1_present_drops_issuer_key", "verify.ts", "verify-check", [('issuerPublicKeyHex: signerOf(items[i]!),', 'issuerPublicKeyHex: "",')]),
  ("t2_present_holderproof_wrong_value", "verify.ts", "verify-check", [("    holderProof: (vp.proof as { proofValue: string }).proofValue,", "    holderProof: items[0]?.meta.proofValue ?? \"\",")]),
  # 116 (A1): phep "Ten don vi cap da duoc phe duyet". Moi rao trong checkIssuerName/verifyPayload mot dot bien; ca bat o verify-check.ts
  # (muc "116 (A1)": cac ca "ten don vi: ..."). Nguyen van doi chieu voi verify.ts cua fixer.
@@ -131,10 +131,10 @@ M = [
  ("di_c_hashdata_order_swapped", "dataIntegrity.ts", "data-integrity-check", [("out.set(sha256(enc.encode(jcs(proofConfig))), 0);\n  out.set(sha256(enc.encode(jcs(stripProof(unsecured)))), 32);", "out.set(sha256(enc.encode(jcs(proofConfig))), 32);\n  out.set(sha256(enc.encode(jcs(stripProof(unsecured)))), 0);")]),   # V2 hashData == combinedHashJCS
  ("di_d_no_verificationmethod_check", "dataIntegrity.ts", "data-integrity-check", [("} else if (expected.controllerDid === \"\" || vm !== `${expected.controllerDid}#key-1`) {", "} else if (false) {")]),   # X5 (mau cap nhat 138.13: nhanh did:key tach rieng, vm = proof.verificationMethod)
  ("di_e_no_proofpurpose_check", "dataIntegrity.ts", "data-integrity-check", [("if (proof.proofPurpose !== expected.purpose) return", "if (false) return")]),   # X4, R2
- ("di_f_no_evidence_proofvalue_eq", "verify.ts", "verify-check", [("if (e.proofValue !== (vc.proof as Record<string, unknown>).proofValue) {", "if (false) {")]),   # DI evidence.proofValue != proof.proofValue
+ ("di_f_no_evidence_proofvalue_eq", "verify.ts", "verify-check", [("return proofValue === vc.proof.proofValue ? null :", "return true ? null :")]),   # DI evidence.proofValue != proof.proofValue
  ("di_g_no_holderproof_eq", "verify.ts", "verify-check", [("holderSigOk = r.ok && p.holderProof === (vp.proof as Record<string, unknown>).proofValue;", "holderSigOk = r.ok;")]),   # DI holderProof != vp.proof.proofValue
  ("di_h_vc_branch_never_di", "verify.ts", "verify-check", [('const vcHasProof = isObj(vc.proof) && vc.proof.type === "DataIntegrityProof";', "const vcHasProof = false;")]),   # DI ha cap / VC moi
- ("di_i_vc_branch_any_proof", "verify.ts", "verify-check", [('const vcHasProof = isObj(vc.proof) && vc.proof.type === "DataIntegrityProof";', "const vcHasProof = isObj(vc.proof);")]),   # DI proof.type khac DI => duong cu
+ ("di_i_vc_branch_any_proof", "verify.ts", "verify-check", [('    if (isObj(vc.proof) && vc.proof.type === "DataIntegrityProof") {\n      const r = verifyDI(stripDisclosures(vc)', "    if (isObj(vc.proof)) {\n      const r = verifyDI(stripDisclosures(vc)")]),   # DI proof.type khac DI => duong cu
  ("di_k_no_created_check", "dataIntegrity.ts", "data-integrity-check", [("!DATE_TIME_STAMP.test(proof.created) || ", "")]),   # X3 created sai dang
  ("di_l_jcs_no_undefined_guard", "dataIntegrity.ts", "data-integrity-check", [("if (x === undefined) throw", "if (false) throw")]),   # J1
  ("vd_a_title_no_trusted_gate", "vcDisplay.ts", "vc-display-check", [("if (trusted && typeof plain?.name === \"string\"", "if (typeof plain?.name === \"string\"")]),   # 121.21: name chua xac thuc van hien
@@ -165,11 +165,11 @@ M = [
  ("gd_a_no_status_guard", "didProfile.ts", "did-profile-check", [('if (fresh.status !== "active") return', "if (false) return")]),
  ("gd_b_no_integrity_guard", "didProfile.ts", "did-profile-check", [("if (fresh.integrityOk === false) return", "if (false) return")]),
  ("gd_c_array_doc_accepted", "didProfile.ts", "did-profile-check", [('if (typeof prev !== "object" || prev === null || Array.isArray(prev)) {', 'if (typeof prev !== "object" || prev === null) {')]),
- ("gd_d_no_wallet_key_check", "didProfile.ts", "did-profile-check", [("if (!oldKey || oldKey !== cleanHex(walletPubHex).toLowerCase()) {", "if (!oldKey) {")]),
- ("gd_e_no_roleversion_check", "didProfile.ts", "did-profile-check", [("if (!rec || rec.version !== base.roleVersion || rec.approvedAt", "if (!rec || rec.approvedAt")]),
+ ("gd_d_no_wallet_key_check", "didProfile.ts", "did-profile-check", [("if (!oldKey || (oldKey !== cleanHex(walletPubHex).toLowerCase() && !walletIsCurrent)) {", "if (!oldKey) {")]),
+ ("gd_e_no_roleversion_check", "didProfile.ts", "did-profile-check", [("if (base && (!rec || rec.version !== base.roleVersion || rec.approvedAt", "if (base && (!rec || rec.approvedAt")]),
  ("gd_f_no_approvedat_check", "didProfile.ts", "did-profile-check", [("|| rec.approvedAt !== base.grantedAt", "")]),
- ("gd_g_no_approvedby_check", "didProfile.ts", "did-profile-check", [("\n    || normAddress(rec.approvedBy) !== normAddress(base.grantedBy)) {", ") {")]),
- ("gd_h_first_key_only_dropped", "didProfile.ts", "did-profile-check", [("keyFromVerificationMethod(Array.isArray(vms) ? vms[0] : undefined)", "keyFromVerificationMethod(Array.isArray(vms) ? vms.find((x) => keyFromVerificationMethod(x) === cleanHex(walletPubHex).toLowerCase()) ?? vms[0] : undefined)")]),   # G4 chi xet khoa dau
+ ("gd_g_no_approvedby_check", "didProfile.ts", "did-profile-check", [("\n    || normAddress(rec.approvedBy) !== normAddress(base.grantedBy))) {", ")) {")]),
+ ("gd_h_first_key_only_dropped", "didProfile.ts", "did-profile-check", [("const oldKey = didDocumentKey(prev);", "const pvm = (prev as Json).verificationMethod; const oldKey = (Array.isArray(pvm) ? pvm : []).map(keyFromVerificationMethod).find((k) => k === cleanHex(walletPubHex).toLowerCase()) ?? didDocumentKey(prev);")]),   # G4 chi xet khoa dau
  ("t1_groupof_no_null_priority", "verifyView.ts", "verify-view-check", [("  const unk = xs.find((c) => c.passed === null);\n  if (unk) return { s: null, first: unk };\n", "")]),   # groupOf thuan: null > true
  # 123 (A3): verifyMany bao muc nem loi qua onError; loi cua ben nhan khong bi coi la loi xac minh.
  ("a3_verifymany_no_onerror", "verify.ts", "pending-scale-check", [("      onError?.(it.id, e);\n      return;", "      return;")]),
@@ -214,7 +214,7 @@ M = [
  ("sd_n_content_keeps_items", "selectiveDisclosure.ts", "selective-disclosure-check", [("=> stripProof(stripDisclosures(vc));", "=> stripProof(vc);")]),
  ("sd_o_verify_check_advisory", "verify.ts", "selective-disclosure-check", [("{ ...ex, facts: sd.problem ? []", "{ ...ex, advisory: true, facts: sd.problem ? []")]),
  ("sd_p_verify_skips_legacy_items", "verify.ts", "selective-disclosure-check", [("if (sd.selective || sd.problem) {", "if (sd.selective) {")]),
- ("sd_q_issuer_sig_over_items", "verify.ts", "selective-disclosure-check", [("verifyDI(stripDisclosures(vc), e.issuerPublicKeyHex,", "verifyDI(vc, e.issuerPublicKeyHex,")]),
+ ("sd_q_issuer_sig_over_items", "verify.ts", "selective-disclosure-check", [("verifyDI(stripDisclosures(vc), publicKeyHex,", "verifyDI(vc, publicKeyHex,")]),
  ("sd_r_vault_accepts_missing", "vcCrypto.ts", "selective-disclosure-check", [("else if (sd.hidden > 0) problems.push(", "else if (false) problems.push(")]),
  ("sd_s_vault_accepts_forged", "vcCrypto.ts", "selective-disclosure-check", [("if (sd.problem) problems.push(sd.problem);", "if (false) problems.push(\"\");")]),
  ("sd_t_sign_over_items", "vcBuild.ts", "selective-disclosure-check", [("  const secured = createProof(vc, {", "  const secured = createProof({ ...vc, [DISCLOSURES_KEY]: disclosures }, {")]),
@@ -273,10 +273,10 @@ M = [
  ("x6_inbox_no_created_at_null_guard", "inbox.ts", "inbox-check", [("if (createdAt === null || !Number.isFinite(createdAt) || createdAt <= 0) return 0;", "if (createdAt === null) return 0;")]),
  # 137.10 (C #6) chung thu phe duyet dang VC co chu ky. y1: bo kiem chu ky; y2: bo rang buoc khoa <-> approvedBy; y3: dang moi bo kiem bam;
  # y4: verify.ts khong truyen khoa; y5: khoa null => dat; y6: thieu getDidKey => chuoi rong (khong null); y7: thoi diem chi theo approvedAt; y8: approvalNameOf bo credentialSubject.
- ("y1_approval_vc_no_proof_check", "didProfile.ts", "did-profile-check", [("if (!pr.ok) return", "if (false) return")]),
- ("y2_approval_vc_key_not_bound_to_approver", "didProfile.ts", "did-profile-check", [('if (keyAddr === "" || keyAddr !== normAddress(info.approvedBy)) return', 'if (keyAddr === "") return')]),
+ ("y1_approval_vc_no_proof_check", "didProfile.ts", "did-profile-check", [("return rs.some((r) => r.ok) ? null :", "return true ? null :")]),
+ ("y2_approval_vc_key_not_bound_to_approver", "didProfile.ts", "did-profile-check", [("if (!keyDerives(keyHex, info.approvedBy) && !past.includes(signer)) return", "if (false) return")]),
  ("y3_approval_vc_no_hash_check", "didProfile.ts", "did-profile-check", [('if (docHash === "" || docHash !== info.hash.toLowerCase()) return', 'if (!Array.isArray(doc.type) && (docHash === "" || docHash !== info.hash.toLowerCase())) return')]),
- ("y4_verify_drops_approver_key", "verify.ts", "verify-check", [("{ hash: info.hash, approvedBy: info.approvedBy }, approverKey);", "{ hash: info.hash, approvedBy: info.approvedBy });")]),
+ ("y4_verify_drops_approver_key", "verify.ts", "verify-check", [("{ hash: info.hash, approvedBy: info.approvedBy }, approverKey, past);", "{ hash: info.hash, approvedBy: info.approvedBy }, undefined, past);")]),
  ("y5_verify_null_key_is_pass", "verify.ts", "verify-check", [("if (k === null) return { passed: null,", "if (k === null) return { passed: true,")]),
  ("y6_verify_no_getDidKey_not_null", "verify.ts", "verify-check", [("await getKey(info.approvedBy) : null;", 'await getKey(info.approvedBy) : "";')]),   # bam doan sau '?' de khong phu thuoc khoang trang truoc 'views
  ("y7_verify_time_only_approvedAt", "verify.ts", "verify-check", [('time("Thời điểm phê duyệt", doc.approvedAt ?? doc.validFrom)', 'time("Thời điểm phê duyệt", doc.approvedAt)')]),
@@ -288,10 +288,10 @@ M = [
  # z3: did:key sai multicodec van nhan; z4: verify.ts goi getDidKey ca khi chung thu la did:key; z5: bo so approverKeyHex voi khoa did:key;
  # z6: createProof bo qua vmDidKey; z7: buildApprovalVc khong yeu cau did:key; z8: keyFromDidKey chap nhan did:key:A#B.
  ("z1_di_didkey_no_key_compare", "dataIntegrity.ts", "data-integrity-check", [('if (k === null || k !== publicKeyHex.replace(/^0x/i, "").toLowerCase()) {', "if (k === null) {")]),
- ("z2_didkey_no_address_bind", "didProfile.ts", "verify-check", [('if (keyAddr === "" || keyAddr !== normAddress(info.approvedBy)) return', 'if (keyAddr === "") return')]),
+ ("z2_didkey_no_address_bind", "didProfile.ts", "verify-check", [("if (!keyDerives(keyHex, info.approvedBy) && !past.includes(signer)) return", "if (false) return")]),
  ("z3_didkey_wrong_multicodec_ok", "dataIntegrity.ts", "did-profile-check", [("raw.length !== 34 || raw[0] !== 0xed || raw[1] !== 0x01)", "raw.length !== 34)")]),
  ("z4_verify_getDidKey_for_didkey", "verify.ts", "verify-check", [("if (Array.isArray(doc.type) && !selfCertified) {", "if (Array.isArray(doc.type)) {")]),
- ("z5_approval_no_approverKey_compare", "didProfile.ts", "did-profile-check", [('if (approverKeyHex && cleanHex(approverKeyHex).toLowerCase() !== k) return', "if (false) return")]),
+ ("z5_approval_no_approverKey_compare", "didProfile.ts", "did-profile-check", [('if (approverKeyHex && pastKeys.length === 0 && cleanHex(approverKeyHex).toLowerCase() !== k) return', "if (false) return")]),
  ("z6_createproof_ignores_vmdidkey", "dataIntegrity.ts", "data-integrity-check", [("verificationMethod: opts.vmDidKey\n", "verificationMethod: false\n")]),
  ("z7_approval_vc_not_didkey", "approvalVc.ts", "did-profile-check", [('created: inp.approvedAt, vmDidKey: true });', "created: inp.approvedAt });")]),
  ("z8_didkey_ab_accepted", "dataIntegrity.ts", "data-integrity-check", [("if (!m || m[1] !== m[2]) return null;", "if (!m) return null;")]),
@@ -345,8 +345,8 @@ M = [
  ("bb2_isFunctionMissing_no_chainerror_check", "chain.ts", "vmstatus-check", [('if (!(e instanceof Error) || e.name !== "ChainError") return false;', "if (!(e instanceof Error)) return false;")]),
  ("bb3_isFunctionMissing_any_status", "chain.ts", "vmstatus-check", [("  if (st !== undefined && st !== 400 && st !== 404) return false;\n", "")]),
  ("bb4_isFunctionMissing_abort_counts", "chain.ts", "vmstatus-check", [("|LINKER_ERROR|", "|LINKER_ERROR|Move abort|")]),
- ("bb5_moveAbortCode_no_new_modules", "chain.ts", "vmstatus-check", [("/::(?:authority|did_registry|vc_anchor|status_list|root_hold|trust_window)\\b[^:]*:", "/::(?:authority|did_registry|vc_anchor|status_list)\\b[^:]*:")]),
- ("bb6_readable_no_new_modules", "chain.ts", "vmstatus-check", [("raw.match(/::(authority|did_registry|vc_anchor|status_list|root_hold|trust_window)\\b/i)", "raw.match(/::(authority|did_registry|vc_anchor|status_list)\\b/i)")]),
+ ("bb5_moveAbortCode_no_new_modules", "chain.ts", "vmstatus-check", [("/::(?:authority|did_registry|vc_anchor|status_list|root_hold|trust_window|key_history)\\b[^:]*:", "/::(?:authority|did_registry|vc_anchor|status_list)\\b[^:]*:")]),
+ ("bb6_readable_no_new_modules", "chain.ts", "vmstatus-check", [("raw.match(/::(authority|did_registry|vc_anchor|status_list|root_hold|trust_window|key_history)\\b/i)", "raw.match(/::(authority|did_registry|vc_anchor|status_list)\\b/i)")]),
  ("bb7_abort_msg_3030_missing", "chain.ts", "vmstatus-check", [('  3030: "Gốc Merkle này đã bị tạm ngưng",\n', "")]),
  ("bb8_abort_msg_1035_wrong", "chain.ts", "vmstatus-check", [('1035: "Đơn vị kế nhiệm không hợp lệ: trùng chính nó hoặc tạo vòng"', '1035: "Đơn vị kế nhiệm không hợp lệ"')]),
  ("bb9_reasonLabel_no_fallback", "constants.ts", "verify-check", [("?? `Mã ${code}`;", '?? "";')]),
@@ -380,18 +380,18 @@ M = [
  # ee2: ChainMissing khong roi ve snapshot; ee3: bo kiem do dai dai bit (dung chung anh chup + bundle); ee4: bo gieo validAtCache; ee5: holderDidActive lay tu b.issuer.didActive;
  # ee6: bo firstSucc.set; ee7: bo dieu kien anchoredAt>0 / exists khi gieo cua so (KY VONG SONG: tuong duong, phep cua so da co cung dieu kien doc);
  # ee8: statusOf dao uu tien (lo tam ngung truoc thu hoi); ee9: doi so holder cua bundle = don vi; ee10: bo kiem dang dia chi/goc truoc khi goi bundle.
- ("ee1_bundle_null_means_legacy", "verify.ts", "verify-check", [("        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root));\n        if (r === null) return null;", "        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root));\n        if (r === null) return \"legacy\" as const;")]),
+ ("ee1_bundle_null_means_legacy", "verify.ts", "verify-check", [("        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root, key));\n        if (r === null) return null;", "        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root, key));\n        if (r === null) return \"legacy\" as const;")]),
  ("ee1b_bundle_null_holder_did_true", "verify.ts", "verify-check", [("seed(didCache, holderAddr, b === null ? null : b.holderDidActive);", "seed(didCache, holderAddr, b === null ? true : b.holderDidActive);")]),
- ("ee2_bundle_missing_no_snapshot_fallback", "verify.ts", "verify-check", [("        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root));\n        if (r === null) return null;\n        return isMissing(r) ? (\"legacy\" as const) : r;", "        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root));\n        if (r === null) return null;\n        return isMissing(r) ? null : r;")]),
+ ("ee2_bundle_missing_no_snapshot_fallback", "verify.ts", "verify-check", [("        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root, key));\n        if (r === null) return null;\n        return isMissing(r) ? (\"legacy\" as const) : r;", "        const r = await safe(async () => views.getVerifyBundle!(issuer, holderAddr, root, key));\n        if (r === null) return null;\n        return isMissing(r) ? null : r;")]),
  ("ee3_bundle_no_bitlist_length_check", "verify.ts", "verify-bitstring-check", [("    if (h.length !== 32768 || !/^[0-9a-fA-F]+$/.test(h)) return null;\n    const out = new Uint8Array(16384);", "    if (!/^[0-9a-fA-F]+$/.test(h)) return null;\n    const out = new Uint8Array(16384);")]),
  ("ee4_bundle_no_seed_validAt", "verify.ts", "verify-check", [("if (b !== null && b.batch.exists && b.batch.anchoredAt > 0) seed(validAtCache, `${issuer}|${b.batch.anchoredAt}`, b.validAtAnchor);", "")]),
  ("ee5_bundle_holder_did_from_issuer", "verify.ts", "verify-check", [("seed(didCache, holderAddr, b === null ? null : b.holderDidActive);", "seed(didCache, holderAddr, b === null ? null : b.issuer.didActive);")]),
  ("ee6_bundle_no_firstSucc", "verify.ts", "verify-bitstring-check", [("    if (!firstSucc.has(issuer)) firstSucc.set(issuer, b === null ? null : b.successor);\n", "")]),
  ("ee6b_bundle_no_firstSucc_unit", "verify.ts", "verify-check", [("    if (!firstSucc.has(issuer)) firstSucc.set(issuer, b === null ? null : b.successor);\n", "")]),
- ("ee7_bundle_seed_window_no_guard", "verify.ts", "verify-check", [("if (b !== null && b.batch.exists && b.batch.anchoredAt > 0) seed(validAtCache,", "if (b !== null) seed(validAtCache,")]),
+ # ee7 (bo rao exists/anchoredAt luc nap dem validAt) da go: dot bien TUONG DUONG, cho doc (phep cua so) tu kiem cung dieu kien (vong 139).
  ("ee8_statusof_held_before_revoked", "verify.ts", "verify-check", [("  c = pick((x) => x.passed === false && (x.name === \"Văn bằng chưa bị thu hồi\" || x.name === \"Gốc Merkle chưa bị thu hồi\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n", ""), ("  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n", "  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n  c = pick((x) => x.passed === false && (x.name === \"Văn bằng chưa bị thu hồi\" || x.name === \"Gốc Merkle chưa bị thu hồi\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n")]),
- ("ee9_bundle_holder_arg_is_issuer", "verify.ts", "verify-bitstring-check", [("views.getVerifyBundle!(issuer, holderAddr, root)", "views.getVerifyBundle!(issuer, issuer, root)")]),
- ("ee10_bundle_no_arg_shape_check", "verify.ts", "verify-bitstring-check", [("      || !ADDR_RE.test(issuer) || !ADDR_RE.test(holderAddr) || !ROOT_RE.test(root)) return;", "      ) return;")]),
+ ("ee9_bundle_holder_arg_is_issuer", "verify.ts", "verify-bitstring-check", [("views.getVerifyBundle!(issuer, holderAddr, root, key)", "views.getVerifyBundle!(issuer, issuer, root, key)")]),
+ ("ee10_bundle_no_arg_shape_check", "verify.ts", "verify-bitstring-check", [('typeof root === "string" && ADDR_RE.test(issuer) && ADDR_RE.test(holderAddr) && ROOT_RE.test(root);', 'typeof root === "string";')]),
  # 143.7 (F7 recoverIssued): a: 404 (phong bi da het han giu) bi tinh la loi thay vi "missing"; b: bo qua kiem "da co trong ket" (goi API cho ca van bang da co).
  ("v143_a_recover_404_is_failed", "recoverIssued.ts", "recover-issued", [("if (e instanceof ApiError && e.status === 404) out.missing.push(c.vc_id);", "if (false as boolean) out.missing.push(c.vc_id);")]),
  ("v143_b_recover_no_skip_held", "recoverIssued.ts", "recover-issued", [('if (await vault.get("issuer", c.vc_id)) continue;', "")]),
@@ -415,7 +415,7 @@ M = [
  ("vpr_c_no_expiry", "vpRequest.ts", "vp-request-check", [("(want.receivedAt ?? now) < want.exp * 1000 + (want.inTime ? ANSWER_GRACE_MS : 0) ? []", "true ? []")]),
  ("vpr_d_no_holder_sig", "vpRequest.ts", "vp-request-check", [("signedByHolder ? []", "true ? []")]),
  ("vpr_e_request_sig_ignored", "vpRequest.ts", "vp-request-check", [("if (!verifySignature(pk, signedText(req), sig))", "if (false)")]),
- ("vpr_f_owner_ignored", "vpRequest.ts", "vp-request-check", [("if (owner === \"\" || owner !== addressOfAud(req.aud))", "if (false)")]),
+ ("vpr_f_owner_ignored", "vpRequest.ts", "vp-request-check", [("if (signer === \"\" || (authKey !== null && signer !== (authKey ?? address)))", "if (false)")]),
  ("vpr_g_request_expiry_ignored", "vpRequest.ts", "vp-request-check", [("if (now >= req.exp * 1000) return", "if (false) return")]),
  ("vpr_h_no_domain_label", "vpRequest.ts", "vp-request-check", [("`${REQUEST_LABEL}\\n${canonicalize(r)}`", "canonicalize(r)")]),
  ("vpr_i_answer_not_bound", "vpRequest.ts", "vp-request-check", [("`${ANSWER_LABEL}|${sha3_256Hex(req)}`", "ANSWER_LABEL")]),
@@ -423,9 +423,9 @@ M = [
  ("vpr_k_bidi_note", "vpRequest.ts", "vp-request-check", [(" && !NOTE_BAD_RE.test(r.note)", "")]),
  ("vpr_l_open_return", "vpRequest.ts", "vp-request-check", [("to.startsWith(`${REQUEST_PATH}#r=`)", "true")]),
  ("vpr_m_check_advisory", "verify.ts", "vp-request-check", [("r.passed ? {} : { code: \"request-mismatch\" });", "{ advisory: true });")]),
- ("vpr_n_legacy_sig_counts", "verify.ts", "vp-request-check", [("vpHasProof && holderCheck.passed === true, ctx.request", "holderCheck.passed === true, ctx.request")]),
+ ("vpr_n_legacy_sig_counts", "verify.ts", "vp-request-check", [("vpHasProof && holderCheck.passed !== false, ctx.request", "holderCheck.passed !== false, ctx.request")]),
  ("vpr_o_answer_without_check", "vpAnswer.ts", "vp-request-check", [("if (problem && problem.code !== \"expired\") throw new Error(problem.text);", "")]),
- ("vpr_p_asker_name_unchecked", "vpAnswer.ts", "vp-request-check", [("if (approvalDocProblem(d.doc, address, info, key) !== null) return", "if (false) return")]),
+ ("vpr_p_asker_name_unchecked", "didProfile.ts", "vp-request-check", [("past && approvalDocProblem(doc, addr, info, key, past) === null ?", "past ?")]),
  # vong sua sau ra soat: r: an han khong can may chu xac nhan; s: tra loi den tre de len yeu cau khac; t: bo kiem kieu truong phu;
  # u: do lech dong ho luon 0; v: khoa tam chi dan tu seed (kho tam lo la lo khoa).
  ("vpr_r_grace_always", "vpRequest.ts", "vp-request-check", [("(want.inTime ? ANSWER_GRACE_MS : 0)", "ANSWER_GRACE_MS")]),
@@ -436,7 +436,7 @@ M = [
  ("vpr_u_no_skew", "vpRequest.ts", "vp-request-check", [("const skew = Math.round(expiresAt - opts.ttlSeconds * 1000 - (t0 + Date.now()) / 2);", "const skew = 0 * t0;")]),
  ("vpr_v_keys_without_wallet", "vpRequest.ts", "vp-request-check", [("hkdf(sha256, wallet.keyPair.privateKey, fromB64url(seed),", "hkdf(sha256, fromB64url(seed), fromB64url(seed),")]),
  # w: vi khoa giua luc tao van tra ra yeu cau chu ky hong; x: khong nhan ra khoa vi da doi.
- ("vpr_w_locked_mid_create", "vpRequest.ts", "vp-request-check", [("if (requestProblem(signed, 0)) throw", "if (false) throw")]),
+ ("vpr_w_locked_mid_create", "vpRequest.ts", "vp-request-check", [("if (requestProblem(signed, 0, addressFromPublicKeyHex(wallet.publicKeyHex))) throw", "if (false) throw")]),
  ("vpr_x_rotated_key_unseen", "vpRequest.ts", "vp-request-check", [("=== req.epk ? k : null;", "=== req.epk ? k : k;")]),
  ("vpr_q_asker_inactive_named", "vpAnswer.ts", "vp-request-check", [("if (active !== true) return", "if (false) return")]),
  # 12/12/2026 (do khoang thoi gian): tro ve gio may. clk_a: han cho giao dich; clk_b: phan loai loi nhanh / nut treo cua cau dao.
@@ -448,6 +448,66 @@ M = [
  ("kn_c_hidden_when_unauthentic", "verifyView.ts", "verify-view-check", [("successor: succ ? {", "successor: succ && trusted ? {")]),
  ("kn_d_no_did", "../components/SuccessorNote.tsx", "verify-view-check", [("<Mono value={`did:vnu:${address}`} />", "<Mono value={name ?? \"\"} />")]),
  ("kn_e_no_info_note", "../components/SuccessorNote.tsx", "verify-view-check", [("(thông tin, không đổi kết luận xác minh)", "")]),
+ # 12/12/2026 (doi khoa giu nguyen dia chi). Muc tieu so mot: khong bao gio mat tai khoan.
+ ("kr_a_promote_before_chain", "keyRotation.ts", "key-rotation-check", [("if (authKey === addressFromPublicKeyHex(rec.next.publicKeyHex)) {", "if (rec.next.sentUntil !== undefined) {")]),   # C4, C5, C8
+ ("kr_b_no_sent_mark", "keyRotation.ts", "key-rotation-check", [("  await markNextSent(address, newPublicKeyHex, expiresAt);\n", "")]),   # B6, C11b, E1
+ ("kr_c_no_settle_on_open", "keyRotation.ts", "key-rotation-check", [("  try {\n    await settleRotation(address, deps);\n  } catch (e) {\n    if (e instanceof ForeignKeyError) throw e;", "  try {\n    void 0;\n  } catch (e) {\n    if (e instanceof ForeignKeyError) throw e;")]),   # C6, C13b
+ ("kr_d_open_blindly_after_send", "keyRotation.ts", "key-rotation-check", [("?.next?.sentUntil !== undefined) {\n      throw", "?.next?.sentUntil === null) {\n      throw")]),   # C11b
+ ("kr_e_rotate_to_unconfirmed_words", "keyRotation.ts", "key-rotation-check", [("if (next.publicKeyHex !== newPublicKeyHex) {", "if (false) {")]),   # D4
+ ("kr_f_cancel_while_valid", "keyRotation.ts", "key-rotation-check", [("if (rec.next.sentUntil !== undefined && await", "if (false && await")]),   # E1
+ ("kr_g_cancel_without_chain", "keyRotation.ts", "key-rotation-check", [("if (await deps.authKeyOf(address) !== addressFromPublicKeyHex(rec.publicKeyHex)) {\n    throw", "if (false) {\n    throw")]),   # E4
+ ("kr_h_no_lock_when_login_fails", "keyRotation.ts", "key-rotation-check", [("    session.lock(); // không để phiên của khoá cũ sống tiếp\n", "")]),   # C14
+ ("kr_i_session_outlives_key", "keyRotation.ts", "key-rotation-check", [("return !rec || rec.publicKeyHex === publicKeyHex;", "return true;")]),   # C8b
+ ("kr_j_old_key_dropped", "wallet.ts", "key-rotation-check", [("retired: [...(old.retired ?? []), mainKeyOf(old)] };", "retired: old.retired ?? [] };")]),   # B5, B12
+ ("kr_k_discard_racy", "wallet.ts", "key-rotation-check", [("if (next.sentUntil !== checked.sentUntil) throw", "if (false) throw")]),   # D5
+ ("kr_l_stage_overwrites", "wallet.ts", "key-rotation-check", [("(present(old).next ? null : { ...old!, next })", "({ ...old!, next })")]),   # D1
+ ("kr_m_import_stale_key", "wallet.ts", "key-rotation-check", [("if (!current) throw new Error(\"Tệp sao lưu này", "if (false) throw new Error(\"Tệp sao lưu này"), ("if (!isCurrent) throw new Error(\"Máy này đang giữ", "if (false) throw new Error(\"Máy này đang giữ")]),   # F7, F8
+ ("kr_n_import_drops_pending", "wallet.ts", "key-rotation-check", [("if (before?.next && rec.next && before.next.publicKeyHex !== rec.next.publicKeyHex) {", "if (false) {"), ("const next = kept.next ?? rec.next;", "const next = rec.next;")]),   # F10, F10b
+ ("kr_o_restore_replaced_key", "accountKey.ts", "key-rotation-check", [("if (!account.isCurrent) throw new Error(REPLACED_KEY);", "")]),   # F2, F3
+ ("kr_p_restore_derived_address", "accountKey.ts", "key-rotation-check", [("if (inHistory) return { address: norm(owner), isCurrent };", "if (inHistory) return { address: native, isCurrent: true };")]),   # F1, F4
+ ("kr_q_any_error_is_old_package", "accountKey.ts", "key-rotation-check", [("if (isFunctionMissing(e)) return { address: native, isCurrent: true };", "return { address: native, isCurrent: true };")]),   # F17, G7
+ ("kr_r_login_without_key", "auth.ts", "key-rotation-check", [("      publicKeyHex: wallet.publicKeyHex, // ví vừa đổi khoá thì máy chủ còn ghi khoá cũ\n", "")]),   # moi ca dang nhap
+ ("kr_s_expiry_not_pinned", "chain.ts", "key-rotation-check", [("String(opts.expiresAt ?? Math.floor(Date.now() / 1000) + EXPIRY_SECONDS)", "String(Math.floor(Date.now() / 1000) + EXPIRY_SECONDS + 30)")]),   # B6
+ ("kr_t_session_stores_retired_plain", "session.ts", "session-check", [("mnemonic: _m, retiredKeys: _rk, ...meta } = wallet;", "mnemonic: _m, ...meta } = wallet; const _rk = 0;")]),   # (viii)
+ # Bo xac minh, niem phong, ket sau khi doi khoa.
+ ("kv_a_holder_old_key_ok", "verify.ts", "verify-key-rotation-check", [("holderAuth === null ? null : holderKeyAddr === (holderAuth ?? holderAddr);", "holderKeyAddr === holderAddr || holderKeyAddr === holderAuth;")]),   # C1, C1b, C3
+ ("kv_b_holder_only_first_evidence", "verify.ts", "verify-key-rotation-check", [("const ev0 = evs.find((e): e is Record<string, unknown> => isObj(e) && bundleable(normAddr(e.issuerAddress), e.merkleRoot));", "const ev0 = evs.slice(0, 1).find((e): e is Record<string, unknown> => isObj(e));")]),   # C1b
+ ("kv_c_issuer_status_ignored", "verify.ts", "verify-key-rotation-check", [(": keyStatus === null ? null : keyStatus !== 0;", ": keyStatus === null ? null : keyAddr === issuerAddr;")]),   # B3, B6
+ ("kv_d_issuer_unreadable_ok", "verify.ts", "verify-key-rotation-check", [(": keyStatus === null ? null : keyStatus !== 0;", ": keyStatus !== 0;")]),   # C3
+ ("kv_e_no_drift_warning", "verify.ts", "verify-key-rotation-check", [("if (keyStatus === 2 && sigCheck.passed) {", "if (false) {")]),   # D1, D2
+ ("kv_f_present_current_key_only", "verify.ts", "verify-key-rotation-check", [("return isMissing(past) ? [directoryKey] : [...new Set([directoryKey.toLowerCase(), ...past])];", "return [directoryKey];")]),   # B2, B3
+ ("kv_g_history_error_hidden", "verify.ts", "verify-key-rotation-check", [("if (past === null) throw new Error(\"Không đọc được lịch sử khoá của đơn vị cấp", "if (past === null) return [directoryKey]; if (past === null) throw new Error(\"Không đọc được lịch sử khoá của đơn vị cấp")]),   # B9
+ ("kv_h_answer_false_when_silent", "verify.ts", "verify-key-rotation-check", [("if (r.passed && holderCheck.passed === null) add(", "if (false) add(")]),   # C5
+ ("kv_i_approver_history_error_ok", "didProfile.ts", "verify-key-rotation-check", [("return r === null ? null : Array.isArray(r) ? r : [];", "return Array.isArray(r) ? r : [];")]),   # E3
+ ("kv_j_approver_always_asks", "didProfile.ts", "verify-key-rotation-check", [("|| !key || keyDerives(key, approvedBy) ||", "|| !key ||")]),   # A2, E1
+ ("kv_k_seal_to_replaced_key", "vcStore.ts", "verify-key-rotation-check", [("const expected = authKey ?? holderAddress.trim();", "const expected = holderAddress.trim();")]),   # G1, G2, G4
+ ("kv_l_vault_no_reseal", "vault.ts", "verify-key-rotation-check", [("if (opened.key === keys[0]) return { envelope };", "if (opened.key) return { envelope };")]),   # H4, H7, H11
+ ("kv_m_vault_writes_old_key", "vault.ts", "verify-key-rotation-check", [('gcm("encrypt", vaultKeys[0]!, iv,', 'gcm("encrypt", vaultKeys.at(-1)!, iv,')]),   # H4
+ ("kv_n_rekey_resurrects", "vault.ts", "verify-key-rotation-check", [("if ((await store.get(row.id))?.ct !== row.ct) continue;", "")]),   # H9
+ ("kv_o_reack_new_tag", "inbox.ts", "verify-key-rotation-check", [("const tag = rec.inbox?.tag ?? firstOf(", "const tag = firstOf("), ("const ackSecret = rec.inbox?.ackSecret ?? firstOf(", "const ackSecret = firstOf(")]),   # H12, H13
+ ("kv_p_inbox_current_key_only", "inbox.ts", "verify-key-rotation-check", [("keys.find((k) => inboxTagFromEpk(it.epk, k) === tag)", "keys.slice(0, 1).find((k) => inboxTagFromEpk(it.epk, k) === tag)")]),   # H10
+ # Yeu cau xac minh: khoa hien hanh cua ben hoi.
+ ("kv_q_request_old_key_ok", "vpRequest.ts", "verify-key-rotation-check", [("if (authKey && authKey !== address && signer !== authKey) {", "if (false) {"), ("(authKey !== null && signer !== (authKey ?? address))", "(authKey !== null && signer !== (authKey ?? address) && signer !== address)")]),   # I2
+ ("kv_r_request_unverified_ok", "vpRequest.ts", "verify-key-rotation-check", [("if (authKey === null) return", "if (authKey === null && signer !== address) return")]),   # I5, I5b
+ ("kv_s_asker_silent_is_legacy", "vpAnswer.ts", "verify-key-rotation-check", [("b === null && views.getVerifyBundle ? null : undefined;", "undefined;")]),   # I4
+ ("kv_t_directory_with_session", "vcStore.ts", "verify-key-rotation-check", [("(await api.getAnonymous<", "(await api.get<")]),   # G6
+ ("kv_u_did_key_any_wallet", "didProfile.ts", "did-profile-check", [("toLowerCase() && !walletIsCurrent)) {", "toLowerCase() && false)) {")]),   # KR1
+ ("kv_v_request_dropped_silently", "keyRotation.ts", "key-rotation-check", [("request = loadPending(sessionStorage, address) !== null;", "")]),   # B14
+ ("kv_w_old_key_no_rescan", "inbox.ts", "verify-key-rotation-check", [("  try { localStorage.removeItem(cursorKey(address)); } catch { /* bỏ qua */ }", "")]),   # H17
+ # Sau ra soat 13/12: tep sao luu chi can khoa dang dung; the hop thu la cua phong bi GOC.
+ ("kv_x_export_hides_rekey_error", "vault.ts", "verify-key-rotation-check", [("try { await vault.rekey(); } catch (e) {", "try { await vault.rekey(); } catch (e) { if (false)")]),   # H21
+ ("kv_ab_did_key_asks_did", "didProfile.ts", "verify-key-rotation-check", [("const needsDid = Array.isArray(doc.type) && didKeyOfProof(doc) === null;", "const needsDid = Array.isArray(doc.type);")]),   # E6
+ ("rcp_a_no_retry", "recipient.ts", "verify-key-rotation-check", [("if (!busy || attempt >= RETRY_WAIT_MS.length) throw e;", "throw e;")]),   # G8
+ ("rcp_b_silent_is_recipient_fault", "recipient.ts", "verify-key-rotation-check", [("return isNoDid(e) ? noDid : { problem: NO_CHAIN_CHECK };", "return noDid;")]),   # G9, G10, G11c
+ ("rcp_c_real_abort_unseen", "recipient.ts", "verify-key-rotation-check", [("/ABORTED, sub_status: Some\\(2006\\)|abort.*", "/abort.*")]),   # G11b
+ ("rcp_d_suspended_ok", "recipient.ts", "verify-key-rotation-check", [("if (rec.status !== DID_ACTIVE) return noDid;", "")]),   # G12
+ ("rcp_e_did_not_compared", "recipient.ts", "verify-key-rotation-check", [("if (utf8OfHex(rec.did_string) !== did) return", "if (false) return")]),   # G13
+ ("rcp_f_key_assumed", "recipient.ts", "verify-key-rotation-check", [("await withRetry(() => accountAuthKey(addr)) };", "normAddr(addr) };")]),   # G10, G14
+ ("rcp_g_extra_call", "recipient.ts", "verify-key-rotation-check", [("  try {\n    const rec = (await withRetry(", "  try {\n    await view(VIEW.hasActiveDid, [addr]);\n    const rec = (await withRetry(")]),   # G7
+ ("kv_aa_no_bundle_is_legacy", "verify.ts", "verify-key-rotation-check", [("ADDR_RE.test(holderAddr)) holderAuth = null;", "ADDR_RE.test(holderAddr)) holderAuth = undefined;")]),   # C1c
+ ("kv_y_export_raw_envelopes", "vault.ts", "verify-key-rotation-check", [("records.push((await readopt(rec)).rec);", "records.push(rec);")]),   # H24
+ ("kv_z_second_rotation_new_tag", "vault.ts", "verify-key-rotation-check", [("    if (inbox) return { envelope: fresh, inbox };", "    if (false) return { envelope: fresh, inbox };")]),   # H25, H26
+ ("kr_u_session_drops_retired", "session.ts", "session-check", [("...(retiredKeys.length ? { retiredKeys } : {}),", "")]),   # (viii)
 ]
 
 # Dau hieu ca TRUOT that, lay tu ma nguon cac bo frontend/tests/*.ts: dong (sau strip) bat dau "FAIL " (vault, inbox, vc-crypto, did-profile,
