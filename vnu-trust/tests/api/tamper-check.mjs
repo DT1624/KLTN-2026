@@ -195,7 +195,7 @@ const restored = await verify(honest.token, honest.vp);
 check("Gửi lại bản trình bày gốc thì xác minh đạt trở lại", step(restored, INTEGRITY)?.passed === true && restored?.overallValid === true);
 
 // --- Thu hồi: bước 'còn hiệu lực' ĐỎ còn bước toàn vẹn VẪN xanh (hai bước đo hai thứ khác nhau) ---
-const rev = await call("POST", `/issuer/credentials/${vcId}/revoke`, { reason: "kiem thu", txHash: fakeTx() }, issuer.token);
+const rev = await call("POST", `/issuer/credentials/${vcId}/revoke`, { reasonCode: 2, txHash: fakeTx() }, issuer.token);
 const revRep = await verify(honest.token, honest.vp);
 check("Thu hồi văn bằng: 'còn hiệu lực' ĐỎ, 'nội dung khớp bản neo' vẫn XANH (nội dung đâu có đổi)",
   rev.status === 200 && step(revRep, ALIVE)?.passed === false && step(revRep, INTEGRITY)?.passed === true && revRep?.overallValid === false,

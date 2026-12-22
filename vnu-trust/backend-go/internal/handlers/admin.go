@@ -3,6 +3,7 @@ package handlers
 import (
 	"math"
 	"net/http"
+	"time"
 
 	"github.com/vnu-trust/backend-go/internal/db"
 	"github.com/vnu-trust/backend-go/internal/httpx"
@@ -10,18 +11,23 @@ import (
 
 func (a *API) AdminOverview(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	admins, issuers := a.Chain.AuthorityStats(ctx)
-	inApp, err := a.Store.CountEntitiesByRole(ctx)
+	// Một lời gọi get_overview (bộ đếm O(1)) thay đếm riêng + get_root_admin.
+	ov, err := a.Chain.GetOverview(ctx)
 	if err != nil {
 		return err
 	}
-	rootAdmin, err := a.Chain.GetRootAdmin(ctx)
+	admins := int(ov.AdminActive + ov.AdminSuspended + ov.AdminRevoked)
+	issuers := int(ov.IssuerActive + ov.IssuerSuspended + ov.IssuerRevoked)
+	inApp, err := a.Store.CountEntitiesByRole(ctx)
 	if err != nil {
 		return err
 	}
 	httpx.OK(w, http.StatusOK, map[string]any{
 		"onChain": map[string]any{
-			"admins": admins, "issuers": issuers, "rootAdmin": rootAdmin,
+			// admins/issuers = tổng ba trạng thái; active* = đang hoạt động theo bộ đếm.
+			"admins": admins, "issuers": issuers, "rootAdmin": ov.Root,
+			"activeAdmins": ov.AdminActive, "activeIssuers": ov.IssuerActive,
+			"rosterVersion": ov.RosterVersion,
 		},
 		"inApp":       inApp,
 		"issuerDrift": issuers - inApp["issuer"],
@@ -73,15 +79,21 @@ func (a *API) listRoleWithChain(role string) httpx.Handler {
 		if err != nil {
 			return err
 		}
+		// Một lời gọi get_roles cho mỗi cụm 64 địa chỉ, không hỏi theo từng địa chỉ.
+		addrs := make([]string, len(rows))
+		for i, e := range rows {
+			addrs[i] = e.Address
+		}
+		briefs, err := a.Chain.GetRoles(r.Context(), addrs)
+		if err != nil {
+			return err
+		}
+		now := time.Now().Unix()
 		out := make([]map[string]any, 0, len(rows))
-		for _, e := range rows {
-			active, err := a.Chain.IsActiveIssuer(r.Context(), e.Address)
-			if role == "admin" {
-				active, err = a.Chain.IsActiveAdmin(r.Context(), e.Address)
-			}
-			if err != nil {
-				return err
-			}
+		for i, e := range rows {
+			b := briefs[i]
+			active := b.Exists && b.IsAdmin == (role == "admin") && b.Status == "active" &&
+				(b.ExpiresAt == 0 || b.ExpiresAt > now)
 			out = append(out, map[string]any{
 				"address": e.Address, "did": e.DID, "label": e.Label,
 				"createdAt": e.CreatedAt, "activeOnChain": active,
@@ -100,18 +112,14 @@ func (a *API) AdminCheckAddress(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	isAdmin, err := a.Chain.IsActiveAdmin(r.Context(), address)
-	if err != nil {
-		return err
-	}
-	isIssuer, err := a.Chain.IsActiveIssuer(r.Context(), address)
+	id, err := a.Chain.GetIdentity(r.Context(), address)
 	if err != nil {
 		return err
 	}
 	httpx.OK(w, http.StatusOK, map[string]any{
 		"address":        address,
-		"isActiveAdmin":  isAdmin,
-		"isActiveIssuer": isIssuer,
+		"isActiveAdmin":  id.AdminActive,
+		"isActiveIssuer": id.IssuerActive,
 	})
 	return nil
 }

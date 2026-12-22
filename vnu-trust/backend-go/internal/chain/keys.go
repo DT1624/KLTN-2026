@@ -3,9 +3,6 @@ package chain
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"regexp"
-	"time"
 
 	"github.com/vnu-trust/backend-go/internal/httpx"
 )
@@ -14,14 +11,6 @@ import (
 // X" phải hỏi chuỗi, không suy từ địa chỉ được nữa.
 
 const msgKeyUnreadable = "Không đọc được khoá của tài khoản trên chuỗi, thử lại sau"
-
-// keyHistoryRecheck: gói chưa có module key_history thì nhớ chừng này rồi mới hỏi lại, để gói cũ
-// không tốn thêm một lời gọi hỏng cho mỗi lần đăng nhập.
-const keyHistoryRecheck = 10 * time.Minute
-
-// reFunctionMissing khớp hai thông điệp THẬT của fullnode khi gói chưa có module hoặc hàm (xem
-// frontend/tests/real-fullnode-errors.ts). Lỗi khác KHÔNG được coi là thiếu hàm.
-var reFunctionMissing = regexp.MustCompile(`ModuleId \{[\s\S]{0,300}?\} can't be found|could not find (?:entry |view )?function by`)
 
 // CurrentKey là kết quả key_history::get_current_key.
 type CurrentKey struct {
@@ -39,34 +28,24 @@ type KeyPeriod struct {
 	Exact     bool
 }
 
-// keyView gọi một view của key_history. supported = false: gói chưa có module, hoặc chế độ không
-// phụ thuộc chuỗi; khi đó bên gọi giữ quy tắc cũ. Mọi lỗi khác là 502.
-func (c *Client) keyView(ctx context.Context, fn string, args ...any) (out []json.RawMessage, supported bool, err error) {
-	if c.offline != nil || time.Now().UnixNano() < c.keyHistoryMissingUntil.Load() {
-		return nil, false, nil
+// keyView gọi một view của key_history. Gói v3 luôn có module này nên mọi lỗi là 502 (không còn
+// nhánh "gói chưa có module"). Chế độ không phụ thuộc chuỗi (offline) không có chuỗi để hỏi: trả
+// offline = true để bên gọi giữ quy tắc suy khoá từ địa chỉ.
+func (c *Client) keyView(ctx context.Context, fn string, args ...any) (out []json.RawMessage, offline bool, err error) {
+	if c.offline != nil {
+		return nil, true, nil
 	}
-	raw, err := c.rpc(ctx, http.MethodPost, "/view",
-		viewReq{Function: c.Module("key_history") + "::" + fn, TypeArguments: []string{}, Arguments: args})
+	out, err = c.View(ctx, c.Module("key_history")+"::"+fn, args...)
 	if err != nil {
-		var e struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(raw, &e) == nil && reFunctionMissing.MatchString(e.Message) {
-			c.keyHistoryMissingUntil.Store(time.Now().Add(keyHistoryRecheck).UnixNano())
-			return nil, false, nil
-		}
-		return nil, true, httpx.Upstream("%s", msgKeyUnreadable)
+		return nil, false, httpx.Upstream("%s", msgKeyUnreadable)
 	}
-	if json.Unmarshal(raw, &out) != nil {
-		return nil, true, httpx.Upstream("%s", msgKeyUnreadable)
-	}
-	return out, true, nil
+	return out, false, nil
 }
 
-// GetCurrentKey trả khoá hiện hành của địa chỉ; nil, nil nếu gói chưa có module.
+// GetCurrentKey trả khoá hiện hành của địa chỉ; nil, nil chỉ khi VERIFY_ONCHAIN=false.
 func (c *Client) GetCurrentKey(ctx context.Context, address string) (*CurrentKey, error) {
-	out, supported, err := c.keyView(ctx, "get_current_key", address)
-	if err != nil || !supported {
+	out, offline, err := c.keyView(ctx, "get_current_key", address)
+	if err != nil || offline {
 		return nil, err
 	}
 	k := &CurrentKey{}
@@ -77,10 +56,10 @@ func (c *Client) GetCurrentKey(ctx context.Context, address string) (*CurrentKey
 	return k, nil
 }
 
-// GetKeyHistory trả lịch sử khoá; nil, nil nếu gói chưa có module hoặc địa chỉ chưa từng đổi khoá.
+// GetKeyHistory trả lịch sử khoá; nil, nil nếu địa chỉ chưa từng đổi khoá (hoặc offline).
 func (c *Client) GetKeyHistory(ctx context.Context, address string) ([]KeyPeriod, error) {
-	out, supported, err := c.keyView(ctx, "get_key_history", address)
-	if err != nil || !supported {
+	out, offline, err := c.keyView(ctx, "get_key_history", address)
+	if err != nil || offline {
 		return nil, err
 	}
 	var rows []struct {

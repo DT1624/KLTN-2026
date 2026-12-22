@@ -40,6 +40,8 @@ type CredSummary struct {
 	// nên chỉ báo khi chuỗi xác nhận văn bằng này ĐÃ bị thu hồi (status "revoked") và chỉ mục
 	// ghi bản thay thế; ngược lại null.
 	ReplacedBy *string `json:"replacedBy"`
+	// Held: lô của văn bằng đang bị tạm giữ gốc (root_hold) — Status là "suspended" dù bit của chỉ số chưa bật.
+	Held bool `json:"held"`
 }
 
 type Report struct {
@@ -63,12 +65,6 @@ func (a *API) OpenShare(w http.ResponseWriter, r *http.Request) error {
 		"expiresAt": st.ExpiresAt, "viewCount": st.ViewCount,
 	})
 	return nil
-}
-
-// rootRead đảm bảo một gốc chỉ hỏi chuỗi MỘT lần dù nhiều VC cùng lô.
-type rootRead struct {
-	once sync.Once
-	rec  *chain.OnChainRoot
 }
 
 // issuerRead đảm bảo khoá của một issuer chỉ đọc MỘT lần (CSDL, và lịch sử khoá trên chuỗi nếu đã
@@ -446,7 +442,16 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 			}
 		}
 	}
-	effs := a.effectiveStatuses(ctx, present)
+	// MỘT lời gọi get_batch_status cho mọi lô của các văn bằng này (≤ 64 gốc mỗi lời gọi): dùng cho cả bước 5
+	// (trạng thái), 5b (gốc, đơn vị, loại, dải chỉ số, thời điểm neo) — không còn get_root từng gốc.
+	presentRoots := make([]string, 0, len(present))
+	for _, vc := range present {
+		if vc.MerkleRoot != nil && *vc.MerkleRoot != "" {
+			presentRoots = append(presentRoots, *vc.MerkleRoot)
+		}
+	}
+	batchBS, batchErr := a.loadBatchStatuses(ctx, presentRoots)
+	effs := a.effectiveFrom(present, batchBS, batchErr)
 	creds := []CredSummary{}
 	allValid := vp != nil && len(ids) > 0
 	activeCount := 0
@@ -454,7 +459,7 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		vc := fetched[i]
 		if vc == nil {
 			allValid = false
-			creds = append(creds, CredSummary{id, "không tìm thấy", "-", "-", nil})
+			creds = append(creds, CredSummary{VCID: id, Status: "không tìm thấy", IssuerDID: "-", TypeLabel: "-"})
 			continue
 		}
 		eff := effs[vc.VCID]
@@ -467,7 +472,8 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		if eff.Status == "revoked" {
 			replacedBy = vc.ReplacedByVCID
 		}
-		creds = append(creds, CredSummary{id, eff.Status, vc.IssuerDID, vcTypeLabel(vc.VCType), replacedBy})
+		creds = append(creds, CredSummary{VCID: id, Status: eff.Status, IssuerDID: vc.IssuerDID,
+			TypeLabel: vcTypeLabel(vc.VCType), ReplacedBy: replacedBy, Held: eff.Held})
 	}
 	checks = append(checks, newCheck("Tất cả chứng chỉ còn hiệu lực", allValid,
 		strconv.Itoa(activeCount)+"/"+strconv.Itoa(len(creds))+" còn hiệu lực"))
@@ -513,20 +519,15 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 	checks = append(checks, newCheck("Văn bằng trong thời hạn hiệu lực", len(ids) > 0 && timeOK == len(ids),
 		strconv.Itoa(timeOK)+"/"+strconv.Itoa(len(ids))+" trong thời hạn"+timeBad))
 
-	// Các VC độc lập với nhau nên hỏi chuỗi song song. Một gốc chỉ hỏi chuỗi MỘT lần dù nhiều
-	// VC cùng lô.
-	var rmu sync.Mutex
-	rootReads := map[string]*rootRead{}
-	readRoot := func(root string) *chain.OnChainRoot {
-		rmu.Lock()
-		rr := rootReads[root]
-		if rr == nil {
-			rr = &rootRead{}
-			rootReads[root] = rr
+	// Trạng thái lô đã đọc MỘT lần ở trên (batchBS); gốc không đọc được hoặc chưa neo → rec nil (không đạt).
+	readRoot := func(root string) *chain.BatchStatus {
+		if batchErr != nil {
+			return nil
 		}
-		rmu.Unlock()
-		rr.once.Do(func() { rr.rec = a.Chain.GetRoot(ctx, root) })
-		return rr.rec
+		if st := batchBS[root]; st != nil && st.Exists {
+			return st
+		}
+		return nil
 	}
 	// M-3: khoá công khai issuer đọc MỘT lần mỗi issuer.
 	var imu sync.Mutex
@@ -584,8 +585,10 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 			if err != nil || !merkle.VerifyProof(leaf, vc.MerkleProof, *vc.MerkleRoot) {
 				return
 			}
+			// Gốc phải do đúng đơn vị neo, đúng loại, và chỉ số trạng thái của văn bằng nằm trong dải của lô.
 			rec := readRoot(*vc.MerkleRoot)
-			intact[i] = rec != nil && rec.Issuer == vc.IssuerAddress && rec.VCType == vc.VCType
+			intact[i] = rec != nil && rec.Issuer == vc.IssuerAddress && rec.VCType == vc.VCType &&
+				rec.Contains(int64(*vc.StatusIndex))
 		}(i, vc, doc)
 	}
 	wg.Wait()

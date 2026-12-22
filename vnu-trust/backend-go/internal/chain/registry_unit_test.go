@@ -1,9 +1,10 @@
 package chain
 
 // Hinh dang view lay tu hop dong:
-//   vc_anchor::get_root (contracts-v2/sources/vc_anchor.move:205-213)
-//     (exists: bool, issuer: address, vc_type: u64, count: u64, anchored_at: u64, revoked: bool, revoked_at: u64)
-//     goc chua neo -> (false, @0x0, 0, 0, 0, false, 0). Fullnode: u64 la chuoi, bool la bool, address rut gon.
+//   vc_anchor::get_root (v3, 10 truong; doi chieu tests/fixtures/v3-chain/view-get_root*.json)
+//     (exists, issuer, vc_type, start, count, anchored_at, revoked, revoked_at, revoked_by, reason_code)
+//     goc chua neo -> (false, @0x0, 0, 0, 0, 0, false, 0, @0x0, 0). Fullnode: u64 la chuoi, bool la bool, address rut gon.
+//   (7 truong la dang v2 cu: DOI KY VONG theo dac ta moi THIET-KE-V3 muc 2 / abi-v3.md)
 //   status_list::get_status_list (contracts-v2/sources/status_list.move): LIST_SIZE = 131072 bit
 //     = 16384 byte (dong 8 va 37); vector<u8> tra ve dang chuoi hex "0x...".
 
@@ -70,9 +71,10 @@ func TestGetStatusListLengthAndHex(t *testing.T) {
 			t.Errorf("tham so view sai: %v (purpose phai gui dang so, bai hoc #17)", args)
 		}
 	})
+	// v3 bo purpose "used" (chi con PurposeRevoke=0, PurposeSuspend=1): ca nay doc dung PurposeRevoke.
 	t.Run("khong tien to 0x van doc duoc", func(t *testing.T) {
 		c := viewServer(t, 200, view(hex.EncodeToString(full)), nil)
-		if b := c.GetStatusList(ctx, issuer, PurposeUsed); len(b) != 16384 {
+		if b := c.GetStatusList(ctx, issuer, PurposeRevoke); len(b) != 16384 {
 			t.Fatalf("len=%d", len(b))
 		}
 	})
@@ -124,38 +126,42 @@ func TestGetStatusListLengthAndHex(t *testing.T) {
 }
 
 func TestParseRootAndJSONHelpers(t *testing.T) {
-	// Goc da neo: (true, issuer rut gon, "1", "3", "1700000000", false, "0")
-	r := parseRoot(raws(t, true, "0xabc12", "1", "3", "1700000000", false, "0"))
+	// Goc da neo (10 truong, dang dung nhu fullnode tra): issuer rut gon, u64 la chuoi.
+	r := parseRoot(raws(t, true, "0xabc12", "1", "0", "3", "1700000000", false, "0", "0x0", 0))
 	if r == nil {
 		t.Fatal("mong ban ghi")
 	}
-	if r.Issuer != "0x"+strings.Repeat("0", 59)+"abc12" || r.VCType != 1 || r.Count != 3 ||
-		r.AnchoredAt != 1700000000 || r.Revoked || r.RevokedAt != 0 {
+	if r.Issuer != "0x"+strings.Repeat("0", 59)+"abc12" || r.VCType != 1 || r.Start != 0 || r.Count != 3 ||
+		r.AnchoredAt != 1700000000 || r.Revoked || r.RevokedAt != 0 || r.RevokedBy != "" || r.ReasonCode != 0 {
 		t.Errorf("parseRoot sai: %+v", r)
 	}
-	// Goc da thu hoi
-	r = parseRoot(raws(t, true, "0xabc12", "2", "256", "5", true, "1700000009"))
-	if r == nil || !r.Revoked || r.RevokedAt != 1700000009 || r.Count != 256 || r.VCType != 2 {
+	// Goc da thu hoi: revoked_by day du, reason_code 3.
+	r = parseRoot(raws(t, true, "0xabc12", "2", "256", "5", "5", true, "1700000009", "0xdef", 3))
+	if r == nil || !r.Revoked || r.RevokedAt != 1700000009 || r.Start != 256 || r.Count != 5 || r.VCType != 2 ||
+		r.RevokedBy != "0x"+strings.Repeat("0", 61)+"def" || r.ReasonCode != 3 {
 		t.Errorf("goc thu hoi sai: %+v", r)
 	}
-	// Goc chua neo: (false, @0x0, 0, 0, 0, false, 0) => nil
-	if r := parseRoot(raws(t, false, "0x0", "0", "0", "0", false, "0")); r != nil {
+	// Goc chua neo => nil
+	if r := parseRoot(raws(t, false, "0x0", "0", "0", "0", "0", false, "0", "0x0", 0)); r != nil {
 		t.Errorf("goc chua neo phai la nil, nhan %+v", r)
 	}
-	// Thieu phan tu / issuer hong / exists khong phai bool => nil
-	if parseRoot(raws(t, true, "0xabc12", "1", "3", "1", false)) != nil {
+	// Dang v2 cu (7 truong) khong con duoc chap nhan => nil
+	if parseRoot(raws(t, true, "0xabc12", "1", "3", "1", false, "0")) != nil {
 		t.Error("6 phan tu phai la nil")
+	}
+	if parseRoot(raws(t, true, "0xabc12", "1", "3", "1700000000", false, "0")) != nil {
+		t.Error("dang v2 cu (7 truong) phai la nil")
 	}
 	if parseRoot(nil) != nil {
 		t.Error("nil phai la nil")
 	}
-	if parseRoot(raws(t, true, "0xzz", "1", "3", "1", false, "0")) != nil {
+	if parseRoot(raws(t, true, "0xzz", "1", "0", "3", "1", false, "0", "0x0", 0)) != nil {
 		t.Error("issuer hong phai la nil")
 	}
-	if parseRoot(raws(t, true, 12, "1", "3", "1", false, "0")) != nil {
+	if parseRoot(raws(t, true, 12, "1", "0", "3", "1", false, "0", "0x0", 0)) != nil {
 		t.Error("issuer khong phai chuoi phai la nil")
 	}
-	if parseRoot(raws(t, "true", "0xabc12", "1", "3", "1", false, "0")) != nil {
+	if parseRoot(raws(t, "true", "0xabc12", "1", "0", "3", "1", false, "0", "0x0", 0)) != nil {
 		t.Error("exists dang chuoi \"true\" khong duoc coi la true")
 	}
 

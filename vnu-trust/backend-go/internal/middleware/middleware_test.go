@@ -10,8 +10,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,33 +26,86 @@ import (
 
 const secret = "0123456789abcdef0123456789abcdef"
 
-// node: fullnode gia. mode: "true" | "false" | "error" (view abort 400, khong bi thu lai).
+// node: fullnode gia theo JSON THAT (tests/fixtures/v3-chain). Doc quyen bang get_identity (1 loi goi,
+// dem 5 s dung chung trong chain), root bang get_root_admin, hoi dong bang 0x1::multisig_account::owners.
+// Dac ta: THIET-KE-V3 muc 4.3 (get_identity + dem dung chung), p2-ban-do-go (kind "council" doc tu chuoi).
+// mode: "ok" | "error" (view abort 400, khong bi thu lai).
 type node struct {
-	calls atomic.Int32
-	mode  atomic.Value // string
-	last  atomic.Value // ham view cuoi cung
+	mu     sync.Mutex
+	calls  map[string]int
+	ident  map[string]string // dia chi (64 hex) -> than JSON cua get_identity
+	root   string
+	owners []string
+	mode   string
 }
+
+func fxIdentity(t *testing.T, rel string) string {
+	t.Helper()
+	b, err := os.ReadFile("../../../tests/fixtures/v3-chain/" + rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	return string(f.Response)
+}
+
+// Dia chi trong fixture get_identity (chep tu truong request.arguments cua tung tep).
+const (
+	addrAdmin    = "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6" // admin-active
+	addrAdminSus = "0x4231e3f5c507f6c8b4a927b12d8bec8ba2fe46dd570986c130406597fecd8d79" // admin-suspended
+	addrIssuer   = "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3" // issuer-active
+	addrHolder   = "0x18ddb510f7199de2230b507c64a8fdd11822ba090332e7b0a294e9489f71f4ba" // nguoi-hoc
+	addrRoot     = "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265" // root (la, khong co DID)
+	addrOwner    = "0xc3096fd0dfcf10f3479cbd4f77da92ff4a178667ae7737fb94841d196e6fe3dd" // chu so huu hoi dong
+	addrMulti    = "0x6049f76df9ef88704c260ccc282a1e09ce1f0972a3993df2d016d5489e7e3387" // tai khoan multisig
+)
 
 func newNode(t *testing.T) (*node, *chain.Client) {
 	t.Helper()
-	n := &node{}
-	n.mode.Store("true")
+	n := &node{calls: map[string]int{}, mode: "ok", root: addrMulti, owners: []string{addrOwner}, ident: map[string]string{
+		addrAdmin:    fxIdentity(t, "view-get_identity-admin-active.json"),
+		addrAdminSus: fxIdentity(t, "view-get_identity-admin-suspended.json"),
+		addrIssuer:   fxIdentity(t, "view-get_identity-issuer-active.json"),
+		addrHolder:   fxIdentity(t, "view-get_identity-nguoi-hoc.json"),
+		addrRoot:     fxIdentity(t, "view-get_identity-root.json"),
+	}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n.calls.Add(1)
 		var req struct {
 			Function  string `json:"function"`
 			Arguments []any  `json:"arguments"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		n.last.Store(req.Function)
-		switch n.mode.Load().(string) {
-		case "error":
+		parts := strings.Split(req.Function, "::")
+		key := strings.Join(parts[len(parts)-2:], "::")
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.calls[key]++
+		if n.mode == "error" {
 			w.WriteHeader(400)
 			_, _ = w.Write([]byte(`{"message":"abort"}`))
-		case "false":
-			_, _ = w.Write([]byte(`[false]`))
+			return
+		}
+		switch key {
+		case "verifier_view::get_identity":
+			a, _ := req.Arguments[0].(string)
+			if body, ok := n.ident[a]; ok {
+				_, _ = w.Write([]byte(body))
+				return
+			}
+			_, _ = w.Write([]byte(fxIdentityStrange))
+		case "authority::get_root_admin":
+			_, _ = w.Write([]byte(`["` + n.root + `"]`))
+		case "multisig_account::owners":
+			b, _ := json.Marshal([][]string{n.owners})
+			_, _ = w.Write(b)
 		default:
-			_, _ = w.Write([]byte(`[true]`))
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"message":"could not find entry function by ` + req.Function + `"}`))
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -60,6 +114,27 @@ func newNode(t *testing.T) (*node, *chain.Client) {
 	})
 	return n, cc
 }
+
+// Dia chi khong co tren chuoi: get_identity van tra mot struct, moi co hieu bang false.
+const fxIdentityStrange = `[{"admin_active":false,"admin_status":0,"auth_key":"0x0","can_delegate":false,"did_active":false,"did_status":0,"did_string":"0x","expires_at":"0","has_did":false,"is_root":false,"issuer_active":false,"issuer_status":0,"key_state":0,"parent":"0x0","public_key":"0x","vc_type_mask":"0"}]`
+
+func (n *node) count(key string) int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.calls[key]
+}
+
+func (n *node) total() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	t := 0
+	for _, v := range n.calls {
+		t += v
+	}
+	return t
+}
+
+func (n *node) setMode(m string) { n.mu.Lock(); n.mode = m; n.mu.Unlock() }
 
 func ok200(w http.ResponseWriter, _ *http.Request) error { w.WriteHeader(200); return nil }
 
@@ -73,141 +148,180 @@ func withClaims(r *http.Request, addr, role string) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), claimsKey, &auth.Claims{Address: addr, Role: role}))
 }
 
-func TestCachedRoleTTLAndErrors(t *testing.T) {
+// Quyen on-chain: MOT nguon dem (get_identity 5 s trong chain) cho moi kind; loi khong duoc dem.
+func TestHasOnChainRole(t *testing.T) {
 	ctx := context.Background()
+	const gi = "verifier_view::get_identity"
 
-	t.Run("hit trong TTL: 1 lan goi chuoi", func(t *testing.T) {
+	t.Run("admin: get_identity 1 lan, goi lai trong TTL khong tang", func(t *testing.T) {
 		n, cc := newNode(t)
-		addr := "0x" + strings.Repeat("0", 60) + "c001"
 		for i := 0; i < 3; i++ {
-			got, err := cachedRole(ctx, cc, "admin", addr)
+			got, err := hasOnChainRole(ctx, cc, KindAdmin, addrAdmin)
 			if err != nil || !got {
 				t.Fatalf("lan %d: got=%v err=%v", i, got, err)
 			}
 		}
-		if n.calls.Load() != 1 {
-			t.Fatalf("mong 1 lan goi, co %d", n.calls.Load())
-		}
-		if fn, _ := n.last.Load().(string); !strings.HasSuffix(fn, "::authority::is_active_admin") {
-			t.Errorf("sai ham view: %s", fn)
+		if n.count(gi) != 1 || n.total() != 1 {
+			t.Fatalf("mong dung 1 loi goi get_identity, co %d (tong %d)", n.count(gi), n.total())
 		}
 	})
-	t.Run("het han TTL: goi lai", func(t *testing.T) {
+	t.Run("admin dung chung dem voi issuer cung dia chi (1 loi goi cho 2 kind)", func(t *testing.T) {
 		n, cc := newNode(t)
-		addr := "0x" + strings.Repeat("0", 60) + "c002"
-		if _, err := cachedRole(ctx, cc, "admin", addr); err != nil {
-			t.Fatal(err)
+		if a, _ := hasOnChainRole(ctx, cc, KindAdmin, addrAdmin); !a {
+			t.Fatal("admin-active phai co quyen admin")
 		}
-		// gia lap thoi gian troi qua RoleCacheTTL thay vi ngu 5 giay
-		roleCache.Store("admin|"+addr, roleEntry{ok: true, at: time.Now().Add(-RoleCacheTTL - time.Second)})
-		n.mode.Store("false")
-		got, err := cachedRole(ctx, cc, "admin", addr)
-		if err != nil || got {
-			t.Fatalf("sau TTL phai doc lai: got=%v err=%v", got, err)
+		if i, err := hasOnChainRole(ctx, cc, KindIssuer, addrAdmin); err != nil || i {
+			t.Fatalf("admin khong phai issuer: %v %v", i, err)
 		}
-		if n.calls.Load() != 2 {
-			t.Fatalf("mong 2 lan goi, co %d", n.calls.Load())
+		if n.total() != 1 {
+			t.Fatalf("mong 1 loi goi, co %d", n.total())
 		}
 	})
-	t.Run("ket qua false cung duoc dem", func(t *testing.T) {
-		n, cc := newNode(t)
-		n.mode.Store("false")
-		addr := "0x" + strings.Repeat("0", 60) + "c003"
-		for i := 0; i < 2; i++ {
-			if got, err := cachedRole(ctx, cc, "issuer", addr); err != nil || got {
-				t.Fatalf("got=%v err=%v", got, err)
+	t.Run("kind theo get_identity: admin / issuer / staff / holder", func(t *testing.T) {
+		_, cc := newNode(t)
+		type c struct {
+			kind, addr string
+			want       bool
+		}
+		for _, x := range []c{
+			{KindAdmin, addrAdmin, true}, {KindAdmin, addrIssuer, false}, {KindAdmin, addrHolder, false},
+			{KindIssuer, addrIssuer, true}, {KindIssuer, addrAdmin, false},
+			{KindStaff, addrAdmin, true}, {KindStaff, addrIssuer, false}, {KindStaff, addrHolder, false},
+			// admin dang tam ngung (admin_status 3, admin_active false) khong co quyen
+			{KindAdmin, addrAdminSus, false}, {KindStaff, addrAdminSus, false},
+		} {
+			got, err := hasOnChainRole(ctx, cc, x.kind, x.addr)
+			if err != nil || got != x.want {
+				t.Errorf("%s %s: got=%v err=%v, mong %v", x.kind, x.addr[:10], got, err, x.want)
 			}
 		}
-		if n.calls.Load() != 1 {
-			t.Fatalf("mong 1 lan goi, co %d", n.calls.Load())
+	})
+	t.Run("council: root = owners(multisig), doc tu chuoi, khong tu entities.role", func(t *testing.T) {
+		n, cc := newNode(t)
+		if got, err := hasOnChainRole(ctx, cc, KindCouncil, addrOwner); err != nil || !got {
+			t.Fatalf("chu so huu hoi dong: got=%v err=%v", got, err)
+		}
+		// admin dang hoat dong nhung KHONG thuoc owners => khong phai hoi dong
+		if got, err := hasOnChainRole(ctx, cc, KindCouncil, addrAdmin); err != nil || got {
+			t.Fatalf("admin khong thuoc owners: got=%v err=%v", got, err)
+		}
+		if n.count("multisig_account::owners") != 1 {
+			t.Fatalf("owners dem 5 s: mong 1 loi goi, co %d", n.count("multisig_account::owners"))
+		}
+		// dia chi viet hoa / bo so 0 dau van khop
+		if got, err := hasOnChainRole(ctx, cc, KindCouncil, strings.ToUpper(addrOwner[2:])); err != nil || !got {
+			t.Fatalf("chuan hoa dia chi: got=%v err=%v", got, err)
+		}
+	})
+	t.Run("council: root con la vi don thi chinh root, khong doc owners", func(t *testing.T) {
+		n, cc := newNode(t)
+		n.root = addrRoot
+		if got, err := hasOnChainRole(ctx, cc, KindCouncil, addrRoot); err != nil || !got {
+			t.Fatalf("root vi don: got=%v err=%v", got, err)
+		}
+		if n.count("multisig_account::owners") != 0 {
+			t.Fatal("root la vi don: khong can doc owners")
+		}
+	})
+	t.Run("staff = admin hoat dong HOAC thanh vien hoi dong", func(t *testing.T) {
+		_, cc := newNode(t)
+		if got, err := hasOnChainRole(ctx, cc, KindStaff, addrOwner); err != nil || !got {
+			t.Fatalf("thanh vien hoi dong la staff: got=%v err=%v", got, err)
 		}
 	})
 	t.Run("loi KHONG duoc dem: tra 502 roi hoi lai chuoi", func(t *testing.T) {
 		n, cc := newNode(t)
-		n.mode.Store("error")
-		addr := "0x" + strings.Repeat("0", 60) + "c004"
+		n.setMode("error")
+		addr := addrAdmin
 		for i := 0; i < 2; i++ {
-			got, err := cachedRole(ctx, cc, "admin", addr)
+			got, err := hasOnChainRole(ctx, cc, KindAdmin, addr)
 			var he *httpx.Error
 			if !errors.As(err, &he) || he.Status != 502 || !strings.Contains(he.Message, "Không đọc được quyền trên chuỗi") || got {
 				t.Fatalf("lan %d: got=%v err=%v", i, got, err)
 			}
 		}
-		if n.calls.Load() != 2 {
-			t.Fatalf("loi bi dem: mong 2 lan goi, co %d", n.calls.Load())
+		if n.count(gi) != 2 {
+			t.Fatalf("loi bi dem: mong 2 lan goi, co %d", n.count(gi))
 		}
-		// chuoi hoi phuc => lan ke tiep doc duoc ngay, khong dinh loi cu
-		n.mode.Store("true")
-		if got, err := cachedRole(ctx, cc, "admin", addr); err != nil || !got {
+		n.setMode("ok")
+		if got, err := hasOnChainRole(ctx, cc, KindAdmin, addr); err != nil || !got {
 			t.Fatalf("sau phuc hoi: got=%v err=%v", got, err)
 		}
-		if n.calls.Load() != 3 {
-			t.Fatalf("mong 3 lan goi, co %d", n.calls.Load())
+		if n.count(gi) != 3 {
+			t.Fatalf("mong 3 lan goi, co %d", n.count(gi))
 		}
 	})
-	t.Run("khoa kind|addr: admin va issuer khong dung chung", func(t *testing.T) {
+	t.Run("council: khong doc duoc owners => 502, khong coi la khong co quyen", func(t *testing.T) {
 		n, cc := newNode(t)
-		addr := "0x" + strings.Repeat("0", 60) + "c005"
-		if got, _ := cachedRole(ctx, cc, "admin", addr); !got {
-			t.Fatal("admin phai true")
-		}
-		n.mode.Store("false")
-		got, err := cachedRole(ctx, cc, "issuer", addr)
-		if err != nil || got {
-			t.Fatalf("issuer khong duoc thua huong ket qua cua admin: got=%v err=%v", got, err)
-		}
-		if n.calls.Load() != 2 {
-			t.Fatalf("mong 2 lan goi, co %d", n.calls.Load())
-		}
-		if fn, _ := n.last.Load().(string); !strings.HasSuffix(fn, "::authority::is_active_issuer") {
-			t.Errorf("sai ham view: %s", fn)
-		}
-		// va ngược lại: dia chi khac khong dung chung
-		other := "0x" + strings.Repeat("0", 60) + "c006"
-		if got, _ := cachedRole(ctx, cc, "admin", other); got {
-			t.Fatal("dia chi khac khong duoc thua huong")
+		n.setMode("error")
+		_, err := hasOnChainRole(ctx, cc, KindCouncil, addrOwner)
+		var he *httpx.Error
+		if !errors.As(err, &he) || he.Status != 502 {
+			t.Fatalf("err=%v", err)
 		}
 	})
 }
 
 func TestRequireOnChainRole(t *testing.T) {
-	addr := "0x" + strings.Repeat("0", 60) + "d001"
 	req := func() *http.Request { return httptest.NewRequest("GET", "/", nil) }
 
 	t.Run("khong claims => 401", func(t *testing.T) {
 		_, cc := newNode(t)
-		w := serve(RequireOnChainRole(cc, "admin", ok200), req())
+		w := serve(RequireOnChainRole(cc, KindAdmin, ok200), req())
 		if w.Code != 401 {
 			t.Fatalf("code %d", w.Code)
 		}
 	})
 	t.Run("JWT noi admin nhung chuoi noi khong => 403 (khong tin JWT)", func(t *testing.T) {
-		n, cc := newNode(t)
-		n.mode.Store("false")
-		w := serve(RequireOnChainRole(cc, "admin", ok200), withClaims(req(), addr, "admin"))
+		_, cc := newNode(t)
+		w := serve(RequireOnChainRole(cc, KindAdmin, ok200), withClaims(req(), addrHolder, "admin"))
 		if w.Code != 403 || !strings.Contains(w.Body.String(), "không phải admin đang hoạt động trên chuỗi") {
 			t.Fatalf("%d %s", w.Code, w.Body.String())
 		}
 	})
+	t.Run("admin tam ngung => 403", func(t *testing.T) {
+		_, cc := newNode(t)
+		w := serve(RequireOnChainRole(cc, KindAdmin, ok200), withClaims(req(), addrAdminSus, "admin"))
+		if w.Code != 403 {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+	})
 	t.Run("issuer khong co quyen => 403 thong diep issuer", func(t *testing.T) {
-		n, cc := newNode(t)
-		n.mode.Store("false")
-		w := serve(RequireOnChainRole(cc, "issuer", ok200), withClaims(req(), addr[:len(addr)-1]+"1", "issuer"))
+		_, cc := newNode(t)
+		w := serve(RequireOnChainRole(cc, KindIssuer, ok200), withClaims(req(), addrAdmin, "issuer"))
 		if w.Code != 403 || !strings.Contains(w.Body.String(), "chưa được cấp quyền issuer") {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+	})
+	t.Run("council: admin thuong => 403 thong diep hoi dong; owner => qua", func(t *testing.T) {
+		_, cc := newNode(t)
+		w := serve(RequireOnChainRole(cc, KindCouncil, ok200), withClaims(req(), addrAdmin, "admin"))
+		if w.Code != 403 || !strings.Contains(w.Body.String(), "Chỉ thành viên hội đồng") {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		w = serve(RequireOnChainRole(cc, KindCouncil, ok200), withClaims(req(), addrOwner, ""))
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+	})
+	t.Run("staff: holder => 403 thong diep staff", func(t *testing.T) {
+		_, cc := newNode(t)
+		w := serve(RequireOnChainRole(cc, KindStaff, ok200), withClaims(req(), addrHolder, ""))
+		if w.Code != 403 || !strings.Contains(w.Body.String(), "không phải admin đang hoạt động hay thành viên hội đồng") {
 			t.Fatalf("%d %s", w.Code, w.Body.String())
 		}
 	})
 	t.Run("chuoi loi => 502, khong phai 403/200", func(t *testing.T) {
 		n, cc := newNode(t)
-		n.mode.Store("error")
-		w := serve(RequireOnChainRole(cc, "admin", ok200), withClaims(req(), addr[:len(addr)-1]+"2", "admin"))
+		n.setMode("error")
+		w := serve(RequireOnChainRole(cc, KindAdmin, ok200), withClaims(req(), addrAdmin, "admin"))
 		if w.Code != 502 {
 			t.Fatalf("%d %s", w.Code, w.Body.String())
 		}
 	})
 	t.Run("co quyen => goi next", func(t *testing.T) {
 		_, cc := newNode(t)
-		w := serve(RequireOnChainRole(cc, "admin", ok200), withClaims(req(), addr[:len(addr)-1]+"3", ""))
+		w := serve(RequireOnChainRole(cc, KindAdmin, ok200), withClaims(req(), addrAdmin, ""))
 		if w.Code != 200 {
 			t.Fatalf("%d %s", w.Code, w.Body.String())
 		}

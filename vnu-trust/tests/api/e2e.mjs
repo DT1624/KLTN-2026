@@ -3,7 +3,7 @@
 // Yêu cầu backend đang chạy ở API_BASE và Postgres đã có lược đồ.
 import { Account } from "@aptos-labs/ts-sdk";
 import { createHash, randomUUID } from "node:crypto";
-import { buildBatch, batchBody } from "../lib/v2.mjs";
+import { buildBatch, anchorBody, nextRange } from "../lib/v2.mjs";
 import { seedRole } from "../lib/seed.mjs";
 import { guardBases } from "../lib/guard.mjs";
 import { didDoc } from "../lib/did-doc.mjs";
@@ -129,11 +129,14 @@ const noAuth = await call("GET", "/holder/shares");
 check("Không có token → 401", noAuth.status === 401);
 const tampered = await call("GET", "/holder/shares", null, holder.token.slice(0, -4) + "aaaa");
 check("JWT bị sửa → 401", tampered.status === 401);
-// Gói v2: than hop le cua POST /issuer/credentials (lo 1 van bang, goc Merkle that, chu ky that, phong bi dung
+// Gói v2: than hop le cua POST /issuer/batches (lo 1 van bang, goc Merkle that, chu ky that, phong bi dung
 // cau truc) -- de rao quyen la thu DUY NHAT co the chan yeu cau nay, khong phai schema.
 const issuerSigner = { address: issuer.address, did: issuer.did, sign: (m) => issuer.acct.sign(new TextEncoder().encode(m)).toString() };
-const v2batch = buildBatch(API, issuerSigner, holder, [5]);
-const notIssuer = await call("POST", "/issuer/credentials", batchBody(v2batch, fakeTx()), issuer.token);
+// Đổi đặc tả 145.35 (mục 3): offline, chỉ số bắt đầu của lô phải bằng chỉ số kế tiếp của đơn vị (lệch → 409), nên lấy từ /issuer/status-list/next
+// thay vì cố định [5]. Nghiêm ngặt: đơn vị chưa có quyền trên chuỗi, tuyến /next cũng bị chặn 403 nên giữ [5] (bị chặn quyền trước bước kiểm thân).
+const v2batch = buildBatch(API, issuerSigner, holder, STRICT ? [5] : await nextRange(call, issuer, 1));
+// v3: tuyen cap lo la POST /issuer/batches (buoc 1, than {txHash, root, vcType, start, count}); quyen on-chain chan truoc buoc kiem than.
+const notIssuer = await call("POST", "/issuer/batches", anchorBody(v2batch, fakeTx()), issuer.token);
 check(
   STRICT
     ? "Issuer chưa được cấp quyền on-chain → 403"

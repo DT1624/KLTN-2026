@@ -14,13 +14,23 @@ import (
 
 // confirmLoginKey quyết định khoá `pub` (đã ký đúng challenge) có được đăng nhập vào e không:
 //   - chuỗi trả lời: CHỈ khoá hiện hành được vào, kể cả khi chỉ mục còn ghi khoá cũ; khoá mới thì
-//     cập nhật chỉ mục (nhờ vậy mọi phiên mở bằng khoá cũ hết hiệu lực, xem middleware.RequireAuth);
-//   - gói chưa có key_history: như trước, chỉ khoá đã ghi danh;
+//     cập nhật chỉ mục (nhờ vậy mọi phiên mở bằng khoá cũ hết hiệu lực, xem middleware.RequireAuth).
+//     Khoá hiện hành lấy từ get_identity (cùng đệm với resolveRole và /auth/me, không thêm lời gọi);
 //   - không đọc được chuỗi: khoá đã ghi danh (đã được xác nhận ở lần trước) vẫn vào được như trước,
-//     khoá khác thì từ chối vì chưa xác nhận được.
+//     khoá khác thì từ chối vì chưa xác nhận được;
+//   - chế độ không nối chuỗi (VERIFY_ONCHAIN=false): chỉ khoá đã ghi danh.
 func (a *API) confirmLoginKey(ctx context.Context, e *db.Entity, pub string) error {
 	known := strings.EqualFold(pub, e.PublicKeyHex)
-	cur, err := a.Chain.GetCurrentKey(ctx, e.Address)
+	if a.Chain.Offline() {
+		if known {
+			return nil
+		}
+		return httpx.Unauthorized("Chữ ký không hợp lệ")
+	}
+	id, err := a.Chain.GetIdentity(ctx, e.Address)
+	if err == nil && len(id.AuthKey) != 66 {
+		err = httpx.Upstream("Không đọc được khoá của tài khoản trên chuỗi, thử lại sau")
+	}
 	if err != nil {
 		if known {
 			slog.Warn("đăng nhập: không đọc được khoá hiện hành, dùng khoá đã ghi danh", "err", err)
@@ -28,13 +38,7 @@ func (a *API) confirmLoginKey(ctx context.Context, e *db.Entity, pub string) err
 		}
 		return err
 	}
-	if cur == nil {
-		if known {
-			return nil
-		}
-		return httpx.Unauthorized("Chữ ký không hợp lệ")
-	}
-	if auth.DeriveAddress(pub) != strings.ToLower(cur.AuthKey) {
+	if auth.DeriveAddress(pub) != strings.ToLower(id.AuthKey) {
 		return httpx.Unauthorized("Khoá này đã được thay: hãy mở ví bằng khoá mới")
 	}
 	if known {
@@ -118,13 +122,16 @@ func (a *API) issuerKeyHistory(ctx context.Context, e *db.Entity) (history []cha
 }
 
 // holderKeyProblem: chữ ký trình bày là chữ ký "bây giờ" nên khoá trong chỉ mục phải còn là khoá hiện
-// hành trên chuỗi (chủ ví có thể đã đổi mà chưa đăng nhập lại). Gói chưa có đổi khoá thì bỏ qua.
+// hành trên chuỗi (chủ ví có thể đã đổi mà chưa đăng nhập lại). Chế độ không nối chuỗi thì bỏ qua.
 func (a *API) holderKeyProblem(ctx context.Context, e *db.Entity) string {
-	cur, err := a.Chain.GetCurrentKey(ctx, e.Address)
-	if err != nil {
+	if a.Chain.Offline() {
+		return ""
+	}
+	id, err := a.Chain.GetIdentity(ctx, e.Address)
+	if err != nil || len(id.AuthKey) != 66 {
 		return "Không đọc được khoá hiện hành của người trình bày trên chuỗi lúc này"
 	}
-	if cur != nil && auth.DeriveAddress(e.PublicKeyHex) != strings.ToLower(cur.AuthKey) {
+	if auth.DeriveAddress(e.PublicKeyHex) != strings.ToLower(id.AuthKey) {
 		return "Người trình bày đã đổi khoá, cần tạo lại bản trình bày"
 	}
 	return ""

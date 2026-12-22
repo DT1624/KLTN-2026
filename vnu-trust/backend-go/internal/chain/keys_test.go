@@ -48,17 +48,21 @@ func TestGetCurrentKey(t *testing.T) {
 	}
 }
 
-func TestKeyView_PackageWithoutModule(t *testing.T) {
+// DOI KY VONG theo THIET-KE-V3 (muc 9, "bo nhanh goi cu"): goi v3 luon co key_history, nen thong diep
+// "thieu module/ham" cua fullnode khong con la "goi cu => nil, nil" ma la 502 nhu moi loi khac, va KHONG
+// duoc nho (moi lan goi deu hoi lai chuoi). Hai chuoi loi van la ban chep tu fullnode that.
+func TestKeyView_MissingModuleIsNow502AndNotRemembered(t *testing.T) {
 	for _, body := range []string{moduleMissing, funcMissing} {
 		n := 0
 		c := keyServer(t, &n, [2]any{400, body})
-		for range 3 {
-			if k, err := c.GetCurrentKey(context.Background(), "0x1"); k != nil || err != nil {
-				t.Fatalf("thiếu module phải là nil, nil; nhận %+v %v", k, err)
+		for i := 1; i <= 3; i++ {
+			k, err := c.GetCurrentKey(context.Background(), "0x1")
+			if k != nil || err == nil || !strings.Contains(err.Error(), msgKeyUnreadable) {
+				t.Fatalf("thieu module phai la 502 %q; nhan %+v %v", msgKeyUnreadable, k, err)
 			}
-		}
-		if n != 1 {
-			t.Errorf("thiếu module phải được nhớ: %d lời gọi, mong 1", n)
+			if n != i {
+				t.Fatalf("lan %d: %d loi goi, moi lan phai hoi lai chuoi", i, n)
+			}
 		}
 	}
 }

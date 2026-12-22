@@ -11,7 +11,8 @@ MUT = os.path.join(ROOT, "tests", "mutation")
 sys.path.insert(0, MUT)
 import _guard  # noqa: E402
 
-SCRIPTS = sorted(f[:-3] for f in os.listdir(MUT) if f.endswith(".py") and not f.startswith("_"))
+# song-song.py la bo dieu khien chay song song (khong co danh sach muc rieng): bo qua
+SCRIPTS = sorted(f[:-3] for f in os.listdir(MUT) if f.endswith(".py") and not f.startswith("_") and f != "song-song.py")
 dat = tong = 0
 
 

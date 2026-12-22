@@ -47,12 +47,26 @@ type Credential struct {
 	// C3: vc_id của văn bằng mà văn bằng này thay thế / văn bằng thay cho nó.
 	ReplacesVCID   *string `json:"replaces_vc_id"`
 	ReplacedByVCID *string `json:"replaced_by_vc_id"`
-	// Gói v2: chỉ số trong danh sách trạng thái của issuer, gốc + bằng chứng Merkle của lô,
-	// giao dịch neo. Cột on_chain_vc_id / ipfs_cid / vc_id_hash của gói v1 KHÔNG còn ra API.
+	// Gói v3: chỉ số trong danh sách trạng thái của issuer (nằm trong dải của lô), gốc + bằng chứng
+	// Merkle của lô, giao dịch neo. Cột luôn có giá trị trong CSDL; giữ kiểu con trỏ để JSON/mã cũ không đổi.
 	StatusIndex  *int     `json:"status_index"`
 	MerkleRoot   *string  `json:"merkle_root"`
 	MerkleProof  []string `json:"merkle_proof"`
 	AnchorTxHash *string  `json:"anchor_tx_hash"`
+}
+
+// VCBatch là một lô đã neo (bảng vc_batches): gốc Merkle phủ dải chỉ số [Start, Start+Count) của đơn
+// vị cấp. Lô đăng ký trước, từng văn bằng (Credential) tải sau nên số văn bằng đã nhận có thể < Count.
+type VCBatch struct {
+	MerkleRoot    string    `json:"merkle_root"`
+	IssuerAddress string    `json:"issuer_address"`
+	IssuerDID     string    `json:"issuer_did"`
+	VCType        int       `json:"vc_type"`
+	Start         int       `json:"start_index"`
+	Count         int       `json:"item_count"`
+	AnchorTxHash  string    `json:"anchor_tx_hash"`
+	AnchoredAt    time.Time `json:"anchored_at"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 type Presentation struct {

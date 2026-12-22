@@ -70,7 +70,7 @@ export function buildTree(leaves) {
  * Dung mot lo n van bang cho `holder`.
  *  who/holder: { address, did, sign(msg: string) -> chu ky hex (co hoac khong 0x) }  (holder chi can address, did)
  *  base: URL goc cua API (de dien statusListCredential)
- *  indices: mang chi so trang thai (tang dan) -- lay tu GET /issuer/status-list/free
+ *  indices: mang chi so trang thai LIEN TUC start..start+n-1 (v3) -- start lay tu GET /issuer/status-list/next (nextRange)
  *  o.tweakDoc(i, doc, idx): sua VC TRUOC khi ky;  o.afterSign(i, doc, sig): sua SAU khi ky (la Merkle tinh tren ban cuoi);
  *  o.expiresAt: han + validUntil;  o.itemExpiresAt: ghi de han o hang gui len;  o.signer: ky bang khoa khac;
  *  o.vcType (mac dinh 1); o.fields: truong credentialSubject them vao;
@@ -79,6 +79,7 @@ export function buildTree(leaves) {
  */
 export function buildBatch(base, who, holder, indices, o = {}) {
   const signer = o.signer ?? who;
+  if (!o.allowGap && !indices.every((x, i) => x === indices[0] + i)) throw new Error("buildBatch: chi so phai lien tuc start..start+n-1 (v3); dat o.allowGap de co y lam sai");
   const sigs = [];
   const docs = indices.map((idx, i) => {
     const vcId = "urn:uuid:" + randomUUID();
@@ -116,27 +117,52 @@ export function buildBatch(base, who, holder, indices, o = {}) {
   return { who, holder, vcType: o.vcType ?? 1, indices, docs, items, seals, root, proofs, vcIds: docs.map((d) => d.id) };
 }
 
-/** Lay n chi so trang thai ngau nhien con trong tu may chu (issuer phai da dang nhap). */
-export async function freeIndices(call, who, n) {
-  const r = await call("GET", `/issuer/status-list/free?count=${n}`, null, who.token);
-  const idx = r.data?.data?.indices;
-  if (!Array.isArray(idx) || idx.length !== n) throw new Error(`/issuer/status-list/free?count=${n}: ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
-  return idx;
+/** v3: chi so cap TUAN TU theo dai lien tuc. Doc `nextIndex` cua don vi (GET /issuer/status-list/next); don vi cap phai dung van bang
+ *  voi chi so [nextIndex, nextIndex+n) roi neo mot goc cho dai do (start = nextIndex). Thay /issuer/status-list/free (da bo). */
+export async function nextIndex(call, who) {
+  const r = await call("GET", "/issuer/status-list/next", null, who.token);
+  const v = r.data?.data?.nextIndex;
+  if (!Number.isInteger(v)) throw new Error(`/issuer/status-list/next: ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
+  return v;
+}
+/** n chi so lien tuc bat dau tu nextIndex cua don vi. */
+export async function nextRange(call, who, n) {
+  const s = await nextIndex(call, who);
+  return Array.from({ length: n }, (_, i) => s + i);
 }
 
-/** Than POST /issuer/credentials cho lo `b`; `mut` cho phep lam hong than. */
-export function batchBody(b, txHash = fakeTx(), mut) {
-  const body = { txHash, root: b.root, vcType: b.vcType, items: structuredClone(b.items) };
+/** Buoc 1 cua cap lo (POST /issuer/batches): than {txHash, root, vcType, start, count}; `mut` cho phep lam hong than. */
+export function anchorBody(b, txHash = fakeTx(), mut) {
+  const body = { txHash, root: b.root, vcType: b.vcType, start: b.indices[0], count: b.indices.length };
   if (mut) mut(body);
   return body;
 }
+/** Buoc 2 (POST /issuer/batches/{root}/items): than {items} voi cac muc [from, to) cua lo; `mut` lam hong than. */
+export function itemsBody(b, from = 0, to = b.items.length, mut) {
+  const body = { items: structuredClone(b.items.slice(from, to)) };
+  if (mut) mut(body);
+  return body;
+}
+/** So muc toi da moi lan tai (chain.MaxItemsPerUpload). */
+export const MAX_ITEMS = 128;
 
-/** Dung + cap mot lo n van bang (offline: txHash la tham chieu cuc bo). Tra { b, r }. */
+/** Dang ky lo (buoc 1) roi tai phong bi theo cum <= 128 (buoc 2). Tra { b, r, anchor, uploads }:
+ *  loi dau tien o buoc nao thi r la phan hoi cua buoc do; thanh cong thi r = { status: 201, data: { success: true, data: { root, inserted, unchanged } } } (tong cac cum).
+ *  o.txHash: giao dich neo; o.mutAnchor(body): lam hong than buoc 1; o.mut(body, chunkIndex): lam hong than tung cum buoc 2. */
 export async function issueBatch(call, base, who, holder, n = 1, o = {}) {
-  const indices = o.indices ?? await freeIndices(call, who, n);
+  const indices = o.indices ?? await nextRange(call, who, n);
   const b = buildBatch(base, who, holder, indices, o);
-  const r = await call("POST", "/issuer/credentials", batchBody(b, o.txHash ?? fakeTx(), o.mut), who.token);
-  return { b, r };
+  const anchor = await call("POST", "/issuer/batches", anchorBody(b, o.txHash ?? fakeTx(), o.mutAnchor), who.token);
+  if (anchor.status !== 201) return { b, r: anchor, anchor, uploads: [] };
+  const uploads = [];
+  let inserted = 0, unchanged = 0;
+  for (let from = 0, k = 0; from < b.items.length; from += MAX_ITEMS, k++) {
+    const u = await call("POST", `/issuer/batches/${b.root}/items`, itemsBody(b, from, from + MAX_ITEMS, o.mut ? (body) => o.mut(body, k) : undefined), who.token);
+    uploads.push(u);
+    if (u.status !== 200 && u.status !== 201) return { b, r: u, anchor, uploads };
+    inserted += u.data.data.inserted; unchanged += u.data.data.unchanged;
+  }
+  return { b, r: { status: inserted > 0 ? 201 : 200, data: { success: true, data: { root: b.root, inserted, unchanged } } }, anchor, uploads };
 }
 
 /** Bang trinh bay (VP) ban ro mang VC ro; vpHash/proof do ben goi tu ky. */

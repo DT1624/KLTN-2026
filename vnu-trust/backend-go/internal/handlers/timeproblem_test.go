@@ -76,7 +76,8 @@ func TestIsDelegationCredential(t *testing.T) {
 		obj  map[string]any
 		want bool
 	}{
-		{"chuoi", map[string]any{"type": "VNUDelegationCredential"}, true},
+		// Doi ky vong (THIET-KE-V3 muc 1: bo chung thu JSON phang): `type` la chuoi KHONG con duoc nhan.
+		{"chuoi (dang cu, khong con doc)", map[string]any{"type": "VNUDelegationCredential"}, false},
 		{"mang chi co no", map[string]any{"type": []any{"VNUDelegationCredential"}}, true},
 		{"mang VC 2.0", map[string]any{"type": []any{"VerifiableCredential", "VNUDelegationCredential"}}, true},
 		{"mang khong chua", map[string]any{"type": []any{"VerifiableCredential", "VNUDegreeCredential"}}, false},

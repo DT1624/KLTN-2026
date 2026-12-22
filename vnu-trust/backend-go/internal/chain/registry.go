@@ -11,24 +11,27 @@ import (
 	"github.com/vnu-trust/backend-go/internal/httpx"
 )
 
-// Hằng của gói v2 — khớp status_list.move / vc_anchor.move và backend/src/chain/abi.ts.
+// Hằng của gói v3 — khớp status_list.move / vc_anchor.move (xem .run/145/abi-v3.md).
 const (
 	// Số chỉ số mỗi danh sách và số byte của bitstring.
 	StatusListSize  = 131072
 	StatusListBytes = StatusListSize / 8
-	// Số chỉ số tối đa mỗi lô (neo / thu hồi / tạm ngưng).
-	MaxBatchItems = 256
+	// Số văn bằng tối đa mỗi lô neo (anchor_batch count) và mỗi lời gọi *_many.
+	MaxBatchSize = 1024
+	// Số mục tối đa mỗi lần tải phong bì của một lô (POST /issuer/batches/{root}/items): phong bì ~ vài KB
+	// mỗi mục, thân yêu cầu tối đa 2 MB nên tải theo phần.
+	MaxItemsPerUpload = 128
 	// Số anh em tối đa trong một bằng chứng Merkle.
 	MaxMerkleProof = 20
 	// purpose của get_status_list.
 	PurposeRevoke  = 0
 	PurposeSuspend = 1
-	// PurposeUsed: bitstring "đã dùng" (mọi chỉ số đã cấp, bất kể trạng thái) — L-1.
-	PurposeUsed = 2
 	// StatusChangedEvent.action.
 	ActionRevoke    = 0
 	ActionSuspend   = 1
 	ActionReinstate = 2
+	// ReasonReissue là mã lý do cố định mà reissue dùng khi thu hồi chỉ số cũ.
+	ReasonReissue = 5
 )
 
 // Tên hàm entry và view — đối chiếu đúng ABI đã deploy. Gom về một chỗ vì đây
@@ -43,10 +46,9 @@ func (c *Client) EntryUpdateDID() string {
 	return c.Module("did_registry") + "::update_did_document"
 }
 
-// Gói v2: cấp = neo MỘT gốc Merkle cho lô 1..256 văn bằng; cấp lại là một giao dịch
-// nguyên tử (neo gốc mới + thu hồi chỉ số cũ). Trạng thái theo chỉ số, lô 1..256: issuer /
-// issuer cha / admin dùng chung ba hàm của status_list (người được phép do hợp đồng quyết
-// định); kích hoạt lại chỉ admin. Phải khớp backend/src/chain/abi.ts.
+// Gói v3: cấp = neo MỘT gốc Merkle cho dải chỉ số liên tục [start, start+count), count 1..1024:
+// anchor_batch(root, vc_type, start, count); chuỗi bắt start == next_index. Cấp lại là một giao
+// dịch nguyên tử: reissue(new_root, vc_type, start, old_issuer, old_index), lý do cố định mã 5.
 func (c *Client) EntryAnchorBatch() string {
 	return c.Module("vc_anchor") + "::anchor_batch"
 }
@@ -55,80 +57,56 @@ func (c *Client) EntryReissue() string {
 	return c.Module("vc_anchor") + "::reissue"
 }
 
-// Admin thu hồi CẢ LÔ — khớp ENTRY.adminRevokeRoot ở backend/src/chain/abi.ts.
-func (c *Client) EntryAdminRevokeRoot() string {
-	return c.Module("vc_anchor") + "::admin_revoke_root"
+// Thu hồi CẢ LÔ — chỉ root (hội đồng): revoke_root(root, code).
+func (c *Client) EntryRevokeRoot() string {
+	return c.Module("vc_anchor") + "::revoke_root"
 }
 
-func (c *Client) EntryStatusRevoke() string {
-	return c.Module("status_list") + "::revoke"
+// Đổi trạng thái văn bằng. *_one(issuer, index, code) abort nếu không áp được; *_many(issuer,
+// indices, code) bỏ qua mục không áp được (sự kiện mang `changed`). Quyền do hợp đồng quyết định:
+// thu hồi = đơn vị tự cấp / cha / root (quản trị viên KHÔNG); tạm ngưng thêm quản trị viên;
+// kích hoạt lại: quản trị viên / root.
+func (c *Client) EntryStatusRevokeOne() string {
+	return c.Module("status_list") + "::revoke_one"
 }
 
-func (c *Client) EntryStatusSuspend() string {
-	return c.Module("status_list") + "::suspend"
+func (c *Client) EntryStatusSuspendOne() string {
+	return c.Module("status_list") + "::suspend_one"
 }
 
-func (c *Client) EntryStatusReinstate() string {
-	return c.Module("status_list") + "::reinstate"
+func (c *Client) EntryStatusReinstateOne() string {
+	return c.Module("status_list") + "::reinstate_one"
 }
 
-// Bản *_coded (P-06): cùng tham số, nhưng lý do là mã u8 0..8 thay cho chuỗi tự do; chuỗi ghi
-// trên chuỗi là "RCnn". Tên khớp Move từng chữ (abi-check).
-func (c *Client) EntryAdminRevokeRootCoded() string {
-	return c.Module("vc_anchor") + "::admin_revoke_root_coded"
+func (c *Client) EntryStatusRevokeMany() string {
+	return c.Module("status_list") + "::revoke_many"
 }
 
-func (c *Client) EntryStatusRevokeCoded() string {
-	return c.Module("status_list") + "::revoke_coded"
+func (c *Client) EntryStatusSuspendMany() string {
+	return c.Module("status_list") + "::suspend_many"
 }
 
-func (c *Client) EntryStatusSuspendCoded() string {
-	return c.Module("status_list") + "::suspend_coded"
+func (c *Client) EntryStatusReinstateMany() string {
+	return c.Module("status_list") + "::reinstate_many"
 }
 
-func (c *Client) EntryStatusReinstateCoded() string {
-	return c.Module("status_list") + "::reinstate_coded"
+// Kiểm duyệt DID (authority): (target, code). Tạm ngưng/kích hoạt lại: quản trị viên hoặc root;
+// thu hồi: chỉ root.
+func (c *Client) EntrySuspendDID() string { return c.Module("authority") + "::suspend_did" }
+func (c *Client) EntryReactivateDID() string {
+	return c.Module("authority") + "::reactivate_did"
 }
+func (c *Client) EntryRevokeDID() string { return c.Module("authority") + "::revoke_did" }
 
-func (c *Client) EntryAdminSuspendDIDCoded() string {
-	return c.Module("authority") + "::admin_suspend_did_coded"
+// Quản trị quyền hạn: lý do là mã u8 0..8 (tham số cuối), không còn bản *_coded.
+func (c *Client) EntryGrantAdmin() string { return c.Module("authority") + "::grant_admin" }
+
+// suspend_admin(target, code): root hoặc quản trị viên đang hoạt động khác; reactivate_admin và
+// revoke_admin: chỉ root.
+func (c *Client) EntrySuspendAdmin() string { return c.Module("authority") + "::suspend_admin" }
+func (c *Client) EntryReactivateAdmin() string {
+	return c.Module("authority") + "::reactivate_admin"
 }
-
-func (c *Client) EntryAdminReactivateDIDCoded() string {
-	return c.Module("authority") + "::admin_reactivate_did_coded"
-}
-
-func (c *Client) EntryAdminRevokeDIDCoded() string {
-	return c.Module("authority") + "::admin_revoke_did_coded"
-}
-
-func (c *Client) EntryRevokeAdminCoded() string {
-	return c.Module("authority") + "::revoke_admin_coded"
-}
-
-func (c *Client) EntrySuspendIssuerCoded() string {
-	return c.Module("authority") + "::suspend_issuer_coded"
-}
-
-func (c *Client) EntryReactivateIssuerCoded() string {
-	return c.Module("authority") + "::reactivate_issuer_coded"
-}
-
-func (c *Client) EntryRevokeIssuerCoded() string {
-	return c.Module("authority") + "::revoke_issuer_coded"
-}
-
-// Admin kiểm duyệt DID — nằm ở module authority vì cần kiểm quyền admin.
-func (c *Client) EntryAdminSuspendDID() string { return c.Module("authority") + "::admin_suspend_did" }
-func (c *Client) EntryAdminReactivateDID() string {
-	return c.Module("authority") + "::admin_reactivate_did"
-}
-func (c *Client) EntryAdminRevokeDID() string { return c.Module("authority") + "::admin_revoke_did" }
-
-// Quản trị quyền hạn. Tên phải khớp từng chữ với backend TypeScript
-// (backend/src/chain/abi.ts), nếu không cùng một giao dịch sẽ được một bên
-// chấp nhận và bên kia từ chối.
-func (c *Client) EntryGrantAdmin() string    { return c.Module("authority") + "::grant_admin" }
 func (c *Client) EntryRevokeAdmin() string   { return c.Module("authority") + "::revoke_admin" }
 func (c *Client) EntryApproveIssuer() string { return c.Module("authority") + "::approve_issuer" }
 func (c *Client) EntrySuspendIssuer() string { return c.Module("authority") + "::suspend_issuer" }
@@ -140,7 +118,8 @@ func (c *Client) EntryRenewIssuer() string  { return c.Module("authority") + "::
 
 // Chuyển quyền root là HAI BƯỚC: root đề cử, người nhận tự ký chấp nhận. Hàm
 // transfer_root một bước đã bị bỏ — chuyển nhầm sang địa chỉ không ai giữ khoá
-// là khoá chết toàn bộ cây quyền lực (F-00).
+// là khoá chết toàn bộ cây quyền lực (F-00). Root là tài khoản multisig (hội đồng):
+// các hàm root chạy qua giao dịch thực thi (VerifyMultisigTx).
 func (c *Client) EntryProposeRoot() string { return c.Module("authority") + "::propose_root" }
 func (c *Client) EntryAcceptRoot() string  { return c.Module("authority") + "::accept_root" }
 
@@ -159,6 +138,17 @@ const NoPendingRoot = "0x0000000000000000000000000000000000000000000000000000000
 
 var roleStatus = map[int]string{1: "active", 2: "revoked", 3: "suspended"}
 
+// roleStatusName đổi mã trạng thái vai trò sang tên; 0 = chưa có vai trò → "".
+func roleStatusName(n int) string {
+	if n == 0 {
+		return ""
+	}
+	if s, ok := roleStatus[n]; ok {
+		return s
+	}
+	return "unknown"
+}
+
 type OnChainDID struct {
 	DID          string `json:"did"`
 	DocumentCID  string `json:"documentCid"`
@@ -169,35 +159,27 @@ type OnChainDID struct {
 
 var didStatus = map[int]string{1: "active", 2: "suspended", 3: "revoked"}
 
-// resolve_did trả về (did_string, document_cid, document_hash, status, version)
+// parseDID đọc did_registry::get_did / get_did_by_owner: view trả MỘT struct DIDRecord (không
+// phải tuple như resolve_did cũ).
 func parseDID(raw []json.RawMessage) *OnChainDID {
-	if len(raw) < 5 {
+	var d didRecord
+	if len(raw) == 0 || json.Unmarshal(raw[0], &d) != nil || d.DIDString == "" {
 		return nil
 	}
-	var didHex, cidHex, hashHex string
-	var status int
-	var version string
-	if json.Unmarshal(raw[0], &didHex) != nil ||
-		json.Unmarshal(raw[1], &cidHex) != nil ||
-		json.Unmarshal(raw[2], &hashHex) != nil ||
-		json.Unmarshal(raw[3], &status) != nil ||
-		json.Unmarshal(raw[4], &version) != nil {
-		return nil
-	}
-	st, ok := didStatus[status]
+	st, ok := didStatus[d.Status]
 	if !ok {
 		st = "revoked"
 	}
-	v, _ := strconv.Atoi(version)
-	return &OnChainDID{DID: HexToUTF8(didHex), DocumentCID: HexToUTF8(cidHex),
-		DocumentHash: hashHex, Status: st, Version: v}
+	v, _ := strconv.Atoi(d.Version)
+	return &OnChainDID{DID: HexToUTF8(d.DIDString), DocumentCID: HexToUTF8(d.DocumentCID),
+		DocumentHash: d.DocumentHash, Status: st, Version: v}
 }
 
 func (c *Client) ResolveDID(ctx context.Context, did string) *OnChainDID {
 	if c.offline != nil {
 		return c.offline.resolveDID(ctx, did)
 	}
-	return parseDID(c.ViewOrNil(ctx, c.Module("did_registry")+"::resolve_did", UTF8ToHex(did)))
+	return parseDID(c.ViewOrNil(ctx, c.Module("did_registry")+"::get_did", UTF8ToHex(did)))
 }
 
 func (c *Client) ResolveDIDByOwner(ctx context.Context, address string) *OnChainDID {
@@ -208,13 +190,14 @@ func (c *Client) ResolveDIDByOwner(ctx context.Context, address string) *OnChain
 	if err != nil {
 		return nil
 	}
-	return parseDID(c.ViewOrNil(ctx, c.Module("did_registry")+"::resolve_did_by_owner", addr))
+	return parseDID(c.ViewOrNil(ctx, c.Module("did_registry")+"::get_did_by_owner", addr))
 }
 
 // Thông điệp 502 khi view kiểm quyền/gốc lỗi — khớp backend/src/chain/client.ts viewStrict.
 const (
 	msgRoleUnreadable = "Không đọc được quyền trên chuỗi, thử lại sau"
 	msgRootUnreadable = "Không đọc được gốc Merkle trên chuỗi, thử lại sau"
+	msgListUnreadable = "Không đọc được danh sách trạng thái trên chuỗi, thử lại sau"
 )
 
 // viewStrict gọi view cho phép kiểm QUYỀN/VAI TRÒ: các view này không bao giờ abort khi dữ
@@ -285,7 +268,7 @@ func (c *Client) GetRootAdmin(ctx context.Context) (string, error) {
 	return s, nil
 }
 
-// ---------- Gói v2: neo gốc Merkle (vc_anchor) và danh sách trạng thái (status_list) ----------
+// ---------- Gói v3: neo gốc Merkle (vc_anchor) và danh sách trạng thái (status_list) ----------
 
 // jsonInt đọc số nguyên từ giá trị view: fullnode trả u64 dạng chuỗi, u8/bool nhỏ dạng số.
 func jsonInt(raw json.RawMessage) (int64, bool) {
@@ -306,14 +289,27 @@ func jsonBool(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &b) == nil && b
 }
 
-// OnChainRoot là bản ghi của một gốc Merkle.
+// addrOrEmpty chuẩn hoá địa chỉ về 64 hex; địa chỉ không hợp lệ hoặc toàn 0 ("không có") → "".
+func addrOrEmpty(s string) string {
+	a, err := NormalizeAddress(s)
+	if err != nil || a == NoPendingRoot {
+		return ""
+	}
+	return a
+}
+
+// OnChainRoot là bản ghi của một gốc Merkle (vc_anchor::get_root, 10 trường). Dải chỉ số hợp lệ
+// của lô là [Start, Start+Count). RevokedBy = "" khi chưa thu hồi.
 type OnChainRoot struct {
 	Issuer     string
 	VCType     int
+	Start      int64
 	Count      int64
 	AnchoredAt int64
 	Revoked    bool
 	RevokedAt  int64
+	RevokedBy  string
+	ReasonCode int
 }
 
 // GetRoot trả bản ghi của gốc (0x + 64 hex thường), hoặc nil nếu gốc chưa neo (hoặc view
@@ -339,12 +335,14 @@ func (c *Client) GetRootStrict(ctx context.Context, root string) (*OnChainRoot, 
 	return parseRoot(raw), nil
 }
 
+// parseRoot đọc tuple (exists, issuer, vc_type, start, count, anchored_at, revoked, revoked_at,
+// revoked_by, reason_code). Gốc chưa neo: exists = false (các trường còn lại là 0).
 func parseRoot(raw []json.RawMessage) *OnChainRoot {
-	if len(raw) < 7 || !jsonBool(raw[0]) {
+	if len(raw) < 10 || !jsonBool(raw[0]) {
 		return nil
 	}
-	var issuer string
-	if json.Unmarshal(raw[1], &issuer) != nil {
+	var issuer, by string
+	if json.Unmarshal(raw[1], &issuer) != nil || json.Unmarshal(raw[8], &by) != nil {
 		return nil
 	}
 	addr, err := NormalizeAddress(issuer)
@@ -352,11 +350,13 @@ func parseRoot(raw []json.RawMessage) *OnChainRoot {
 		return nil
 	}
 	vcType, _ := jsonInt(raw[2])
-	count, _ := jsonInt(raw[3])
-	at, _ := jsonInt(raw[4])
-	revokedAt, _ := jsonInt(raw[6])
-	return &OnChainRoot{Issuer: addr, VCType: int(vcType), Count: count, AnchoredAt: at,
-		Revoked: jsonBool(raw[5]), RevokedAt: revokedAt}
+	start, _ := jsonInt(raw[3])
+	count, _ := jsonInt(raw[4])
+	at, _ := jsonInt(raw[5])
+	revokedAt, _ := jsonInt(raw[7])
+	reason, _ := jsonInt(raw[9])
+	return &OnChainRoot{Issuer: addr, VCType: int(vcType), Start: start, Count: count, AnchoredAt: at,
+		Revoked: jsonBool(raw[6]), RevokedAt: revokedAt, RevokedBy: addrOrEmpty(by), ReasonCode: int(reason)}
 }
 
 // RootCount là số gốc đã neo: chuỗi root_count; offline đếm các gốc khác nhau trong chỉ mục.
@@ -383,7 +383,8 @@ func (c *Client) RootCount(ctx context.Context) (int, error) {
 // OnChainStatus là (đã cấp, thu hồi, tạm ngưng) của một chỉ số.
 type OnChainStatus struct{ Used, Revoked, Suspended bool }
 
-// GetStatus trả trạng thái một chỉ số; nil khi không đọc được.
+// GetStatus trả trạng thái một chỉ số; nil khi không đọc được. Chỉ dùng để hỏi lại chuỗi sau khi
+// xác minh giao dịch (chống phát lại); trạng thái hàng loạt đọc bằng GetBatchStatuses.
 func (c *Client) GetStatus(ctx context.Context, issuer string, index int) *OnChainStatus {
 	if c.offline != nil {
 		return c.offline.status(ctx, issuer, index)
@@ -400,8 +401,9 @@ func (c *Client) GetStatus(ctx context.Context, issuer string, index int) *OnCha
 }
 
 // GetStatusList trả bitstring thu hồi (PurposeRevoke) hoặc tạm ngưng (PurposeSuspend) của một
-// issuer — đúng StatusListBytes byte, thứ tự bit theo BSL (merkle.BitAt). Trả nil khi không
-// đọc được hoặc độ dài sai: người gọi KHÔNG được coi nil là "không bị thu hồi".
+// issuer — đúng StatusListBytes byte, thứ tự bit theo BSL (merkle.BitAt). Chỉ cho dịch vụ dựng danh
+// sách có chữ ký (16 KB). Trả nil khi không đọc được hoặc độ dài sai: người gọi KHÔNG được coi nil
+// là "không bị thu hồi".
 func (c *Client) GetStatusList(ctx context.Context, issuer string, purpose int) []byte {
 	if c.offline != nil {
 		return c.offline.statusList(ctx, issuer, purpose)
@@ -425,10 +427,11 @@ func (c *Client) GetStatusList(ctx context.Context, issuer string, purpose int) 
 	return bits
 }
 
-// OnChainListMeta là số liệu của danh sách trạng thái một issuer.
+// OnChainListMeta là số liệu của danh sách trạng thái một issuer. NextIndex là chỉ số tự do kế tiếp
+// (anchor_batch đòi start == NextIndex).
 type OnChainListMeta struct {
 	Exists    bool
-	Used      int64
+	NextIndex int64
 	Revoked   int64
 	Suspended int64
 	Version   int64
@@ -448,12 +451,40 @@ func (c *Client) GetListMeta(ctx context.Context, issuer string) *OnChainListMet
 		return nil
 	}
 	m := &OnChainListMeta{Exists: jsonBool(raw[0])}
-	m.Used, _ = jsonInt(raw[1])
+	m.NextIndex, _ = jsonInt(raw[1])
 	m.Revoked, _ = jsonInt(raw[2])
 	m.Suspended, _ = jsonInt(raw[3])
 	m.Version, _ = jsonInt(raw[4])
 	m.UpdatedAt, _ = jsonInt(raw[5])
 	return m
+}
+
+// GetNextIndex trả chỉ số tự do kế tiếp của đơn vị (0 khi chưa có danh sách). Đơn vị cấp đọc giá trị
+// này TRƯỚC khi dựng văn bằng vì chỉ số nằm trong nội dung được băm. Không đọc được → 502.
+func (c *Client) GetNextIndex(ctx context.Context, issuer string) (int64, error) {
+	if c.offline != nil {
+		m := c.offline.listMeta(ctx, issuer)
+		if m == nil {
+			return 0, httpx.Upstream("%s", msgListUnreadable)
+		}
+		return m.NextIndex, nil
+	}
+	addr, err := NormalizeAddress(issuer)
+	if err != nil {
+		return 0, err
+	}
+	raw, err := c.viewStrict(ctx, msgListUnreadable, c.Module("status_list")+"::next_index", addr)
+	if err != nil {
+		return 0, err
+	}
+	if len(raw) != 1 {
+		return 0, httpx.Upstream("%s", msgListUnreadable)
+	}
+	n, ok := jsonInt(raw[0])
+	if !ok {
+		return 0, httpx.Upstream("%s", msgListUnreadable)
+	}
+	return n, nil
 }
 
 func (c *Client) countView(ctx context.Context, fn string) int {
@@ -476,21 +507,19 @@ func (c *Client) TotalDIDs(ctx context.Context) int {
 	return c.countView(ctx, c.Module("did_registry")+"::total_dids")
 }
 
+// AuthorityStats là số quản trị viên và đơn vị cấp, mỗi loại = tổng ba trạng thái (active +
+// suspended + revoked) của get_overview (bộ đếm O(1); không còn view authority::stats). Lỗi đọc → 0, 0.
 func (c *Client) AuthorityStats(ctx context.Context) (admins, issuers int) {
 	if c.offline != nil {
 		n := c.offline.counts(ctx)
 		return n.admins, n.issuers
 	}
-	raw := c.ViewOrNil(ctx, c.Module("authority")+"::stats")
-	if len(raw) < 2 {
+	ov, err := c.GetOverview(ctx)
+	if err != nil {
 		return 0, 0
 	}
-	var a, i string
-	_ = json.Unmarshal(raw[0], &a)
-	_ = json.Unmarshal(raw[1], &i)
-	admins, _ = strconv.Atoi(a)
-	issuers, _ = strconv.Atoi(i)
-	return
+	return int(ov.AdminActive + ov.AdminSuspended + ov.AdminRevoked),
+		int(ov.IssuerActive + ov.IssuerSuspended + ov.IssuerRevoked)
 }
 
 // CanDelegate — địa chỉ này có được phép cấp quyền cho issuer khác không (F-02)?
@@ -523,11 +552,7 @@ func (c *Client) GetDelegator(ctx context.Context, issuer string) (string, error
 	if json.Unmarshal(raw[0], &s) != nil {
 		return "", nil
 	}
-	parent, err := NormalizeAddress(s)
-	if err != nil || parent == NoPendingRoot {
-		return "", nil
-	}
-	return parent, nil
+	return addrOrEmpty(s), nil
 }
 
 // PendingRoot trả địa chỉ đang được đề cử làm root nhưng chưa ký nhận.
@@ -547,14 +572,10 @@ func (c *Client) PendingRoot(ctx context.Context) (string, error) {
 	if json.Unmarshal(raw[0], &s) != nil {
 		return "", nil
 	}
-	addr, err := NormalizeAddress(s)
-	if err != nil || addr == NoPendingRoot {
-		return "", nil
-	}
-	return addr, nil
+	return addrOrEmpty(s), nil
 }
 
-// OnChainRole là bản ghi vai trò trả về từ authority::get_info.
+// OnChainRole là bản ghi vai trò trả về từ authority::get_role.
 type OnChainRole struct {
 	ApprovedBy       string `json:"approvedBy"`
 	VCTypeMask       int    `json:"vcTypeMask"`
@@ -562,9 +583,10 @@ type OnChainRole struct {
 	DelegationVCHash string `json:"delegationVcHash"`
 	ExpiresAt        int64  `json:"expiresAt"`
 	Status           string `json:"status"`
+	ReasonCode       int    `json:"reasonCode"`
 }
 
-// RoleInfo đọc bản ghi vai trò on-chain. get_info abort khi địa chỉ chưa từng
+// RoleInfo đọc bản ghi vai trò on-chain. get_role abort (2006) khi địa chỉ chưa từng
 // được cấp vai trò nào — ở đây coi đó là "không có vai trò" thay vì lỗi.
 func (c *Client) RoleInfo(ctx context.Context, address string) *OnChainRole {
 	if c.offline != nil {
@@ -574,37 +596,28 @@ func (c *Client) RoleInfo(ctx context.Context, address string) *OnChainRole {
 	if err != nil {
 		return nil
 	}
-	raw := c.ViewOrNil(ctx, c.Module("authority")+"::get_info", addr)
-	if len(raw) < 6 {
+	raw := c.ViewOrNil(ctx, c.Module("authority")+"::get_role", addr)
+	var r roleRecord
+	if len(raw) == 0 || json.Unmarshal(raw[0], &r) != nil {
 		return nil
 	}
-	var approvedBy, mask, cidHex, hashHex, expires string
-	var status int
-	if json.Unmarshal(raw[0], &approvedBy) != nil ||
-		json.Unmarshal(raw[1], &mask) != nil ||
-		json.Unmarshal(raw[2], &cidHex) != nil ||
-		json.Unmarshal(raw[3], &hashHex) != nil ||
-		json.Unmarshal(raw[4], &expires) != nil ||
-		json.Unmarshal(raw[5], &status) != nil {
-		return nil
+	approvedBy, err := NormalizeAddress(r.ApprovedBy)
+	if err != nil {
+		approvedBy = r.ApprovedBy
 	}
-	m, _ := strconv.Atoi(mask)
-	e, _ := strconv.ParseInt(expires, 10, 64)
-	st, ok := roleStatus[status]
-	if !ok {
-		st = "unknown"
-	}
+	m, _ := strconv.Atoi(r.VCTypeMask)
 	return &OnChainRole{
 		ApprovedBy:       approvedBy,
 		VCTypeMask:       m,
-		DelegationVCCID:  HexToUTF8(cidHex),
-		DelegationVCHash: hashHex,
-		ExpiresAt:        e,
-		Status:           st,
+		DelegationVCCID:  HexToUTF8(r.DelegationVCCID),
+		DelegationVCHash: r.DelegationVCHash,
+		ExpiresAt:        atoi64(r.ExpiresAt),
+		Status:           roleStatusName(r.Status),
+		ReasonCode:       r.StatusReason,
 	}
 }
 
-// LiveIssued là số VC còn hiệu lực của một issuer (F-11e): online = đã cấp trừ đã thu hồi
+// LiveIssued là số VC còn hiệu lực của một issuer (F-11e): online = đã cấp (next_index) trừ đã thu hồi
 // (cận trên, vì bộ đếm không trừ phần đang tạm ngưng) từ get_list_meta; offline = đếm
 // chỉ mục. GĐ4: số VC `held` của holder không còn (máy chủ không biết ai giữ văn bằng).
 // Khớp backend TypeScript registry.ts liveCounts.
@@ -616,7 +629,7 @@ func (c *Client) LiveIssued(ctx context.Context, issuer string) int {
 	if meta == nil || !meta.Exists {
 		return 0
 	}
-	if n := meta.Used - meta.Revoked; n > 0 {
+	if n := meta.NextIndex - meta.Revoked; n > 0 {
 		return int(n)
 	}
 	return 0

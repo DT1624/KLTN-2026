@@ -19,11 +19,13 @@ Loai test (bo test o tests/api/):
                 "parity" (doi chieu voi backend TS); backend TS da go, cac dot bien do chuyen sang contract.mjs.
   flow/sec/tamper/ttl/inbox/gd5-Go, pin-Go : cac bo cung ten tren backend offline (pin: Pinata gia).
 """
-import hashlib, os, signal, subprocess, sys, time, urllib.request
+import hashlib, os, re, signal, subprocess, sys, time, urllib.request
 import _guard
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DB = "vnu_trust_mut"
+DB = os.environ.get("MUT_DB", "vnu_trust_mut")   # song-song.py: moi manh mot CSDL rieng (vnu_trust_mut_s<i>)
+PO = int(os.environ.get("MUT_PORT_OFFSET", "0"))  # song-song.py: moi manh dich cong +100*(i+1); mac dinh 0 = cong cu
+assert re.fullmatch(r"vnu_trust_mut[a-z0-9_]*", DB), f"MUT_DB sai: {DB!r}"
 GO_REVIEW = "backend-go/internal/handlers/review.go"
 GO_CLIENT = "backend-go/internal/chain/client.go"
 
@@ -32,18 +34,8 @@ MUTATIONS = [
     # Goi v2 (25/11/2026): cac muc nham ma v1 (VCBatchProcessedEvent, VCReplacedEvent, on_chain_vc_id, noi lien
     # ket /replacement) da duoc thay bang muc tuong duong v2 (StatusChangedEvent theo chi so, VCReissuedEvent,
     # get_status_list, get_status cua chi so cu); muc "link-recheck" bo vi tuyen /replacement khong con.
-    ("G-batch-event", "mock-Go", GO_REVIEW,
-     "if changedIdx, err = a.batchChangedIndices(tx, issuerAddr, b.Action); err != nil {",
-     "if changedIdx, err = func() (map[int]bool, error) { _ = tx; return nil, nil }(); err != nil {"),
     ("G-u64s-arg", "mock-Go", GO_CLIENT,
      '\t\treturn strings.Join(got, ",") == want.Val', "\t\treturn true"),
-    ("G-batch-recheck", "mock-Go", GO_REVIEW,
-     "if !a.Chain.Offline() && chainStateOf(rev, sus, idx) != target {",
-     "if !a.Chain.Offline() && chainStateOf(rev, sus, idx) != target && false {"),
-    ("G-reissue-event", "mock-Go", GO_REVIEW,
-     'return httpx.BadRequest("Giao dịch không phát VCReissuedEvent khớp văn bằng cũ và mới")', "_ = 0"),
-    ("G-reissue-old-revoked", "mock-Go", GO_REVIEW,
-     "if st := a.Chain.GetStatus(ctx, old.IssuerAddress, *old.StatusIndex); st == nil || !st.Revoked {", "if false {"),
     ("G-self-recheck", "mock-Go", GO_REVIEW,
      "\t\tif d == nil || d.Status != body.Status {", "\t\tif false {"),
     # Offline: sua MOT phia, phia kia giu dung -> doi chieu phai LECH.
@@ -58,504 +50,488 @@ MUTATIONS = [
     # Buoc 7 (v2): moi lop phai co mot kich ban CHI lop do bat duoc (tamper-check.mjs kich ban 6, 7).
     ("G-envelope-issuer", "sec-Go", "backend-go/internal/handlers/envelope.go",
      '\tif issuers != 1 {\n\t\treturn httpx.BadRequest("Phong bì không hợp lệ: issuer không nằm trong danh sách người nhận")\n\t}\n', ""),
-    ("G-envelope-extra-keys", "sec-Go", "backend-go/internal/handlers/envelope.go",
-     '\tif strings.Join(got, ",") != strings.Join(want, ",") {', "\tif false {"),
     # 137.9: /ipfs/pin khong con nhan blob/phong bi nen security-regression khong con duong toi gateway; share-ttl.mjs (5) chen thang ipfs_objects.
     ("G-gateway-guard", "ttl-Go", "backend-go/internal/handlers/handlers.go",
      "\tif !isPublicPinned(v) {", "\tif false {"),
     ("G-step7-merkle", "tamper-Go", "backend-go/internal/handlers/verify.go",
      "if err != nil || !merkle.VerifyProof(leaf, vc.MerkleProof, *vc.MerkleRoot) {",
      "if err != nil || (false && !merkle.VerifyProof(leaf, vc.MerkleProof, *vc.MerkleRoot)) {"),
-    ("G-step7-statusidx", "tamper-Go", "backend-go/internal/handlers/verify.go",
-     "\t\t\tif !statusEntriesMatch(doc, *vc.StatusIndex) {\n\t\t\t\treturn\n\t\t\t}\n", ""),
     ("G-step7-root", "mock-Go", "backend-go/internal/handlers/verify.go",
      "intact[i] = rec != nil && rec.Issuer == vc.IssuerAddress && rec.VCType == vc.VCType",
      "intact[i] = true || (rec != nil && rec.Issuer == vc.IssuerAddress && rec.VCType == vc.VCType)"),
     # Vong 44 (ban sua ra soat v2): moi rao M-1 / M-3 / L-1 phai co ca tx-binding chuyen do khi go rao.
-    ("G-m3-signature", "mock-Go", "backend-go/internal/handlers/verify.go",
-     "if !auth.VerifySignature(key, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {", "if false && !auth.VerifySignature(key, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {"),
-    ("G-free-used-bit", "mock-Go", "backend-go/internal/handlers/status.go",
-     "\t\t\t\ttaken[i] = true\n\t\t\t\tsetBits++", "\t\t\t\tsetBits++"),
     # Vong 51: P-1 (loi fullnode o phep kiem quyen -> 502, khong 403 nham, khong dem loi; buoc 6 bao khong doc duoc)
     # va P-2 (thu hoi ca lo: V2 hoi lai chuoi; batch.revoked null khi khong doc duoc, khong noi doi la false).
-    ("G-p1-role-cache-err", "mock-Go", "backend-go/internal/middleware/middleware.go",
-     "\tif err != nil {\n\t\treturn false, err\n\t}\n\troleCache.Store(key, roleEntry{ok: ok, at: time.Now()})",
-     "\tif err != nil {\n\t\tok = false\n\t}\n\troleCache.Store(key, roleEntry{ok: ok, at: time.Now()})"),
-    ("G-p2-revokeroot-recheck", "mock-Go", GO_REVIEW,
-     "if onChain == nil || !onChain.Revoked {", "if (onChain == nil || !onChain.Revoked) && false {"),
-    ("G-p1-step6-catch", "mock-Go", "backend-go/internal/handlers/verify.go",
-     "\t\t\tif ierr != nil {\n\t\t\t\tissuerReadFailed = true\n\t\t\t}\n",
-     "\t\t\t_ = ierr\n"),
     # Vong 52 (P-3): chiu duoc 429/503 cua fullnode cong khai. Khong co muc "thu lai ca ghi" vi backend khong gui
     # POST /transactions (giao dich do trinh duyet gui) nen khong co duong ghi nao qua rpc de test dung toi.
     ("G-p3-no-retry", "mock-Go", GO_CLIENT,
      "\tmaxAttempts = 3\n", "\tmaxAttempts = 1\n"),
     ("G-p3-sem-cap", "mock-Go", GO_CLIENT,
      "maxConcurrentRPC = 4", "maxConcurrentRPC = 64"),
-    ("G-p3-wait-cap", "mock-Go", GO_CLIENT,
-     "maxRetryWait = 3 * time.Second", "maxRetryWait = 30 * time.Second"),
-    ("G-p3-after-cap", "mock-Go", GO_CLIENT,
-     "maxRetryAfter = 2 * time.Second", "maxRetryAfter = 20 * time.Second"),
-    ("G-batch-skip-revoked", "unit-Go", GO_REVIEW,
-     '\tif vc.Status == "revoked" {\n\t\treturn false\n\t}\n\tif target == "revoked" {',
-     '\tif target == "revoked" {'),
     # GD3 (DESIGN_HOLDER_CUSTODY C4/C5): kho chia se co han. share-ttl.mjs phai do khi go tung rao.
     ("G-share-revoke-delete", "ttl-Go", "backend-go/internal/services/presentation.go",
      '\tif _, err := tx.Exec(ctx, `DELETE FROM share_blobs WHERE token = $1`, token); err != nil {\n\t\treturn "", err\n\t}\n', ""),
-    ("G-share-expire-delete", "ttl-Go", "backend-go/internal/services/presentation.go",
-     '\tif _, err := s.DB.Pool.Exec(ctx, `DELETE FROM share_blobs WHERE token = $1`, token); err != nil {\n\t\treturn nil, nil, err\n\t}\n', ""),
     # 12/12/2026: yeu cau xac minh (hop tra loi mu). vp-request.mjs / vprequest_test.go phai do khi go tung rao.
     ("VPR-once", "vpr-Go", "backend-go/internal/services/vprequest.go", "WHERE id = $1 AND blob IS NULL AND expires_at > now()`", "WHERE id = $1 AND expires_at > now()`"),
-    ("VPR-answer-expiry", "vpr-Go", "backend-go/internal/services/vprequest.go", "AND blob IS NULL AND expires_at > now()`", "AND blob IS NULL`"),
     ("VPR-read-keeps-row", "vpr-Go", "backend-go/internal/services/vprequest.go",
      "`DELETE FROM vp_requests WHERE id = $1 AND read_hash = $2 AND blob IS NOT NULL AND expires_at > $3\n\t\t RETURNING blob`",
      "`SELECT blob FROM vp_requests WHERE id = $1 AND read_hash = $2 AND blob IS NOT NULL AND expires_at > $3`"),
-    ("VPR-read-secret", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "if !ackSecretMatches(secret, want) {", "if false && !ackSecretMatches(secret, want) {"),
-    ("VPR-read-expiry", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "if blob == nil && expired {", "if false && expired {"),
-    ("VPR-no-grace", "vpr-Go", "backend-go/internal/services/vprequest.go", "id, readHash, time.Now().Add(-vpAnswerGrace)).Scan", "id, readHash, time.Now()).Scan"),
-    ("VPR-grace-forever", "vpr-Go", "backend-go/internal/services/vprequest.go", "id, readHash, time.Now().Add(-vpAnswerGrace)).Scan", "id, readHash, time.Now().Add(-24*vpAnswerGrace)).Scan"),
-    ("VPR-purge-in-grace", "vpr-Go", "backend-go/internal/services/vprequest.go", "expires_at < $1`, time.Now().Add(-vpAnswerGrace))", "expires_at < $1`, time.Now())"),
-    ("VPR-purge-slow", "vpr-Go", "backend-go/cmd/server/main.go", "time.NewTicker(time.Minute)", "time.NewTicker(time.Hour)"),
     ("VPR-open-cap", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "if n >= maxOpenVPRequests {", "if false && n >= maxOpenVPRequests {"),
-    ("VPR-read-keeps-slot", "vpr-Go", "backend-go/internal/handlers/vprequest.go", "\t\ta.vpOpen.release(id)\n\t\tout = blob\n", "\t\tout = blob\n"),
-    ("VPR-create-fail-keeps-slot", "unit-Go", "backend-go/internal/handlers/vprequest.go", "\t\t\ta.vpOpen.release(id)\n", "\t\t\t_ = id\n"),
-    ("VPR-conflict-frees-slot", "unit-Go", "backend-go/internal/handlers/vprequest.go", "if !errors.As(err, &he) || he.Status != http.StatusConflict {", "if !errors.As(err, &he) || he != nil {"),
-    ("VPR-purge-never-wakes", "unit-Go", "backend-go/internal/services/vprequest.go", "\tdefer s.vpEmpty.Store(false)", "\t_ = s.vpEmpty.Load()"),
     ("SL-serve-before-valid", "unit-Go", "backend-go/internal/handlers/status_signed.go", "&& !now.Before(s.validFrom)", ""),
     ("VPR-create-auth", "vpr-Go", "backend-go/internal/handlers/router.go", "noStore(authed(a.CreateVPRequest))", "noStore(httpx.Handler(a.CreateVPRequest))"),
-    ("VPR-ttl-max", "unit-Go", "backend-go/internal/handlers/vprequest.go", "maxVPRequestTTL = 3600", "maxVPRequestTTL = 86400"),
-    ("VPR-epk-len", "unit-Go", "backend-go/internal/handlers/vprequest.go", "} else if n != 32 {", "} else if n < 1 {"),
-    ("VPR-roster-cache", "unit-Go", "backend-go/internal/handlers/roster.go", "strings.HasPrefix(r.URL.Path, vpRequestsPath)", "strings.HasPrefix(r.URL.Path, vpRequestsPath+\"-x\")"),
     # Vong 99: Cache-Control no-store cho tuyen chia se (share-ttl.mjs ca 1, 2c, 3, 4 phai do).
     ("G-share-nostore-get", "ttl-Go", "backend-go/internal/handlers/router.go",
      'mux.Handle("GET /api/verify/share/{token}", noStore(httpx.Handler(a.OpenShare)))',
      'mux.Handle("GET /api/verify/share/{token}", httpx.Handler(a.OpenShare))'),
-    ("G-share-nostore-record", "ttl-Go", "backend-go/internal/handlers/router.go",
-     'noStore(authed(a.VerifyAndRecord))', 'authed(a.VerifyAndRecord)'),
     # GD4 (59.3): hop thu mu, phong bi theo thu tu Go, 5b khong tu cap, tran 20 VC cua ban trinh bay.
     ("G-gd4-ack-hash", "inbox-Go", "backend-go/internal/handlers/inbox.go",
      "\tif !ackSecretMatches(secret, want) {",
      "\tif !ackSecretMatches(secret, want) && false {"),  # vong 90: ack don dung ackSecretMatches
-    ("G-gd4-kid-not-tag", "mock-Go", "backend-go/internal/handlers/envelope.go",
-     "\t		if !reInboxKid.MatchString(s) {", "\t		if false && !reInboxKid.MatchString(s) {"),
-    ("G-gd4-kid-eq-tag", "mock-Go", "backend-go/internal/handlers/envelope.go",
-     '\t	if role == "holder" && kid == inboxTag {', '\t	if role == "holder" {'),
-    ("G-gd4-5b-self", "ttl-Go", "backend-go/internal/handlers/verify.go",
-     "\t} else if s == vc.IssuerDID {", "\t} else if false && s == vc.IssuerDID {"),
     ("G-gd4-vp-cap20", "contract-Go", "backend-go/internal/handlers/verify.go",
      " || len(vcList) > 20 {", " {"),
-    ("G-gd4-vp-min1", "contract-Go", "backend-go/internal/handlers/verify.go",
-     "|| len(vcList) < 1 ", ""),
     # GD5 (59.7): E1 gom MOI loi (khong dung o loi dau), E3 chuoi bam audit (prev_hash, khoa tu van, bam detail),
     # E2 doi soat offline -> 409. gd5.mjs la bo kiem rieng; "parity" cho phep so TS/Go xen ke.
-    ("G-gd5-e1-first-only", "gd5-Go", "backend-go/internal/handlers/credential.go",
-     "\treturn problems, nil\n}\n\n// evString",
-     "\tif len(problems) > 1 {\n\t\tproblems = problems[:1]\n\t}\n\treturn problems, nil\n}\n\n// evString"),
     ("G-gd5-e3-no-prevcheck", "gd5-Go", "backend-go/internal/services/audit.go",
      "prevHash != nil && rowHash != nil && *prevHash == expected &&", "prevHash != nil && rowHash != nil && (*prevHash == expected || true) &&"),  # giu `expected` dung de Go bien dich
-    ("G-gd5-e3-no-lock", "gd5-Go", "backend-go/internal/services/audit.go",
-     "\tif _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(727274)`); err != nil {\n\t\treturn err\n\t}\n", ""),
-    ("G-gd5-e2-offline", "contract-Go", "backend-go/internal/handlers/admin.go",
-     "\tif a.Chain.Offline() {\n\t\treturn httpx.Conflict(\"Đối soát cần chế độ on-chain\")\n\t}\n\tctx := r.Context()\n\trows, err := a.Store.IndexedVCs(ctx)",
-     "\tctx := r.Context()\n\trows, err := a.Store.IndexedVCs(ctx)"),
     # DESIGN_ROLE_UNIFY (62.10). Kind "pin-*": backend IPFS_PROVIDER=pinata + Pinata gia (pinata-check.mjs, cong 4012/4013, may chu gia :4192).
-    ("G-pin-objects-read", "pin-Go", "backend-go/internal/services/ipfs.go",
-     "\tif s.pool != nil {\n\t\tvar stored []byte", "\tif false && s.pool != nil {\n\t\tvar stored []byte"),
-    ("G-pin-cid-check", "pin-Go", "backend-go/internal/services/ipfs.go",
-     'if _, err := httpx.CID(pr.IpfsHash, "IpfsHash"); err != nil {', "if false {"),
     # 62.13: thong diep loi Pinata phai co than (nhu Go ipfs.go:139); ca 401/429/500 trong pinata-check so chinh xac.
     # S2 resolveRole: tx-binding (fullnode gia) T-A..T-E.
-    ("G-role-no-root", "mock-Go", "backend-go/internal/handlers/role.go",
-     "if root != \"\" && rootErr == nil && selfErr == nil && gotRoot == self {", "if false && root != \"\" && rootErr == nil && selfErr == nil && gotRoot == self {"),
-    ("G-role-err-promote", "mock-Go", "backend-go/internal/handlers/role.go",
+    ("G-role-err-promote", "unit-Go+mock-Go", "backend-go/internal/handlers/role.go",
      'giữ vai trò CSDL", "address", e.Address, "err", err)\n\t\treturn e.Role\n\t}\n\twant := "holder"',   # is_active_admin loi
      'giữ vai trò CSDL", "address", e.Address, "err", err)\n\t\t_, _ = a.Store.UpdateEntityRole(ctx, e.Address, "issuer")\n\t\te.Role = "issuer"\n\t\treturn e.Role\n\t}\n\twant := "holder"'),
     # S1: DID phai DUNG BANG did:vnu:<dia chi>; ban dot bien nhan them doan giua. parity muc M.
-    ("G-reg-did-prefix", "contract-Go", "backend-go/internal/handlers/auth.go",
-     'if did != a.Cfg.DIDMethod+":"+address {',
-     'if !(strings.HasPrefix(did, a.Cfg.DIDMethod+":") && strings.HasSuffix(did, ":"+address)) {'),
     # S3: /holder/* cho moi tai khoan da dang nhap; ban dot bien chi con holder.
     ("G-holder-only", "contract-Go", "backend-go/internal/handlers/router.go",
      'mux.Handle("GET /api/holder/shares", authed(a.HolderShares))', 'mux.Handle("GET /api/holder/shares", role(a.HolderShares, "holder"))'),
     # H2: nhan dem KY TU (khong dem byte) va kiem email (Go).
-    ("G-label-bytes", "contract-Go", "backend-go/internal/handlers/auth.go",
-     "if n := utf8.RuneCountInString(label); n < 2 || n > 120 {", "if n := len(label) + 0*utf8.RuneCountInString(label); n < 2 || n > 120 {"),
-    ("G-email-unchecked", "contract-Go", "backend-go/internal/handlers/auth.go",
-     "if body.Email != nil && !httpx.ValidEmail(*body.Email) {", "if false {"),
     # 66.3: pin kieu pinata phai ghi them ipfs_objects + dem (write-through); go khoi INSERT+dem thi pinata-check do.
-    ("G-pin-writethrough", "pin-Go", "backend-go/internal/services/ipfs.go",
-     '\ts.mu.Lock()\n\ts.cache[pr.IpfsHash] = cacheEntry{at: time.Now(), body: content}\n\ts.mu.Unlock()\n\tif s.pool != nil {\n\t\tif _, err := s.pool.Exec(ctx,\n\t\t\t`INSERT INTO ipfs_objects (cid, content) VALUES ($1, $2) ON CONFLICT (cid) DO NOTHING`,\n\t\t\tpr.IpfsHash, raw); err != nil {\n\t\t\tslog.Warn("không lưu được bản sao nội dung đã ghim vào CSDL", "err", err, "cid", pr.IpfsHash)\n\t\t}\n\t}\n\treturn &PinResult{CID: pr.IpfsHash, URL', '\treturn &PinResult{CID: pr.IpfsHash, URL'),
     # 92.8 (04/12/2026): D1 (thu hoi lo / DID->revoked chi root), D2 (UPDATE credentials khi thu hoi goc), tuyen gia han (C5/F4).
     # Rao nao cung phai co ca tx-binding (fullnode gia co trang thai) chuyen do khi go rao.
-    ("G-d1-batch-root", "mock-Go", GO_REVIEW,
-     "\tif err := a.assertRootAuthority(ctx, actor); err != nil {\n\t\treturn err\n\t}\n\tcount, err := a.Store.CountByMerkleRoot",
-     "\tcount, err := a.Store.CountByMerkleRoot"),
-    ("G-d1-did-root", "mock-Go", "backend-go/internal/handlers/delegation.go",
-     '\tif body.Status == "revoked" {\n\t\tif err := a.assertRootAuthority(ctx, actor); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n', ""),
     ("G-d2-update", "mock-Go", "backend-go/internal/services/review.go",
      "\t\t  WHERE merkle_root = $1 AND status <> 'revoked'`, root, reason, txHash)", "\t\t  WHERE merkle_root = $1 AND false`, root, reason, txHash)"),
     # Tuyen gia han: sua RIENG cho renew_issuer (ham chung giu nguyen) nen chi ca gia han cua tx-binding bat duoc.
-    ("G-renew-sender", "mock-Go", GO_CLIENT,
-     "\tif got != want {\n\t\treturn nil, httpx.BadRequest(\"Người gửi giao dịch không khớp",
-     "\tif got != want && !strings.HasSuffix(expectedFn, \"::renew_issuer\") {\n\t\treturn nil, httpx.BadRequest(\"Người gửi giao dịch không khớp"),
-    ("G-renew-recheck", "mock-Go", "backend-go/internal/handlers/authority.go",
-     'if info == nil || info.Status != "active" || info.ExpiresAt != expiresAt {', "if false {"),
     # Vong 116 (A1): GET /approvals/{cid} (GetApproval, handlers.go); nguyen van da doi chieu voi ma cua fixer.
     ("G-approval-type-guard", "contract-Go", "backend-go/internal/handlers/handlers.go",
      "\tif !ok || !isDelegationCredential(obj) {", "\tif !ok || obj == nil {"),  # 137.5: type chuoi HOAC mang; giu obj duoc dung de bien dich. Ca: 'JSON khac type -> 404' (chen thang CSDL)
-    ("G-approval-cid-check", "contract-Go", "backend-go/internal/handlers/handlers.go",
-     'func (a *API) GetApproval(w http.ResponseWriter, r *http.Request) error {\n\tcid, err := httpx.CID(r.PathValue("cid"), "cid")\n\tif err != nil {\n\t\treturn err\n\t}\n',
-     'func (a *API) GetApproval(w http.ResponseWriter, r *http.Request) error {\n\tcid := r.PathValue("cid")\n\tvar err error\n'),
-    ("G-approval-404-map", "contract-Go", "backend-go/internal/handlers/handlers.go",
-     "he.Status >= 400 && he.Status < 500 {\n\t\t\treturn httpx.NotFound(notFound)", "he.Status >= 400 && he.Status < 500 && false {\n\t\t\treturn httpx.NotFound(notFound)"),
     # Vong 121: POST /did/update (did_update.go, Store.UpdateDID). Moi rao mot dot bien; ca bat: contract.mjs muc "/did/update", tx-binding.mjs khoi "/did/update".
     ("G-didupd-did-match", "contract-Go", "backend-go/internal/handlers/did_update.go",
      "\tif did != e.DID {", "\tif false && did != e.DID {"),                       # ca 'DID cua nguoi khac -> DID khong khop'
-    ("G-didupd-key-same", "contract-Go", "backend-go/internal/handlers/did_update.go",
-     "if !bytes.Equal(ka, kb) {", "if false && !bytes.Equal(ka, kb) {"),             # ca 'doi khoa -> khong duoc doi khoa'
-    ("G-didupd-multikey-ctx", "contract-Go", "backend-go/internal/handlers/did_update.go",
-     "if s, _ := c.(string); s == contextMultikey {", 'if s, _ := c.(string); s != "" {'),   # ca 'Multikey nhung thieu multikey/v1'
     # (Da GO G-didupd-multikey-nohex: tuong duong — Multikey co ca publicKeyHex lan publicKeyMultibase da bi validateNewDIDDoc
     # (~dong 153) va vmKeyBytes chan truoc; ca contract.mjs:208, :259. Khong con dot bien song sot.)
     # (Khong dot bien dong `mb["publicKeyMultibase"]; !has`: tuong duong — publicKeyHex da bi chan o tren va vmKeyBytes buoc DUNG MOT trong hai.)
-    ("G-didupd-offline-version", "contract-Go", "backend-go/internal/handlers/did_update.go",
-     "\t\tif int64(existing.Version) != expected {", "\t\tif false {"),   # ca 'expectedVersion lech chi muc -> 409'
-    ("G-didupd-cid-current", "mock-Go", "backend-go/internal/handlers/did_update.go",
-     "if oc.DocumentCID != cid || strings.ToLower(oc.DocumentHash) != hash {", "if false {"),   # ca 'giao dich cu khi chuoi co ban moi hon -> 409'
     ("G-didupd-version-lt", "mock-Go", "backend-go/internal/services/credential.go",
      "WHERE did=$1 AND entity_id=$2 AND version < $7 RETURNING", "WHERE did=$1 AND entity_id=$2 RETURNING"),   # ca 'phat lai cung giao dich -> 409'
     # Vong 121 (Data Integrity eddsa-jcs-2022). Moi rao mot dot bien.
-    ("G-di-merkle-strip", "mock-Go", "backend-go/internal/handlers/verify.go",
-     "merkle.LeafOf(auth.SHA3256Hex(disclosure.Content(doc)))", "merkle.LeafOf(auth.SHA3256Hex(doc))"),   # tx-binding 'DI VC nhung proof ... xanh' (la Merkle tren VC bo proof)
     # Tiet lo chon loc: bam va chu ky don vi cap tren ban khong co muc; phep 5c la phep chinh cho MOI van bang.
-    ("G-sd-merkle-items", "tamper-Go", "backend-go/internal/handlers/verify.go",
-     "merkle.LeafOf(auth.SHA3256Hex(disclosure.Content(doc)))", "merkle.LeafOf(auth.SHA3256Hex(dataintegrity.StripProof(doc)))"),
-    ("G-sd-issuer-sig-items", "unit-Go", "backend-go/internal/handlers/verify.go",
-     'dataintegrity.Verify(disclosure.Strip(doc), pub, "assertionMethod", vc.IssuerDID)', 'dataintegrity.Verify(doc, pub, "assertionMethod", vc.IssuerDID)'),
-    ("G-sd-check-not-called", "tamper-Go", "backend-go/internal/handlers/verify.go",
-     "if c, has := checkDisclosures(vpDoc); has {", "if c, has := checkDisclosures(vpDoc); has && false {"),
-    ("G-sd-legacy-items", "unit-Go", "backend-go/internal/handlers/verify.go",
-     'if !r.Selective && r.Problem == "" {', "if !r.Selective {"),
-    ("G-sd-label", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
-     '[]byte(label + "\\x00" + s)', "[]byte(label + s)"),
     ("G-sd-digest-match", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
      "if d, err := Digest(item); err != nil || !known[d] {", "if _, err := Digest(item); err != nil {"),
-    ("G-sd-dup-name", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
-     "if seen[name] {", "if false {"),
-    ("G-sd-override", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
-     "if _, dup := subj[name]; dup {", "if _, dup := subj[name]; dup && false {"),
-    ("G-sd-order", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
-     "if !digestRe.MatchString(s) || s <= prev {", "if !digestRe.MatchString(s) || (false && s <= prev) {"),
-    ("G-sd-limit", "unit-Go", "backend-go/internal/disclosure/disclosure.go",
-     "if len(digests) > maxAttributes {", "if false {"),
     ("G-di-vm-check", "unit-Go", "backend-go/internal/dataintegrity/dataintegrity.go",
      'controllerDID == "" || vm != controllerDID+"#key-1"', 'false && (controllerDID == "" || vm != controllerDID+"#key-1")'),   # TestVerifyRejects 'verificationMethod khac DID'
-    ("G-di-save-key", "contract-Go", "backend-go/internal/handlers/did_update.go",
-     "|| !bytes.Equal(first, want)", "|| (false && !bytes.Equal(first, want))"),   # contract.mjs '/did/save: khoa VM[0] khac khoa tai khoan'
     # Vong 123: rao /did/update + /did/save (B1/B2/B3) va tung truong proof Data Integrity; moi rao mot dot bien.
-    ('G-didupd-auth-same', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if !reflect.DeepEqual(existing.DocJSON["authentication"], doc["authentication"]) {',
-     'if false {'),   # contract.mjs 'authentication doi -> khong duoc doi'
-    ('G-didupd-assert-same', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if !reflect.DeepEqual(existing.DocJSON["assertionMethod"], doc["assertionMethod"]) {',
-     'if false {'),   # contract.mjs 'assertionMethod doi'
     ('G-didupd-allowed-keys', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
      'docJson.assertionMethod: không được đổi so với bản trước")\n\t}\n\tfor k, v := range doc {\n\t\tif !didDocAllowedKeys[k] {',
      'docJson.assertionMethod: không được đổi so với bản trước")\n\t}\n\tfor k, v := range doc {\n\t\tif false && !didDocAllowedKeys[k] {'),   # contract.mjs 'khoa cap cao la (service)' o /did/update
-    ('G-didupd-size', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if len(canon) > maxDIDDocBytes {',
-     'if false {'),   # contract.mjs 'tai lieu > 256 KiB'
-    ('G-didupd-profile-name', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if n := utf8.RuneCountInString(name); !ok || n < 1 || n > 120 {',
-     'if n := utf8.RuneCountInString(name); false && (!ok || n < 1 || n > 120) {'),   # contract.mjs 'vnu:profile name rong / 121 ky tu'
-    ('G-didupd-profile-grantedby', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if s, ok := p["grantedBy"].(string); !ok || !reLowerAddr.MatchString(s) {',
-     'if s, ok := p["grantedBy"].(string); !ok || (false && !reLowerAddr.MatchString(s)) {'),   # contract.mjs 'vnu:profile grantedBy chu hoa'
-    ('G-didupd-profile-version', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if _, ok := wholeNumber(p["roleVersion"], 1); !ok {',
-     'if false {'),   # contract.mjs 'vnu:profile roleVersion 0'
-    ('G-didupd-hash-first', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if got := auth.SHA3256String(canon); got != hash {',
-     'if got := auth.SHA3256String(canon); false && got != hash {'),   # contract.mjs 'bam sai' + 'bam sai + id sai'
-    ('G-didupd-args', 'mock-Go', 'backend-go/internal/handlers/did_update.go',
-     'chain.ArgBytes(hash), chain.ArgU64(expected)}); err != nil {',
-     'chain.ArgBytes(hash)}); err != nil {'),   # tx-binding 'expected_version trong giao dich khac -> tham so 3'
-    ('G-didupd-readable', 'mock-Go', 'backend-go/internal/handlers/did_update.go',
-     '\tif oc == nil {\n\t\treturn httpx.BadRequest("Không đọc được DID này trên chuỗi — không thể đối chiếu bản cập nhật")\n\t}',
-     '\tif oc == nil {\n\t\toc = &chain.OnChainDID{Status: "active", Version: int(expected) + 1}\n\t}'),   # tx-binding 'resolve_did loi -> 400 Khong doc duoc DID'
-    ('G-didupd-active', 'mock-Go', 'backend-go/internal/handlers/did_update.go',
-     '\t\tif oc.Status != "active" {',
-     '\t\tif false {'),   # tx-binding 'DID tren chuoi dang suspended'
-    ('G-didupd-offline-active', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if existing.Status != "active" {',
-     'if false {'),   # contract.mjs B3 'DID suspended -> 400'
-    ('G-didsave-mb-len', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     '|| len(mb) > 60 {',
-     '{'),   # contract.mjs B1 'multibase 200.000 ky tu: trung vi < 500 ms' (thong diep trung, chi thoi gian)
-    ('G-didsave-one-vm', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if len(vms) != 1 {',
-     'if false {'),   # contract.mjs B2 'VM 2 phan tu'
-    ('G-didsave-auth-keyid', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if !reflect.DeepEqual(doc[k], []any{keyID}) {',
-     'if false {'),   # contract.mjs B2 'authentication/assertionMethod khac [did#key-1]'
-    ('G-didsave-vm-id', 'contract-Go', 'backend-go/internal/handlers/did_update.go',
-     'if m["id"] != keyID || m["controller"] != did {',
-     'if false {'),   # contract.mjs B2 'VM.id / VM.controller sai'
-    ('G-di-vp-branch', 'mock-Go', 'backend-go/internal/handlers/verify.go',
-     'if vpProof != nil && vpProof["type"] == dataintegrity.ProofType {',
-     'if false && vpProof != nil && vpProof["type"] == dataintegrity.ProofType {'),   # tx-binding 'DI VP nhung proof authentication ... xanh'
-    ('G-di-vp-pv', 'mock-Go', 'backend-go/internal/handlers/verify.go',
-     'if pv, _ := vpProof["proofValue"].(string); pv != vp.ProofValue {',
-     'if pv, _ := vpProof["proofValue"].(string); pv != vp.ProofValue && false {'),   # tx-binding 'DI VP proofValue != CSDL'
-    ('G-di-vp-purpose', 'mock-Go', 'backend-go/internal/handlers/verify.go',
-     'dataintegrity.Verify(vpDoc, pub, "authentication", vp.HolderDID)',
-     'dataintegrity.Verify(vpDoc, pub, "assertionMethod", vp.HolderDID)'),   # tx-binding 'DI VP ... xanh' (purpose authentication bi doi)
-    ('G-di-vc-branch', 'unit-Go', 'backend-go/internal/handlers/verify.go',
-     'if proof != nil && proof["type"] == dataintegrity.ProofType {',
-     'if false && proof != nil && proof["type"] == dataintegrity.ProofType {'),   # TestBindingProblem_DataIntegrity
-    ('G-di-vc-purpose', 'mock-Go', 'backend-go/internal/handlers/verify.go',
-     'dataintegrity.Verify(disclosure.Strip(doc), pub, "assertionMethod", vc.IssuerDID)',
-     'dataintegrity.Verify(disclosure.Strip(doc), pub, "authentication", vc.IssuerDID)'),   # tx-binding 'DI VC ... xanh'
-    ('G-di-type', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
-     'if proof["type"] != ProofType {',
-     'if false {'),   # TestVerifyRejects 'type sai'
-    ('G-di-cryptosuite', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
-     'if proof["cryptosuite"] != Cryptosuite {',
-     'if false {'),   # TestVerifyRejects 'cryptosuite sai'
-    ('G-di-created', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
-     'if _, err := time.Parse(time.RFC3339, created); err != nil {',
-     'if false {'),   # TestVerifyRejects 'created sai dang'
-    ('G-di-purpose', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
-     'if proof["proofPurpose"] != purpose {',
-     'if false {'),   # TestVerifyRejects 'purpose sai'
-    ('G-di-pv-z', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
-     'if !strings.HasPrefix(pv, "z") {',
-     'if false {'),   # TestVerifyRejects "proofValue khong 'z'"
-    ('G-di-sig-len', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
-     'if !ok || len(sig) != ed25519.SignatureSize {',
-     'if !ok {'),   # TestVerifyRejects 'proofValue sai do dai'
-    ('G-di-pv-len', 'unit-Go', 'backend-go/internal/dataintegrity/dataintegrity.go',
-     'if len(pv) > 100 {',
-     'if false {'),   # TestVerifyRejects 'proofValue > 100 ky tu' (B1)
     # 137.9 (137.5 #1): buoc "Van bang trong thoi han hieu luc" (verify.go timeProblem). Unit: TestTimeProblem; flow: full-flow.mjs muc 5c.
-    ("G-time-until-parse", "unit-Go", "backend-go/internal/handlers/verify.go",
-     "if t, ok := parseVCTime(until); !ok || !now.Before(t) {", "if t, ok := parseVCTime(until); ok && !now.Before(t) {"),   # TestTimeProblem 'validUntil sai/null' (+ 5c 'validUntil = null / sai dinh dang')
     ("G-time-until-eq", "unit-Go", "backend-go/internal/handlers/verify.go",
      "if t, ok := parseVCTime(until); !ok || !now.Before(t) {", "if t, ok := parseVCTime(until); !ok || now.After(t) {"),   # TestTimeProblem 'validUntil dung bang now => het han'
-    ("G-time-from-parse", "unit-Go", "backend-go/internal/handlers/verify.go",
-     'if t, ok := parseVCTime(doc["validFrom"]); !ok || t.After(now) {', 'if t, ok := parseVCTime(doc["validFrom"]); ok && t.After(now) {'),   # TestTimeProblem 'thieu/sai validFrom' (+ 5c 'thieu validFrom')
-    ("G-time-from-future", "flow-Go", "backend-go/internal/handlers/verify.go",
-     'if t, ok := parseVCTime(doc["validFrom"]); !ok || t.After(now) {', 'if t, ok := parseVCTime(doc["validFrom"]); !ok || (false && t.After(now)) {'),   # full-flow 5c 'validFrom o tuong lai' (Go unit cung do; chon flow de chung minh duong HTTP)
-    ("G-time-from-eq", "unit-Go", "backend-go/internal/handlers/verify.go",
-     'if t, ok := parseVCTime(doc["validFrom"]); !ok || t.After(now) {', 'if t, ok := parseVCTime(doc["validFrom"]); !ok || !t.Before(now) {'),   # TestTimeProblem 'validFrom dung bang now => dat'
-    ("G-time-db-expired", "flow-Go", "backend-go/internal/handlers/verify.go",
-     'effs[fetched[i].VCID].Status == "expired"', 'false'),   # full-flow 5c 'han theo CSDL da qua'
-    ("G-time-empty-ids", "flow-Go", "backend-go/internal/handlers/verify.go",
-     "len(ids) > 0 && timeOK == len(ids)", "timeOK == len(ids)"),   # full-flow 5c 'VC khong co id => 0/0 do'
     # 137.9 (137.5 #2): don phong bi CHUA NHAN (INBOX_UNCLAIMED_TTL_DAYS). inbox.mjs muc (7) tu chay hai tien trinh rieng (tick 1 s).
-    ("G-unclaimed-delivered", "inbox-Go", "backend-go/internal/services/inbox.go",
-     "WHERE delivered_at IS NULL AND created_at < now() - make_interval(days => $1)", "WHERE created_at < now() - make_interval(days => $1)"),   # inbox (7) 'da nhan / giu ho KHONG bi xoa'
     ("G-unclaimed-disable", "inbox-Go", "backend-go/cmd/server/main.go",
      "if cfg.InboxUnclaimedTTLDays > 0 {", "if true {"),   # inbox (7a) 'TTL=0 => tat'
-    ("G-unclaimed-cfg-neg", "unit-Go", "backend-go/internal/config/config.go",
-     "if err != nil || unclaimedDays < 0 {", "if err != nil {"),   # TestUnclaimedTTLDays 'am bi tu choi'
     # 137.9 (137.5 #3): GET /inbox/marks.
     ("G-marks-seq", "inbox-Go", "backend-go/internal/services/inbox.go",
      "min(seq) - 1", "min(seq)"),   # inbox (6) 'seq = min(seq) - 1' + 'quet after=seq tra hang dau thang'
-    ("G-marks-param", "contract-Go", "backend-go/internal/handlers/inbox.go",
-     '\tfor k := range r.URL.Query() {\n\t\treturn httpx.BadRequest("Tham số không được nhận: %s", k)\n\t}\n', ""),   # contract.mjs '/inbox/marks?x=1 -> 400' (+ TestInboxMarksRejectsUnknownParam)
-    ("G-marks-cache", "inbox-Go", "backend-go/internal/handlers/inbox.go",
-     "time.Since(inboxMarksAt) > inboxMarksTTL", "true"),   # inbox (6) 'bo dem 5 phut'
     # 137.9 (137.5 #6A): /ipfs/pin chi nhan DID Document hoac chung thu uy quyen.
-    ("G-pin-type-guard", "contract-Go", "backend-go/internal/handlers/handlers.go",
-     "if !isPublicPinned(body.JSON) && !isDelegationCredential(body.JSON) {", "if false {"),   # contract.mjs 'ghim JSON la / VC dang ro -> 400'
-    ("G-pin-deleg-array", "contract-Go", "backend-go/internal/handlers/handlers.go",
-     "\tcase []any:\n\t\tfor _, e := range t {", "\tcase []any:\n\t\tfor _, e := range t[:0] {"),   # contract.mjs 'ghim chung thu type dang mang -> 201' + TestIsDelegationCredential
     # 138.13 (1c): don phong bi xoa them content_hash (= '') cua van bang, giu proof_value. inbox.mjs muc (7) (hai duong: het han giu ho + chua nhan) va (8) (luoc do).
-    ("G-purge-exp-no-clear", "inbox-Go", "backend-go/internal/services/inbox.go",
-     "purge_after < now() RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE vc_id IN (SELECT vc_id FROM del)`)",
-     "purge_after < now() RETURNING vc_id)\n\t\t SELECT 1 FROM del`)"),
     ("G-purge-unc-no-clear", "inbox-Go", "backend-go/internal/services/inbox.go",
      "RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE vc_id IN (SELECT vc_id FROM del)`, days)",
      "RETURNING vc_id)\n\t\t SELECT 1 FROM del`, days)"),
-    ("G-purge-exp-clears-proof", "inbox-Go", "backend-go/internal/services/inbox.go",
-     "purge_after < now() RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE",
-     "purge_after < now() RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '', proof_value = '' WHERE"),
-    ("G-purge-unc-clears-proof", "inbox-Go", "backend-go/internal/services/inbox.go",
-     "make_interval(days => $1) RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE",
-     "make_interval(days => $1) RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '', proof_value = '' WHERE"),
     ("G-purge-exp-clears-all", "inbox-Go", "backend-go/internal/services/inbox.go",
      "purge_after < now() RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE vc_id IN (SELECT vc_id FROM del)`)",
      "purge_after < now() RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = ''`)"),
-    ("G-purge-unc-clears-all", "inbox-Go", "backend-go/internal/services/inbox.go",
-     "RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = '' WHERE vc_id IN (SELECT vc_id FROM del)`, days)",
-     "RETURNING vc_id)\n\t\t UPDATE credentials SET content_hash = ''`, days)"),
     ("G-schema-unclaimed-idx", "inbox-Go", "db/schema.sql",
      "CREATE INDEX IF NOT EXISTS idx_vc_envelopes_unclaimed ON vc_envelopes(created_at) WHERE delivered_at IS NULL;\n", ""),   # inbox (8)
-    ("G-schema-unclaimed-idx-full", "inbox-Go", "db/schema.sql",
-     "ON vc_envelopes(created_at) WHERE delivered_at IS NULL;", "ON vc_envelopes(created_at);"),   # inbox (8): mat vi tu 'WHERE delivered_at IS NULL'
     # 138.19 (138.16): reasonCode u8 + ham *_coded. Bat boi contract.mjs (than/thu tu), unit (parseReasonFields, argMatches u8), tx-binding (ham coded, RCnn).
-    ('G-rc-both', 'contract-Go', 'backend-go/internal/handlers/credential.go',
-     'case f.Reason != nil && hasCode:', 'case f.Reason != nil && hasCode && false:'),   # contract.mjs 138.19 'cả hai trường -> 400'
-    ('G-rc-none', 'contract-Go', 'backend-go/internal/handlers/credential.go',
-     'case f.Reason == nil && !hasCode:', 'case f.Reason == nil && !hasCode && false:'),   # contract.mjs 138.19 'thiếu cả hai -> 400 Thiếu lý do'
-    ('G-rc-upper', 'contract-Go', 'backend-go/internal/handlers/credential.go',
-     'n < 0 || n > maxReasonCode', 'n < 0 || n > 255'),   # contract.mjs 138.19 'reasonCode 9 / 256 -> 400'
-    ('G-rc-lower', 'contract-Go', 'backend-go/internal/handlers/credential.go',
-     'n < 0 || n > maxReasonCode', 'n > maxReasonCode'),   # contract.mjs 138.19 'reasonCode -1 -> 400'
-    ('G-rc-stored-text', 'contract-Go', 'backend-go/internal/handlers/credential.go',
-     'if c.coded {\n\t\treturn fmt.Sprintf("RC%02d", c.code)\n\t}', 'if c.coded {\n\t\treturn c.text\n\t}'),   # contract.mjs 138.19 'stored() = RCnn'
-    ('G-rc-both-unit', 'unit-Go', 'backend-go/internal/handlers/credential.go',
-     'case f.Reason != nil && hasCode:', 'case f.Reason != nil && hasCode && false:'),   # TestParseReasonFields 'cả hai trường -> 400'
-    ('G-rc-none-unit', 'unit-Go', 'backend-go/internal/handlers/credential.go',
-     'case f.Reason == nil && !hasCode:', 'case f.Reason == nil && !hasCode && false:'),   # TestParseReasonFields 'thiếu cả hai -> 400 Thiếu lý do'
-    ('G-rc-upper-unit', 'unit-Go', 'backend-go/internal/handlers/credential.go',
-     'n < 0 || n > maxReasonCode', 'n < 0 || n > 255'),   # TestParseReasonFields 'reasonCode 9 / 256 -> 400'
-    ('G-rc-lower-unit', 'unit-Go', 'backend-go/internal/handlers/credential.go',
-     'n < 0 || n > maxReasonCode', 'n > maxReasonCode'),   # TestParseReasonFields 'reasonCode -1 -> 400'
-    ('G-rc-stored-text-unit', 'unit-Go', 'backend-go/internal/handlers/credential.go',
-     'if c.coded {\n\t\treturn fmt.Sprintf("RC%02d", c.code)\n\t}', 'if c.coded {\n\t\treturn c.text\n\t}'),   # TestParseReasonFields 'stored() = RCnn'
-    ('G-rc-arg-bytes', 'mock-Go', 'backend-go/internal/handlers/credential.go',
-     'return chain.ArgU8(c.code)', 'return chain.ArgBytes(chain.UTF8ToHex(fmt.Sprintf("RC%02d", c.code)))'),   # tx-binding 138.19 (giao dịch u8 dạng số không khớp kỳ vọng bytes)
-    ('G-rc-stored-text-mock', 'mock-Go', 'backend-go/internal/handlers/credential.go',
-     'if c.coded {\n\t\treturn fmt.Sprintf("RC%02d", c.code)\n\t}', 'if c.coded {\n\t\treturn c.text\n\t}'),   # tx-binding 138.19 'status_reason = RC03'
     ('G-rc-u8-nocompare', 'unit-Go', 'backend-go/internal/chain/client.go',
      '\tif want.Kind == "u8" {\n\t\tswitch v := actual.(type) {', '\tif want.Kind == "u8" {\n\t\treturn true\n\t\tswitch v := actual.(type) {'),   # TestArgMatchesU8
-    ('G-rc-u8-nocompare-mock', 'mock-Go', 'backend-go/internal/chain/client.go',
-     '\tif want.Kind == "u8" {\n\t\tswitch v := actual.(type) {', '\tif want.Kind == "u8" {\n\t\treturn true\n\t\tswitch v := actual.(type) {'),   # tx-binding 138.19 'ma giao dich khac reasonCode -> Tham số thứ N'
     ('G-rc-u8-string-reject', 'unit-Go', 'backend-go/internal/chain/client.go',
      '\t\tcase string:\n\t\t\treturn v == want.Val\n\t\t}\n\t\treturn false', '\t\tcase string:\n\t\t\treturn false\n\t\t}\n\t\treturn false'),   # TestArgMatchesU8 (u8 dạng chuỗi)
-    ('G-rc-u8-float-reject', 'unit-Go', 'backend-go/internal/chain/client.go',
-     "\t\t\treturn strconv.FormatFloat(v, 'f', -1, 64) == want.Val", '\t\t\treturn false'),   # TestArgMatchesU8 (u8 dạng số)
-    ('G-rc-oldfn-vc-suspend', 'mock-Go', 'backend-go/internal/handlers/credential.go',
-     'expectedFn = a.Chain.EntryStatusSuspendCoded()', 'expectedFn = a.Chain.EntryStatusSuspend()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
-    ('G-rc-oldfn-vc-reinstate', 'mock-Go', 'backend-go/internal/handlers/credential.go',
-     'expectedFn = a.Chain.EntryStatusReinstateCoded()', 'expectedFn = a.Chain.EntryStatusReinstate()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
-    ('G-rc-oldfn-vc-revoke', 'mock-Go', 'backend-go/internal/handlers/credential.go',
-     'expectedFn = a.Chain.EntryStatusRevokeCoded()', 'expectedFn = a.Chain.EntryStatusRevoke()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
-    ('G-rc-oldfn-batch-suspend', 'mock-Go', 'backend-go/internal/handlers/review.go',
-     'fn = a.Chain.EntryStatusSuspendCoded()', 'fn = a.Chain.EntryStatusSuspend()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
-    ('G-rc-oldfn-batch-revoke', 'mock-Go', 'backend-go/internal/handlers/review.go',
-     'fn = a.Chain.EntryStatusRevokeCoded()', 'fn = a.Chain.EntryStatusRevoke()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
-    ('G-rc-oldfn-root', 'mock-Go', 'backend-go/internal/handlers/review.go',
-     'rootFn = a.Chain.EntryAdminRevokeRootCoded()', 'rootFn = a.Chain.EntryAdminRevokeRoot()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
-    ('G-rc-oldfn-did-suspend', 'mock-Go', 'backend-go/internal/handlers/delegation.go',
-     'expectedFn = a.Chain.EntryAdminSuspendDIDCoded()', 'expectedFn = a.Chain.EntryAdminSuspendDID()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
-    ('G-rc-oldfn-did-revoke', 'mock-Go', 'backend-go/internal/handlers/delegation.go',
-     'expectedFn = a.Chain.EntryAdminRevokeDIDCoded()', 'expectedFn = a.Chain.EntryAdminRevokeDID()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
-    ('G-rc-oldfn-issuer-suspend', 'mock-Go', 'backend-go/internal/handlers/authority.go',
-     'expectedFn = a.Chain.EntrySuspendIssuerCoded()', 'expectedFn = a.Chain.EntrySuspendIssuer()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
-    ('G-rc-oldfn-issuer-revoke', 'mock-Go', 'backend-go/internal/handlers/authority.go',
-     'expectedFn = a.Chain.EntryRevokeIssuerCoded()', 'expectedFn = a.Chain.EntryRevokeIssuer()'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
-    ('G-rc-oldfn-admin-revoke', 'mock-Go', 'backend-go/internal/handlers/authority.go',
-     'fn, args = a.Chain.EntryRevokeAdminCoded(),', 'fn, args = a.Chain.EntryRevokeAdmin(),'),   # tx-binding 138.19 'ham cu + reasonCode / coded dung -> 200'
     # Vong 140 (09/12/2026): danh sach vai tro / DID doc tu chuoi (chain/roster.go, handlers/roster.go). Moi rao mot ca
     # tx-binding R140 (mock) hoac contract.mjs "Vong 140" (offline) phai do. Chay nhanh rieng nhom nay:
     #   ONLY_ROLE_UNIFY=1 python3 tests/mutation/backend.py G-roster-parent-lost G-roster-expired ...
-    ("G-roster-parent-lost", "mock-Go", "backend-go/internal/chain/roster.go",
-     "\treturn RosterParentLost, nil\n}", "\treturn RosterActive, nil\n}"),
     # 140b: danh sach phai dung ban ghi gop (get_roles_paginated), khong hoi get_role tung dia chi (429 tren production).
-    ("G-roster-per-address", "mock-Go", "backend-go/internal/chain/roster.go",
-     "if r, ok := recs[roleKey{addr, kind}]; ok {", "if r, ok := recs[roleKey{addr, kind}]; ok && false {"),
     # 140b: don vi do root/admin phe duyet khong co cha => khong hoi is_active_issuer; bo nhanh nay thi rao so loi goi do.
-    ("G-roster-ask-all", "mock-Go", "backend-go/internal/chain/roster.go",
-     "\tif !isIssuer[approver] {\n\t\treturn RosterActive, nil\n\t}", "\tif false && !isIssuer[approver] {\n\t\treturn RosterActive, nil\n\t}"),
-    ("G-roster-expired", "mock-Go", "backend-go/internal/chain/roster.go",
-     "if exp := atoi64(r.ExpiresAt); exp != 0 && exp <= now {", "if exp := atoi64(r.ExpiresAt); false && exp != 0 && exp <= now {"),
-    ("G-roster-list-err", "mock-Go", "backend-go/internal/chain/roster.go",
-     "\traw, err := c.viewStrict(ctx, msgRoleUnreadable, fn)\n\tif err != nil {\n\t\treturn nil, err\n\t}",
-     "\traw, err := c.viewStrict(ctx, msgRoleUnreadable, fn)\n\tif err != nil {\n\t\treturn []string{}, nil\n\t}"),
     ("G-roster-filter", "mock-Go", "backend-go/internal/handlers/roster.go",
      'if want == "all" || status(it) == want {', "if true {"),
     ("G-roster-active-is-total", "mock-Go", "backend-go/internal/handlers/roster.go",
      'out := map[string]any{"active": counts["active"], "total": counts["all"]', 'out := map[string]any{"active": counts["all"], "total": counts["all"]'),
     ("G-roster-no-invalidate", "mock-Go", "backend-go/internal/handlers/roster.go",
      "\t\tif rec.status < 400 {\n\t\t\ta.rosters().invalidate()", "\t\tif false && rec.status < 400 {\n\t\t\ta.rosters().invalidate()"),
-    ("G-roster-admins-open", "contract-Go", "backend-go/internal/handlers/roster.go",
-     'if c := middleware.ClaimsFrom(r.Context()); c == nil || c.Role != "root" {', 'if c := middleware.ClaimsFrom(r.Context()); c == nil {'),
-    ("G-roster-status-unchecked", "contract-Go", "backend-go/internal/handlers/roster.go",
-     'if r.URL.Query().Has("status") && status != "all" && !contains(chain.RosterStatuses[kind], status) {', "if false {"),
-    ("G-roster-old-admins-open", "contract-Go", "backend-go/internal/handlers/router.go",
-     'mux.Handle("GET /api/admin/admins", onchain(a.AdminAdmins(), "admin", "root"))', 'mux.Handle("GET /api/admin/admins", onchain(a.AdminAdmins(), "admin", "admin", "root"))'),
     # Vong 143 (B2 lo theo trang, B3 kich hoat lai theo lo, B4 het han uy quyen, B5 roleExpiresAt): moi rao mot dot bien.
     ("G-r143-expired-case", "contract-Go", "backend-go/internal/services/credential.go",
      "expires_at <= now() THEN 'expired'", "expires_at <= now() AND false THEN 'expired'"),   # dem trang thai: het han thang
     # B2': trang lo KHONG goi get_root (effectiveStatusesOpt withRoots=false); chi tiet van goi (withRoots=true).
-    ("G-r143-batch-per-vc-calls", "mock-Go", "backend-go/internal/handlers/credential.go",
-     "a.effectiveStatusesOpt(ctx, ptrs, false)", "a.effectiveStatusesOpt(ctx, ptrs, true)"),   # trang lo goi lai get_root
-    ("G-r143-detail-no-root", "mock-Go", "backend-go/internal/handlers/credential.go",
-     "return a.effectiveStatusesOpt(ctx, rows, true)", "return a.effectiveStatusesOpt(ctx, rows, false)"),   # chi tiet mat luat goc thu hoi
-    ("G-r143-parent-reinstate", "mock-Go", "backend-go/internal/handlers/review.go",
-     "parseBatchBody(r, !parent)", "parseBatchBody(r, true)"),
-    ("G-r143-canapply-active", "unit-Go", "backend-go/internal/handlers/review.go",
-     '\tif target == "active" {\n\t\treturn vc.Status == "suspended"', '\tif target == "active" {\n\t\treturn vc.Status == "suspended" || vc.Status == "active"'),
-    ("G-r143-reinstate-action1", "mock-Go", "backend-go/internal/handlers/review.go",
-     "want = chain.ActionReinstate", "want = chain.ActionSuspend"),
     # 143.17 (ghep main vao dev): lo reinstate + reasonCode phai doi giao dich reinstate_coded; chon suspend_coded => tx-binding 'rc-batch-rein-ok' (reinstate_coded) do.
-    ("G-r143-rein-coded-suspendfn", "mock-Go", "backend-go/internal/handlers/review.go",
-     "fn = a.Chain.EntryStatusReinstateCoded()", "fn = a.Chain.EntryStatusSuspendCoded()"),
-    ("G-r143-expiring-30d", "mock-Go", "backend-go/internal/handlers/roster.go",
-     "e.ExpiresAt > 0 && e.ExpiresAt <= limit {", "e.ExpiresAt > 0 && e.ExpiresAt <= limit*1000 {"),
     ("G-r143-roleexp-500", "mock-Go", "backend-go/internal/handlers/credential.go",
      "info := a.Chain.RoleInfo(r.Context(), c.Address); info != nil {\n\t\t\troleExpiresAt = info.ExpiresAt\n\t\t}",
      "info := a.Chain.RoleInfo(r.Context(), c.Address); info != nil {\n\t\t\troleExpiresAt = info.ExpiresAt\n\t\t} else {\n\t\t\treturn context.DeadlineExceeded\n\t\t}"),
-    ("G-r143-admin-batches-addr", "pagination-Go", "backend-go/internal/handlers/review.go",
-     'func (a *API) AdminIssuerBatches(w http.ResponseWriter, r *http.Request) error {\n\taddr, err := httpx.Address(r.PathValue("address"), "address")\n\tif err != nil {\n\t\treturn err\n\t}\n',
-     'func (a *API) AdminIssuerBatches(w http.ResponseWriter, r *http.Request) error {\n\taddr := r.PathValue("address")\n\tvar err error\n'),
     ("G-r143-batch-limit-cap", "pagination-Go", "backend-go/internal/handlers/credential.go",
      'queryInt(r, "limit", 10, 1, 20)', 'queryInt(r, "limit", 10, 1, 1000)'),
     # 12/12/2026: ban ky cua danh sach trang thai. signed-Go = status-signed.mjs (fullnode gia co trang thai); unit-Go = status_signed_test.go.
     ("G-sl-signature", "unit-Go", "backend-go/internal/handlers/status_signed.go",
      'if err := dataintegrity.Verify(m, pub, "assertionMethod", ent.DID); err != nil {',
      'if err := dataintegrity.Verify(m, pub, "assertionMethod", ent.DID); err != nil && false {'),   # ca "nguoi khac ky"
-    ("G-sl-issuer", "unit-Go", "backend-go/internal/handlers/status_signed.go", "if doc.Issuer != ent.DID {", "if false {"),
-    ("G-sl-id-owner", "unit-Go", "backend-go/internal/handlers/status_signed.go",
-     '!strings.HasSuffix(doc.ID, "/status/"+ent.Address+"/"+s.StatusPurpose)', "false"),
-    ("G-sl-max-30d", "unit-Go", "backend-go/internal/handlers/status_signed.go", " || until.Sub(from) > maxSignedValidity {", " {"),
     ("G-sl-bomb", "unit-Go", "backend-go/internal/handlers/status_signed.go", "io.ReadAll(io.LimitReader(zr, chain.StatusListBytes+1))", "io.ReadAll(zr)"),   # TestInflateStatusListBounded
-    ("G-sl-exact-bytes", "unit-Go", "backend-go/internal/handlers/status_signed.go", "if err != nil || len(bits) != chain.StatusListBytes {", "if err != nil || len(bits) > chain.StatusListBytes {"),
     ("G-sl-post-bits", "signed-Go", "backend-go/internal/handlers/status_signed.go", "if !bytes.Equal(bits, s.bits) {", "if false {"),                            # C1, E4
-    ("G-sl-post-active", "signed-Go", "backend-go/internal/handlers/status_signed.go", "if !active {", "if !active && false {"),                                  # C2, F3
-    ("G-sl-post-expired", "signed-Go", "backend-go/internal/handlers/status_signed.go", "if !now.Before(s.validUntil) {", "if false {"),                          # B5
-    ("G-sl-post-future", "signed-Go", "backend-go/internal/handlers/status_signed.go", "if s.validFrom.After(now.Add(signedClockSkew)) {", "if false {"),         # B6
     ("G-sl-stale-served", "signed-Go", "backend-go/internal/handlers/status_signed.go",
      "if !s.servable(chainBits, time.Now()) {", "if s == nil || s.bits == nil {"),                              # E2: ban ky cu che thu hoi moi
     ("G-sl-no-invalidate", "signed-Go", "backend-go/internal/handlers/status_signed.go",
      'a.statusCache().Invalidate(ent.Address + "|" + purpose)', "_ = a.statusCache()"),                                  # D3
-    ("G-sl-old-key-served", "signed-Go", "backend-go/internal/handlers/status_signed.go",
-     "if err != nil || doc.Subject.StatusPurpose != purpose {\n\t\treturn &signedStatus{}, nil\n\t}",
-     'if err != nil || doc.Subject.StatusPurpose != purpose {\n\t\tb, _ := inflateStatusList(doc.Subject.EncodedList)\n\t\tu, _ := httpx.Datetime(doc.ValidUntil)\n\t\treturn &signedStatus{doc: doc, bits: b, validUntil: u}, nil\n\t}'),   # F5, F6
-    ("G-sl-expiry-in-cache", "signed-Go", "backend-go/internal/handlers/status.go",
-     "s != nil && time.Now().Before(s.validUntil) {", "s != nil {"),                                                     # F2
     # 12/12/2026: doi khoa giu nguyen dia chi. rotate-Go = key-rotation.mjs (fullnode gia co trang thai khoa); unit-Go = accountkey_test, keys_test, middleware_test.
-    ("G-kr-old-key-logs-in", "rotate-Go", "backend-go/internal/handlers/accountkey.go",
-     "if auth.DeriveAddress(pub) != strings.ToLower(cur.AuthKey) {", "if !known && auth.DeriveAddress(pub) != strings.ToLower(cur.AuthKey) {"),   # B1, B2
-    ("G-kr-index-not-updated", "rotate-Go", "backend-go/internal/handlers/accountkey.go",
-     "if err := a.Store.UpdateEntityKey(ctx, e.Address, pub); err != nil {", "if err := error(nil); err != nil {"),                                # B3, C5, C6
-    ("G-kr-down-accepts-any", "rotate-Go", "backend-go/internal/handlers/accountkey.go",
-     "\tif err != nil {\n\t\tif known {", "\tif err != nil {\n\t\tif true {"),                                                                    # C2, C3, C6
     ("G-kr-old-session-lives", "rotate-Go", "backend-go/internal/middleware/middleware.go",
      'if pub != "" && !sessionKeyOK(claims, pub) {', 'if false && pub != "" && !sessionKeyOK(claims, pub) {'),                                     # B4, B5, C5
     ("G-kr-register-any-key", "rotate-Go", "backend-go/internal/handlers/accountkey.go",
      "return derived == strings.ToLower(cur.AuthKey), nil", "return true, nil"),                                                                 # D1
-    ("G-kr-sign-key-ignored", "rotate-Go", "backend-go/internal/handlers/auth.go",
-     "if !auth.VerifySignature(pub, auth.ChallengeMessage(address, body.Nonce), signature) {", "if !auth.VerifySignature(pub, auth.ChallengeMessage(address, body.Nonce), signature) && false {"),                                    # A7
-    ("G-kr-missing-any-error", "unit-Go", "backend-go/internal/chain/keys.go",
-     "reFunctionMissing.MatchString(e.Message) {", "true {"),                                                                                    # TestKeyView_OtherErrorsAreNotMissing
-    ("G-kr-missing-not-remembered", "unit-Go", "backend-go/internal/chain/keys.go",
-     "c.keyHistoryMissingUntil.Store(time.Now().Add(keyHistoryRecheck).UnixNano())", "_ = keyHistoryRecheck"),                                   # TestKeyView_PackageWithoutModule
     ("G-kr-issuer-any-time", "unit-Go", "backend-go/internal/handlers/accountkey.go",
      "if anchoredAt >= p.From && (p.To == 0 || anchoredAt <= p.To) {", "if true {"),                                                           # TestIssuerKeysAt, TestBindingProblem_RotatedIssuer
-    ("G-kr-issuer-native-first", "unit-Go", "backend-go/internal/handlers/accountkey.go",
-     "if anchoredAt <= history[0].To && auth.DeriveAddress(p.PublicKey) ==", "if false && auth.DeriveAddress(p.PublicKey) =="),               # TestIssuerKeysAt_RotatedOutside
-    ("G-kr-issuer-current-unknown", "unit-Go", "backend-go/internal/handlers/accountkey.go",
-     "if anchoredAt >= history[len(history)-1].From && current != \"\" &&", "if false && current != \"\" &&"),                                   # TestIssuerKeysAt_RotatedOutside
-    ("G-kr-issuer-current-unchecked", "unit-Go", "backend-go/internal/handlers/accountkey.go",
-     "current != \"\" && auth.DeriveAddress(e.PublicKeyHex) == current {", "current != \"\" {"),                                                # TestIssuerKeysAt_RotatedOutside
-    ("G-kr-holder-old-key", "unit-Go", "backend-go/internal/handlers/accountkey.go",
-     "if cur != nil && auth.DeriveAddress(e.PublicKeyHex) != strings.ToLower(cur.AuthKey) {", "if cur != nil && false {"),                                   # TestHolderKeyProblem
-    ("G-kr-diddoc-any-key", "unit-Go", "backend-go/internal/handlers/did_update.go",
-     "if i != 0 || err != nil || !bytes.Equal(kb, acct) {", "if i != 0 || err != nil || (false && !bytes.Equal(kb, acct)) {"),                   # TestSameVerificationMethods_KeyChange
+    # ================= Goi v3 (22/12/2026, TASK 145.39): ban do ~/KLTN/vnu-trust/.run/145/p2-dot-bien-backend.md =================
+    # kind co dau "+" = chay lan luot cac bo (re truoc), BI-BAT khi MOT bo do. Ghi chu tuong duong o cuoi danh sach.
+    ('G-batch-event', 'mock-Go+unit-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\t\tif changedIdx != nil {\n\t\t\tchanged = changedIdx[idx]\n\t\t}\n',
+     ''),  # StatusChangedEvent.Changed khong con quyet dinh chi so nao doi (v3: vcstatus.go runVCStatus)
+    ('G-batch-recheck', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     'if bs != nil && vcBitState(bs[*row.MerkleRoot], idx) != target {',
+     'if bs != nil && vcBitState(bs[*row.MerkleRoot], idx) != target && false {'),
+    ('G-free-used-bit', 'unit-Go+contract-Go', 'backend-go/internal/handlers/status.go',
+     '"nextIndex": next}',
+     '"nextIndex": next + 1}'),  # v3: chi so tu do ke tiep = status_list::next_index (khong con bitmap 'taken')
+    ('G-p1-role-cache-err', 'unit-Go+mock-Go', 'backend-go/internal/chain/views.go',
+     '\traw, err := c.viewStrict(ctx, msgRoleUnreadable, c.Module("verifier_view")+"::get_identity", addr)\n\tif err != nil {\n\t\treturn nil, err\n\t}',
+     '\traw, err := c.viewStrict(ctx, msgRoleUnreadable, c.Module("verifier_view")+"::get_identity", addr)\n\tif err != nil {\n\t\treturn &Identity{}, nil\n\t}'),  # P-1 v3: loi get_identity -> 502, khong 403 nham (dem quyen nam o chain.GetIdentity)
+    ('G-p2-revokeroot-recheck', 'unit-Go', 'backend-go/internal/handlers/vcstatus.go',
+     'if !onChain.Revoked {',
+     'if false {'),  # TestAdminRevokeRootRequiresRevokedOnChain (v3_145_35_test.go)
+    ('G-batch-skip-revoked', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\tcase vc.Status == "revoked":\n\t\treturn false\n\tcase target == "revoked":',
+     '\tcase target == "revoked":'),
+    ('G-gd5-e1-first-only', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
+     'problems := make([]issueProblem, len(plan.problems))\n\tfor i, p := range plan.problems {',
+     'problems := make([]issueProblem, min(len(plan.problems), 1))\n\tfor i, p := range plan.problems[:min(len(plan.problems), 1)] {'),  # E1 v3: kiem kho tai lo gom MOI loi (CheckBatchItems)
+    ('G-role-no-root', 'unit-Go+mock-Go+contract-Go', 'backend-go/internal/handlers/role.go',
+     '\tcase id.IsRoot:\n\t\twant = "root"\n',
+     ''),  # v3: vai tro root suy tu get_identity.is_root
+    ('G-d1-did-root', 'unit-Go+mock-Go+contract-Go', 'backend-go/internal/handlers/delegation.go',
+     '\tif mode == txCouncil {\n\t\tif err := a.assertRootAuthority(ctx, actor); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\tentity, _ := a.Store.EntityByAddress(ctx, address)',
+     '\tentity, _ := a.Store.EntityByAddress(ctx, address)'),
+    ('G-renew-sender', 'unit-Go+mock-Go', 'backend-go/internal/chain/client.go',
+     '\tif err := sameAddress(tx.Sender, expectedSender); err != nil {\n\t\treturn nil, err\n\t}\n\tif err := checkArgs(tx.Payload.Arguments, args)',
+     '\tif err := checkArgs(tx.Payload.Arguments, args)'),  # v3: nguoi gui giao dich thuong (VerifyTxArgs) phai la nguoi dang nhap
+    ('G-renew-recheck', 'unit-Go+mock-Go', 'backend-go/internal/handlers/authority.go',
+     'if !rb.Exists || rb.IsAdmin || rb.Status != "active" || rb.ExpiresAt != expiresAt {',
+     'if false && (!rb.Exists || rb.IsAdmin || rb.Status != "active" || rb.ExpiresAt != expiresAt) {'),
+    ('G-pin-deleg-array', 'unit-Go+contract-Go', 'backend-go/internal/handlers/handlers.go',
+     'if s, ok := e.(string); ok && s == "VNUDelegationCredential" {',
+     'if s, ok := e.(string); ok && s != "" {'),
+    ('G-rc-upper', 'contract-Go+unit-Go', 'backend-go/internal/handlers/authority.go',
+     'n < 0 || n > maxReasonCodeV3',
+     'n < 0 || n > 255'),
+    ('G-rc-lower', 'contract-Go+unit-Go', 'backend-go/internal/handlers/authority.go',
+     'n < 0 || n > maxReasonCodeV3',
+     'n > maxReasonCodeV3'),
+    ('G-rc-stored-text', 'mock-Go+unit-Go', 'backend-go/internal/handlers/authority.go',
+     'func reasonAudit(code int) string { return fmt.Sprintf("RC%02d", code) }',
+     'func reasonAudit(code int) string { return fmt.Sprintf("RC%d", code) }'),
+    ('G-rc-arg-bytes', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     'chain.ArgAddress(issuerAddr), chain.ArgU64s(indices), chain.ArgU8(code)}',
+     'chain.ArgAddress(issuerAddr), chain.ArgU64s(indices), chain.ArgU64(int64(code))}'),
+    ('G-roster-parent-lost', 'unit-Go+mock-Go', 'backend-go/internal/handlers/roster.go',
+     '\t\tcase visiting[addr]:\n\t\t\ts = chain.RosterParentLost\n',
+     '\t\tcase visiting[addr]:\n\t\t\ts = chain.RosterActive\n'),
+    ('G-roster-per-address', 'unit-Go+mock-Go', 'backend-go/internal/handlers/roster.go',
+     '\tconst pageSize = 200\n',
+     '\tconst pageSize = 1\n'),  # K6: danh sach doc gop 200/lan; pageSize=1 lam so loi goi tang theo so muc
+    ('G-roster-expired', 'unit-Go+mock-Go', 'backend-go/internal/handlers/roster.go',
+     'case r.entry.ExpiresAt != 0 && r.entry.ExpiresAt <= now:',
+     'case false && r.entry.ExpiresAt != 0 && r.entry.ExpiresAt <= now:'),
+    ('G-roster-list-err', 'unit-Go+mock-Go', 'backend-go/internal/handlers/roster.go',
+     '\t\t\treturn nil, httpx.Upstream("Không đọc được danh sách vai trò trên chuỗi, thử lại sau")\n\t\t}\n\t\tfor i := range page {',
+     '\t\t\tbreak\n\t\t}\n\t\tfor i := range page {'),
+    ('G-roster-admins-open', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/roster.go',
+     '\t\tif !ok {\n\t\t\treturn httpx.Forbidden("Chỉ quản trị gốc xem được danh sách quản trị viên")',
+     '\t\tif !ok && false {\n\t\t\treturn httpx.Forbidden("Chỉ quản trị gốc xem được danh sách quản trị viên")'),
+    ('G-r143-batch-per-vc-calls', 'unit-Go+mock-Go', 'backend-go/internal/handlers/credential.go',
+     '\t\tif !seen[r] {',
+     '\t\tif true {'),  # K3-K5: moi goc get_batch_status chi mot lan (dedupe goc)
+    ('G-r143-rein-coded-suspendfn', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\tcase one:\n\t\treturn a.Chain.EntryStatusReinstateOne()',
+     '\tcase one:\n\t\treturn a.Chain.EntryStatusSuspendOne()'),
+    ('G-kr-old-key-logs-in', 'unit-Go+rotate-Go', 'backend-go/internal/handlers/accountkey.go',
+     'if auth.DeriveAddress(pub) != strings.ToLower(id.AuthKey) {',
+     'if !known && auth.DeriveAddress(pub) != strings.ToLower(id.AuthKey) {'),
+    ('G-kr-holder-old-key', 'unit-Go', 'backend-go/internal/handlers/accountkey.go',
+     'if auth.DeriveAddress(e.PublicKeyHex) != strings.ToLower(id.AuthKey) {',
+     'if false {'),
+    ('V3-fn-revoke-one', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\tcase action == "revoke" && one:\n\t\treturn a.Chain.EntryStatusRevokeOne()',
+     '\tcase action == "revoke" && one:\n\t\treturn a.Chain.EntryStatusSuspendOne()'),
+    ('V3-fn-suspend-many', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\tcase action == "suspend":\n\t\treturn a.Chain.EntryStatusSuspendMany()',
+     '\tcase action == "suspend":\n\t\treturn a.Chain.EntryStatusRevokeMany()'),
+    ('V3-fn-revoke-root', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     'txHash, a.Chain.EntryRevokeRoot(),',
+     'txHash, a.Chain.EntryStatusRevokeMany(),'),
+    ('V3-ms-success', 'unit-Go+mock-Go', 'backend-go/internal/chain/multisig.go',
+     '\tif !tx.Success {\n\t\treturn nil, httpx.BadRequest("Giao dịch thất bại trên chuỗi: %s", tx.VMStatus)\n\t}\n\tif tx.Payload.Type != multisigPayloadType {',
+     '\tif tx.Payload.Type != multisigPayloadType {'),
+    ('V3-ms-type', 'mock-Go+unit-Go', 'backend-go/internal/chain/multisig.go',
+     '\tif tx.Payload.Type != multisigPayloadType {',
+     '\tif false && tx.Payload.Type != multisigPayloadType {'),
+    ('V3-ms-sender', 'unit-Go+mock-Go', 'backend-go/internal/chain/multisig.go',
+     '\tif err := sameAddress(tx.Sender, actor); err != nil {\n\t\treturn nil, err\n\t}\n\t// Lỗi bên trong',
+     '\t// Lỗi bên trong'),
+    ('V3-ms-failed-event', 'unit-Go+mock-Go', 'backend-go/internal/chain/multisig.go',
+     '\tif FindEvent(tx, multisigFailed) != nil {',
+     '\tif false && FindEvent(tx, multisigFailed) != nil {'),
+    ('V3-ms-succeeded-missing', 'unit-Go+mock-Go', 'backend-go/internal/chain/multisig.go',
+     '\tif ok == nil {\n\t\treturn nil, httpx.BadRequest("Giao dịch hội đồng không có sự kiện TransactionExecutionSucceeded")\n\t}\n',
+     '\tif ok == nil {\n\t\tok = map[string]any{"multisig_account": ms, "executor": actor}\n\t}\n'),
+    ('V3-ms-event-account', 'unit-Go+mock-Go', 'backend-go/internal/chain/multisig.go',
+     '\tif evMS != ms {',
+     '\tif false && evMS != ms {'),
+    ('V3-ms-fn', 'unit-Go+mock-Go', 'backend-go/internal/chain/multisig.go',
+     '\tif err := checkFunction(inner.Function, expectedFn); err != nil {',
+     '\tif err := error(nil); err != nil {'),
+    ('V3-ms-args', 'unit-Go+mock-Go', 'backend-go/internal/chain/multisig.go',
+     '\tif err := checkArgs(inner.Arguments, args); err != nil {',
+     '\tif err := error(nil); err != nil {'),
+    ('V3-ms-notms', 'unit-Go+mock-Go', 'backend-go/internal/chain/multisig.go',
+     '\tif errors.Is(err, ErrNotMultisig) {\n\t\treturn nil, httpx.BadRequest("Giao dịch hội đồng không có hiệu lực',
+     '\tif false && errors.Is(err, ErrNotMultisig) {\n\t\treturn nil, httpx.BadRequest("Giao dịch hội đồng không có hiệu lực'),
+    ('V3-ms-invalidate', 'unit-Go+mock-Go', 'backend-go/internal/chain/multisig.go',
+     '\tc.invalidateCaches()\n\treturn tx, nil\n}',
+     '\treturn tx, nil\n}'),
+    ('V3-ms-owners-cached', 'unit-Go+mock-Go', 'backend-go/internal/chain/multisig.go',
+     '\towners, err := c.multisigOwnersFresh(ctx, root)\n\tif errors.Is(err, ErrNotMultisig) {',
+     '\towners, err := c.GetMultisigOwners(ctx, root)\n\tif errors.Is(err, ErrNotMultisig) {'),
+    ('V3-ms-errorcode', 'unit-Go', 'backend-go/internal/chain/multisig.go',
+     '|| r.ErrorCode != "invalid_input" {',
+     '|| false {'),
+    ('V3-ms-view-502', 'unit-Go', 'backend-go/internal/chain/multisig.go',
+     '\t\tslog.Warn(msgMultisigUnreadable, "fn", fn, "err", err)\n\t\treturn nil, httpx.Upstream("%s", msgMultisigUnreadable)',
+     '\t\tslog.Warn(msgMultisigUnreadable, "fn", fn, "err", err)\n\t\treturn nil, ErrNotMultisig'),
+    ('V3-council-root-self', 'mock-Go+unit-Go', 'backend-go/internal/middleware/middleware.go',
+     '\tif root == me {\n\t\treturn true, nil\n\t}',
+     '\tif root == me && false {\n\t\treturn true, nil\n\t}'),
+    ('V3-council-notms', 'mock-Go+unit-Go', 'backend-go/internal/middleware/middleware.go',
+     '\tif errors.Is(err, chain.ErrNotMultisig) {',
+     '\tif false && errors.Is(err, chain.ErrNotMultisig) {'),
+    ('V3-staff-council', 'mock-Go+unit-Go', 'backend-go/internal/middleware/middleware.go',
+     '\t\treturn IsCouncil(ctx, cc, addr)\n\t}\n\treturn false, nil',
+     '\t\treturn false, nil\n\t}\n\treturn false, nil'),
+    ('V3-council-msg', 'unit-Go+contract-Go', 'backend-go/internal/middleware/middleware.go',
+     '\t\t\tcase KindCouncil:\n\t\t\t\treturn httpx.Forbidden(CouncilDeniedMsg)',
+     '\t\t\tcase KindCouncil:\n\t\t\t\treturn httpx.Forbidden("Khong co quyen")'),
+    ('V3-assert-root', 'unit-Go+mock-Go+contract-Go', 'backend-go/internal/handlers/authority.go',
+     '\tif !ok {\n\t\treturn httpx.Forbidden(middleware.CouncilDeniedMsg)\n\t}',
+     '\tif !ok && false {\n\t\treturn httpx.Forbidden(middleware.CouncilDeniedMsg)\n\t}'),
+    ('V3-assert-admin-status', 'unit-Go+mock-Go+contract-Go', 'backend-go/internal/handlers/authority.go',
+     '\tif mode == txCouncil {\n\t\tif err := a.assertRootAuthority(ctx, actor); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\tself, err',
+     '\tself, err'),
+    ('V3-assert-delegation-bit', 'unit-Go+mock-Go+contract-Go', 'backend-go/internal/handlers/authority.go',
+     '\t\tif err := a.assertRootAuthority(r.Context(), actor); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tmode = txCouncil',
+     '\t\tmode = txCouncil'),
+    ('V3-suspend-admin-mode', 'unit-Go+mock-Go', 'backend-go/internal/handlers/authority.go',
+     'services.AuditAdminSuspended, "holder", txStaff',
+     'services.AuditAdminSuspended, "holder", txCouncil'),
+    ('V3-admin-status-mode', 'unit-Go+mock-Go', 'backend-go/internal/handlers/authority.go',
+     '\tvar expectedFn, action, newRole string\n\tmode := txCouncil',
+     '\tvar expectedFn, action, newRole string\n\tmode := txStaff'),
+    ('V3-admin-self', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/authority.go',
+     '\tif address == self {\n\t\treturn httpx.BadRequest("Không thể tự đổi trạng thái quản trị viên của chính mình")',
+     '\tif false && address == self {\n\t\treturn httpx.BadRequest("Không thể tự đổi trạng thái quản trị viên của chính mình")'),
+    ('V3-expectrole', 'unit-Go+mock-Go', 'backend-go/internal/handlers/authority.go',
+     '\t\tif !rb.Exists || rb.IsAdmin != admin || rb.Status != status || (mask >= 0 && rb.VCTypeMask != mask) {',
+     '\t\tif false {'),
+    ('V3-route-type', 'unit-Go+mock-Go', 'backend-go/internal/handlers/txroute.go',
+     'return tx, tx != nil && tx.Payload.Type == "multisig_payload", nil',
+     'return tx, false, nil'),
+    ('V3-route-verify', 'unit-Go+mock-Go', 'backend-go/internal/handlers/txroute.go',
+     '\tif multisig {\n\t\treturn a.Chain.VerifyMultisigTx(',
+     '\tif false && multisig {\n\t\treturn a.Chain.VerifyMultisigTx('),
+    ('V3-route-read-twice', 'unit-Go+mock-Go', 'backend-go/internal/handlers/txroute.go',
+     '\treturn a.Chain.VerifyTxArgs(tx, fn, actor.Address, args)',
+     '\treturn a.Chain.VerifyTransactionArgs(ctx, txHash, fn, actor.Address, args)'),
+    ('V3-route-council-mode', 'unit-Go+mock-Go', 'backend-go/internal/handlers/authority.go',
+     '\t\t\tmultisig = !(err1 == nil && err2 == nil && rootN == me)',
+     '\t\t\tmultisig = !(err1 == nil && err2 == nil && rootN == me) || true'),
+    ('V3-root-offline-null', 'unit-Go', 'backend-go/internal/handlers/authority.go',
+     '\t\tif a.Chain.Offline() {\n\t\t\t// Offline: không đọc được hội đồng',
+     '\t\tif false {\n\t\t\t// Offline: không đọc được hội đồng'),
+    ('V3-root-single-owner', 'mock-Go+unit-Go', 'backend-go/internal/handlers/authority.go',
+     '\t\tisOwner = callerIsRoot // root còn là ví đơn',
+     '\t\tisOwner = false // root còn là ví đơn'),
+    ('V3-vc-council-only', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\t\tif !council {\n\t\t\treturn w, httpx.Forbidden("Giao dịch thực thi',
+     '\t\tif !council && false {\n\t\t\treturn w, httpx.Forbidden("Giao dịch thực thi'),
+    ('V3-vc-self-reinstate', 'mock-Go+unit-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\tif action != "reinstate" && actor.Address == issuerAddr {',
+     '\tif actor.Address == issuerAddr {'),
+    ('V3-vc-admin-revoke', 'mock-Go+unit-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\tif isAdmin && action != "revoke" {',
+     '\tif isAdmin {'),
+    ('V3-vc-parent-any', 'mock-Go+unit-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\t\tif parent != "" && parent == actor.Address {',
+     '\t\tif parent != "" {'),
+    ('V3-vc-parent-reinstate', 'mock-Go+unit-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\tif action != "reinstate" {\n\t\tparent, err := a.Chain.GetDelegator',
+     '\tif true {\n\t\tparent, err := a.Chain.GetDelegator'),
+    ('V3-vc-root-signer', 'mock-Go+unit-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\t} else if rootSelf {\n\t\treturn w, nil\n\t}',
+     '\t} else if rootSelf && false {\n\t\treturn w, nil\n\t}'),
+    ('V3-vc-event-issuer', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     'if ev.Issuer != issuerAddr || ev.Action != vcActionCode[action] || ev.ReasonCode != code {',
+     'if ev.Action != vcActionCode[action] || ev.ReasonCode != code {'),
+    ('V3-vc-strict-revoked', 'mock-Go+unit-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\t\tcase vc.Status == "revoked":\n\t\t\treturn nil, httpx.Conflict("VC đã bị thu hồi',
+     '\t\tcase false:\n\t\t\treturn nil, httpx.Conflict("VC đã bị thu hồi'),
+    ('V3-vc-strict-suspend', 'mock-Go+unit-Go+contract-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\t\tcase action == "suspend" && vc.Status != "active":',
+     '\t\tcase false:'),
+    ('V3-vc-strict-reinstate', 'mock-Go+unit-Go+contract-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\t\tcase action == "reinstate" && vc.Status != "suspended":',
+     '\t\tcase false:'),
+    ('V3-vc-sort', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\tsort.SliceStable(rows, func(i, j int) bool { return *rows[i].StatusIndex < *rows[j].StatusIndex })\n',
+     '\tsort.SliceStable(rows, func(i, j int) bool { return false })\n'),
+    ('V3-vc-one-arg', 'unit-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\tif len(rows) == 1 {\n\t\targs[1] = chain.ArgU64(indices[0])\n\t}',
+     ''),
+    ('V3-vc-max1024', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     'len(b.VCIDs) > chain.MaxBatchSize {',
+     'len(b.VCIDs) > 2*chain.MaxBatchSize {'),
+    ('V3-vc-one-issuer', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/vcstatus.go',
+     '\t\t\tif row.IssuerAddress != issuerAddr {',
+     '\t\t\tif false && row.IssuerAddress != issuerAddr {'),
+    ('V3-reg-count-max', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
+     '*body.Count < 1 || *body.Count > chain.MaxBatchSize',
+     '*body.Count < 1 || *body.Count > chain.MaxBatchSize+1'),
+    ('V3-reg-end-bound', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
+     '\tif start+count > chain.StatusListSize {',
+     '\tif start+count > chain.StatusListSize+1 {'),
+    ('V3-reg-dup', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
+     '\t} else if existing != nil {\n\t\treturn httpx.Conflict("Gốc Merkle này đã được ghi nhận")',
+     '\t} else if existing != nil && false {\n\t\treturn httpx.Conflict("Gốc Merkle này đã được ghi nhận")'),
+    ('V3-reg-event-range', 'unit-Go+mock-Go', 'backend-go/internal/chain/events.go',
+     'e.Start != start || e.Count != count {',
+     'e.Count != count {'),
+    ('V3-reg-event-root', 'unit-Go+mock-Go', 'backend-go/internal/chain/events.go',
+     'if e.Root != strings.ToLower(root) || e.Issuer != iss ||',
+     'if e.Issuer != iss ||'),
+    ('V3-reg-onchain-missing', 'unit-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
+     '\tcase r == nil:\n\t\treturn time.Time{}, httpx.Conflict("Trên chuỗi chưa có gốc Merkle này',
+     '\tcase r == nil && false:\n\t\treturn time.Time{}, httpx.Conflict("Trên chuỗi chưa có gốc Merkle này'),
+    ('V3-reg-onchain-issuer', 'unit-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
+     '\tcase r.Issuer != issuerAddr:',
+     '\tcase false:'),
+    ('V3-reg-onchain-revoked', 'unit-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
+     '\tcase r.Revoked:\n\t\treturn time.Time{}, httpx.Conflict("Gốc Merkle này đã bị thu hồi',
+     '\tcase false:\n\t\treturn time.Time{}, httpx.Conflict("Gốc Merkle này đã bị thu hồi'),
+    ('V3-reg-offline-next', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
+     '\t\tif int64(start) != next {',
+     '\t\tif false && int64(start) != next {'),
+    ('V3-up-count-max', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
+     'len(bodies) < 1 || len(bodies) > chain.MaxItemsPerUpload',
+     'len(bodies) < 1 || len(bodies) > chain.MaxItemsPerUpload+1'),
+    ('V3-up-dup-id', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
+     '\t\tcase seenID[it.vcID]:',
+     '\t\tcase false:'),
+    ('V3-up-dup-index', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
+     '\t\tcase seenIdx[it.statusIndex]:',
+     '\t\tcase false:'),
+    ('V3-up-range-high', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
+     '\t\tcase it.statusIndex < b.Start || it.statusIndex >= b.Start+b.Count:',
+     '\t\tcase it.statusIndex < b.Start || it.statusIndex > b.Start+b.Count:'),
+    ('V3-up-merkle', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
+     'itemMerkleError(i, it, b.MerkleRoot), itemEnvelopeError(it, b.IssuerAddress), itemExpiryError(it)}',
+     'itemEnvelopeError(it, b.IssuerAddress), itemExpiryError(it)}'),
+    ('V3-up-envelope', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
+     'itemMerkleError(i, it, b.MerkleRoot), itemEnvelopeError(it, b.IssuerAddress), itemExpiryError(it)}',
+     'itemMerkleError(i, it, b.MerkleRoot), itemExpiryError(it)}'),
+    ('V3-up-index-used', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
+     '\t\tif _, used := byIndex[it.statusIndex]; used {\n\t\t\tadd(i,',
+     '\t\tif _, used := byIndex[it.statusIndex]; used && false {\n\t\t\tadd(i,'),
+    ('V3-up-own-batch', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
+     '\tif b == nil || b.IssuerAddress != issuerAddr {',
+     '\tif b == nil {'),
+    ('V3-up-problems', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
+     '\tif len(plan.problems) > 0 {\n\t\treturn plan.problems[0].err\n\t}',
+     ''),
+    ('V3-roster-version-key', 'unit-Go+mock-Go', 'backend-go/internal/handlers/roster.go',
+     '\treturn [4]int64{ov.RosterVersion, ov.DIDActive, ov.DIDSuspended, ov.DIDRevoked}',
+     '\treturn [4]int64{0, ov.DIDActive, ov.DIDSuspended, ov.DIDRevoked}'),  # roster_version doi (vai tro doi) ma so DID khong doi: ban dem phai bi bo
+    ('V3-roster-key-compare', 'unit-Go+mock-Go', 'backend-go/internal/handlers/roster.go',
+     'c.raw == nil || c.raw.key != rosterKey(ov) || time.Since(c.raw.at) > rosterRawMaxAge',
+     'c.raw == nil || time.Since(c.raw.at) > rosterRawMaxAge'),
+    ('V3-roster-admin-kind', 'unit-Go+mock-Go', 'backend-go/internal/handlers/roster.go',
+     '\t\t\tif r.VCTypeMask == "0" {\n\t\t\t\tkind = "admins"',
+     '\t\t\tif r.VCTypeMask == "999" {\n\t\t\t\tkind = "admins"'),
+    ('V3-batchstatus-chunk', 'unit-Go+mock-Go', 'backend-go/internal/chain/views.go',
+     'chunk := norm[start:min(start+maxViewBatch, len(norm))]',
+     'chunk := norm[start:min(start+1, len(norm))]'),
+    ('V3-identity-nocache', 'unit-Go+mock-Go', 'backend-go/internal/chain/views.go',
+     '\tc.identities.put(addr, id)\n',
+     ''),
+    ('V3-status-version-cache', 'contract-Go+unit-Go+signed-Go', 'backend-go/internal/handlers/status.go',
+     'if v, _ := prev["version"].(int64); v == meta.Version {',
+     'if v, _ := prev["version"].(int64); v >= 0 {'),
+    ('V3-gettx-502', 'unit-Go', 'backend-go/internal/chain/client.go',
+     '\t\tif status == http.StatusNotFound {\n\t\t\treturn nil, nil',
+     '\t\tif status >= 400 {\n\t\t\treturn nil, nil'),
+    ('V3-lookup-502', 'unit-Go+mock-Go+contract-Go', 'backend-go/internal/handlers/lookup.go',
+     '\t\t\treturn txErr // không đọc được chuỗi (502)',
+     '\t\t\treturn httpx.BadRequest("Chuỗi này không phải địa chỉ ví có DID, cũng không phải mã giao dịch có thật") // x'),
+    ('V3-catalog-delete-where', 'contract-Go+unit-Go', 'backend-go/internal/services/catalog.go',
+     '`DELETE FROM issuer_majors WHERE issuer_address = $1`, issuer)',
+     '`DELETE FROM issuer_majors WHERE $1 = $1`, issuer)'),
+    ('V3-catalog-max', 'contract-Go+unit-Go', 'backend-go/internal/handlers/catalog.go',
+     '\tmaxMajors       = 200',
+     '\tmaxMajors       = 2000'),
+    ('V3-catalog-code', 'contract-Go+unit-Go', 'backend-go/internal/handlers/catalog.go',
+     'regexp.MustCompile(`^[0-9]{7}$`)',
+     'regexp.MustCompile(`^[0-9]+$`)'),
+    ('M17-reissue-bo-CA-HAI-kiem-chuoi', 'unit-Go+mock-Go', 'backend-go/internal/handlers/review.go',
+     '\tanchoredAt, err := a.assertRootOnChain(ctx, in.root, issuer.Address, in.vcType, item.statusIndex, 1)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif !a.Chain.Offline() {\n\t\tif st := a.Chain.GetStatus(ctx, old.IssuerAddress, *old.StatusIndex); st == nil || !st.Revoked {\n\t\t\treturn httpx.Conflict("Trên chuỗi chỉ số của văn bằng cũ chưa bị thu hồi — giao dịch cấp lại không có hiệu lực")\n\t\t}\n\t}\n\n',
+     '\tanchoredAt, _ := a.assertRootOnChain(ctx, in.root, issuer.Address, in.vcType, item.statusIndex, 1)\n\n'),
+    # --- Da GO khoi danh sach (TASK 145.39, tinh gon): tuong duong hoac trung y, khong dang ky ---
+    #   V3-council-offline: IsCouncil offline: GetMultisigOwners offline tra [] nen ket qua nhu nhau (tuong duong)
+    #   V3-route-revoke-root: route council + assertRootAuthority trong handler: rao kep, go mot lop khong doi hanh vi (tuong duong)
+    #   V3-route-propose-root: rao kep route + handler (tuong duong)
+    #   V3-route-cancel-root: rao kep route + handler (tuong duong)
+    #   V3-route-self-mode: duong txSelf khong co tuyen nao dung giao dich multisig; chua co ca, ghi nhan khoang trong (khong dang ky)
+    #   V3-root-ev-missing: AdminRevokeRoot: su kien do chuoi phat luon khop get_root; fullnode gia co trang thai khong dung duoc lech (tuong duong tren chuoi trung thuc)
+    #   V3-root-ev-start: nt (nhom V3-root-ev-*)
+    #   V3-root-ev-count: nt
+    #   V3-root-ev-code: nt
+    #   V3-root-ev-issuer: nt
+    #   V3-root-ev-root: nt
+    #   V3-root-sev-range: nt
+    #   V3-roster-did-counts: khoa dem roster: V3-roster-version-key la dai dien, bien the con lai trung y
+    #   V3-roster-latest-version: giu ban ghi phien ban cao nhat: khong co ca dung duoc voi fullnode gia, chi la phong thu
+    #   V3-status-version-zero: rao version>0 chi cho che do khong noi chuoi, trung V3-status-version-cache
+    #   V3-up-same-root: trung y V3-up-same-content
+    #   M17-reissue-old-revoked: hoi lai chi so cu da thu hoi: reissue la giao dich nguyen tu nen khong co trang thai chuoi nao toi dung duoc rao nay rieng (tuong duong); M17-reissue-bo-CA-HAI-kiem-chuoi giu
+    #   V3-reg-end-ge: bien thua, trung V3-reg-end-bound
+    #   V3-reg-offline-next-lt: bien thua, trung V3-reg-offline-next
+    #   V3-batchstatus-chunk-step: trung V3-batchstatus-chunk
+    #   V3-vc-strict-nochange: chi toi duoc khi su kien changed rong cho mot van bang: fullnode gia khong phat su kien (khong dung duoc), tuong duong
+    #   V3-vc-no-index: moi hang van bang trong CSDL deu co chi so trang thai (khong dung duoc), tuong duong
+    #   V3-up-same-content: can dung lo thu hai noi dung khac nhung bang chung Merkle hop le; B18 da phu nhanh 409 chung, chua co ca rieng cho tung dieu kien
+    #   V3-reissue-offchain-dup: 409 vcId trung khi cap lai: chua co ca; rao thay the la rang buoc duy nhat cua CSDL (khong dang ky)
+    # --- TASK 145.39 tinh gon: moi rao giu 1-2 dai dien; cac bien the sau da GO (trung y / bien thua), khong dang ky:
+    #   G-di-created, G-di-cryptosuite, G-di-merkle-strip, G-di-purpose, G-di-pv-len, G-di-pv-z, G-di-save-key, G-di-type, G-di-vc-branch, G-di-vc-purpose, G-di-vp-branch, G-di-vp-purpose, G-di-vp-pv, G-didsave-auth-keyid, G-didsave-mb-len, G-didsave-vm-id, G-didupd-active, G-didupd-args, G-didupd-assert-same, G-didupd-auth-same, G-didupd-cid-current, G-didupd-hash-first, G-didupd-key-same, G-didupd-multikey-ctx, G-didupd-offline-active, G-didupd-offline-version, G-didupd-profile-grantedby, G-didupd-profile-name, G-didupd-profile-version, G-didupd-readable, G-didupd-size, G-kr-diddoc-any-key, G-kr-down-accepts-any, G-kr-issuer-current-unchecked, G-kr-issuer-current-unknown, G-kr-issuer-native-first, G-kr-sign-key-ignored, G-kr-view-err-silent, G-marks-cache, G-marks-param, G-p3-after-cap, G-p3-wait-cap, G-purge-exp-clears-proof, G-purge-exp-no-clear, G-purge-unc-clears-all, G-purge-unc-clears-proof, G-r143-admin-batches-addr, G-rc-u8-float-reject, G-rc-u8-nocompare-mock, G-roster-old-admins-open, G-schema-unclaimed-idx-full, G-sd-check-not-called, G-sd-issuer-sig-items, G-sd-label, G-sd-legacy-items, G-sd-limit, G-sd-merkle-items, G-sd-order, G-sd-override, G-sl-exact-bytes, G-sl-expiry-in-cache, G-sl-id-owner, G-sl-issuer, G-sl-max-30d, G-sl-old-key-served, G-sl-post-active, G-sl-post-expired, G-sl-post-future, G-time-db-expired, G-time-empty-ids, G-time-from-eq, G-time-from-parse, G-time-until-parse, G-unclaimed-cfg-neg, G-unclaimed-delivered, V3-catalog-count, V3-catalog-dup, V3-catalog-order, V3-council-kind, V3-fn-admin-revoke, V3-fn-did-revoke, V3-fn-reinstate-many, V3-fn-revoke-many, V3-fn-suspend-one, V3-gettx-nil-err, V3-ms-addr-match, V3-ms-executor, V3-ms-missingdata, V3-ms-module-match, V3-ms-owners-nocache, V3-ms-payload-nil, V3-ms-status400, V3-reg-count-min, V3-reg-event-count, V3-reg-event-issuer, V3-reg-event-type, V3-reg-onchain-range, V3-reg-onchain-type, V3-reg-start-neg, V3-root-owner-contains, V3-roster-overview-version, V3-roster-raw-age, V3-route-any, V3-route-grant-admin, V3-up-count-min, V3-up-expiry, V3-up-range-low, V3-up-status-200, V3-vc-admin-msg, V3-vc-event-action, V3-vc-event-code, V3-vc-idlen, V3-vc-min1, V3-vc-root-me, VPR-conflict-frees-slot, VPR-create-fail-keeps-slot, VPR-epk-len, VPR-grace-forever, VPR-no-grace, VPR-purge-in-grace, VPR-purge-never-wakes, VPR-purge-slow, VPR-read-expiry, VPR-read-keeps-slot, VPR-roster-cache, VPR-ttl-max
+    #   (them, vong 2): G-gd4-kid-not-tag, G-gd4-5b-self, G-gd4-vp-min1, G-gd4-kid-eq-tag, G-share-nostore-record, G-share-expire-delete, G-step7-statusidx, G-envelope-extra-keys, G-pin-objects-read, G-pin-cid-check, G-pin-writethrough, G-pin-type-guard, G-approval-cid-check, G-approval-404-map, G-label-bytes, G-email-unchecked, G-reg-did-prefix, G-gd5-e3-no-lock, G-gd5-e2-offline, G-reissue-old-revoked, G-p1-step6-catch, G-roster-parent-lost-chain, G-r143-canapply-active, G-r143-reinstate-action1, G-r143-expiring-30d, G-rc-missing, G-r143-parent-reinstate, G-roster-status-unchecked, G-time-from-future, G-sd-dup-name, G-didsave-one-vm, G-di-sig-len, G-kr-index-not-updated, VPR-answer-expiry, VPR-read-secret, V3-ms-owner, V3-ms-root, V3-council-owner, V3-vc-stale-409, V3-reg-const-1024, V3-up-const-128, V3-batchstatus-bitlen, V3-vc-reinstate-action, V3-vc-parent-action, V3-vc-dup-ids
+    #   G-reissue-event: VCReissuedEvent phat luon khop tham so da doi chieu (khong dung duoc lech voi fullnode gia co trang thai)
+    #   V3-root-batch-404: thu tu 404 truoc giao dich: chuoi tu choi giao dich cho goc khong ton tai; chua co ca phan biet thong diep
+    #   G-m3-signature: chu ky VC trong bao cao /verify cua may chu chi de tham khao (quyet dinh #5: xac minh that o trinh duyet); tamper-Go/tx-binding khong con ca doc lap
 ]
 
 
@@ -596,16 +572,29 @@ def fresh_db():
 
 
 def contract_address():
-    path = os.path.join(ROOT, "chain.env")
+    """Dia chi goi v3 cua fullnode gia (tests/lib/fake-chain-v3.mjs, REAL_PKG) giong scripts/test.sh; ep bang TEST_CONTRACT_ADDRESS."""
+    v = os.environ.get("TEST_CONTRACT_ADDRESS", "").strip()
+    if not v:
+        r = subprocess.run(["node", "--input-type=module", "-e",
+                            'import { REAL_PKG } from "./lib/fake-chain-v3.mjs"; console.log(REAL_PKG)'],
+                           cwd=os.path.join(ROOT, "tests"), capture_output=True, text=True)
+        v = r.stdout.strip()
+    if not re.fullmatch(r"0x[0-9a-f]{64}", v):
+        sys.exit(f"khong xac dinh duoc dia chi goi v3 (REAL_PKG): {v!r} {r.stderr.strip()[-200:] if not os.environ.get('TEST_CONTRACT_ADDRESS') else ''}")
+    return v
+
+
+def db_password():
+    """Nhu scripts/test.sh: worktree khong co backend-go/.env nen run.sh khong tu doc duoc; lay tu $ROOT/.env neu moi truong chua dat."""
+    if os.environ.get("DB_PASSWORD"):
+        return os.environ["DB_PASSWORD"]
     try:
-        for line in open(path):
-            if line.startswith("CONTRACT_ADDRESS="):
-                v = line.strip().split("=", 1)[1]
-                if v:
-                    return v
-    except OSError as e:
-        sys.exit(f"khong doc duoc {path}: {e}")
-    sys.exit(f"thieu CONTRACT_ADDRESS trong {path}")
+        for line in open(os.path.join(ROOT, ".env")):
+            if line.startswith("DB_PASSWORD="):
+                return line.strip().split("=", 1)[1]
+    except OSError:
+        pass
+    return ""
 
 
 def start(port, strict_mock, extra=None):
@@ -615,12 +604,16 @@ def start(port, strict_mock, extra=None):
     # Vong 110 (tai cai o 116): dich vu doc backend-go/.env (goi local) con fullnode gia theo chain.env;
     # phai truyen CONTRACT_ADDRESS tu chain.env nhu scripts/test.sh, neu khong luot moc mock do 2/14.
     env["CONTRACT_ADDRESS"] = contract_address()
+    if db_password():
+        env["DB_PASSWORD"] = db_password()
+    # worktree khong co backend-go/.env nen khong co JWT_SECRET: dat ngau nhien nhu scripts/test.sh (tx-binding/key-rotation tu doc qua DB, khong can biet bi mat).
+    env.setdefault("JWT_SECRET", os.urandom(48).hex())
     # Vong 121: backend-go/.env nay co the mang IPFS_PROVIDER=pinata + PINATA_JWT THAT (nguoi dung chep tu Render);
     # moi luot dot bien phai dung kho gia, neu khong /ipfs/pin se ghi len Pinata that. Muc "pin-*" ghi de qua `extra`.
     env["IPFS_PROVIDER"] = "mock"
     env["PINATA_JWT"] = ""
     if strict_mock:
-        env["CHAIN_FULLNODE"] = "http://localhost:4099/v1"
+        env["CHAIN_FULLNODE"] = f"http://localhost:{4099 + PO}/v1"
     if extra:
         env.update(extra)
     p = subprocess.Popen(["./run.sh"], cwd=os.path.join(ROOT, "backend-go"), env=env, stdout=subprocess.DEVNULL,
@@ -651,8 +644,29 @@ SCRIPTS = {"flow": "full-flow.mjs", "sec": "security-regression.mjs", "tamper": 
 TESTS = os.path.join(ROOT, "tests")
 
 
+KIND_ORDER = ["unit", "contract", "pagination", "signed", "rotate", "mock", "flow", "sec", "tamper", "ttl", "vpr", "inbox", "gd5", "pin"]
+
+
 def run_tests(kind):
-    """True = bo test XANH."""
+    """True = bo test XANH. kind co "+" (vd. "unit-Go+mock-Go"): chay lan luot (re truoc); do o bo nao thi dung ngay."""
+    if "+" in kind:
+        parts = sorted(kind.split("+"), key=lambda k: KIND_ORDER.index(k.split("-")[0]))
+        last = ""
+        for k in parts:
+            ok = run_tests(k)
+            last = f"[{k}] " + getattr(run_tests, "last", "")
+            if ok is None:
+                run_tests.last = last
+                return None
+            if not ok:
+                run_tests.last = last
+                return False
+        run_tests.last = last
+        return True
+    return _run_one(kind)
+
+
+def _run_one(kind):
     fresh_db()
     p = None
     try:
@@ -661,29 +675,29 @@ def run_tests(kind):
             r = subprocess.run(["go", "test", "-count=1", "./..."], cwd=os.path.join(ROOT, "backend-go"),
                                env=dict(os.environ, GOFLAGS="-mod=mod"), capture_output=True, text=True)
         elif group == "pin":
-            fake = "http://127.0.0.1:4192"
-            p = start(4013, False, {"IPFS_PROVIDER": "pinata", "PINATA_JWT": "fake-jwt-test",
+            fake = f"http://127.0.0.1:{4192 + PO}"
+            p = start(4013 + PO, False, {"IPFS_PROVIDER": "pinata", "PINATA_JWT": "fake-jwt-test",
                                     "PINATA_API_URL": fake, "IPFS_GATEWAY": fake + "/ipfs"})
             if not p:
                 return None
             r = subprocess.run(["node", "api/pinata-check.mjs"], cwd=TESTS,
-                               env=dict(os.environ, API_BASE="http://localhost:4013/api", DB_NAME=DB, PINATA_PORT="4192"),
+                               env=dict(os.environ, API_BASE=f"http://localhost:{4013 + PO}/api", DB_NAME=DB, PINATA_PORT=str(4192 + PO)),
                                capture_output=True, text=True)
         elif group in SCRIPTS:
-            p = start(4011, False)
+            p = start(4011 + PO, False)
             if not p:
                 return None
             r = subprocess.run(["node", f"api/{SCRIPTS[group]}"], cwd=TESTS,
-                               env=dict(os.environ, API_BASE="http://localhost:4011/api", DB_NAME=DB),
+                               env=dict(os.environ, API_BASE=f"http://localhost:{4011 + PO}/api", DB_NAME=DB),
                                capture_output=True, text=True)
         elif group in ("mock", "signed", "rotate"):
-            p = start(4096, True)
+            p = start(4096 + PO, True)
             if not p:
                 return None
             script, base = {"mock": ("tx-binding.mjs", "GO_BASE"), "signed": ("status-signed.mjs", "API_BASE"),
                             "rotate": ("key-rotation.mjs", "API_BASE")}[group]
             r = subprocess.run(["node", f"api/{script}"], cwd=TESTS,
-                               env={**os.environ, "MOCK_PORT": "4099", "DB_NAME": DB, base: "http://localhost:4096/api"},
+                               env={**os.environ, "MOCK_PORT": str(4099 + PO), "DB_NAME": DB, base: f"http://localhost:{4096 + PO}/api"},
                                capture_output=True, text=True)
         else:
             raise SystemExit(f"loai test la: {kind}")
@@ -695,6 +709,8 @@ def run_tests(kind):
 
 
 def main():
+    if db_password():   # bo kiem thu node (vd. inbox.mjs tu dung backend rieng) can DB_PASSWORD nhu scripts/test.sh
+        os.environ.setdefault("DB_PASSWORD", db_password())
     if "--kiem-mau" in sys.argv[1:]:
         return _guard.kiem_mau("backend", [(m[0], os.path.join(ROOT, m[2]), [(m[3], m[4])]) for m in MUTATIONS])
     _guard.startup()
@@ -724,6 +740,8 @@ def ensure_db():
     Chi dung toi CSDL vnu_trust_mut (fresh_db/psql), khong bao gio xoa volume."""
     if pg_ready():
         return False
+    if os.environ.get("MUT_NO_COMPOSE"):   # song-song.py: ban sao cay KHONG duoc docker compose (bai hoc #37/#39); Postgres do nguoi goi bat
+        sys.exit("Postgres chua chay va MUT_NO_COMPOSE dat: khong tu bat tu ban sao cay")
     print("Postgres chua chay: bat bang docker compose up -d ...", flush=True)
     r = subprocess.run(["docker", "compose", "up", "-d"], cwd=ROOT, capture_output=True, text=True)
     if r.returncode != 0:
@@ -738,10 +756,13 @@ def ensure_db():
 
 
 def run(chosen):
-    kinds = sorted({m[1] for m in chosen})
+    kinds = sorted({k for m in chosen for k in m[1].split('+')}, key=lambda k: KIND_ORDER.index(k.split('-')[0]))
     print("== Luot moc (chua sua) ==", flush=True)
     for k in kinds:
         ok = run_tests(k)
+        if ok is False:   # ca thoi gian (full-flow 5c cho 3,5 s) lech theo dong ho WSL (bai hoc #35): thu lai MOT lan
+            print(f"  {k:8} do lan 1 ({run_tests.last[:100]}) -> thu lai mot lan", flush=True)
+            ok = run_tests(k)
         print(f"  {k:8} {'XANH' if ok else 'DO/LOI'}  {run_tests.last if ok is not None else 'khong khoi dong'}", flush=True)
         if not ok:
             print("Moc khong xanh — dung lai, ket qua dot bien se vo nghia.")

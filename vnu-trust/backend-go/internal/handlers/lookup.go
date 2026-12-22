@@ -83,7 +83,10 @@ func (a *API) Lookup(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		tx, txErr := a.Chain.GetTransaction(r.Context(), strings.ToLower(q))
-		if txErr != nil || tx == nil {
+		if txErr != nil {
+			return txErr // không đọc được chuỗi (502) khác với "không có giao dịch này" (404 → tx == nil)
+		}
+		if tx == nil {
 			return httpx.BadRequest("Chuỗi này không phải địa chỉ ví có DID, cũng không phải mã giao dịch có thật")
 		}
 		httpx.OK(w, http.StatusOK, map[string]any{"kind": "txHash", "result": map[string]any{

@@ -89,6 +89,7 @@ step_contract() {
 step_service() {
   step 2
   run "Go: gofmt + go vet + go test" "cd '$ROOT/backend-go' && test -z \"\$(gofmt -l .)\" && go vet ./... && go test $GO_COVER_TEST 2>&1 | grep -v 'no test files'"
+  run "Fullnode giả v3: từng view và giao dịch khớp JSON thật của chuỗi" "cd '$ROOT/tests' && node lib/fake-chain-v3.check.mjs | tee \$FULL | tail -1"
   run "Cấu hình xấu: backend từ chối khởi động (NODE_ENV, VERIFY_ONCHAIN)" "cd '$ROOT/tests' && node api/config-guard.mjs | tee \$FULL | tail -1"
   run "Rào kịch bản kiểm thử: không chạy vào dev, không biến trống" "cd '$ROOT/tests' && node api/guard-check.mjs | tee \$FULL | tail -1"
   run "Đột biến: mọi neo còn áp được vào mã hiện tại (không chạy đột biến)" "cd '$ROOT' && python3 tests/repo/mutation-anchors-check.py | tee \$FULL | tail -1"
@@ -108,7 +109,6 @@ step_frontend() {
   run "Ví: nhắc sao lưu"                               "cd '$ROOT/frontend' && $TSX tests/backup-check.ts | tee \$FULL | tail -1"          # P4.3
   run "Hồ sơ DID: multibase, dựng tài liệu, đối chiếu quyền với chuỗi" "cd '$ROOT/frontend' && $TSX tests/did-profile-check.ts | tee \$FULL | tail -1"   # vòng 121
   run "Data Integrity eddsa-jcs-2022: véc-tơ W3C, vòng ký/kiểm, từ chối" "cd '$ROOT/frontend' && $TSX tests/data-integrity-check.ts | tee \$FULL | tail -1"   # vòng 121
-  run "Chọn chỉ số trạng thái trong trình duyệt: mặt nạ bit, khối 2048, rng" "cd '$ROOT/frontend' && $TSX tests/status-pick-check.ts | tee \$FULL | tail -1"   # 2f
   run "Danh sách trạng thái có chữ ký: ký, kiểm độc lập bên ngoài" "cd '$ROOT/frontend' && $TSX tests/status-list-doc-check.ts | tee \$FULL | tail -1"
   # Mật mã và Merkle
   run "Merkle: giao diện khớp cài đặt tham chiếu và vector chung với Go" "cd '$ROOT/frontend' && $TSX tests/merkle-check.ts | tee \$FULL | tail -1"
@@ -121,11 +121,12 @@ step_frontend() {
   run "Đối chiếu trả lời với yêu cầu: đủ loại, đủ thuộc tính" "cd '$ROOT/frontend' && $TSX tests/request-match-check.ts | tee \$FULL | tail -1"
   run "Xác minh: nội dung văn bằng thành dòng có nhãn tiếng Việt" "cd '$ROOT/frontend' && $TSX tests/vc-display-check.ts | tee \$FULL | tail -1"
   run "Xác minh: đọc cả dải bit, không lộ chỉ số"            "cd '$ROOT/frontend' && $TSX tests/verify-bitstring-check.ts | tee \$FULL | tail -1"
-  run "Xác minh: chỉ số thuộc đúng lô đã neo (get_root_indices)" "cd '$ROOT/frontend' && $TSX tests/verify-batch-index-check.ts | tee \$FULL | tail -1"  # 92 F3
+  run "Xác minh: chỉ số thuộc đúng dải (start,count) của lô đã neo" "cd '$ROOT/frontend' && $TSX tests/verify-batch-index-check.ts | tee \$FULL | tail -1"  # v3: không còn get_root_indices
   run "Xác minh: loại văn bằng neo, DID đơn vị cấp chỉ cảnh báo, fullnode 429" "cd '$ROOT/frontend' && $TSX tests/verify-audit85-check.ts | tee \$FULL | tail -1"  # đợt kiểm 85
   run "Xác minh: chuỗi bị chặn thì vẫn kết luận nhanh"       "cd '$ROOT/frontend' && $TSX tests/verify-chaindown-check.ts | tee \$FULL | tail -1"       # 96.2
   run "Xác minh: phạm vi phép kiểm, trạng thái từng văn bằng, gộp hiển thị" "cd '$ROOT/frontend' && $TSX tests/verify-view-check.ts | tee \$FULL | tail -1"   # 117
-  run "Xác minh: nhiều mục chờ nhận, cầu dao, đệm theo đơn vị" "cd '$ROOT/frontend' && $TSX tests/pending-scale-check.ts | tee \$FULL | tail -1"
+  run "Xác minh: nhiều mục chờ nhận, cầu dao, ⌈m/16⌉ lời gọi gói gọn" "cd '$ROOT/frontend' && $TSX tests/pending-scale-check.ts | tee \$FULL | tail -1"
+  run "Xác minh v3: gói gọn ⌈m/16⌉, trạng thái két ⌈m/64⌉, khoá lúc neo, cửa sổ, tạm giữ" "cd '$ROOT/frontend' && $TSX tests/verify-v3-check.ts | tee \$FULL | tail -1" # v3
   # Két, hộp thư, chia sẻ
   run "Két văn bằng"                                   "cd '$ROOT/frontend' && $TSX tests/vault-check.ts | tee \$FULL | tail -1"       # GĐ1
   run "Khôi phục người nhận cho đơn vị cấp"            "cd '$ROOT/frontend' && $TSX tests/recover-issued.ts | tee \$FULL | tail -1"    # vòng 143
@@ -136,6 +137,11 @@ step_frontend() {
   # Gọi fullnode
   run "Fullnode: giới hạn thời gian mỗi lần gọi"       "cd '$ROOT/frontend' && $TSX tests/chain-timeout-check.ts | tee \$FULL | tail -1"
   run "Fullnode: dịch vm_status thành câu đọc được"    "cd '$ROOT/frontend' && $TSX tests/vmstatus-check.ts | tee \$FULL | tail -1"
+  run "Hội đồng gốc: mẫu đề xuất, nhận diện, đếm phiếu, hàng đợi, tuyến dịch vụ" "cd '$ROOT/frontend' && $TSX tests/council-check.ts | tee \$FULL | tail -1" # v3 P3d
+  run "Đa chữ ký: giao dịch ngoài thành công mà hàm trong abort thì không báo xong" "cd '$ROOT/frontend' && $TSX tests/multisig-wait-check.ts | tee \$FULL | tail -1" # v3 P3b
+  run "Cấp lô: ⌈N/64⌉ lời gọi người nhận, thử lại 3033, kiểm cục bộ, cắt phần, kiểm khô" "cd '$ROOT/frontend' && $TSX tests/issue-batch-check.ts | tee \$FULL | tail -1" # v3 P3f
+  run "Danh mục ngành và xếp loại: phân trang, luật, PUT kèm Bearer" "cd '$ROOT/frontend' && $TSX tests/catalog-check.ts | tee \$FULL | tail -1" # v3 T2
+  run "Nhập CSV người nhận: RFC 4180, ánh xạ cột, lỗi từng dòng, CSV mẫu" "cd '$ROOT/frontend' && $TSX tests/csv-import-check.ts | tee \$FULL | tail -1" # v3 T4
   run "Giao dịch chờ ghi: chỉ số trạng thái tạm"       "cd '$ROOT/frontend' && $TSX tests/pending-check.ts | tee \$FULL | tail -1"
 }
 
@@ -173,12 +179,15 @@ setup_db() {
   # Hạn mức nâng cao: không bộ nào khẳng định hành vi 429, để mặc định thì dính 429 ngẫu nhiên.
   # JWT_SECRET dùng chung cho mọi dịch vụ kiểm thử: không phụ thuộc .env của máy chạy. Biến môi trường thắng .env.
   TEST_JWT=$(openssl rand -hex 48)
-  # Địa chỉ hợp đồng: luôn lấy từ chain.env (gói production), KHÔNG từ backend-go/.env, vì từ 05/12/2026 các .env là của
-  # môi trường local (gói riêng, chain.local.env). Bộ đối chiếu giao dịch (tx-binding.mjs) dựng fullnode giả theo
-  # chain.env; dịch vụ đọc địa chỉ khác thì mọi giao dịch giả bị từ chối "gọi hàm 0x…, cần 0x…".
-  TEST_CONTRACT=$(grep -E '^CONTRACT_ADDRESS=' "$ROOT/chain.env" | cut -d= -f2)
-  [ -n "$TEST_CONTRACT" ] || { err "chain.env thiếu CONTRACT_ADDRESS"; exit 1; }
+  # Địa chỉ hợp đồng của bộ thử: gói v3 mà fullnode giả (tests/lib/fake-chain-v3.mjs, REAL_PKG) dựng theo JSON thật ở
+  # tests/fixtures/v3-chain/world.json. KHÔNG lấy từ chain.env (gói production cũ, v2) hay backend-go/.env (môi trường local):
+  # tx-binding.mjs dựng fullnode giả theo REAL_PKG; dịch vụ đọc địa chỉ khác thì mọi giao dịch giả bị từ chối "gọi hàm 0x…, cần 0x…".
+  # Ép bằng TEST_CONTRACT_ADDRESS=0x… khi cần thử gói khác.
+  TEST_CONTRACT=${TEST_CONTRACT_ADDRESS:-$(cd "$ROOT/tests" && node --input-type=module -e 'import { REAL_PKG } from "./lib/fake-chain-v3.mjs"; console.log(REAL_PKG)')}
+  [[ "$TEST_CONTRACT" =~ ^0x[0-9a-f]{64}$ ]] || { err "không xác định được địa chỉ gói v3 của fullnode giả (REAL_PKG): '$TEST_CONTRACT'"; exit 1; }
   export DB_NAME=$TEST_DB
+  # Mật khẩu CSDL: worktree không có backend-go/.env (run.sh đọc ở đó); lấy từ $ROOT/.env (đã gitignore) nếu môi trường chưa đặt.
+  if [ -z "${DB_PASSWORD:-}" ]; then DB_PASSWORD=$(grep -sE '^DB_PASSWORD=' "$ROOT/.env" | cut -d= -f2); [ -n "$DB_PASSWORD" ] && export DB_PASSWORD; fi
 }
 
 # ───────────────────────── [5] API tích hợp ─────────────────────────

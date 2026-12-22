@@ -4,26 +4,19 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"math/big"
 	"net/http"
-	"regexp"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/httpx"
-	"github.com/vnu-trust/backend-go/internal/merkle"
 	"github.com/vnu-trust/backend-go/internal/middleware"
 )
 
-// Danh sách trạng thái công khai kiểu W3C Bitstring Status List (gói v2) và tiện ích chọn chỉ
-// số cho lô cấp mới. Phải giống hệt backend TypeScript (backend/src/services/status.service.ts).
+// Danh sách trạng thái công khai kiểu W3C Bitstring Status List (gói v3) và chỉ số tự do kế tiếp
+// cho lô cấp mới (GET /issuer/status-list/next).
 
 // forEachLimit chạy fn(0..n-1) với tối đa limit lượt song song.
 func forEachLimit(n, limit int, fn func(i int)) {
@@ -88,6 +81,18 @@ func (k *keyedCache) Get(ctx context.Context, key string) (map[string]any, error
 	return v, nil
 }
 
+// previous trả giá trị đã tính LẦN TRƯỚC của khoá (kể cả đã hết hạn hay bị Invalidate), nil nếu chưa có.
+// Chỉ gọi bên trong compute của chính khoá đó: lúc ấy Get đang giữ khoá của mục nên không ai khác ghi.
+func (k *keyedCache) previous(key string) map[string]any {
+	k.mu.Lock()
+	e := k.entries[key]
+	k.mu.Unlock()
+	if e == nil {
+		return nil
+	}
+	return e.value
+}
+
 // Invalidate bỏ giá trị đệm của một khoá; lượt tính đang chạy được chờ xong rồi mới bỏ.
 func (k *keyedCache) Invalidate(key string) {
 	k.mu.Lock()
@@ -107,29 +112,45 @@ func isoMillis(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.
 // loadStatusData là phần ĐẮT của danh sách trạng thái (đọc chuỗi, nén gzip): chỉ phụ thuộc
 // (issuer, mục đích), KHÔNG phụ thuộc nguồn gốc URL (L-2) — id/validFrom dựng theo từng yêu cầu
 // ở StatusList. encodedList = "u" + base64url(gzip(bitstring 16384 byte)), không padding.
-// key = "<issuer>|<revocation|suspension>". Khớp load() của status.service.ts.
+// key = "<issuer>|<revocation|suspension>".
+//
+// Đệm theo get_list_meta.version: dải bit chỉ đổi khi version của danh sách đổi (mỗi giao dịch đổi trạng
+// thái tăng version), nên hết hạn đệm 5 s mà version vẫn như lần trước thì dùng lại dải bit và bản đã nén
+// (khỏi đọc 16 KB + nén lại). get_list_meta đọc TRƯỚC dải bit: version lưu không bao giờ mới hơn dải bit
+// nên không thể dùng lại bản cũ cho dải bit mới. Offline không dùng (version là xấp xỉ).
 func (a *API) loadStatusData(ctx context.Context, key string) (map[string]any, error) {
 	parts := strings.Split(key, "|")
 	addr, purposeName := parts[0], parts[1]
-	bits := a.Chain.GetStatusList(ctx, addr, chainPurpose(purposeName))
 	meta := a.Chain.GetListMeta(ctx, addr)
 	ent, _ := a.Store.EntityByAddress(ctx, addr)
-	if bits == nil {
-		return nil, httpx.Upstream("Không đọc được danh sách trạng thái trên chuỗi")
-	}
 	issuer := a.Cfg.DIDMethod + ":" + addr
 	if ent != nil {
 		issuer = ent.DID
 	}
 
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	zw.Header.OS = 3 // unix, như zlib của Node
-	if _, err := zw.Write(bits); err != nil {
-		return nil, err
+	var bits []byte
+	var encoded string
+	if prev := a.statusCache().previous(key); prev != nil && meta != nil && meta.Version > 0 && !a.Chain.Offline() {
+		if v, _ := prev["version"].(int64); v == meta.Version {
+			bits, _ = prev["bits"].([]byte)
+			encoded, _ = prev["encodedList"].(string)
+		}
 	}
-	if err := zw.Close(); err != nil {
-		return nil, err
+	if bits == nil || encoded == "" {
+		bits = a.Chain.GetStatusList(ctx, addr, chainPurpose(purposeName))
+		if bits == nil {
+			return nil, httpx.Upstream("Không đọc được danh sách trạng thái trên chuỗi")
+		}
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		zw.Header.OS = 3 // unix, như zlib của Node
+		if _, err := zw.Write(bits); err != nil {
+			return nil, err
+		}
+		if err := zw.Close(); err != nil {
+			return nil, err
+		}
+		encoded = "u" + base64.RawURLEncoding.EncodeToString(buf.Bytes())
 	}
 
 	var version int64
@@ -141,7 +162,8 @@ func (a *API) loadStatusData(ctx context.Context, key string) (map[string]any, e
 		}
 	}
 	return map[string]any{
-		"encodedList": "u" + base64.RawURLEncoding.EncodeToString(buf.Bytes()),
+		"encodedList": encoded,
+		"bits":        bits, // giữ để dùng lại khi version không đổi (xem đầu hàm)
 		"issuerDid":   issuer,
 		"version":     version,
 		"updatedAt":   updatedAt,
@@ -230,88 +252,20 @@ func (a *API) StatusList(w http.ResponseWriter, r *http.Request) error {
 	return json.NewEncoder(w).Encode(doc)
 }
 
-// reCount: count chỉ nhận chuỗi chữ số thập phân (`0x10`, `1e2`, `1.5`, `-1`, rỗng → 400);
-// "001" là 1 hợp lệ. Giống zFreeQuery bên TypeScript (không coerce).
-var reCount = regexp.MustCompile(`^[0-9]+$`)
-
-// IssuerStatusFree: chọn count chỉ số trạng thái NGẪU NHIÊN chưa dùng cho lô cấp mới (không
-// cấp tuần tự, để chỉ số không lộ thứ tự cấp). Tập đã dùng = mọi status_index của issuer trong
-// CSDL; khi online thêm mọi bit bật của bitstring "đã dùng" (get_status_list(issuer, 2)) trên
-// chuỗi, và used = max(đếm CSDL, số bit bật). Không đọc được chuỗi → 502 (không chọn mù).
-// Offline: chỉ CSDL. Chỉ là GỢI Ý: chuỗi mới là nơi chặn trùng. Trả mảng tăng dần. count: số
-// nguyên thập phân 1..256, mặc định 1; tham số query lạ → 400. Không đủ chỗ → 409; hết vòng thử
-// (count*64) → 409. Giống freeStatusIndices bên TypeScript.
-func (a *API) IssuerStatusFree(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query()
-	for k := range q {
-		if k != "count" {
-			return httpx.BadRequest("Tham số không hợp lệ: %s", k)
-		}
+// IssuerStatusNext: GET /issuer/status-list/next — chỉ số tự do kế tiếp của đơn vị đang đăng nhập (online
+// status_list::next_index; offline max(start + count) của các lô đã đăng ký). Gói v3 cấp chỉ số tuần tự theo
+// dải liên tục nên đơn vị cấp đọc giá trị này TRƯỚC khi dựng văn bằng (chỉ số nằm trong nội dung được băm)
+// và neo lô với start = nextIndex; tranh chấp (lô khác neo trước) thì chuỗi từ chối, đọc lại và dựng lại.
+// Không đọc được chuỗi → 502 (không đoán). Tham số query lạ → 400. Trả {nextIndex}.
+func (a *API) IssuerStatusNext(w http.ResponseWriter, r *http.Request) error {
+	for k := range r.URL.Query() {
+		return httpx.BadRequest("Tham số không được nhận: %s", k)
 	}
-	count := 1
-	if vals, ok := q["count"]; ok {
-		n, err := strconv.Atoi(vals[0])
-		if len(vals) != 1 || !reCount.MatchString(vals[0]) || err != nil || n < 1 || n > chain.MaxBatchItems {
-			return httpx.BadRequest("count: phải là số nguyên thập phân trong khoảng 1..%d", chain.MaxBatchItems)
-		}
-		count = n
-	}
-
 	ctx := r.Context()
-	addr := middleware.ClaimsFrom(ctx).Address
-	rows, err := a.Store.StatusIndexesOf(ctx, addr)
+	next, err := a.Chain.GetNextIndex(ctx, middleware.ClaimsFrom(ctx).Address)
 	if err != nil {
 		return err
 	}
-	taken := make(map[int]bool, len(rows))
-	for _, i := range rows {
-		taken[i] = true
-	}
-	used := len(taken)
-	if !a.Chain.Offline() {
-		bits := a.Chain.GetStatusList(ctx, addr, chain.PurposeUsed)
-		if bits == nil {
-			return httpx.Upstream("Không đọc được danh sách chỉ số đã dùng trên chuỗi")
-		}
-		setBits := 0
-		for i := 0; i < chain.StatusListSize; i++ {
-			if merkle.BitAt(bits, i) {
-				taken[i] = true
-				setBits++
-			}
-		}
-		if setBits > used {
-			used = setBits
-		}
-	}
-	if chain.StatusListSize-used < count {
-		return httpx.Conflict("Danh sách trạng thái đã đầy")
-	}
-
-	limit := big.NewInt(chain.StatusListSize)
-	picked := make(map[int]bool, count)
-	for tries := 0; len(picked) < count && tries < count*64; tries++ {
-		n, err := rand.Int(rand.Reader, limit)
-		if err != nil {
-			return err
-		}
-		if i := int(n.Int64()); !taken[i] {
-			picked[i] = true
-		}
-	}
-	if len(picked) < count {
-		return httpx.Conflict("Không chọn đủ chỉ số trống, hãy thử lại")
-	}
-	indices := make([]int, 0, len(picked))
-	for i := range picked {
-		indices = append(indices, i)
-	}
-	sort.Ints(indices)
-	httpx.OK(w, http.StatusOK, map[string]any{
-		"indices":  indices,
-		"capacity": chain.StatusListSize,
-		"used":     used,
-		"source":   a.chainSource(),
-	})
+	httpx.OK(w, http.StatusOK, map[string]any{"nextIndex": next})
 	return nil
 }

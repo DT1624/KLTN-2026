@@ -3,6 +3,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -89,41 +90,82 @@ func RequireRole(roleOf RoleLookup, next httpx.Handler, roles ...string) httpx.H
 	}
 }
 
-// RoleCacheTTL — P5 (13/11/2026): mọi tuyến admin hỏi is_active_admin ở MỖI yêu cầu (V1),
-// một vòng fullnode mỗi lần; đệm theo địa chỉ trong RoleCacheTTL. Cửa sổ rủi ro: người vừa
-// bị thu hồi quyền ngoài ứng dụng còn đọc được tuyến admin tối đa RoleCacheTTL. Thao tác
-// GHI không bị ảnh hưởng: giao dịch của họ vẫn bị hợp đồng từ chối, và backend vẫn xác minh
-// giao dịch + hỏi lại trạng thái chuỗi (quyết định #19, không đệm). Khớp TypeScript (5 s).
-const RoleCacheTTL = 5 * time.Second
+// Các loại quyền kiểm trên chuỗi (RequireOnChainRole).
+const (
+	KindAdmin   = "admin"   // quản trị viên đang hoạt động (root dạng ví đơn cũng tính)
+	KindIssuer  = "issuer"  // đơn vị cấp đang hoạt động
+	KindCouncil = "council" // thành viên hội đồng: người đăng nhập thuộc owners của tài khoản root
+	KindStaff   = "staff"   // quản trị viên đang hoạt động HOẶC thành viên hội đồng
+)
 
-type roleEntry struct {
-	ok bool
-	at time.Time
-}
-
-var roleCache sync.Map // "kind|địa chỉ" -> roleEntry
-
-// cachedRole KHÔNG đệm lỗi: view lỗi ⇒ trả lỗi 502, lần sau hỏi lại chuỗi.
-func cachedRole(ctx context.Context, cc *chain.Client, kind, addr string) (bool, error) {
-	key := kind + "|" + addr
-	if v, hit := roleCache.Load(key); hit {
-		if e := v.(roleEntry); time.Since(e.at) < RoleCacheTTL {
-			return e.ok, nil
-		}
+// IsCouncil: địa chỉ có phải thành viên hội đồng không, tức thuộc owners(root) đọc từ chuỗi (chủ
+// sở hữu được đệm 5 s trong chain). Root còn là ví đơn (chưa chuyển cho hội đồng, hoặc chế độ không
+// nối chuỗi) thì chính root. Không đọc được hội đồng → lỗi 502, không bao giờ coi là "không có quyền".
+// Quyền root KHÔNG suy từ entities.role: multisig không có khoá nên không có hàng nào.
+func IsCouncil(ctx context.Context, cc *chain.Client, address string) (bool, error) {
+	me, err := chain.NormalizeAddress(address)
+	if err != nil {
+		return false, nil
 	}
-	var ok bool
-	var err error
-	if kind == "admin" {
-		ok, err = cc.IsActiveAdmin(ctx, addr)
-	} else {
-		ok, err = cc.IsActiveIssuer(ctx, addr)
+	rootRaw, err := cc.GetRootAdmin(ctx)
+	if err != nil {
+		return false, err
+	}
+	if rootRaw == "" {
+		return false, nil
+	}
+	root, err := chain.NormalizeAddress(rootRaw)
+	if err != nil {
+		return false, nil
+	}
+	if root == me {
+		return true, nil
+	}
+	if cc.Offline() {
+		return false, nil
+	}
+	owners, err := cc.GetMultisigOwners(ctx, root)
+	if errors.Is(err, chain.ErrNotMultisig) {
+		// Root còn là ví đơn: chỉ chính root là hội đồng (đã xét ở trên), người khác thì không.
+		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	roleCache.Store(key, roleEntry{ok: ok, at: time.Now()})
-	return ok, nil
+	for _, o := range owners {
+		if o == me {
+			return true, nil
+		}
+	}
+	return false, nil
 }
+
+// hasOnChainRole dùng chung đệm get_identity của chain (5 s, không đệm lỗi): một nguồn đệm duy nhất
+// cho đăng nhập, /auth/me và middleware. Lỗi view ⇒ 502, lần sau hỏi lại chuỗi.
+func hasOnChainRole(ctx context.Context, cc *chain.Client, kind, addr string) (bool, error) {
+	if kind == KindCouncil {
+		return IsCouncil(ctx, cc, addr)
+	}
+	id, err := cc.GetIdentity(ctx, addr)
+	if err != nil {
+		return false, err
+	}
+	switch kind {
+	case KindAdmin:
+		return id.AdminActive, nil
+	case KindIssuer:
+		return id.IssuerActive, nil
+	case KindStaff:
+		if id.AdminActive {
+			return true, nil
+		}
+		return IsCouncil(ctx, cc, addr)
+	}
+	return false, nil
+}
+
+// CouncilDeniedMsg: câu 403 duy nhất cho mọi chỗ từ chối "không thuộc hội đồng" (middleware lẫn kiểm trong handler).
+const CouncilDeniedMsg = "Chỉ thành viên hội đồng (root) mới thực hiện được thao tác này"
 
 // RequireOnChainRole kiểm quyền THẬT trên chuỗi, không chỉ dựa vào JWT.
 // JWT chỉ nói người dùng khai là gì; chuỗi mới nói họ thực sự có quyền gì.
@@ -133,13 +175,18 @@ func RequireOnChainRole(cc *chain.Client, kind string, next httpx.Handler) httpx
 		if c == nil {
 			return httpx.Unauthorized("")
 		}
-		ok, err := cachedRole(r.Context(), cc, kind, c.Address)
+		ok, err := hasOnChainRole(r.Context(), cc, kind, c.Address)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			if kind == "admin" {
+			switch kind {
+			case KindAdmin:
 				return httpx.Forbidden("Địa chỉ này không phải admin đang hoạt động trên chuỗi")
+			case KindCouncil:
+				return httpx.Forbidden(CouncilDeniedMsg)
+			case KindStaff:
+				return httpx.Forbidden("Địa chỉ này không phải admin đang hoạt động hay thành viên hội đồng trên chuỗi")
 			}
 			return httpx.Forbidden("Địa chỉ này chưa được cấp quyền issuer trên chuỗi hoặc quyền đã hết hiệu lực")
 		}

@@ -1,93 +1,21 @@
 package handlers
 
 import (
-	"reflect"
 	"testing"
 
+	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/db"
 )
 
-// ---- 4. batchChangedIndices / anyToInt / canApply / chainStateOf (review.go:81-146) ----
-// Nguồn kỳ vọng: contracts-v2/sources/status_list.move — StatusChangedEvent{issuer: address,
-// action: u8, changed: vector<u64>, skipped, reason, by, at}; ACTION_REVOKE = 0, ACTION_SUSPEND = 1.
-
-const statusEvType = "0xaa::status_list::StatusChangedEvent"
-
-func TestBatchChangedIndicesFromEvent(t *testing.T) {
-	a, _ := newChainAPI(t, nil)
-	ev := func(issuer string, action any, changed any) map[string]any {
-		return map[string]any{"issuer": issuer, "action": action, "changed": changed, "skipped": []any{}, "reason": "0x", "by": issuer, "at": "1"}
-	}
-	// Fullnode trả u64 dạng CHUỖI, u8 dạng SỐ; issuer có thể ở dạng rút gọn.
-	got, err := a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xa1", float64(0), []any{"3", "7", "131071"})), issuerA, "revoke")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := map[int]bool{3: true, 7: true, 131071: true}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v want %v", got, want)
-	}
-	// suspend ⇒ action 1.
-	if got, err = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xa1", float64(1), []any{"9"})), issuerA, "suspend"); err != nil || !got[9] || len(got) != 1 {
-		t.Fatalf("suspend: %v %v", got, err)
-	}
-	// action dạng chuỗi cũng được chấp nhận (anyToInt).
-	if _, err = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xa1", "0", []any{"1"})), issuerA, "revoke"); err != nil {
-		t.Fatalf("action chuoi: %v", err)
-	}
-	// Danh sách rỗng: sự kiện hợp lệ, tập rỗng (cả lô bị bỏ qua) — không phải lỗi ở đây.
-	if got, err = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xa1", float64(0), []any{})), issuerA, "revoke"); err != nil || len(got) != 0 {
-		t.Fatalf("rong: %v %v", got, err)
-	}
-	// Phần tử không phải số bị bỏ qua, không làm hỏng.
-	if got, _ = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xa1", float64(0), []any{"5", "abc", nil, true})), issuerA, "revoke"); len(got) != 1 || !got[5] {
-		t.Fatalf("phan tu rac: %v", got)
-	}
-
-	const mismatch = "StatusChangedEvent không khớp danh sách issuer hoặc hành động của giao dịch"
-	_, err = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xb2", float64(0), []any{"3"})), issuerA, "revoke") // issuer khác
-	mustErr(t, err, 400, mismatch)
-	_, err = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xa1", float64(1), []any{"3"})), issuerA, "revoke") // action sai
-	mustErr(t, err, 400, mismatch)
-	_, err = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xa1", float64(0), []any{"3"})), issuerA, "suspend") // action sai chiều kia
-	mustErr(t, err, 400, mismatch)
-	_, err = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xa1", float64(2), []any{"3"})), issuerA, "revoke") // reinstate không được coi là revoke
-	mustErr(t, err, 400, mismatch)
-	_, err = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xa1", nil, []any{"3"})), issuerA, "revoke") // action không đọc được
-	mustErr(t, err, 400, mismatch)
-	_, err = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("khong-hop-le", float64(0), []any{"3"})), issuerA, "revoke")
-	mustErr(t, err, 400, mismatch)
-
-	const none = "Giao dịch không phát StatusChangedEvent"
-	_, err = a.batchChangedIndices(txWithEvent(t, "0xaa::status_list::Khac", ev("0xa1", float64(0), []any{"3"})), issuerA, "revoke")
-	mustErr(t, err, 400, none)
-	_, err = a.batchChangedIndices(txWithEvent(t, "0xbb::status_list::StatusChangedEvent", ev("0xa1", float64(0), []any{"3"})), issuerA, "revoke") // gói khác
-	mustErr(t, err, 400, none)
-	_, err = a.batchChangedIndices(txWithEvent(t, statusEvType, ev("0xa1", float64(0), "khong-phai-mang")), issuerA, "revoke")
-	mustErr(t, err, 400, none)
-	_, err = a.batchChangedIndices(txWithEvent(t, statusEvType, map[string]any{"issuer": "0xa1", "action": float64(0)}), issuerA, "revoke") // thiếu changed
-	mustErr(t, err, 400, none)
-}
-
-func TestAnyToInt(t *testing.T) {
-	ok := []struct {
-		in   any
-		want int64
-	}{{float64(0), 0}, {float64(255), 255}, {"0", 0}, {"131071", 131071}, {"-3", -3}}
-	for _, c := range ok {
-		if n, good := anyToInt(c.in); !good || n != c.want {
-			t.Errorf("anyToInt(%#v) = %d,%v", c.in, n, good)
-		}
-	}
-	for _, in := range []any{nil, "", "abc", "1.5", true, []any{}, map[string]any{}} {
-		if _, good := anyToInt(in); good {
-			t.Errorf("anyToInt(%#v) lẽ ra không đọc được", in)
-		}
-	}
-}
+// ---- 4. vcCanApply / vcBitState (vcstatus.go) ----
+// Doi ky vong (v3): batchChangedIndices + anyToInt + chainStateOf bi go. Su kien StatusChangedEvent doc o
+// chain.StatusChangedEvent (kiem bang giao dich that o chain/v3_fixture_test.go, TestV3EventsFromRealTransactions);
+// trang thai chi so doc tu lat bit cua get_batch_status (vcBitState) thay vi get_status_list 16 KB.
+// Dac ta: THIET-KE-V3 muc 3.3-3.4.
 
 func TestCanApply(t *testing.T) {
-	// status_list::can_apply: đã thu hồi thì bỏ qua mọi hành động; thu hồi áp được lên active VÀ
-	// suspended; tạm ngưng chỉ áp lên active.
+	// status_list: da thu hoi thi bo qua moi hanh dong; thu hoi ap duoc len active VA suspended;
+	// tam ngung chi ap len active.
 	cases := []struct {
 		status, target string
 		want           bool
@@ -97,34 +25,49 @@ func TestCanApply(t *testing.T) {
 		{"active", "suspended", true}, {"suspended", "suspended", false},
 	}
 	for _, c := range cases {
-		if got := canApply(&db.Credential{Status: c.status}, c.target); got != c.want {
-			t.Errorf("canApply(%s -> %s) = %v, mong %v", c.status, c.target, got, c.want)
+		if got := vcCanApply(&db.Credential{Status: c.status}, c.target); got != c.want {
+			t.Errorf("vcCanApply(%s -> %s) = %v, mong %v", c.status, c.target, got, c.want)
 		}
 	}
 }
 
-func TestChainStateOf(t *testing.T) {
-	clean := make([]byte, 16384)
-	set := func(i int) []byte { b := make([]byte, 16384); b[i>>3] |= 0x80 >> (uint(i) & 7); return b }
-	if got := chainStateOf(nil, clean, 3); got != "không đọc được" {
-		t.Errorf("rev nil: %s", got)
+// batch dung lo [start, start+count) voi cac chi so tuyet doi duoc bat bit thu hoi / tam ngung.
+func batchWith(start, count int64, rev, sus []int64) *chain.BatchStatus {
+	n := int((count + 7) / 8)
+	mk := func(idx []int64) []byte {
+		b := make([]byte, n)
+		for _, i := range idx {
+			j := i - start
+			b[j>>3] |= 0x80 >> (uint(j) & 7)
+		}
+		return b
 	}
-	if got := chainStateOf(clean, nil, 3); got != "không đọc được" {
-		t.Errorf("sus nil: %s", got)
+	return &chain.BatchStatus{Exists: true, Start: start, Count: count, RevokedBits: mk(rev), SuspendedBits: mk(sus)}
+}
+
+func TestVCBitState(t *testing.T) {
+	const na = "không đọc được"
+	if got := vcBitState(nil, 3); got != na {
+		t.Errorf("khong co lo: %s", got)
 	}
-	if got := chainStateOf(clean, clean, 3); got != "active" {
-		t.Errorf("sach: %s", got)
+	if got := vcBitState(&chain.BatchStatus{Exists: false}, 3); got != na {
+		t.Errorf("goc la: %s", got)
 	}
-	if got := chainStateOf(set(3), clean, 3); got != "revoked" {
-		t.Errorf("rev: %s", got)
+	b := batchWith(10, 8, []int64{11}, []int64{12, 13})
+	b.RevokedBits[0] |= 0x80 >> 3 // chi so 13 vua thu hoi vua tam ngung
+	for idx, want := range map[int]string{10: "active", 11: "revoked", 12: "suspended", 13: "revoked", 17: "active"} {
+		if got := vcBitState(b, idx); got != want {
+			t.Errorf("chi so %d: %s, mong %s", idx, got, want)
+		}
 	}
-	if got := chainStateOf(clean, set(3), 3); got != "suspended" {
-		t.Errorf("sus: %s", got)
+	// ngoai dai [10, 18): khong bao gio "active"
+	for _, idx := range []int{9, 18, 0} {
+		if got := vcBitState(b, idx); got != na {
+			t.Errorf("chi so %d ngoai dai: %s, mong %s", idx, got, na)
+		}
 	}
-	if got := chainStateOf(set(3), set(3), 3); got != "revoked" {
-		t.Errorf("revoked phai uu tien: %s", got)
-	}
-	if got := chainStateOf(set(4), clean, 3); got != "active" {
-		t.Errorf("bit lang gieng khong duoc anh huong: %s", got)
+	// Bit cua chi so lang gieng khong anh huong.
+	if got := vcBitState(batchWith(0, 8, []int64{4}, nil), 3); got != "active" {
+		t.Errorf("bit lang gieng: %s", got)
 	}
 }

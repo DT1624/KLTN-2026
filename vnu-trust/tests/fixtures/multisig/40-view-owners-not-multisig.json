@@ -1,0 +1,37 @@
+{
+  "cases": [
+    {
+      "request": {
+        "function": "0x1::multisig_account::owners",
+        "type_arguments": [],
+        "arguments": [
+          "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3"
+        ]
+      },
+      "http_status": 400,
+      "response_text": "{\"message\":\"Failed to execute function: VMError { major_status: MISSING_DATA, sub_status: None, message: Some(\\\"Failed to borrow global resource from 0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3\\\"), exec_state: Some(ExecutionState { stack_trace: [] }), location: Module(ModuleId { address: 0000000000000000000000000000000000000000000000000000000000000001, name: Identifier(\\\"multisig_account\\\") }), indices: [], offsets: [(FunctionDefinitionIndex(19), 1)] }\",\"error_code\":\"invalid_input\",\"vm_error_code\":null}"
+    },
+    {
+      "request": {
+        "function": "0x1::multisig_account::num_signatures_required",
+        "type_arguments": [],
+        "arguments": [
+          "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3"
+        ]
+      },
+      "http_status": 400,
+      "response_text": "{\"message\":\"Failed to execute function: VMError { major_status: MISSING_DATA, sub_status: None, message: Some(\\\"Failed to borrow global resource from 0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3\\\"), exec_state: Some(ExecutionState { stack_trace: [] }), location: Module(ModuleId { address: 0000000000000000000000000000000000000000000000000000000000000001, name: Identifier(\\\"multisig_account\\\") }), indices: [], offsets: [(FunctionDefinitionIndex(13), 1)] }\",\"error_code\":\"invalid_input\",\"vm_error_code\":null}"
+    },
+    {
+      "request": {
+        "function": "0x1::multisig_account::owners",
+        "type_arguments": [],
+        "arguments": [
+          "0x00000000000000000000000000000000000000000000000000000000000abcde"
+        ]
+      },
+      "http_status": 400,
+      "response_text": "{\"message\":\"Failed to execute function: VMError { major_status: MISSING_DATA, sub_status: None, message: Some(\\\"Failed to borrow global resource from 00000000000000000000000000000000000000000000000000000000000abcde\\\"), exec_state: Some(ExecutionState { stack_trace: [] }), location: Module(ModuleId { address: 0000000000000000000000000000000000000000000000000000000000000001, name: Identifier(\\\"multisig_account\\\") }), indices: [], offsets: [(FunctionDefinitionIndex(19), 1)] }\",\"error_code\":\"invalid_input\",\"vm_error_code\":null}"
+    }
+  ]
+}

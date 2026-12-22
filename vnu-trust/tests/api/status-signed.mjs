@@ -3,23 +3,25 @@
 //   cd tests && MOCK_PORT=4099 API_BASE=http://localhost:4096/api node api/status-signed.mjs
 //
 // Backend chay VERIFY_ONCHAIN=true, CHAIN_FULLNODE=http://localhost:4099/v1 (nhu tx-binding.mjs; hai bo chay lan luot). Fullnode gia
-// o day CO TRANG THAI: dai bit thu hoi / tam ngung theo don vi, quyen cap bang, va dem so loi goi moi view.
+// la tests/lib/fake-chain-v3.mjs (CO TRANG THAI, goi v3): quyen cap bang cap bang giao dich THAT (approve_issuer / revoke_issuer
+// do root ky), dai bit tao bang anchor_batch (cap lo theo dai) roi revoke_one / suspend_one cua chinh don vi; dem so loi goi moi view.
 // Tai lieu duoc ky bang cai dat doc lap (tests/lib/v2.mjs, GZIP cua Node); ket qua doc lai bang bo kiem ben ngoai
 // (tests/lib/external-status-verifier.mjs: chi thu vien mat ma, chi dung tai lieu + khoa cong khai).
 //   A  quyen goi          B  tu choi re, KHONG cham chuoi       C  doi chieu chuoi (bit lech, mat quyen, chuoi loi)
 //   D  phuc vu ban ky     E  thu hoi moi sau khi ky             F  het han, doi khoa, hai muc dich doc lap
 import { Account } from "@aptos-labs/ts-sdk";
-import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { guardBases } from "../lib/guard.mjs";
 import { diSign } from "../lib/v2.mjs";
+import { startFakeChain, hexOf, norm, REAL_PKG } from "../lib/fake-chain-v3.mjs";
+import { randomBytes } from "node:crypto";
 import { expandList, readStatus } from "../lib/external-status-verifier.mjs";
 guardBases(["API_BASE"]);
 
 const BASE = process.env.API_BASE;
 const PORT = Number(process.env.MOCK_PORT ?? 4099);
-const CONTRACT = readFileSync(new URL("../../chain.env", import.meta.url), "utf8").match(/^CONTRACT_ADDRESS=(\S+)/m)[1].toLowerCase();
+const CONTRACT = (process.env.TEST_CONTRACT_ADDRESS ?? REAL_PKG).toLowerCase(); // trung voi CONTRACT_ADDRESS ma scripts/test.sh dat cho dich vu
 const BYTES = 16384, DAY = 86_400_000;
 
 let total = 0, failed = 0;
@@ -29,40 +31,20 @@ const check = (name, ok, detail = "") => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ---------- fullnode gia ----------
-const norm = (a) => "0x" + String(a).replace(/^0x/, "").toLowerCase().padStart(64, "0");
-const chain = { issuers: new Set(), keys: new Map(), bits: new Map(), down: false, calls: new Map() }; // bits: "<dia chi>|<0|1>" -> Set chi so
-const bitSet = (addr, p) => { const k = `${norm(addr)}|${p}`; if (!chain.bits.has(k)) chain.bits.set(k, new Set()); return chain.bits.get(k); };
+// ---------- fullnode gia (v3) ----------
+const ROOT = "0x1";
+const chain = await startFakeChain({ port: PORT, contract: CONTRACT, root: ROOT });
+const calls = () => [...chain.state.calls.values()].reduce((a, b) => a + b, 0);
+const hex32 = () => "0x" + randomBytes(32).toString("hex");
+const cidHex = () => hexOf("b" + "a".repeat(58));
+const regDid = (address) => chain.tx(address, "did_registry::register_did", [hexOf(`did:vnu:${norm(address)}`), cidHex(), hex32()]);
+const approve = (address) => chain.tx(ROOT, "authority::approve_issuer", [address, "1", "0x", "0x", "0"]);
+const revokeRole = (address) => chain.tx(ROOT, "authority::revoke_issuer", [address, 0]);
+// Dai bit that: anchor_batch(root, loai 1, bat dau 0, 600 chi so) tao danh sach, roi revoke_one/suspend_one cua chinh don vi.
+const anchorRange = (address) => chain.tx(address, "vc_anchor::anchor_batch", [hex32(), "1", "0", "600"]);
+const setBit = (address, purpose, idx) => chain.tx(address, purpose === 0 ? "status_list::revoke_one" : "status_list::suspend_one", [address, String(idx), 0]);
+const bitsOnChain = (address, purpose) => { const l = chain.world.lists.get(norm(address)); const set = purpose === 0 ? l?.revoked : l?.suspended; return set ?? new Set(); };
 const pack = (set) => { const b = Buffer.alloc(BYTES); for (const i of set) b[i >> 3] |= 0x80 >> (i & 7); return b; };
-const calls = () => [...chain.calls.values()].reduce((a, b) => a + b, 0);
-function view(name, args) {
-  switch (name) {
-    case "authority::get_root_admin": return [CONTRACT];
-    case "authority::is_active_admin": return [false];
-    case "authority::is_active_issuer": return [chain.issuers.has(norm(args[0]))];
-    case "key_history::get_current_key": return [chain.keys.has(norm(args[0])) ? 1 : 0, "0x", chain.keys.get(norm(args[0])) ?? norm(args[0])];
-    case "authority::can_delegate": return [false];
-    case "did_registry::has_active_did": return [true];
-    case "status_list::get_status_list": return ["0x" + pack(bitSet(args[0], Number(args[1]))).toString("hex")];
-    case "status_list::get_list_meta": return [true, "10", String(bitSet(args[0], 0).size), String(bitSet(args[0], 1).size), "1", "1700000000"];
-    default: return null;
-  }
-}
-const server = createServer((req, res) => {
-  let body = "";
-  req.on("data", (c) => (body += c));
-  req.on("end", () => {
-    const send = (code, o) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
-    if (req.url !== "/v1/view") return send(req.url.startsWith("/v1") ? 200 : 404, { chain_id: 250, ledger_version: "1" });
-    const { function: fn, arguments: args } = JSON.parse(body);
-    const name = fn.split("::").slice(1).join("::");
-    chain.calls.set(name, (chain.calls.get(name) ?? 0) + 1);
-    if (chain.down) return send(500, { message: "fullnode gia: loi he thong" });
-    const out = view(name, args ?? []);
-    return out ? send(200, out) : send(400, { message: "Move abort" });
-  });
-});
-await new Promise((ok, fail) => server.once("error", fail).listen(PORT, "127.0.0.1", ok));
 
 // ---------- goi API ----------
 async function call(method, path, body, token) {
@@ -76,10 +58,11 @@ async function call(method, path, body, token) {
 async function actor(issuer) {
   const acct = Account.generate();
   const address = acct.accountAddress.toStringLong(), did = `did:vnu:${address}`, pub = acct.publicKey.toString();
-  if (issuer) chain.issuers.add(address);
+  regDid(address);                                   // DID tren chuoi (approve_issuer doi DID con hoat dong)
+  if (issuer) { approve(address); anchorRange(address); }
   const reg = await call("POST", "/entities/register", { address, publicKeyHex: pub, did, label: "Kiem thu ban ky" });
   if (reg.status !== 201) throw new Error(`dang ky: ${reg.status} ${reg.error}`);
-  return { address, did, pub, token: await login(address, acct), signBytes: (b) => acct.sign(b).toUint8Array() };
+  return { address, did, pub, acct, token: await login(address, acct), signBytes: (b) => acct.sign(b).toUint8Array() };
 }
 async function login(address, acct) {
   const ch = await call("POST", "/auth/challenge", { address });
@@ -95,7 +78,7 @@ function build(who, purpose, { signer = who, edit, from = Date.now(), days = 14,
   const doc = {
     "@context": ["https://www.w3.org/ns/credentials/v2"], id: url, type: ["VerifiableCredential", "BitstringStatusListCredential"], issuer: who.did,
     validFrom: new Date(from).toISOString(), validUntil: new Date(from + days * DAY).toISOString(),
-    credentialSubject: { id: `${url}#list`, type: "BitstringStatusList", statusPurpose: purpose, encodedList: enc(raw ?? pack(bitSet(who.address, purpose === "revocation" ? 0 : 1))), ttl: 5000 },
+    credentialSubject: { id: `${url}#list`, type: "BitstringStatusList", statusPurpose: purpose, encodedList: enc(raw ?? pack(bitsOnChain(who.address, purpose === "revocation" ? 0 : 1))), ttl: 5000 },
   };
   edit?.(doc);
   return diSign(doc, who.did, "assertionMethod", signer.signBytes);
@@ -113,7 +96,7 @@ const rejects = async (name, who, document, status, want) => {
 
 try {
   const A = await actor(true), B = await actor(true), H = await actor(false);
-  bitSet(A.address, 0).add(3).add(77);
+  setBit(A.address, 0, 3); setBit(A.address, 0, 77);
 
   console.log("\n=== A. quyen goi ===");
   const good = build(A, "revocation");
@@ -140,11 +123,11 @@ try {
 
   console.log("\n=== C. doi chieu chuoi ===");
   await rejects("C1 bit lech chuoi (giau chi so 3 da thu hoi) -> 409", A, build(A, "revocation", { raw: pack([77]) }), 409, "không khớp trạng thái hiện tại trên chuỗi");
-  chain.issuers.delete(A.address);
+  revokeRole(A.address);
   await rejects("C2 don vi da mat quyen tren chuoi (CSDL van ghi issuer) -> 403", A, good, 403, "quyền đã hết hiệu lực");
-  chain.issuers.add(A.address); chain.down = true;
-  { const r = await post(A, good); check("C3 chuoi khong tra loi -> 502, khong nhan", r.status === 502, `${r.status} ${r.error}`); }
-  chain.down = false;
+  approve(A.address); chain.state.failViews.add("get_status_list");
+  { const r = await post(A, good); check("C3 chuoi khong tra loi -> 502, khong nhan", r.status === 502 && r.error.includes("Không đọc được danh sách trạng thái"), `${r.status} ${r.error}`); }
+  chain.state.failViews.delete("get_status_list");
   check("C4 khong ca nao o tren duoc luu", (await stateOf(A, "revocation")).state === "none");
 
   console.log("\n=== D. phuc vu ban ky ===");
@@ -158,28 +141,31 @@ try {
   check("D6 khong ky thi ben ngoai khong tin duoc", outside(A, "revocation", plain, 3) === "khong co proof");
   check("D7 muc dich con lai khong bi anh huong", (await stateOf(A, "suspension")).state === "none" && !(await getList(A, "suspension")).proof);
   {
+    // v3: dem GET /status theo get_list_meta.version. Het dem 5 s ma version KHONG doi -> chi 1 lan get_list_meta, dung lai dai bit (0 lan get_status_list).
     await sleep(5200);
-    const c0 = chain.calls.get("status_list::get_status_list") ?? 0;
+    const m0 = chain.state.calls.get("get_list_meta") ?? 0, b0 = chain.state.calls.get("get_status_list") ?? 0;
     for (let i = 0; i < 10; i++) await getList(A, "revocation");
-    const n = (chain.calls.get("status_list::get_status_list") ?? 0) - c0;
-    check("D8 10 luot GET lien tiep chi doc dai bit tren chuoi MOT lan", n === 1, `${n} lan`);
+    const nm = (chain.state.calls.get("get_list_meta") ?? 0) - m0, nb = (chain.state.calls.get("get_status_list") ?? 0) - b0;
+    check("D8 10 luot GET lien tiep sau khi het dem: DUNG 1 lan get_list_meta, 0 lan doc dai bit (version khong doi)", nm === 1 && nb === 0, `meta=${nm} bits=${nb}`);
   }
 
   console.log("\n=== E. thu hoi moi sau khi ky ===");
   await getList(A, "revocation");
-  bitSet(A.address, 0).add(500);                  // giao dich thu hoi moi tren chuoi, khong bao dich vu
+  const eBase = chain.state.calls.get("get_status_list") ?? 0;
+  setBit(A.address, 0, 500);                  // giao dich thu hoi moi tren chuoi, khong bao dich vu
   const t0 = performance.now();
   check("E1 don vi cap thay NGAY ban ky da loi thoi", (await stateOf(A, "revocation")).state === "stale");
   let now; do { now = await getList(A, "revocation"); if (now.proof) await sleep(200); } while (now.proof && performance.now() - t0 < 9000);
   const took = performance.now() - t0;
   check("E2 ban ky cu khong che luot thu hoi moi qua 5 giay dem", !now.proof && took < 6000, `${Math.round(took)} ms`);
+  check("E2b version doi -> doc lai dai bit 16 KB SAU thu hoi moi (delta get_status_list >= 1)", ((chain.state.calls.get("get_status_list") ?? 0) - eBase) >= 1);
   check("E3 ban khong ky mang bit thu hoi moi", (expandList(now)[500 >> 3] & (0x80 >> (500 & 7))) !== 0);
   await rejects("E4 nop lai ban ky cu (van con han) -> 409", A, good, 409, "không khớp trạng thái hiện tại trên chuỗi");
   { const r = await post(A, build(A, "revocation")); const d = await getList(A, "revocation"); check("E5 ky lai: GET tra ban ky moi, ben ngoai doc chi so 500 = 1", r.status === 201 && outside(A, "revocation", d, 500) === 1 && outside(A, "revocation", d, 3) === 1); }
 
   console.log("\n=== F. het han, doi khoa, mat quyen sau khi ky ===");
   {
-    bitSet(A.address, 1).add(9);
+    setBit(A.address, 1, 9);
     const until = Date.now() + 1500;    // 1,5 + 1,2 + dong ho lui toi da 1,25 giay van < 5 giay dem, khong thi F2 xanh vo nghia
     const r = await post(A, build(A, "suspension", { edit: (d) => { d.validUntil = new Date(until).toISOString(); } }));
     const d1 = await getList(A, "suspension");    // nap dem khi con han
@@ -190,15 +176,16 @@ try {
     check("F2 het han giua luc con dem: khong phuc vu ban ky het han", !d2.proof && (await stateOf(A, "suspension")).state === "expired");
   }
   {
-    chain.issuers.delete(A.address);
+    revokeRole(A.address);
     await rejects("F3 bi thu hoi quyen: khong ky lai duoc", A, build(A, "revocation"), 403, "quyền đã hết hiệu lực");
     check("F4 ban da ky van khop chuoi thi van dung that, van phuc vu", outside(A, "revocation", await getList(A, "revocation"), 500) === 1);
-    chain.issuers.add(A.address);
+    approve(A.address);
   }
   {
     // Don vi doi khoa: ban ky bang khoa cu khong con kiem duoc bang khoa hien hanh -> khong phuc vu nua.
     const k1 = Account.generate();
-    chain.keys.set(A.address, k1.accountAddress.toStringLong());   // khoa xac thuc moi = dia chi suy tu khoa moi
+    chain.tx(A.address, "key_history::rotate_key", [A.pub, k1.publicKey.toString(), "0x00", "0x00"]);   // doi khoa that tren chuoi gia
+    await sleep(5300);                                             // het cua so dem get_identity 5 s cua dich vu
     A.token = await login(A.address, k1);
     check("F5 khoa don vi doi: ban ky cu thanh loi thoi", (await stateOf(A, "revocation")).state === "stale");
     await sleep(5200);
@@ -207,6 +194,6 @@ try {
 } catch (e) {
   check("bo chay den het", false, e.stack);
 }
-server.close(); server.closeAllConnections();
+await chain.close();
 console.log(`\n${failed ? "FAIL" : "DAT"}: ${total - failed}/${total}`);
 process.exit(failed ? 1 : 0);

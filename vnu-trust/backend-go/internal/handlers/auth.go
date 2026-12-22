@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"net/http"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -164,26 +163,13 @@ func (a *API) AuthMe(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	a.resolveRole(ctx, e) // S2: vai trò theo chuỗi, trước khi tính consistent
-	// P5: bốn câu hỏi độc lập — chạy song song (trước đây tuần tự, 4 vòng fullnode).
-	// Một câu lỗi (fullnode không đọc được) ⇒ cả yêu cầu 502, không coi là false.
-	var hasDID, isAdmin, isIssuer, canDelegate bool
-	var errs [4]error
-	var wg sync.WaitGroup
-	for _, f := range []func(){
-		func() { hasDID, errs[0] = a.Chain.HasActiveDID(ctx, e.Address) },
-		func() { isAdmin, errs[1] = a.Chain.IsActiveAdmin(ctx, e.Address) },
-		func() { isIssuer, errs[2] = a.Chain.IsActiveIssuer(ctx, e.Address) },
-		func() { canDelegate, errs[3] = a.Chain.CanDelegate(ctx, e.Address) },
-	} {
-		wg.Add(1)
-		go func(f func()) { defer wg.Done(); f() }(f)
+	// Một lời gọi get_identity (đệm 5 s, cùng đệm với resolveRole) thay bốn view lẻ.
+	// Không đọc được (fullnode lỗi) ⇒ cả yêu cầu 502, không coi là false.
+	id, err := a.Chain.GetIdentity(ctx, e.Address)
+	if err != nil {
+		return err
 	}
-	wg.Wait()
-	for _, e := range errs {
-		if e != nil {
-			return e
-		}
-	}
+	hasDID, isAdmin, isIssuer := id.DIDActive, id.AdminActive, id.IssuerActive
 
 	consistent := hasDID
 	switch e.Role {
@@ -198,7 +184,11 @@ func (a *API) AuthMe(w http.ResponseWriter, r *http.Request) error {
 		"onChain": map[string]any{
 			"hasActiveDid": hasDID, "isActiveAdmin": isAdmin, "isActiveIssuer": isIssuer,
 			// Được phép cấp quyền cho issuer khác (root, admin, hoặc issuer có bit uỷ quyền — F-02).
-			"canDelegate": canDelegate,
+			"canDelegate": id.CanDelegate,
+			// Địa chỉ chính là root (ví đơn). Thành viên hội đồng xem ở GET /api/authority/root (isOwner).
+			"isRoot": id.IsRoot,
+			// Trạng thái vai trò theo tên: "" = chưa từng có; active | suspended | revoked.
+			"adminStatus": id.AdminStatus, "issuerStatus": id.IssuerStatus,
 		},
 		"consistent": consistent,
 	})

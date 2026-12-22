@@ -17,7 +17,7 @@ import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildBatch, freeIndices, batchBody, fakeTx, sha3 } from "../lib/v2.mjs";
+import { buildBatch, nextRange, anchorBody, itemsBody, fakeTx, sha3 } from "../lib/v2.mjs";
 import { guardBases } from "../lib/guard.mjs";
 import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
@@ -80,12 +80,16 @@ for (const a of [issuer, holder]) {
 
 // --- (1) cap lo: items co inboxTag + ackHash, KHONG co holderDid/holderAddress ---
 const N = 3;
-const idx = await freeIndices(call, issuer, N);
+const idx = await nextRange(call, issuer, N);
 const b = buildBatch(API, issuer, holder, idx);
+// v3: cap lo 2 buoc -- buoc 1 neo/dang ky lo, cac phep (1a)..(1d) la than buoc 2 (tai phong bi) sai.
+const anchorB = await call("POST", "/issuer/batches", anchorBody(b, fakeTx()), issuer.token);
+check("(1-v3) buoc 1: dang ky lo (POST /issuer/batches) => 201", anchorB.status === 201, errOf(anchorB));
+const ITEMS = `/issuer/batches/${b.root}/items`;
 // GD4: buildBatch da niem phong (b.seals).
 const seals = b.seals;
 const inboxBody = (mutItem) => {
-  const body = batchBody(b, fakeTx());
+  const body = itemsBody(b);
   body.items = body.items.map((it, i) => {
     delete it.holderDid; delete it.holderAddress;
     it.envelope = structuredClone(seals[i].envelope); // clone: cac phep (1d) sua kid, khong duoc lam ban hong dung chung
@@ -98,27 +102,27 @@ const inboxBody = (mutItem) => {
 
 // (1a) truong cu holderDid con trong item => 400, vi TRUONG LA (bai hoc #2: doc thong diep, khong chi ma)
 const bOld = inboxBody((body) => { body.items[0].holderDid = holder.did; });
-const rOld = await call("POST", "/issuer/credentials", bOld, issuer.token);
+const rOld = await call("POST", ITEMS, bOld, issuer.token);
 check("(1a) Item con holderDid => 400, thong diep nhac holderDid (truong la)", rOld.status === 400 && /Unrecognized[^;]*'holderDid'|unknown field \\?"holderDid/.test(msg(rOld)) && !/'(inboxTag|ackHash)'|holderAddress: Required/.test(msg(rOld)), errOf(rOld));
 const bOld2 = inboxBody((body) => { body.items[0].holderAddress = holder.address; });
-const rOld2 = await call("POST", "/issuer/credentials", bOld2, issuer.token);
+const rOld2 = await call("POST", ITEMS, bOld2, issuer.token);
 check("(1a) Item con holderAddress => 400, thong diep nhac holderAddress", rOld2.status === 400 && /Unrecognized[^;]*'holderAddress'|unknown field \\?"holderAddress/.test(msg(rOld2)) && !/'(inboxTag|ackHash)'|holderDid: Required/.test(msg(rOld2)), errOf(rOld2));
 
 // (1b) thieu inboxTag / ackHash => 400 dung ly do
-const rNoTag = await call("POST", "/issuer/credentials", inboxBody((body) => { delete body.items[0].inboxTag; }), issuer.token);
+const rNoTag = await call("POST", ITEMS, inboxBody((body) => { delete body.items[0].inboxTag; }), issuer.token);
 check("(1b) Thieu inboxTag => 400, thong diep nhac inboxTag", rNoTag.status === 400 && /inboxTag/.test(msg(rNoTag)) && !/holder(Did|Address): Required|Unrecognized/.test(msg(rNoTag)), errOf(rNoTag));
-const rNoAck = await call("POST", "/issuer/credentials", inboxBody((body) => { delete body.items[0].ackHash; }), issuer.token);
+const rNoAck = await call("POST", ITEMS, inboxBody((body) => { delete body.items[0].ackHash; }), issuer.token);
 check("(1b) Thieu ackHash => 400, thong diep nhac ackHash", rNoAck.status === 400 && /ackHash/.test(msg(rNoAck)) && !/holder(Did|Address): Required|Unrecognized/.test(msg(rNoAck)), errOf(rNoAck));
 // (1c) inboxTag khac kid muc holder => 400 (assertEnvelope, D2)
-const rMis = await call("POST", "/issuer/credentials", inboxBody((body) => { body.items[0].inboxTag = seals[1].inboxTag; }), issuer.token);
+const rMis = await call("POST", ITEMS, inboxBody((body) => { body.items[0].inboxTag = seals[1].inboxTag; }), issuer.token);
 check("(1c) inboxTag != kid muc holder trong phong bi => 400", rMis.status === 400 && !/holder(Did|Address): Required|Unrecognized|inboxTag: Required/.test(msg(rMis)), errOf(rMis));
 // (1d) kid holder la dia chi vi (kieu cu) => 400
-const rAddrKid = await call("POST", "/issuer/credentials", inboxBody((body) => {
+const rAddrKid = await call("POST", ITEMS, inboxBody((body) => {
   body.items[0].envelope.recipients[0].kid = holder.address; body.items[0].inboxTag = holder.address;
 }), issuer.token);
 check("(1d) kid holder la dia chi vi (khong phai ^0x[0-9a-f]{32}$) => 400 (khong phai do truong la / thieu truong)", rAddrKid.status === 400 && !/holder(Did|Address): Required|Unrecognized/.test(msg(rAddrKid)), errOf(rAddrKid));
 
-const rIssue = await call("POST", "/issuer/credentials", inboxBody(), issuer.token);
+const rIssue = await call("POST", ITEMS, inboxBody(), issuer.token);
 check("(1) Cap lo voi inboxTag/ackHash, khong holderDid/holderAddress => 201", rIssue.status === 201, errOf(rIssue));
 if (rIssue.status !== 201) { console.log("  Khong cap duoc lo, dung som."); }
 const issued = rIssue.status === 201;
@@ -360,7 +364,7 @@ check("(5) audit vc.issue co ghi (tien de) va KHONG chua holderDid", !audN.error
 // Ban build tu chinh ma nguon backend-go (ke ca ban dang bi dot bien).
 // =====================================================================================================
 const GO_DIR = fileURLToPath(new URL("../../backend-go/", import.meta.url));
-const SPAWN_PORT = 4194;
+const SPAWN_PORT = 4194 + Number(process.env.MUT_PORT_OFFSET ?? 0); // song-song.py: moi manh mot cong
 const SPAWN_BASE = `http://localhost:${SPAWN_PORT}/api`;
 const work = mkdtempSync(join(tmpdir(), "inbox-purge-"));
 let bin = null;
@@ -402,9 +406,10 @@ const pvalOf = (vc) => sql(`SELECT proof_value FROM credentials WHERE vc_id = '$
 const sumLog = (log, msgText) => [...log.matchAll(new RegExp(`msg="${msgText}" số=(\\d+)`, "g"))].reduce((t, m) => t + Number(m[1]), 0);
 const backdate = (tag, ts) => sql(`UPDATE vc_envelopes SET created_at = '${ts}' WHERE inbox_tag = '${tag}'`);
 async function issueEnvs(n) {
-  const ix = await freeIndices(call, issuer, n);
+  const ix = await nextRange(call, issuer, n);
   const bb = buildBatch(API, issuer, holder, ix);
-  const r = await call("POST", "/issuer/credentials", batchBody(bb, fakeTx()), issuer.token);
+  const ra = await call("POST", "/issuer/batches", anchorBody(bb, fakeTx()), issuer.token);
+  const r = ra.status === 201 ? await call("POST", `/issuer/batches/${bb.root}/items`, itemsBody(bb), issuer.token) : ra;
   if (r.status !== 201) throw new Error("cap lo that bai: " + errOf(r));
   return bb.seals.map((x) => x);
 }

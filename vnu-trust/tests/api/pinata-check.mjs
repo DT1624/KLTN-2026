@@ -1,5 +1,6 @@
 // KIEM DAC TA docs/DESIGN_ROLE_UNIFY.md S5: IPFS_PROVIDER=pinata voi may chu Pinata + gateway GIA (co dem goi).
-// Chay tren ca hai backend (moi ben dung tai khoan RIENG, bai hoc #7). Backend phai khoi dong voi:
+// Chi con backend Go (bai hoc #7: moi kich ban dung tai khoan RIENG). Bo nay KHONG dung fullnode gia (VERIFY_ONCHAIN=false), nen khong phai doi theo
+// goi v3 (giu nguyen noi dung, chay tren dich vu v3 dat 44/44). Backend phai khoi dong voi:
 //   IPFS_PROVIDER=pinata PINATA_JWT=fake-jwt-test PINATA_API_URL=http://127.0.0.1:$PINATA_PORT
 //   IPFS_GATEWAY=http://127.0.0.1:$PINATA_PORT/ipfs   (VERIFY_ONCHAIN=false, CSDL test)
 // KHONG goi Pinata that. JWT gia la ASCII: tieu de HTTP khong chua chu co dau (fetch cua Node se nem loi).

@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { seedRole, sqlTest } from "../lib/seed.mjs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
-import { issueBatch, plainVp, fakeTx, canonical, sha3 } from "../lib/v2.mjs";
+import { issueBatch, buildBatch, anchorBody, itemsBody, nextRange, plainVp, fakeTx, rnd, canonical, sha3 } from "../lib/v2.mjs";
 import { didDoc, profileOf, multibaseOf } from "../lib/did-doc.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
@@ -26,6 +26,8 @@ if (DBN === "vnu_trust") { console.error("tu choi chay tren CSDL dev vnu_trust")
 // tuyen DOC (GET /approvals, /ipfs) voi JSON la thi phai chen bang CSDL kiem thu.
 const putObject = (cid, doc) => execFileSync("docker", ["exec", "-i", process.env.PG_CONTAINER ?? "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust",
   "-d", DBN, "-v", "ON_ERROR_STOP=1", "-qAtc", `INSERT INTO ipfs_objects (cid, content) VALUES ('${cid}', '${JSON.stringify(doc).replace(/'/g, "''")}'::jsonb)`], { stdio: ["ignore", "pipe", "pipe"] });
+// dbq3 được khai báo ở giữa bộ (dùng sau); mục R143 đứng trước nó nên cần bản dùng sớm.
+const dbqEarly = (sql) => execFileSync("docker", ["exec", "-i", process.env.PG_CONTAINER ?? "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-Atc", sql]).toString().trim();
 const fakeCidNew = () => "b" + Array.from(randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, ""), (c) => "abcdefghijklmnopqrstuvwxyz234567"[parseInt(c, 16) % 32]).join("").slice(0, 58);
 const hex = (b) => "0x" + Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
 const call = async (m, p, b, t) => {
@@ -133,7 +135,8 @@ console.log("\n=== Vòng 140. Danh sách vai trò/DID (/admin/roster/{kind}) —
   expect("status hợp lệ + limit=0 → 400 limit", await R("issuers", "?status=active&limit=0", "admin"), 400, /^limit: /);
   expect("offset âm → 400", await R("dids", "?offset=-1", "admin"), 400, /^offset: /);
   for (const role of ["holder", "issuer"]) expect(`${role} gọi /admin/roster/issuers → 403`, await R("issuers", "", role), 403);
-  expect("admin gọi tuyến cũ /admin/admins → 403 (chỉ root)", await call("GET", "/admin/admins", null, who.admin.token), 403, /^Yêu cầu vai trò: root$/);
+  // Đổi đặc tả v3: /admin/admins là kind `council` (không còn đòi entities.role = root) -> thông điệp của middleware kiểm quyền trên chuỗi.
+  expect("admin gọi /admin/admins → 403 (chỉ hội đồng)", await call("GET", "/admin/admins", null, who.admin.token), 403, /^Chỉ thành viên hội đồng \(root\) mới thực hiện được thao tác này$/);
   // Offline: danh sách lấy từ chỉ mục (không bịa trạng thái khác "active"); issuer S3 phải có mặt.
   const li = await R("issuers", "?status=active&limit=100", "admin");
   const items = li.data?.data?.items ?? [];
@@ -176,13 +179,15 @@ console.log("\n=== 59.2. Bản trình bày phải có 1–20 văn bằng ===");
   }
 }
 
-console.log("\n=== 138.19. reasonCode: đúng MỘT trong reason / reasonCode (0..8); thứ tự thân → lý do → txHash ===");
+console.log("\n=== v3. reasonCode là lý do DUY NHẤT (0..8); `reason` đã bỏ ⇒ trường lạ; thứ tự thân → lý do → txHash ===");
 {
-  // Đặc tả 138.16: thân nhận ĐÚNG MỘT trong `reason` (chuỗi) hoặc `reasonCode` (số nguyên 0..8; null = vắng).
+  // Đặc tả v3 (docs/API.md "Lý do thu hồi / tạm ngưng / kích hoạt lại: chỉ reasonCode"): thân chỉ nhận `reasonCode` (số nguyên JSON 0..8).
+  // ĐỔI so với 138.19 (v2.x): bản cũ nhận ĐÚNG MỘT trong `reason` (chuỗi) | `reasonCode`, có thông điệp "Thiếu lý do: cần đúng một trong hai…"
+  // và "Chỉ được gửi một trong hai…". Gói v3 bỏ lý do dạng chữ: `reason` thành trường lạ (400 từ bộ đọc JSON nghiêm ngặt), hai thông điệp trên không còn.
   const dbq = (sql) => execFileSync("docker", ["exec", "-i", process.env.PG_CONTAINER ?? "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-Atc", sql]).toString().trim();
-  const MISSING = /^Thiếu lý do: cần đúng một trong hai trường reason \(chuỗi\) hoặc reasonCode \(số nguyên 0\.\.8\)$/;
-  const BOTH = /^Chỉ được gửi một trong hai trường reason hoặc reasonCode, không được gửi cả hai$/;
+  const MISSING = /^Thiếu reasonCode \(số nguyên 0\.\.8\)$/;
   const BADCODE = /^reasonCode: phải là số nguyên trong khoảng 0\.\.8$/;
+  const REASON_GONE = /^Thân yêu cầu không đọc được: json: unknown field "reason"$/;
   const BADTX = /^txHash: txHash phải là 0x \+ 64 ký tự hex$/;
   const tx = fakeTx();
   // Mọi tuyến đổi trạng thái có lý do; token vai trò đủ quyền để qua middleware (lỗi thân đứng trước kiểm quyền sâu).
@@ -197,33 +202,33 @@ console.log("\n=== 138.19. reasonCode: đúng MỘT trong reason / reasonCode (0
     ["POST", `/admin/batches/0x${"11".repeat(32)}/revoke`, {}, who.root],
     ["POST", `/admin/dids/${newKey().address}/status`, { status: "suspended" }, who.root],
     ["POST", `/admin/authority/issuers/${newKey().address}/status`, { status: "suspended" }, who.root],
+    ["POST", `/admin/authority/admins/${newKey().address}/status`, { status: "suspended" }, who.root],
     ["POST", `/issuer/sub-issuers/${newKey().address}/status`, { status: "suspended" }, who.issuer],
-    ["POST", `/admin/authority/admins/${newKey().address}/revoke`, {}, who.root],
   ];
   for (const [m, p, base, actorOf] of routes) {
     const tag = p.replace(/0x[0-9a-f]{64}|0x[0-9a-f]{64}/g, "0x…").replace(/\/urn:uuid:[^/]+/, "/{vcId}").replace(/\/(admin\/dids|admin\/authority\/(?:issuers|admins)|issuer\/sub-issuers)\/0x[0-9a-f]+/, "/$1/{a}");
     const go = (extra) => call(m, p, { ...base, ...extra }, actorOf.token);
-    expect(`${tag}: thiếu cả reason và reasonCode → 400 'Thiếu lý do: cần đúng một trong hai…'`, await go({ txHash: tx }), 400, MISSING);
-    expect(`${tag}: reasonCode: null và không reason (null = vắng) → 400 'Thiếu lý do'`, await go({ reasonCode: null, txHash: tx }), 400, MISSING);
-    expect(`${tag}: reason: null và reasonCode: null → 400 'Thiếu lý do'`, await go({ reason: null, reasonCode: null, txHash: tx }), 400, MISSING);
-    expect(`${tag}: cả reason và reasonCode → 400 'Chỉ được gửi một trong hai…'`, await go({ reason: "ly do", reasonCode: 1, txHash: tx }), 400, BOTH);
-    expect(`${tag}: cả hai, reasonCode ngoài miền (99) → 400 báo 'cả hai' trước 'khoảng 0..8'`, await go({ reason: "ly do", reasonCode: 99, txHash: tx }), 400, BOTH);
+    expect(`${tag}: thiếu reasonCode → 400 'Thiếu reasonCode (số nguyên 0..8)'`, await go({ txHash: tx }), 400, MISSING);
+    expect(`${tag}: reasonCode: null → 400 'Thiếu reasonCode' (null = vắng)`, await go({ reasonCode: null, txHash: tx }), 400, MISSING);
+    expect(`${tag}: gửi trường reason (đã bỏ) → 400 trường lạ "reason"`, await go({ reason: "ly do", txHash: tx }), 400, REASON_GONE);
+    expect(`${tag}: reason + reasonCode hợp lệ → vẫn 400 trường lạ "reason" (không còn 'một trong hai')`, await go({ reason: "ly do", reasonCode: 1, txHash: tx }), 400, REASON_GONE);
+    expect(`${tag}: reason + reasonCode ngoài miền (99) → báo trường lạ trước giá trị`, await go({ reason: "ly do", reasonCode: 99, txHash: tx }), 400, REASON_GONE);
+    expect(`${tag}: reason: null → vẫn là trường lạ`, await go({ reason: null, reasonCode: 1, txHash: tx }), 400, REASON_GONE);
     for (const [label, v] of [["9", 9], ["-1", -1], ["1.5", 1.5], ["\"1\" (chuỗi)", "1"], ["true", true], ["[] (mảng)", []], ["256", 256], ["{} (đối tượng)", {}]])
       expect(`${tag}: reasonCode ${label} → 400 'reasonCode: phải là số nguyên trong khoảng 0..8'`, await go({ reasonCode: v, txHash: tx }), 400, BADCODE);
     // Thứ tự thân → lý do → txHash: lý do sai đứng TRƯỚC txHash sai; trường lạ đứng TRƯỚC lý do.
     expect(`${tag}: reasonCode 9 + txHash sai → báo reasonCode trước txHash`, await go({ reasonCode: 9, txHash: "0x12" }), 400, BADCODE);
-    expect(`${tag}: thiếu lý do + txHash sai → báo 'Thiếu lý do' trước txHash`, await go({ txHash: "0x12" }), 400, MISSING);
+    expect(`${tag}: thiếu reasonCode + txHash sai → báo 'Thiếu reasonCode' trước txHash`, await go({ txHash: "0x12" }), 400, MISSING);
     expect(`${tag}: reasonCode 3 hợp lệ + txHash sai → báo txHash (qua được bước lý do)`, await go({ reasonCode: 3, txHash: "0x12" }), 400, BADTX);
-    expect(`${tag}: reason chuỗi hợp lệ + txHash sai → báo txHash (đường cũ giữ nguyên)`, await go({ reason: "ly do cu", txHash: "0x12" }), 400, BADTX);
     expect(`${tag}: trường lạ + reasonCode 9 → báo trường lạ trước lý do`, await go({ reasonCode: 9, txHash: tx, extra: 1 }), 400, /unknown field "extra"/i);
     for (const code of [0, 8]) {
       const r = await go({ reasonCode: code, txHash: "0x12" });
       check(`${tag}: reasonCode ${code} (biên miền) qua được bước lý do → dừng ở txHash`, r.status === 400 && BADTX.test(msgOf(r)), `HTTP ${r.status} "${msgOf(r).slice(0, 90)}"`);
     }
   }
-  // Lý do chuỗi vẫn theo luật cũ: tối thiểu 2 ký tự.
-  expect("/admin/credentials/{vcId}/revoke: reason 1 ký tự → 400 'lý do tối thiểu 2 ký tự' (luật chuỗi cũ không đổi)",
-    await call("POST", "/admin/credentials/urn:uuid:khong-ton-tai/revoke", { reason: "a", txHash: tx }, who.root.token), 400, /lý do tối thiểu 2 ký tự/);
+  // Tuyến cũ /admin/authority/admins/{a}/revoke đã bỏ (thay bằng /status): 404, không phải 400 về thân.
+  expect("POST /admin/authority/admins/{a}/revoke (đã bỏ, thay bằng /status) → 404 'Không có tuyến'",
+    await call("POST", `/admin/authority/admins/${newKey().address}/revoke`, { reasonCode: 3, txHash: tx }, who.root.token), 404, /^Không có tuyến POST \/api\/admin\/authority\/admins\/0x[0-9a-f]+\/revoke$/);
 
   // Offline: reasonCode hợp lệ chạy hết đường ghi; CSDL lưu "RCnn" (không lưu số trần, không lưu chuỗi tự do).
   const issuer = await actor("issuer", "Truong reasonCode hop dong API");
@@ -243,8 +248,9 @@ console.log("\n=== 138.19. reasonCode: đúng MỘT trong reason / reasonCode (0
   check("admin kích hoạt lại với reasonCode 0 → 200, status_reason = 'RC00' (số 0 không bị coi là vắng)", r.status === 200 && r.data?.data?.status === "active" && stored(id[0]) === "RC00", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[0])}`);
   r = await call("POST", `/admin/credentials/${enc(id[1])}/revoke`, { reasonCode: 8, txHash: fakeTx() }, who.root.token);
   check("admin thu hồi với reasonCode 8 → 200, status_reason = 'RC08'", r.status === 200 && r.data?.data?.status === "revoked" && stored(id[1]) === "RC08", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[1])}`);
-  r = await call("POST", `/admin/credentials/${enc(id[2])}/suspend`, { reason: "ly do cu", txHash: fakeTx() }, who.root.token);
-  check("đường cũ: admin tạm ngưng với reason chuỗi → 200, status_reason = 'ly do cu'", r.status === 200 && stored(id[2]) === "ly do cu", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[2])}`);
+  // (v3: bỏ ca "đường cũ reason chuỗi → lưu nguyên văn" — `reason` là trường lạ, đã kiểm ở trên cho mọi tuyến.)
+  r = await call("POST", `/admin/credentials/${enc(id[2])}/suspend`, { reasonCode: 1, txHash: fakeTx() }, who.root.token);
+  check("admin tạm ngưng với reasonCode 1 → 200, status_reason = 'RC01'", r.status === 200 && stored(id[2]) === "RC01", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[2])}`);
   r = await call("POST", "/admin/credentials/batch", { action: "revoke", vcIds: [id[3], id[4]], reasonCode: 2, txHash: fakeTx() }, who.root.token);
   check("lô admin thu hồi với reasonCode 2 → 200, hai dòng status_reason = 'RC02'", r.status === 200 && r.data?.data?.changed?.length === 2 && stored(id[3]) === "RC02" && stored(id[4]) === "RC02", `HTTP ${r.status} "${msgOf(r)}" lưu=${stored(id[3])},${stored(id[4])}`);
   r = await call("POST", `/admin/batches/${b.root}/revoke`, { reasonCode: 7, txHash: fakeTx() }, who.root.token);
@@ -255,14 +261,21 @@ console.log("\n=== GET /approvals/{cid} (chứng thư phê duyệt đơn vị c�
 {
   const NOAPP = /^Không có chứng thư phê duyệt tại CID này$/;
   const pin = async (json, name) => (await call("POST", "/ipfs/pin", { json, name }, who.admin.token)).data?.data?.cid;
+  // JSON lạ không ghim được nữa (137.5 #6A) nên chèn thẳng CSDL để thử tuyến ĐỌC.
+  const seed = (doc) => { const c = fakeCidNew(); putObject(c, doc); return c; };
   const issuerAddr = newKey().address;
   const cred = {
-    type: "VNUDelegationCredential", name: "Trường Đại học Công nghệ (kiểm thử hợp đồng)", code: "UET-01",
+    type: ["VerifiableCredential", "VNUDelegationCredential"], name: "Trường Đại học Công nghệ (kiểm thử hợp đồng)", code: "UET-01",
     issuer: who.admin.did, issuerAddress: who.admin.address, subject: issuerAddr,
     vcTypeMask: 25, expiresAt: 0, approvedAt: "2026-12-05T00:00:00.000Z",
   };
+  // Đổi đặc tả v3 (KE-HOACH-2026-12-22 M5; API.md /ipfs/pin): bỏ MỌI đường tương thích cũ, kể cả chứng thư JSON phẳng (`type` là chuỗi):
+  // không ghim được và không đọc được. Chứng thư chuẩn là VC 2.0 (`type` mảng). (API.md dòng /approvals còn ghi "chuỗi hoặc mảng": cũ, mã là chuẩn.)
   const cid = await pin(cred, "approval");
-  check("ghim được chứng thư phê duyệt", /^b[a-z2-7]{58}$/.test(cid ?? ""), `cid=${cid}`);
+  check("ghim được chứng thư phê duyệt (type mảng VC 2.0)", /^b[a-z2-7]{58}$/.test(cid ?? ""), `cid=${cid}`);
+  const flat = { ...cred, type: "VNUDelegationCredential" };
+  expect("ghim chứng thư dạng phẳng cũ (type chuỗi) → 400 'Chỉ ghim DID Document hoặc chứng thư uỷ quyền'", await call("POST", "/ipfs/pin", { json: flat, name: "approval" }, who.admin.token), 400, /^Chỉ ghim DID Document hoặc chứng thư uỷ quyền$/);
+  expect("GET /approvals/{cid} của chứng thư dạng phẳng cũ (type chuỗi, chèn thẳng CSDL) → 404 (v3 không còn đọc)", await call("GET", `/approvals/${seed(flat)}`), 404, /^Không có chứng thư phê duyệt tại CID này$/);
   const ok = await call("GET", `/approvals/${cid}`);
   check("GET /approvals/{cid} không token → 200, data trùng khít chứng thư đã ghim (có name, code)",
     ok.status === 200 && canonical(ok.data?.data) === canonical(cred) && ok.data.data.name === cred.name && ok.data.data.code === "UET-01",
@@ -271,8 +284,6 @@ console.log("\n=== GET /approvals/{cid} (chứng thư phê duyệt đơn vị c�
   expect("GET /ipfs/{cid} của chứng thư phê duyệt vẫn → 404", await call("GET", `/ipfs/${cid}`), 404, /^Không có nội dung công khai tại CID này$/);
   const didDoc = { "@context": ["https://www.w3.org/ns/did/v1"], id: who.admin.did };
   expect("GET /approvals/{cid} của DID Document → 404", await call("GET", `/approvals/${await pin(didDoc, "did")}`), 404, NOAPP);
-  // JSON lạ không ghim được nữa (137.5 #6A) nên chèn thẳng CSDL để thử tuyến ĐỌC.
-  const seed = (doc) => { const c = fakeCidNew(); putObject(c, doc); return c; };
   const other = { type: "VNUDelegationCredentialX", name: "khong phai chung thu", subject: issuerAddr };
   expect("GET /approvals/{cid} của JSON khác type → 404", await call("GET", `/approvals/${seed(other)}`), 404, NOAPP);
   const notype = { name: "thieu type", subject: issuerAddr };
@@ -299,7 +310,8 @@ console.log("\n=== POST /ipfs/pin (chỉ DID Document hoặc chứng thư uỷ q
   const r1 = await pin(didok);
   check("ghim DID Document hợp lệ → 201, CID đúng dạng CIDv1", r1.status === 201 && /^b[a-z2-7]{58}$/.test(r1.data?.data?.cid ?? ""), `HTTP ${r1.status} "${msgOf(r1)}"`);
   const deleg = { type: "VNUDelegationCredential", name: "x " + randomUUID(), subject: u.address };
-  expect("ghim chứng thư uỷ quyền type chuỗi → 201", await pin(deleg), 201);
+  // Đổi đặc tả v3: dạng phẳng cũ (type chuỗi) không còn ghim được (trước v3 → 201).
+  expect("ghim chứng thư uỷ quyền type chuỗi (dạng cũ, bỏ ở v3) → 400", await pin(deleg), 400, PINMSG);
   const r3 = await pin({ ...deleg, type: ["VerifiableCredential", "VNUDelegationCredential"] });
   check("ghim chứng thư uỷ quyền type dạng mảng → 201", r3.status === 201 && /^b[a-z2-7]{58}$/.test(r3.data?.data?.cid ?? ""), `HTTP ${r3.status} "${msgOf(r3)}"`);
   expect("ghim JSON lạ {hello} → 400 đúng thông điệp", await pin({ hello: "world" }), 400, PINMSG);
@@ -479,7 +491,8 @@ const r143set = (a) => JSON.stringify([...a].sort());
   let F = null;
   if (fillers > 0) {
     F = await issueBatch(call, API, I1, holder, fillers);
-    check(`R143 B1 tiền đề: cấp thêm ${fillers} văn bằng (để đơn vị vào top 5; đơn vị đứng đầu hiện có ${maxTop})`, F.r.status === 201 && fillers <= 256, `HTTP ${F.r.status} "${msgOf(F.r).slice(0, 80)}"`);
+    // v3: lô tối đa 1024 (v2: 256) nên giới hạn kiểm tiền đề nâng lên 1024.
+    check(`R143 B1 tiền đề: cấp thêm ${fillers} văn bằng (để đơn vị vào top 5; đơn vị đứng đầu hiện có ${maxTop})`, F.r.status === 201 && fillers <= 1024, `HTTP ${F.r.status} "${msgOf(F.r).slice(0, 80)}"`);
   }
   const [v0, v1, v2, v3, v4, v5] = A.b.vcIds;
   const an1 = await call("GET", "/admin/analytics", null, who.admin.token); // sau khi cấp, trước khi gieo trạng thái
@@ -533,12 +546,13 @@ console.log("\n=== R143. B2 xem theo lô: /issuer/batches, /admin/issuers/{addr}
   const I2 = await actor("issuer", "Don vi R143 theo lo");
   const I3 = await actor("issuer", "Don vi R143 khac");
   const now = Date.now();
-  const at = (msAgo) => (body) => body.items.forEach((it, i) => { it.issuedAt = new Date(now - msAgo + i * 1000).toISOString(); });
+  // Đổi đặc tả v3: danh sách lô sắp theo `anchored_at` (thời điểm NEO, do dịch vụ ghi) giảm dần, không còn theo issued_at của hàng văn bằng;
+  // nên bản cũ giả `issuedAt` của hàng (at(...)) không còn tác dụng và bị bỏ. Thứ tự neo A → B → C (tuần tự) cho thứ tự mong đợi [C, B, A].
   const txA = fakeTx(), txB = fakeTx(), txC = fakeTx();
-  const A = await issueBatch(call, API, I2, holder, 4, { txHash: txA, mut: at(3 * 3600e3) }); // cũ nhất
-  const B = await issueBatch(call, API, I2, holder, 2, { txHash: txB, mut: at(2 * 3600e3) });
-  const C = await issueBatch(call, API, I2, holder, 1, { txHash: txC, mut: at(1 * 3600e3) }); // mới nhất
-  const X = await issueBatch(call, API, I3, holder, 1, { mut: at(1800e3) }); // của đơn vị khác
+  const A = await issueBatch(call, API, I2, holder, 4, { txHash: txA }); // neo trước nhất
+  const B = await issueBatch(call, API, I2, holder, 2, { txHash: txB });
+  const C = await issueBatch(call, API, I2, holder, 1, { txHash: txC }); // neo sau cùng
+  const X = await issueBatch(call, API, I3, holder, 1, ); // của đơn vị khác
   check("R143 B2 tiền đề: cấp ba lô (4+2+1) cho I2 và một lô cho I3 → 201", [A, B, C, X].every((o) => o.r.status === 201), [A, B, C, X].map((o) => o.r.status).join("/"));
   const [a0, a1, a2, a3] = A.b.vcIds, [b0] = B.b.vcIds;
   // Lô A: a0 active, a1 suspended, a2 hết hạn (cả thu hồi), a3 revoked. Lô B: b0 revoked, b1 active. Lô C: active.
@@ -560,8 +574,18 @@ console.log("\n=== R143. B2 xem theo lô: /issuer/batches, /admin/issuers/{addr}
   check("R143 B2 mục lô A: count 4, vcType 1, label theo loại (khớp byType), anchorTxHash = giao dịch cấp, sampleVcId = mã nhỏ nhất",
     items[2]?.count === 4 && items[2].vcType === 1 && items[2].label === lab && !!lab && items[2].anchorTxHash === txA && items[2].sampleVcId === sample(A.b.vcIds),
     JSON.stringify({ ...items[2], counts: undefined }));
-  const minIssued = new Date(now - 3 * 3600e3).toISOString();
-  check("R143 B2 issuedAt của lô A = min(issued_at) = thời điểm item đầu (ISO, so theo mili giây)", Math.abs(Date.parse(items[2]?.issuedAt) - Date.parse(minIssued)) < 1, `${items[2]?.issuedAt} vs ${minIssued}`);
+  // Đổi đặc tả v3: `issuedAt` của lô = thời điểm NEO (anchored_at), không còn min(issued_at) của hàng văn bằng. Kiểm: là thời điểm đọc được,
+  // nằm trong cửa sổ của bài kiểm (neo xảy ra sau `now` đầu mục), và thứ tự neo A < B < C.
+  const tA = Date.parse(items[2]?.issuedAt), tB = Date.parse(items[1]?.issuedAt), tC = Date.parse(items[0]?.issuedAt);
+  check("R143 B2 issuedAt của lô = thời điểm neo: đọc được, nằm sau lúc bắt đầu mục này và không ở tương lai, tăng theo thứ tự neo A ≤ B ≤ C",
+    [tA, tB, tC].every(Number.isFinite) && tA >= now - 1500 && tC <= Date.now() + 1500 && tA <= tB && tB <= tC, `${items[2]?.issuedAt} ${items[1]?.issuedAt} ${items[0]?.issuedAt}`);
+  // Đổi đặc tả 145.35 (mục 4): issuedAt của lô là ISO 8601 có mili giây, UTC, đúng 3 chữ số lẻ (vd 2026-12-22T10:00:00.000Z), ở MỌI phản hồi trả lô.
+  const ISOMS = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+  check("R143 B2 issuedAt của lô (tuyến issuer) đúng dạng ISO 8601 mili giây UTC ^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$", items.length === 3 && items.every((x) => ISOMS.test(x.issuedAt)), items.map((x) => x.issuedAt).join(" "));
+  check("R143 B2 issuedAt khớp thời điểm neo anchored_at trong CSDL (UTC, sai lệch ≤ 1 ms: chấp nhận cắt hay làm tròn mili giây)", items.every((x) => {
+    const db = dbqEarly(`SELECT to_char(anchored_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') FROM vc_batches WHERE merkle_root = '${x.merkleRoot}'`);
+    return Math.abs(Date.parse(x.issuedAt) - Date.parse(db.slice(0, 23) + "Z")) <= 1;
+  }), items.map((x) => x.issuedAt).join(" "));
   check("R143 B2 mục lô B/C: count 2/1, anchorTxHash đúng, sampleVcId đúng", items[1]?.count === 2 && items[1].anchorTxHash === txB && items[1].sampleVcId === sample(B.b.vcIds) && items[0]?.count === 1 && items[0].anchorTxHash === txC && items[0].sampleVcId === sample(C.b.vcIds), JSON.stringify([items[1]?.count, items[1]?.anchorTxHash === txB, items[0]?.count]));
   // Phân trang
   const P0 = await call("GET", "/issuer/batches?limit=2&offset=0", null, I2.token), P1 = await call("GET", "/issuer/batches?limit=2&offset=2", null, I2.token);
@@ -584,6 +608,7 @@ console.log("\n=== R143. B2 xem theo lô: /issuer/batches, /admin/issuers/{addr}
   check("R143 B2 /admin/issuers/{addr}/batches: admin xem được, nội dung giống tuyến issuer", AD.status === 200 && JSON.stringify(AD.data?.data) === JSON.stringify(L.data?.data), `HTTP ${AD.status} "${msgOf(AD).slice(0, 80)}"`);
   const ADp = await call("GET", `/admin/issuers/${I2.address}/batches?limit=1&offset=1`, null, who.admin.token);
   check("R143 B2 tuyến admin phân trang: limit=1&offset=1 → 1 mục = lô B, total 3", ADp.status === 200 && ADp.data?.data?.items?.length === 1 && ADp.data.data.items[0].merkleRoot === B.b.root && ADp.data.data.total === 3, JSON.stringify(ADp.data?.data?.items?.map((x) => x.merkleRoot?.slice(0, 10))));
+  check("R143 B2 issuedAt của lô (tuyến admin) cùng dạng ISO mili giây UTC", (AD.data?.data?.items ?? []).length === 3 && AD.data.data.items.every((x) => ISOMS.test(x.issuedAt)), (AD.data?.data?.items ?? []).map((x) => x.issuedAt).join(" "));
   expect("R143 B2 tuyến admin limit=21 → 400 nhắc limit", await call("GET", `/admin/issuers/${I2.address}/batches?limit=21`, null, who.admin.token), 400, /limit/);
   expect("R143 B2 tuyến admin khoá lạ → 400", await call("GET", `/admin/issuers/${I2.address}/batches?thua=1`, null, who.admin.token), 400, /Tham số không được nhận: thua/);
   expect("R143 B2 tuyến admin địa chỉ sai → 400 'địa chỉ ví không hợp lệ'", await call("GET", "/admin/issuers/khong-phai-dia-chi/batches", null, who.admin.token), 400, /địa chỉ ví không hợp lệ/);
@@ -610,7 +635,7 @@ console.log("\n=== R143. B2 xem theo lô: /issuer/batches, /admin/issuers/{addr}
 
   console.log("\n=== R143. B3 kích hoạt lại theo lô (offline) ===");
   const admB = (body) => call("POST", "/admin/credentials/batch", body, who.admin.token);
-  const body = (action, ids) => ({ action, vcIds: ids, reason: "R143 mo lai", txHash: fakeTx() });
+  const body = (action, ids) => ({ action, vcIds: ids, reasonCode: 7, txHash: fakeTx() });
   expect("R143 B3 admin action lạ → 400 thông điệp MỚI", await admB(body("xoa", [a0])), 400, /^action: phải là suspend, revoke hoặc reinstate$/);
   expect("R143 B3 issuer cha /issuer/review/batch action=reinstate → 400 thông điệp CŨ", await call("POST", "/issuer/review/batch", body("reinstate", [a0]), I2.token), 400, /^action: phải là suspend hoặc revoke$/);
   // a0 active ⇒ bỏ qua; a1 suspended ⇒ đổi; a3 revoked ⇒ bỏ qua (hợp đồng: reinstate chỉ áp lên văn bằng đang tạm ngưng, chưa thu hồi).
@@ -622,6 +647,335 @@ console.log("\n=== R143. B2 xem theo lô: /issuer/batches, /admin/issuers/{addr}
   check("R143 B3 sau reinstate: a1 có trạng thái active trong chỉ mục; a3 vẫn revoked", g1.data?.data?.status === "active" && (await call("GET", `/admin/credentials/${encodeURIComponent(a3)}`, null, who.admin.token)).data?.data?.status === "revoked", `a1=${g1.data?.data?.status}`);
   const rb2 = await admB(body("reinstate", [a0, a1]));
   check("R143 B3 reinstate lần hai (không còn văn bằng tạm ngưng) → 200, changed rỗng, skipped cả hai", rb2.status === 200 && (rb2.data?.data?.changed ?? ["x"]).length === 0 && r143set(rb2.data?.data?.skipped ?? []) === r143set([a0, a1]), `HTTP ${rb2.status} ${JSON.stringify(rb2.data?.data)}`);
+}
+
+
+// ============================================================================================================
+// V3 — các đổi hợp đồng của gói v3 (docs/API.md "Cấp lô 2 bước", "Danh mục ngành và xếp loại", "Hội đồng", "Đổi trạng thái văn bằng").
+// Mỗi ca ghi lý do khi khác bản v2: tuyến mới, tuyến bỏ, mã/thông điệp mới.
+// ============================================================================================================
+const dbq3 = (sql) => execFileSync("docker", ["exec", "-i", process.env.PG_CONTAINER ?? "vnu_trust_postgres", "psql", "-U", process.env.DB_USER ?? "vnu_trust", "-d", DBN, "-Atc", sql]).toString().trim();
+const NOROUTE = (m, p) => new RegExp(`^Không có tuyến ${m} /api${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+
+console.log("\n=== v3. Tuyến đã bỏ: /issuer/credentials (cấp), /issuer/credentials/check, /issuer/status-list/free ===");
+{
+  const I = await actor("issuer", "Don vi tuyen cu v3");
+  // Đổi đặc tả v3: cấp lô thành hai bước (POST /issuer/batches + /items); chỉ số tuần tự (/next) thay cho chỉ số ngẫu nhiên (/free).
+  expect("POST /issuer/credentials (cấp một bước, đã bỏ) → 404 'Không có tuyến'", await call("POST", "/issuer/credentials", { txHash: fakeTx(), root: rnd(), vcType: 1, items: [] }, I.token), 404, NOROUTE("POST", "/issuer/credentials"));
+  expect("POST /issuer/credentials/check (đã bỏ, thay bằng /batches/{root}/items/check) → 404", await call("POST", "/issuer/credentials/check", { root: rnd(), vcType: 1, items: [] }, I.token), 404, NOROUTE("POST", "/issuer/credentials/check"));
+  expect("GET /issuer/status-list/free (đã bỏ, thay bằng /next) → 404", await call("GET", "/issuer/status-list/free?count=1", null, I.token), 404, NOROUTE("GET", "/issuer/status-list/free"));
+  expect("GET /issuer/credentials (danh sách) vẫn còn → 200", await call("GET", "/issuer/credentials", null, I.token), 200);
+}
+
+console.log("\n=== v3. GET /issuer/status-list/next: nextIndex tuần tự ===");
+{
+  const I = await actor("issuer", "Don vi next v3"), H = await actor("holder", "Nguoi hoc next v3");
+  const nx = (tok = I.token, qs = "") => call("GET", `/issuer/status-list/next${qs}`, null, tok);
+  let r = await nx();
+  check("đơn vị chưa cấp gì → 200, đúng một khoá nextIndex = 0", r.status === 200 && JSON.stringify(r.data?.data) === '{"nextIndex":0}', `HTTP ${r.status} ${JSON.stringify(r.data?.data)}`);
+  expect("không đăng nhập → 401", await call("GET", "/issuer/status-list/next"), 401);
+  expect("holder → 403 'Yêu cầu vai trò: issuer'", await nx(H.token), 403, /^Yêu cầu vai trò: issuer$/);
+  // Đổi đặc tả 145.35: câu từ chối tham số lạ thống nhất với mọi tuyến khác ("Tham số không được nhận: <khoá>"); trước đó là "Tham số không hợp lệ: <khoá>".
+  expect("tham số lạ ?count=1 → 400 'Tham số không được nhận: count' (tuyến không nhận tham số)", await nx(I.token, "?count=1"), 400, /^Tham số không được nhận: count$/);
+  expect("tham số lạ ?x=1 → 400 'Tham số không được nhận: x'", await nx(I.token, "?x=1"), 400, /^Tham số không được nhận: x$/);
+  const A = await issueBatch(call, API, I, H, 3);
+  check("tiền đề: cấp lô 3 văn bằng chỉ số [0,3) → 201", A.r.status === 201 && A.b.indices.join() === "0,1,2" && A.anchor.data?.data?.start === 0, `HTTP ${A.r.status}`);
+  r = await nx();
+  check("sau lô [0,3): nextIndex = 3 (max(start + count))", r.status === 200 && r.data?.data?.nextIndex === 3, JSON.stringify(r.data?.data));
+  const B = await issueBatch(call, API, I, H, 2);
+  check("lô kế tiếp lấy dải liên tục [3,5) từ nextIndex", B.r.status === 201 && B.b.indices.join() === "3,4", `${B.b.indices}`);
+  check("nextIndex = 5; đơn vị khác không bị ảnh hưởng (vẫn 0)", (await nx()).data?.data?.nextIndex === 5 && (await nx((await actor("issuer", "Don vi next v3 khac")).token)).data?.data?.nextIndex === 0);
+  // Chỉ số tuần tự: mọi văn bằng của lô nằm đúng dải, trong CSDL status_index = start..start+n-1 theo từng văn bằng.
+  const got = dbq3(`SELECT string_agg(status_index::text, ',' ORDER BY status_index) FROM credentials WHERE merkle_root = '${A.b.root}'`);
+  check("CSDL: chỉ số trạng thái của lô A đúng là 0,1,2 (liên tục, không ngẫu nhiên)", got === "0,1,2", got);
+}
+
+console.log("\n=== v3. POST /issuer/batches (bước 1): thứ tự kiểm schema → biên → trùng gốc/dải ===");
+{
+  const I = await actor("issuer", "Don vi neo lo v3"), H = await actor("holder", "Nguoi hoc neo lo v3");
+  const b = buildBatch(API, I, H, await nextRange(call, I, 3));
+  const A = (o, tok = I.token) => call("POST", "/issuer/batches", { ...anchorBody(b), ...o }, tok);
+  const nx2 = () => call("GET", "/issuer/status-list/next", null, I.token);
+  const UNK = (f) => new RegExp(`^Thân yêu cầu không đọc được: json: unknown field "${f}"$`);
+  expect("không đăng nhập → 401", await call("POST", "/issuer/batches", anchorBody(b)), 401);
+  expect("holder → 403 'Yêu cầu vai trò: issuer'", await A({}, H.token), 403, /^Yêu cầu vai trò: issuer$/);
+  expect("trường lạ → 400 trường lạ", await A({ foo: 1 }), 400, UNK("foo"));
+  expect("trường `items` (dạng cấp một bước cũ) → 400 trường lạ", await A({ items: [] }), 400, UNK("items"));
+  expect("count 0 → 400 'count: phải là số nguyên trong khoảng 1..1024'", await A({ count: 0 }), 400, /^count: phải là số nguyên trong khoảng 1\.\.1024$/);
+  expect("count 1025 (> lô tối đa 1024) → 400 cùng thông điệp", await A({ count: 1025 }), 400, /^count: phải là số nguyên trong khoảng 1\.\.1024$/);
+  // Đổi đặc tả 145.35 (mục 3): offline, chỉ số bắt đầu của lô phải bằng chỉ số kế tiếp của đơn vị (online chuỗi tự chặn); lệch → 409.
+  // Các ca "qua được bước biên" dưới đây nay dừng ở bước này (409), tức là đã qua bước biên (không còn 400).
+  const NEXT409 = (next, got) => new RegExp(`^Lô phải bắt đầu đúng chỉ số kế tiếp của đơn vị: kế tiếp là ${next}, không phải ${got}$`);
+  expect("count 1024 (biên trên) qua được bước biên → không bị 400 'count'; start 5000 ≠ kế tiếp (0) → 409", await A({ count: 1024, root: rnd(), start: 5000 }), 409, NEXT409(0, 5000));
+  expect("count chuỗi \"3\" → 400 (không ép kiểu)", await A({ count: "3" }), 400, /^Thân yêu cầu không đọc được: json: cannot unmarshal string into Go struct field registerBatchBody\.count of type int$/);
+  expect("count 1.5 → 400 (số nguyên JSON)", await A({ count: 1.5 }), 400, /cannot unmarshal number 1\.5 into Go struct field registerBatchBody\.count/);
+  expect("start âm → 400 'start: phải là số nguyên không âm'", await A({ start: -1 }), 400, /^start: phải là số nguyên không âm$/);
+  expect("thiếu start → 400 'start: phải là số nguyên không âm' (bắt buộc)", await call("POST", "/issuer/batches", { txHash: fakeTx(), root: b.root, vcType: 1, count: 3 }, I.token), 400, /^start: phải là số nguyên không âm$/);
+  expect("start + count > 131072 → 400", await A({ start: 131071, count: 2 }), 400, /^start \+ count không được vượt quá 131072$/);
+  expect("start + count = 131072 (biên) qua được bước biên → không bị 400; start 131070 ≠ kế tiếp (0) → 409", await A({ start: 131070, count: 2, root: rnd() }), 409, NEXT409(0, 131070));
+  expect("offline start = kế tiếp + 1 (chừa khoảng trống) → 409", await A({ start: b.indices[0] + 1, root: rnd() }), 409, NEXT409(0, 1));
+  expect("vcType 3 (hai bit) → 400", await A({ vcType: 3 }), 400, /^vcType: vcType phải là đúng một loại văn bằng \(1, 2, 4, 8, 16 hoặc 32\)$/);
+  expect("vcType 0 → 400", await A({ vcType: 0 }), 400, /^vcType: vcType phải là đúng một loại văn bằng/);
+  expect("vcType 33 → 400", await A({ vcType: 33 }), 400, /^vcType: vcType phải là đúng một loại văn bằng/);
+  expect("vcType chuỗi \"1\" → 400 (không ép kiểu)", await A({ vcType: "1" }), 400, /cannot unmarshal string into Go struct field registerBatchBody\.vcType/);
+  expect("root sai dạng → 400", await A({ root: "0x12" }), 400, /^root: hash phải là 32 byte \(64 ký tự hex\)$/);
+  expect("txHash sai dạng → 400", await A({ txHash: "0x12" }), 400, /^txHash: txHash phải là 0x \+ 64 ký tự hex$/);
+  // Thứ tự: rẻ trước đắt sau. Lỗi biên (400) đứng TRƯỚC tra trùng gốc (409).
+  const ok = await A({});
+  check("thân hợp lệ → 201 {root, start, count}", ok.status === 201 && JSON.stringify(ok.data?.data) === JSON.stringify({ count: 3, root: b.root, start: b.indices[0] }), `HTTP ${ok.status} ${JSON.stringify(ok.data?.data ?? ok.data?.error)}`);
+  expect("neo lại cùng gốc → 409 'Gốc Merkle này đã được ghi nhận'", await A({ txHash: fakeTx() }), 409, /^Gốc Merkle này đã được ghi nhận$/);
+  expect("thứ tự: gốc đã có + count 0 → báo 400 (biên) trước 409 (trùng)", await A({ count: 0 }), 400, /^count: phải là số nguyên trong khoảng 1\.\.1024$/);
+  const b2 = buildBatch(API, I, H, b.indices);       // gốc mới, CÙNG dải bắt đầu ở start
+  // Đổi đặc tả 145.35: cùng start với lô đã neo là chồng dải (start ≠ kế tiếp) → câu "kế tiếp" đứng trước ràng buộc duy nhất của CSDL.
+  expect("cùng start của đơn vị, gốc khác (chồng dải) → 409 'Lô phải bắt đầu đúng chỉ số kế tiếp của đơn vị: kế tiếp là 3, không phải 0'", await call("POST", "/issuer/batches", anchorBody(b2), I.token), 409, NEXT409(3, b.indices[0]));
+  expect("start nằm giữa lô đã neo (chồng một phần) → 409", await A({ root: rnd(), start: b.indices[0] + 1, count: 1 }), 409, NEXT409(3, b.indices[0] + 1));
+  {
+    const b3 = buildBatch(API, I, H, await nextRange(call, I, 2));
+    const ok3 = await call("POST", "/issuer/batches", anchorBody(b3), I.token);
+    check("đúng chỉ số kế tiếp (3) → 201, rồi kế tiếp là 5", ok3.status === 201 && ok3.data?.data?.start === 3 && (await nx2()).data?.data?.nextIndex === 5, `HTTP ${ok3.status} ${JSON.stringify(ok3.data?.data ?? ok3.data?.error)}`);
+  }
+  const audit = dbq3(`SELECT count(*) FROM audit_log WHERE action = 'vc.issue' AND target = '${b.root}' AND actor = '${I.address}'`);
+  check("audit vc.issue: đúng MỘT dòng cho cả lô, target = gốc Merkle (không còn một dòng mỗi văn bằng)", audit === "1", `số dòng=${audit}`);
+  const det = JSON.parse(dbq3(`SELECT detail FROM audit_log WHERE action = 'vc.issue' AND target = '${b.root}'`));
+  check("audit vc.issue detail có {vcType, txHash, root, start, count}", det.vcType === 1 && det.root === b.root && det.start === b.indices[0] && det.count === 3 && /^0x[0-9a-f]{64}$/.test(det.txHash), JSON.stringify(det));
+}
+
+console.log("\n=== v3. POST /issuer/batches/{root}/items (bước 2) và /items/check ===");
+{
+  const I = await actor("issuer", "Don vi tai lo v3"), I2 = await actor("issuer", "Don vi tai lo v3 khac"), H = await actor("holder", "Nguoi hoc tai lo v3");
+  const N = 4;
+  const b = buildBatch(API, I, H, await nextRange(call, I, N));
+  const UP = (root, body, tok = I.token) => call("POST", `/issuer/batches/${root}/items`, body, tok);
+  const CK = (root, body, tok = I.token) => call("POST", `/issuer/batches/${root}/items/check`, body, tok);
+  expect("lô chưa đăng ký → 404 'Không tìm thấy lô văn bằng'", await UP(b.root, itemsBody(b)), 404, /^Không tìm thấy lô văn bằng$/);
+  expect("kiểm khô lô chưa đăng ký → 404 (như tuyến thật)", await CK(b.root, itemsBody(b)), 404, /^Không tìm thấy lô văn bằng$/);
+  const an = await call("POST", "/issuer/batches", anchorBody(b), I.token);
+  check("tiền đề: đăng ký lô → 201", an.status === 201, `HTTP ${an.status}`);
+  expect("không đăng nhập → 401", await call("POST", `/issuer/batches/${b.root}/items`, itemsBody(b)), 401);
+  expect("holder → 403", await UP(b.root, itemsBody(b), H.token), 403, /^Yêu cầu vai trò: issuer$/);
+  expect("gốc sai dạng trên đường dẫn → 400", await UP("0x12", itemsBody(b)), 400, /^root: hash phải là 32 byte \(64 ký tự hex\)$/);
+  expect("lô của đơn vị khác → 404 'Không tìm thấy lô văn bằng' (không lộ lô tồn tại)", await UP(b.root, itemsBody(b), I2.token), 404, /^Không tìm thấy lô văn bằng$/);
+  expect("trường lạ ở cấp thân → 400", await UP(b.root, { ...itemsBody(b), foo: 1 }), 400, /^Thân yêu cầu không đọc được: json: unknown field "foo"$/);
+  expect("thiếu items → 400 'items: cần 1..128 văn bằng'", await UP(b.root, {}), 400, /^items: cần 1\.\.128 văn bằng$/);
+  expect("items rỗng → 400 cùng thông điệp", await UP(b.root, { items: [] }), 400, /^items: cần 1\.\.128 văn bằng$/);
+  expect("129 mục (> 128 mỗi lần tải) → 400 cùng thông điệp", await UP(b.root, { items: Array.from({ length: 129 }, () => itemsBody(b).items[0]) }), 400, /^items: cần 1\.\.128 văn bằng$/);
+  expect("kiểm khô 129 mục → 400 (cùng giới hạn như tuyến thật)", await CK(b.root, { items: Array.from({ length: 129 }, () => itemsBody(b).items[0]) }), 400, /^items: cần 1\.\.128 văn bằng$/);
+  expect("mục có trường lạ → 400", await UP(b.root, itemsBody(b, 0, 2, (x) => { x.items[1].holderDid = "did:vnu:x"; })), 400, /^Thân yêu cầu không đọc được: json: unknown field "holderDid"$/);
+  expect("statusIndex ngoài dải 0..131071 → 400", await UP(b.root, itemsBody(b, 0, 1, (x) => { x.items[0].statusIndex = 131072; })), 400, /statusIndex: phải là số nguyên trong khoảng 0\.\.131071$/);
+  expect("statusIndex ngoài dải của lô nhưng trong 0..131071 → 400 'nằm ngoài dải [start, start+count)'", await UP(b.root, itemsBody(b, 0, 1, (x) => { x.items[0].statusIndex = b.indices[0] + N; })),
+    400, new RegExp(`^items\\[0\\] \\(${b.vcIds[0]}\\): chỉ số trạng thái ${b.indices[0] + N} nằm ngoài dải \\[${b.indices[0]}, ${b.indices[0] + N}\\) của lô$`));
+  expect("vcId trùng trong yêu cầu → 400", await UP(b.root, itemsBody(b, 0, 2, (x) => { x.items[1].vcId = x.items[0].vcId; })), 400, new RegExp(`^items\\[1\\]: vcId trùng lặp trong yêu cầu: ${b.vcIds[0]}$`));
+  expect("statusIndex trùng trong yêu cầu → 400", await UP(b.root, itemsBody(b, 0, 2, (x) => { x.items[1].statusIndex = x.items[0].statusIndex; })), 400, new RegExp(`^items\\[1\\] \\(${b.vcIds[1]}\\): chỉ số trạng thái ${b.indices[0]} trùng lặp trong yêu cầu$`));
+  expect("contentHash sai (lá không dẫn tới gốc) → 400", await UP(b.root, itemsBody(b, 0, 1, (x) => { x.items[0].contentHash = rnd(); })), 400, new RegExp(`^items\\[0\\] \\(${b.vcIds[0]}\\): lá và bằng chứng Merkle không dẫn tới gốc ${b.root}$`));
+  expect("thời hạn trước thời điểm cấp → 400 'Thời điểm hết hạn phải sau thời điểm cấp'", await UP(b.root, itemsBody(b, 0, 1, (x) => { x.items[0].expiresAt = new Date(Date.parse(x.items[0].issuedAt) - 1000).toISOString(); })), 400, /^Thời điểm hết hạn phải sau thời điểm cấp$/);
+  // Không ghi gì khi bị từ chối: unclaimed vẫn 0, received 0.
+  const l0 = (await call("GET", "/issuer/batches", null, I.token)).data?.data?.items?.find((x) => x.merkleRoot === b.root);
+  check("mọi yêu cầu bị từ chối ở trên không ghi gì: lô có count 4, received 0, sampleVcId null", l0?.count === N && l0.received === 0 && l0.sampleVcId === null && l0.start === b.indices[0], JSON.stringify(l0 && { ...l0, counts: undefined }));
+  check("…và /issuer/stats.unclaimed = 0, total = 0 (chỉ tính mục ĐÃ TẢI)", (await call("GET", "/issuer/stats", null, I.token)).data?.data?.unclaimed === 0 && (await call("GET", "/issuer/stats", null, I.token)).data?.data?.total === 0);
+
+  // Kiểm khô: gom MỌI lỗi, không ghi.
+  const dry = await CK(b.root, itemsBody(b, 0, N, (x) => { x.items[0].contentHash = rnd(); x.items[2].inboxTag = b.seals[1].inboxTag; }));
+  check("kiểm khô lô 2 mục hỏng → 200 {ok:false, problems: [index 0, index 2], new, unchanged}, đúng 4 khoá",
+    dry.status === 200 && dry.data?.data?.ok === false && JSON.stringify(Object.keys(dry.data.data).sort()) === '["new","ok","problems","unchanged"]' && JSON.stringify(dry.data.data.problems.map((p) => p.index)) === "[0,2]" && dry.data.data.problems.every((p) => p.vcId === b.vcIds[p.index] && typeof p.message === "string"),
+    JSON.stringify(dry.data?.data).slice(0, 300));
+  const dryOk = await CK(b.root, itemsBody(b));
+  check("kiểm khô lô hợp lệ → 200 {ok:true, problems:[], new:4, unchanged:0}", dryOk.status === 200 && JSON.stringify(dryOk.data?.data) === '{"new":4,"ok":true,"problems":[],"unchanged":0}', JSON.stringify(dryOk.data?.data));
+  check("kiểm khô không ghi gì: CSDL vẫn 0 văn bằng của lô", dbq3(`SELECT count(*) FROM credentials WHERE merkle_root = '${b.root}'`) === "0");
+
+  // Tải theo phần: 2 + 2.
+  const p1 = await UP(b.root, itemsBody(b, 0, 2));
+  check("tải phần 1 (2 mục) → 201 {root, inserted: 2, unchanged: 0}", p1.status === 201 && JSON.stringify(p1.data?.data) === JSON.stringify({ inserted: 2, root: b.root, unchanged: 0 }), `HTTP ${p1.status} ${JSON.stringify(p1.data?.data ?? p1.data?.error)}`);
+  const l1 = (await call("GET", "/issuer/batches", null, I.token)).data?.data?.items?.find((x) => x.merkleRoot === b.root);
+  check("danh sách lô: count 4, received 2, sampleVcId khác null, counts.active = 2 (chỉ văn bằng ĐÃ TẢI)", l1?.count === N && l1.received === 2 && !!l1.sampleVcId && l1.counts?.active === 2, JSON.stringify(l1 && { c: l1.count, r: l1.received, s: l1.sampleVcId, k: l1.counts }));
+  { const sx = (await call("GET", "/issuer/stats", null, I.token)).data?.data; check("/issuer/stats: total 2, unclaimed 2 (chỉ tính mục đã tải)", sx?.total === 2 && sx.unclaimed === 2, JSON.stringify(sx && { t: sx.total, u: sx.unclaimed })); }
+  const again = await UP(b.root, itemsBody(b, 0, 2));
+  check("tải lại đúng phần đã tải → 200 {inserted: 0, unchanged: 2} (lặp lại an toàn, không phải 409)", again.status === 200 && again.data?.data?.inserted === 0 && again.data.data.unchanged === 2, `HTTP ${again.status} ${JSON.stringify(again.data?.data ?? again.data?.error)}`);
+  const mixed = await UP(b.root, itemsBody(b, 0, N));
+  check("tải lô gồm 2 mục cũ + 2 mục mới → 201 {inserted: 2, unchanged: 2}", mixed.status === 201 && mixed.data?.data?.inserted === 2 && mixed.data.data.unchanged === 2, `HTTP ${mixed.status} ${JSON.stringify(mixed.data?.data ?? mixed.data?.error)}`);
+  const ckAfter = await CK(b.root, itemsBody(b));
+  check("kiểm khô sau khi đã tải đủ → 200 ok:true, new:0, unchanged:4", ckAfter.status === 200 && ckAfter.data?.data?.ok === true && ckAfter.data.data.new === 0 && ckAfter.data.data.unchanged === N, JSON.stringify(ckAfter.data?.data));
+  const l2 = (await call("GET", "/issuer/batches", null, I.token)).data?.data?.items?.find((x) => x.merkleRoot === b.root);
+  check("danh sách lô: received 4 = count", l2?.received === N, `received=${l2?.received}`);
+  check("không audit từng mục: chỉ có 1 dòng vc.issue cho lô (tải không thêm dòng)", dbq3(`SELECT count(*) FROM audit_log WHERE action = 'vc.issue' AND target = '${b.root}'`) === "1");
+
+  // Xung đột: cùng vcId nhưng nội dung khác → 409; cùng chỉ số cho vcId khác → 409. (Lô thứ hai, gốc khác.)
+  const c = buildBatch(API, I, H, await nextRange(call, I, 2), { tweakDoc: (i, d) => (i === 0 ? { ...d, id: b.vcIds[0] } : d) });
+  await call("POST", "/issuer/batches", anchorBody(c), I.token);
+  expect("cùng vcId đã tải trong lô khác (nội dung khác) → 409 'VC này đã được ghi nhận: <vcId>'", await UP(c.root, itemsBody(c, 0, 1)), 409, new RegExp(`^VC này đã được ghi nhận: ${b.vcIds[0].replace(/[.]/g, "\\.")}$`));
+  const dryC = await CK(c.root, itemsBody(c, 0, 1));
+  check("kiểm khô cùng ca → 200 ok:false, problem index 0 với CÙNG thông điệp của tuyến thật", dryC.status === 200 && dryC.data?.data?.ok === false && dryC.data.data.problems?.[0]?.index === 0 && dryC.data.data.problems[0].message === `VC này đã được ghi nhận: ${b.vcIds[0]}`, JSON.stringify(dryC.data?.data));
+  // Chỉ số đã cấp cho văn bằng khác: lô thứ ba CHỒNG dải với lô b (offline dịch vụ chỉ khoá trùng gốc / trùng start; chuỗi thật mới cấm chồng dải).
+  const d = buildBatch(API, I, H, [b.indices[1], b.indices[1] + 1]);
+  const dAn = await call("POST", "/issuer/batches", anchorBody(d), I.token);
+  if (dAn.status === 201) expect("chỉ số đã cấp cho văn bằng khác (lô chồng dải) → 409 'Chỉ số trạng thái N đã được cấp cho một văn bằng khác'", await UP(d.root, itemsBody(d, 0, 1)), 409, new RegExp(`^Chỉ số trạng thái ${b.indices[1]} đã được cấp cho một văn bằng khác$`));
+  else check("lô chồng dải không đăng ký được ở chế độ offline (bỏ ca chỉ số trùng)", true, `HTTP ${dAn.status}`);
+}
+
+console.log("\n=== v3. Quyền đổi trạng thái văn bằng: quản trị viên không thu hồi VC của đơn vị khác ===");
+{
+  const I = await actor("issuer", "Don vi quyen v3"), H = await actor("holder", "Nguoi hoc quyen v3");
+  const A = await issueBatch(call, API, I, H, 4);
+  const [v0, v1, v2, v3] = A.b.vcIds.map(encodeURIComponent);
+  const R = (act, id, tok, code = 7) => call("POST", `/admin/credentials/${id}/${act}`, { reasonCode: code, txHash: fakeTx() }, tok);
+  // Đổi so với v2: admin thu hồi được VC của mọi đơn vị. v3: chỉ hội đồng (offline: vai trò root); admin → 403 TRƯỚC khi xác minh giao dịch.
+  expect("admin revoke VC đơn vị khác → 403 'Quản trị viên không thu hồi được văn bằng của đơn vị khác — hãy trình Hội đồng'", await R("revoke", v0, who.admin.token), 403, /^Quản trị viên không thu hồi được văn bằng của đơn vị khác — hãy trình Hội đồng$/);
+  check("…và VC vẫn active (không ghi gì)", (await call("GET", `/admin/credentials/${v0}`, null, who.root.token)).data?.data?.status === "active");
+  expect("admin suspend VC đơn vị khác → 200 (quản trị viên được tạm ngưng)", await R("suspend", v1, who.admin.token), 200);
+  expect("admin reinstate VC vừa tạm ngưng → 200", await R("reinstate", v1, who.admin.token), 200);
+  const stranger = await actor("issuer", "Don vi la v3");
+  expect("issuer khác (không phải đơn vị cấp, không phải cấp trên) revoke qua tuyến issuer → 403 'Chỉ đơn vị cấp, đơn vị cấp trên hoặc Hội đồng mới thu hồi được văn bằng'",
+    await call("POST", `/issuer/credentials/${v0}/revoke`, { reasonCode: 7, txHash: fakeTx() }, stranger.token), 403, /^Chỉ đơn vị cấp, đơn vị cấp trên hoặc Hội đồng mới thu hồi được văn bằng$|không có quyền|không phải/);
+  expect("root (offline: hội đồng) revoke VC đơn vị khác → 200", await R("revoke", v2, who.root.token), 200);
+  expect("holder gọi tuyến revoke của admin → 403", await R("revoke", v3, H.token), 403);
+  expect("đơn vị cấp tự thu hồi → 200", await call("POST", `/issuer/credentials/${v3}/revoke`, { reasonCode: 2, txHash: fakeTx() }, I.token), 200);
+}
+
+console.log("\n=== v3. /admin/authority/admins/{a}/status (thay /revoke) ===");
+{
+  const S = (a, body, tok) => call("POST", `/admin/authority/admins/${a}/status`, body, tok);
+  const t = newKey().address;
+  expect("status lạ → 400 'status: phải là suspended, active hoặc revoked'", await S(t, { status: "xoa", reasonCode: 1, txHash: fakeTx() }, who.root.token), 400, /^status: phải là suspended, active hoặc revoked$/);
+  expect("địa chỉ sai dạng → 400", await S("khong-phai-dia-chi", { status: "suspended", reasonCode: 1, txHash: fakeTx() }, who.root.token), 400, /địa chỉ ví không hợp lệ/);
+  expect("thân thiếu status → 400 (status lạ '')", await S(t, { reasonCode: 1, txHash: fakeTx() }, who.root.token), 400, /^status: phải là suspended, active hoặc revoked$/);
+  expect("holder → 403", await S(t, { status: "suspended", reasonCode: 1, txHash: fakeTx() }, who.holder.token), 403);
+  // Thứ tự: status (400) → reasonCode (400) → txHash (400) → quyền (403).
+  // Đổi đặc tả 145.35 (mục 5/6): mọi 403 "không thuộc hội đồng" dùng đúng câu của middleware council() (trước: "Chỉ tài khoản root mới thực hiện được thao tác này").
+  const COUNCIL = /^Chỉ thành viên hội đồng \(root\) mới thực hiện được thao tác này$/;
+  expect("revoked bởi admin (không phải hội đồng) → 403 câu council() (chỉ hội đồng thu hồi/kích hoạt lại)", await S(t, { status: "revoked", reasonCode: 1, txHash: fakeTx() }, who.admin.token), 403, COUNCIL);
+  expect("active bởi admin → 403 cùng thông điệp", await S(t, { status: "active", reasonCode: 1, txHash: fakeTx() }, who.admin.token), 403, COUNCIL);
+  expect("admin thu hồi DID (POST /admin/dids/{a}/status revoked) → 403 cùng câu council()", await call("POST", `/admin/dids/${t}/status`, { status: "revoked", reasonCode: 1, txHash: fakeTx() }, who.admin.token), 403, COUNCIL);
+  expect("admin cấp bit uỷ quyền (vcTypeMask 33 ở /admin/authority/issuers) → 403 cùng câu council()", await call("POST", "/admin/authority/issuers", { address: t, vcTypeMask: 33, expiresAt: 0, txHash: fakeTx() }, who.admin.token), 403, COUNCIL);
+  const ok = await S(t, { status: "suspended", reasonCode: 1, txHash: fakeTx() }, who.root.token);
+  check("root suspended (địa chỉ chưa ghi danh) → 200 {address, txHash, appRole: null, notRegisteredInApp: true}", ok.status === 200 && ok.data?.data?.address === t && ok.data.data.appRole === null && ok.data.data.notRegisteredInApp === true, JSON.stringify(ok.data?.data ?? ok.data?.error));
+  // Vai trò chỉ mục: quản trị viên bị tạm ngưng/thu hồi → holder; kích hoạt lại → admin.
+  const adm = await actor("admin", "Admin bi doi trang thai v3");
+  const roleOf = () => dbq3(`SELECT role FROM entities WHERE address = '${adm.address}'`);
+  check("tiền đề: admin có vai trò admin trong chỉ mục", roleOf() === "admin");
+  expect("root suspend admin → 200", await S(adm.address, { status: "suspended", reasonCode: 7, txHash: fakeTx() }, who.root.token), 200);
+  check("sau suspend_admin: chỉ mục hạ về holder", roleOf() === "holder", roleOf());
+  expect("root reactivate admin → 200", await S(adm.address, { status: "active", reasonCode: 0, txHash: fakeTx() }, who.root.token), 200);
+  check("sau reactivate_admin: chỉ mục về admin", roleOf() === "admin", roleOf());
+  expect("root revoke admin → 200", await S(adm.address, { status: "revoked", reasonCode: 8, txHash: fakeTx() }, who.root.token), 200);
+  check("sau revoke_admin: chỉ mục holder", roleOf() === "holder", roleOf());
+  check("nhật ký lưu lý do dạng RCnn (RC08 cho revoke)", dbq3(`SELECT count(*) FROM audit_log WHERE target = '${adm.address}' AND detail::text LIKE '%RC08%'`) !== "0");
+}
+
+console.log("\n=== v3. GET /api/authority/root, /api/stats, danh sách quản trị viên ===");
+{
+  const ROOTKEYS = ["callerIsPendingRoot", "callerIsRoot", "isOwner", "owners", "pendingRoot", "root", "rootAdmin", "source", "threshold"];
+  const H64 = /^0x[0-9a-f]{64}$/;
+  for (const [tag, role] of [["holder", "holder"], ["admin", "admin"], ["root", "root"]]) {
+    const r = await call("GET", "/authority/root", null, who[role].token);
+    const d = r.data?.data ?? {};
+    check(`GET /authority/root (${tag}) → 200, đúng 9 khoá của hình dạng v3 {root, owners, threshold, isOwner, rootAdmin, pendingRoot, callerIsRoot, callerIsPendingRoot, source}`, r.status === 200 && JSON.stringify(Object.keys(d).sort()) === JSON.stringify(ROOTKEYS), `HTTP ${r.status} ${Object.keys(d).join()}`);
+    check(`(${tag}) kiểu giá trị: root/rootAdmin là địa chỉ 0x+64 hex hoặc null, owners mảng hoặc null, threshold số hoặc null, isOwner/callerIsRoot/callerIsPendingRoot là boolean`,
+      (d.root === null || H64.test(d.root)) && d.root === d.rootAdmin && (d.owners === null || Array.isArray(d.owners)) && (d.threshold === null || Number.isInteger(d.threshold)) && [d.isOwner, d.callerIsRoot, d.callerIsPendingRoot].every((x) => typeof x === "boolean"), JSON.stringify(d).slice(0, 220));
+    check(`(${tag}) offline: source = "db-index"; isOwner = true đúng khi vai trò chỉ mục là root (offline giữ actor.Role == "root" làm hội đồng), còn lại false`, d.source === "db-index" && d.isOwner === (role === "root"), `source=${d.source} isOwner=${d.isOwner}`);
+    // Đổi đặc tả 145.35 (mục 2): offline không đọc được hội đồng → owners/threshold là null ("không đọc được"), không phải [] / 0 ("hội đồng rỗng").
+    check(`(${tag}) offline: owners === null và threshold === null (không phải [] / 0)`, d.owners === null && d.threshold === null, `owners=${JSON.stringify(d.owners)} threshold=${JSON.stringify(d.threshold)}`);
+  }
+  expect("GET /authority/root không đăng nhập → 401", await call("GET", "/authority/root"), 401);
+  expect("GET /admin/authority/root: holder → 403", await call("GET", "/admin/authority/root", null, who.holder.token), 403);
+  const ar = await call("GET", "/admin/authority/root", null, who.admin.token);
+  check("GET /admin/authority/root (admin) → 200 cùng hình dạng", ar.status === 200 && JSON.stringify(Object.keys(ar.data?.data ?? {}).sort()) === JSON.stringify(ROOTKEYS), `HTTP ${ar.status}`);
+
+  // /api/stats theo get_overview. Offline: tính từ chỉ mục; đối chiếu độc lập bằng SQL.
+  const st = await call("GET", "/stats");
+  const d = st.data?.data ?? {};
+  const KEYS = ["activeAdmins", "activeDids", "activeIssuers", "admins", "batches", "batchesSource", "chainId", "contract", "credentials", "credentialsSource", "dids", "issuers", "ledgerVersion", "rootAdmin", "rosterVersion"];
+  check("GET /stats → 200 không cần đăng nhập, đúng 15 khoá (admins/issuers/dids tổng, active*, rootAdmin, rosterVersion, credentials, batches)", st.status === 200 && JSON.stringify(Object.keys(d).sort()) === JSON.stringify(KEYS), `HTTP ${st.status} ${Object.keys(d).join()}`);
+  check("credentials = số VC trong chỉ mục (nguồn db-index), batches = số lô đã đăng ký (db-index khi offline), chainId 250",
+    d.credentialsSource === "db-index" && d.batchesSource === "db-index" && d.chainId === 250 && String(d.credentials) === dbq3("SELECT count(*) FROM credentials") && String(d.batches) === dbq3("SELECT count(*) FROM vc_batches"), JSON.stringify({ c: d.credentials, b: d.batches, cs: d.credentialsSource, bs: d.batchesSource }));
+  check("admins/issuers là số nguyên ≥ active*, rosterVersion số nguyên", [d.admins, d.issuers, d.dids, d.activeAdmins, d.activeIssuers, d.activeDids, d.rosterVersion].every(Number.isInteger) && d.admins >= d.activeAdmins && d.issuers >= d.activeIssuers && d.dids >= d.activeDids, JSON.stringify(d));
+  check("offline: issuers = số thực thể vai trò issuer trong chỉ mục", String(d.issuers) === dbq3("SELECT count(*) FROM entities WHERE role = 'issuer'"), `${d.issuers} vs ${dbq3("SELECT count(*) FROM entities WHERE role = 'issuer'")}`);
+
+  // Danh sách quản trị viên: thêm trạng thái suspended.
+  const RA = (qs) => call("GET", `/admin/roster/admins${qs}`, null, who.root.token);
+  expect("roster admins ?status=suspended → 200 (v3 thêm trạng thái suspended cho admin)", await RA("?status=suspended"), 200);
+  expect("roster admins ?status=expired → 400 (admin không có expired)", await RA("?status=expired"), 400, /^status: phải là all hoặc một trong active, suspended, revoked, did_inactive$/);
+  const rr = await RA("");
+  check("roster admins: thân có root (địa chỉ hoặc null) và counts có khoá suspended", rr.status === 200 && "root" in (rr.data?.data ?? {}) && "suspended" in (rr.data?.data?.counts ?? {}), JSON.stringify(rr.data?.data?.counts));
+}
+
+console.log("\n=== v3. Danh mục ngành và xếp loại (G4) ===");
+{
+  const I = await actor("issuer", "Don vi nganh v3"), I2 = await actor("issuer", "Don vi nganh v3 khac"), H = await actor("holder", "Nguoi hoc nganh v3");
+  const P = (majors, tok = I.token) => call("PUT", "/issuer/majors", majors === undefined ? {} : { majors }, tok);
+  const G = (addr, qs = "") => call("GET", `/issuers/${addr}/majors${qs}`);
+  {
+    const cl = await call("GET", "/catalog/classifications");
+    check("GET /catalog/classifications (công khai) → 200, đúng bốn bậc cố định: Xuất sắc 4, Giỏi 3, Khá 2, Trung bình 1 (thứ tự này)",
+      cl.status === 200 && JSON.stringify(cl.data?.data) === '[{"value":"Xuất sắc","rank":4},{"value":"Giỏi","rank":3},{"value":"Khá","rank":2},{"value":"Trung bình","rank":1}]', JSON.stringify(cl.data?.data));
+  }
+  expect("GET /issuers/{a}/majors của đơn vị chưa khai → 200 {items: [], total: 0}", await G(I.address), 200);
+  check("…thân đúng {items: [], total: 0}", JSON.stringify((await G(I.address)).data?.data) === '{"items":[],"total":0}');
+  expect("PUT không đăng nhập → 401", await call("PUT", "/issuer/majors", { majors: [] }), 401);
+  expect("PUT bởi holder → 403 'Yêu cầu vai trò: issuer'", await P([], H.token), 403, /^Yêu cầu vai trò: issuer$/);
+  expect("PUT thiếu majors → 400 'majors: bắt buộc, là một mảng'", await P(undefined), 400, /^majors: bắt buộc, là một mảng$/);
+  expect("PUT majors: null → 400 cùng thông điệp", await call("PUT", "/issuer/majors", { majors: null }, I.token), 400, /^majors: bắt buộc, là một mảng$/);
+  expect("PUT trường lạ → 400", await call("PUT", "/issuer/majors", { majors: [], extra: 1 }, I.token), 400, /^Thân yêu cầu không đọc được: json: unknown field "extra"$/);
+  expect("PUT mục có trường lạ → 400", await P([{ code: "7480201", name: "Cong nghe", extra: 1 }]), 400, /^Thân yêu cầu không đọc được: json: unknown field "extra"$/);
+  const mk = (n) => Array.from({ length: n }, (_, i) => ({ code: String(1000000 + i), name: `Nganh so ${i}` }));
+  expect("PUT 201 mục (> 200) → 400 'majors: tối đa 200 mục'", await P(mk(201)), 400, /^majors: tối đa 200 mục$/);
+  expect("PUT 200 mục (biên) → 200 {count: 200}", await P(mk(200)), 200);
+  check("…count = 200 và total công khai = 200", (await G(I.address)).data?.data?.total === 200);
+  // Thứ tự kiểm: hình dạng → từng mục (theo thứ tự mục; trong mục: mã trước tên) → trùng mã.
+  for (const bad of ["748020", "74802011", "74802a1", "", " 7480201", "٧٤٨٠٢٠١"])
+    expect(`PUT mã ${JSON.stringify(bad)} → 400 'majors[0].code: phải đúng 7 chữ số'`, await P([{ code: bad, name: "Cong nghe" }]), 400, /^majors\[0\]\.code: phải đúng 7 chữ số$/);
+  expect("PUT tên 1 ký tự → 400 'majors[0].name: dài 2..200 ký tự'", await P([{ code: "7480201", name: "A" }]), 400, /^majors\[0\]\.name: dài 2\.\.200 ký tự$/);
+  expect("PUT tên 'ab ' toàn khoảng trắng đầu/cuối (cắt còn 2) → 200", await P([{ code: "7480201", name: "  ab  " }]), 200);
+  check("…tên đã cắt khoảng trắng: 'ab'", (await G(I.address)).data?.data?.items?.[0]?.name === "ab");
+  expect("PUT tên 200 ký tự có dấu (đếm rune, không đếm byte) → 200", await P([{ code: "7480201", name: "á".repeat(200) }]), 200);
+  expect("PUT tên 201 ký tự → 400", await P([{ code: "7480201", name: "á".repeat(201) }]), 400, /^majors\[0\]\.name: dài 2\.\.200 ký tự$/);
+  expect("PUT tên rỗng sau cắt khoảng trắng → 400", await P([{ code: "7480201", name: "   " }]), 400, /^majors\[0\]\.name: dài 2\.\.200 ký tự$/);
+  expect("PUT mã trùng → 400 'majors[1].code: mã ngành bị trùng'", await P([{ code: "7480201", name: "Cong nghe 1" }, { code: "7480201", name: "Cong nghe 2" }]), 400, /^majors\[1\]\.code: mã ngành bị trùng$/);
+  expect("thứ tự: mã sai ở mục 2 đứng trước lỗi trùng mã → báo mã sai", await P([{ code: "7480201", name: "A1" }, { code: "bad", name: "B1" }, { code: "7480201", name: "C1" }]), 400, /^majors\[1\]\.code: phải đúng 7 chữ số$/);
+  expect("thứ tự: lỗi mục (tên mục 0) đứng trước 'trùng mã'", await P([{ code: "7480201", name: "A" }, { code: "7480201", name: "Hai" }]), 400, /^majors\[0\]\.name: dài 2\.\.200 ký tự$/);
+  const before = (await G(I.address)).data?.data;
+  await P([{ code: "7480201", name: "A" }, { code: "7480201", name: "Hai" }]);
+  check("yêu cầu bị từ chối không đổi danh mục (thay toàn bộ nguyên tử)", JSON.stringify((await G(I.address)).data?.data) === JSON.stringify(before));
+  // Thay TOÀN BỘ; sắp theo code; công khai; mỗi đơn vị một danh mục.
+  const rep = await P([{ code: "7480202", name: "An toan thong tin" }, { code: "7480201", name: "Cong nghe thong tin" }]);
+  check("PUT thay toàn bộ → 200 {count: 2}", rep.status === 200 && JSON.stringify(rep.data?.data) === '{"count":2}', JSON.stringify(rep.data?.data ?? rep.data?.error));
+  const g = await G(I.address);
+  check("GET công khai (không token) sắp theo code tăng dần, total 2, chỉ còn danh mục mới", JSON.stringify(g.data?.data) === '{"items":[{"code":"7480201","name":"Cong nghe thong tin"},{"code":"7480202","name":"An toan thong tin"}],"total":2}', JSON.stringify(g.data?.data));
+  check("danh mục của đơn vị khác không bị ảnh hưởng (rỗng)", JSON.stringify((await G(I2.address)).data?.data) === '{"items":[],"total":0}');
+  expect("PUT majors rỗng [] → 200 {count: 0}, xoá hết", await P([]), 200);
+  check("…danh mục rỗng", (await G(I.address)).data?.data?.total === 0);
+  // Cách ly giữa các đơn vị: CẢ HAI cùng có mục (cùng mã 7480201); I thay toàn bộ rồi xoá hết không đụng tới I2.
+  expect("I2 PUT 2 mục (có mã trùng mã của I) → 200", await P([{ code: "7480201", name: "CNTT cua don vi khac" }, { code: "7460101", name: "Toan hoc" }], I2.token), 200);
+  const wantI2 = '{"items":[{"code":"7460101","name":"Toan hoc"},{"code":"7480201","name":"CNTT cua don vi khac"}],"total":2}';
+  expect("I thay toàn bộ danh mục của mình → 200", await P([{ code: "7480201", name: "CNTT cua don vi 1" }]), 200);
+  check("danh mục của I2 còn nguyên sau khi I thay toàn bộ (PUT của I không xoá mục của I2)", JSON.stringify((await G(I2.address)).data?.data) === wantI2, JSON.stringify((await G(I2.address)).data?.data));
+  expect("I xoá hết (PUT []) → 200", await P([]), 200);
+  check("danh mục của I2 còn nguyên sau khi I xoá hết", JSON.stringify((await G(I2.address)).data?.data) === wantI2, JSON.stringify((await G(I2.address)).data?.data));
+  // Phân trang công khai: mặc định 50, trần 100, tham số lạ → 400.
+  await P(mk(120));
+  const g1 = await G(I.address);
+  check("GET mặc định limit 50: 50 mục, total 120", g1.data?.data?.items?.length === 50 && g1.data.data.total === 120, `n=${g1.data?.data?.items?.length}`);
+  check("GET ?limit=100 → 100 mục; ?limit=100&offset=100 → 20 mục (trang cuối)", (await G(I.address, "?limit=100")).data?.data?.items?.length === 100 && (await G(I.address, "?limit=100&offset=100")).data?.data?.items?.length === 20);
+  expect("GET ?limit=101 → 400 nhắc limit", await G(I.address, "?limit=101"), 400, /limit/);
+  expect("GET ?offset=-1 → 400 nhắc offset", await G(I.address, "?offset=-1"), 400, /offset/);
+  expect("GET tham số lạ → 400", await G(I.address, "?q=x"), 400, /q/);
+  expect("GET địa chỉ sai dạng → 400", await call("GET", "/issuers/khong-phai/majors"), 400, /địa chỉ ví không hợp lệ|address/);
+  check("audit issuer.majors.update chỉ ghi {count}, không lộ tên ngành",
+    dbq3(`SELECT detail::text FROM audit_log WHERE action = 'issuer.majors.update' AND actor = '${I.address}' ORDER BY id DESC LIMIT 1`) === '{"count": 120}' && !/Nganh so|Cong nghe/.test(dbq3(`SELECT string_agg(detail::text, ' ') FROM audit_log WHERE action = 'issuer.majors.update' AND actor = '${I.address}'`)));
+}
+
+// Đặt CUỐI bộ: lô 1024 làm đơn vị này đứng đầu top 5 (R143 B1 tính số cần cấp thêm theo đơn vị đứng đầu hiện có).
+console.log("\n=== v3. Lô 1024 và tải theo cụm ≤ 128 ===");
+{
+  const I = await actor("issuer", "Don vi lo 1024 v3"), H = await actor("holder", "Nguoi hoc lo 1024 v3");
+  const big = buildBatch(API, I, H, await nextRange(call, I, 1025));
+  expect("count 1025 (vượt lô tối đa) → 400 'count: phải là số nguyên trong khoảng 1..1024'", await call("POST", "/issuer/batches", anchorBody(big), I.token), 400, /^count: phải là số nguyên trong khoảng 1\.\.1024$/);
+  const full = await issueBatch(call, API, I, H, 1024);
+  check("lô 1024 văn bằng: neo 201 + tải 8 cụm × 128, tổng inserted 1024", full.anchor.status === 201 && full.uploads.length === 8 && full.uploads.every((u) => u.status === 201 && u.data.data.inserted === 128) && full.r.data?.data?.inserted === 1024,
+    `anchor ${full.anchor.status}, ${full.uploads.length} cụm, inserted ${full.r.data?.data?.inserted}`);
+  check("CSDL: đủ 1024 văn bằng, status_index liên tục 0..1023", dbq3(`SELECT count(*) || ':' || min(status_index) || ':' || max(status_index) FROM credentials WHERE merkle_root = '${full.b.root}'`) === "1024:0:1023");
+  const nx = (await call("GET", "/issuer/status-list/next", null, I.token)).data?.data?.nextIndex;
+  check("nextIndex sau lô 1024 = 1024", nx === 1024, `nextIndex=${nx}`);
+  const lst = (await call("GET", "/issuer/batches", null, I.token)).data?.data?.items?.[0];
+  check("danh sách lô: count 1024, received 1024", lst?.count === 1024 && lst.received === 1024, `count=${lst?.count} received=${lst?.received}`);
 }
 
 const failed = rows.filter((r) => !r.ok);

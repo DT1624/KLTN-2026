@@ -1,5 +1,5 @@
 // KIEM DAC TA docs/DESIGN_HOLDER_CUSTODY.md Phu luc E (GD5), phia backend, che do OFFLINE:
-//   E1  kiem kho gom MOI loi:   POST /issuer/credentials/check -> 200 {ok, problems:[{index,vcId,message}]}
+//   E1  kiem kho gom MOI loi:   POST /issuer/batches/{root}/items/check (v3; v2: /issuer/credentials/check) -> 200 {ok, problems:[{index,vcId,message}]}
 //   E3  chuoi bam audit_log:    GET /admin/audit/verify -> {ok, checked, brokenAt}; cot prev_hash/row_hash
 //   E2  doi soat (offline):     GET /admin/reconcile -> 409 "Doi soat can che do on-chain"
 // (E2 che do on-chain duoc kiem o tx-binding.mjs voi fullnode gia co trang thai; E4 o tests/repo/manifest-check.sh.)
@@ -18,7 +18,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { seedRole } from "../lib/seed.mjs";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { execFileSync } from "node:child_process";
-import { buildBatch, freeIndices, batchBody, fakeTx, rnd, sha3 } from "../lib/v2.mjs";
+import { buildBatch, nextRange, anchorBody, itemsBody, fakeTx, rnd, sha3 } from "../lib/v2.mjs";
 import { guardBases } from "../lib/guard.mjs";
 import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
@@ -80,31 +80,37 @@ const holder = await actor("holder", "Sinh vien kiem thu GD5");
 const admin = await actor("admin", "Admin kiem thu GD5");
 
 // ======================= E1: kiem kho gom MOI loi =======================
-console.log("\n--- E1: POST /issuer/credentials/check ---");
+console.log("\n--- E1: POST /issuer/batches/{root}/items/check (v3: kiem kho cua buoc 2 cap lo) ---");
 const N = 3;
-const idx = await freeIndices(call, issuer, N);
+const idx = await nextRange(call, issuer, N);
 const b = buildBatch(API, issuer, holder, idx);
-const checkBody = (mut) => { const body = batchBody(b, fakeTx()); delete body.txHash; if (mut) mut(body); return body; };
-const issueBody = (mut) => { const body = batchBody(b, fakeTx()); if (mut) mut(body); return body; };
+// v3: kiem kho la buoc 2 (than chi co `items`), tren lo DA dang ky (buoc 1) -- lo chua dang ky -> 404 'Khong tim thay lo van bang'.
+const checkBody = (mut) => itemsBody(b, 0, N, mut);
+const issueBody = checkBody;                   // tuyen that va tuyen kiem kho nhan CUNG than (khac nhau o chuyen co ghi)
+const CHECK = `/issuer/batches/${b.root}/items/check`, ITEMS = `/issuer/batches/${b.root}/items`;
+const notYet = await call("POST", CHECK, checkBody(), issuer.token);
+check("(E1-v3) kiem kho lo CHUA dang ky -> 404 'Không tìm thấy lô văn bằng'", notYet.status === 404 && /Không tìm thấy lô văn bằng/.test(String(notYet.data?.error)), errOf(notYet));
+const anchored = await call("POST", "/issuer/batches", anchorBody(b, fakeTx()), issuer.token);
+check("(E1-v3) buoc 1: dang ky lo (neo) -> 201 {root, start, count}", anchored.status === 201 && anchored.data?.data?.count === N && anchored.data?.data?.start === idx[0], errOf(anchored));
 // Hai loai hong KHAC NHAU, o hai muc khac nhau: Merkle o muc 0, phong bi (inboxTag != kid) o muc 2.
 const corrupt0 = (body) => { body.items[0].contentHash = rnd(); };
 const corrupt2 = (body) => { body.items[2].inboxTag = b.seals[1].inboxTag; };
 
-// Thong diep that: gui lo chi hong DUNG mot muc len tuyen cap that (khong ghi gi vi bi tu choi truoc buoc ghi).
-const real0 = await call("POST", "/issuer/credentials", issueBody(corrupt0), issuer.token);
-const real2 = await call("POST", "/issuer/credentials", issueBody(corrupt2), issuer.token);
+// Thong diep that: gui lo chi hong DUNG mot muc len tuyen tai that (khong ghi gi vi bi tu choi truoc buoc ghi).
+const real0 = await call("POST", ITEMS, issueBody(corrupt0), issuer.token);
+const real2 = await call("POST", ITEMS, issueBody(corrupt2), issuer.token);
 const M0 = real0.data?.error, M2 = real2.data?.error;
-check("(E1.0) tuyen cap that: chi muc 0 hong Merkle -> 400, thong diep Merkle co chi so muc 0",
+check("(E1.0) tuyen tai that: chi muc 0 hong Merkle -> 400, thong diep Merkle co chi so muc 0",
   real0.status === 400 && typeof M0 === "string" && /Merkle/.test(M0) && M0.includes(b.vcIds[0]), errOf(real0));
-check("(E1.0) tuyen cap that: chi muc 2 hong phong bi (inboxTag != kid) -> 400, thong diep KHAC thong diep Merkle",
+check("(E1.0) tuyen tai that: chi muc 2 hong phong bi (inboxTag != kid) -> 400, thong diep KHAC thong diep Merkle",
   real2.status === 400 && typeof M2 === "string" && !/Merkle/.test(M2) && M2 !== M0, errOf(real2));
 
-const okR = await call("POST", "/issuer/credentials/check", checkBody(), issuer.token);
+const okR = await call("POST", CHECK, checkBody(), issuer.token);
 const okD = okR.data?.data;
 check("(E1a) lo hop le -> 200 {ok:true, problems:[]}",
   okR.status === 200 && okD?.ok === true && Array.isArray(okD?.problems) && okD.problems.length === 0, errOf(okR) + " " + JSON.stringify(okD));
 
-const twoR = await call("POST", "/issuer/credentials/check", checkBody((x) => { corrupt0(x); corrupt2(x); }), issuer.token);
+const twoR = await call("POST", CHECK, checkBody((x) => { corrupt0(x); corrupt2(x); }), issuer.token);
 const two = twoR.data?.data;
 check("(E1b) lo 3 muc, muc 0 hong Merkle + muc 2 hong phong bi -> 200 {ok:false} (khong phai 400)",
   twoR.status === 200 && two?.ok === false, errOf(twoR));
@@ -115,43 +121,56 @@ check("(E1b) problem[0] = {index:0, vcId cua muc 0, message DUNG thong diep tuye
 check("(E1b) problem[1] = {index:2, vcId cua muc 2, message DUNG thong diep tuyen cap that cho loi phong bi}",
   two?.problems?.[1]?.index === 2 && two.problems[1].vcId === b.vcIds[2] && two.problems[1].message === M2, JSON.stringify(two?.problems?.[1]));
 
-const realBoth = await call("POST", "/issuer/credentials", issueBody((x) => { corrupt0(x); corrupt2(x); }), issuer.token);
+const realBoth = await call("POST", ITEMS, issueBody((x) => { corrupt0(x); corrupt2(x); }), issuer.token);
 check("(E1c) tuyen cap THAT voi lo 2 muc hong -> van 400, thong diep cua MUC DAU (dung o loi dau)",
   realBoth.status === 400 && realBoth.data?.error === M0, errOf(realBoth));
 
 // Hinh dang than sai / loi cap lo van 400 nhu cu. Moi ca phai 400 vi DUNG ly do (bai hoc #2).
-const unk = await call("POST", "/issuer/credentials/check", checkBody((x) => { x.zzzTruongLa = 1; }), issuer.token);
+const unk = await call("POST", CHECK, checkBody((x) => { x.zzzTruongLa = 1; }), issuer.token);
 check("(E1d) than co truong la -> 400, thong diep nhac truong la (khong phai 200)",
   unk.status === 400 && /Unrecognized[^;]*'zzzTruongLa'|unknown field \\?"zzzTruongLa/.test(msg(unk)), errOf(unk));
-const unkItem = await call("POST", "/issuer/credentials/check", checkBody((x) => { x.items[1].zzzTruongLa = 1; }), issuer.token);
+const unkItem = await call("POST", CHECK, checkBody((x) => { x.items[1].zzzTruongLa = 1; }), issuer.token);
 check("(E1d) muc co truong la -> 400, thong diep nhac truong la",
   unkItem.status === 400 && /Unrecognized[^;]*'zzzTruongLa'|unknown field \\?"zzzTruongLa/.test(msg(unkItem)), errOf(unkItem));
-const noTag = await call("POST", "/issuer/credentials/check", checkBody((x) => { delete x.items[1].inboxTag; }), issuer.token);
+const noTag = await call("POST", CHECK, checkBody((x) => { delete x.items[1].inboxTag; }), issuer.token);
 check("(E1d) muc thieu inboxTag (sai hinh dang) -> van 400, thong diep nhac inboxTag",
   noTag.status === 400 && /inboxTag/.test(msg(noTag)), errOf(noTag));
-const rev = await call("POST", "/issuer/credentials/check", checkBody((x) => { x.items.reverse(); }), issuer.token);
-check("(E1d) chi so khong tang -> van 400, thong diep 'tang nghiem ngat'",
-  rev.status === 400 && /tăng nghiêm ngặt/.test(msg(rev)), errOf(rev));
-const dupId = await call("POST", "/issuer/credentials/check", checkBody((x) => { x.items[2].vcId = x.items[0].vcId; }), issuer.token);
-check("(E1d) vcId trung trong lo -> van 400, thong diep 'vcId trung lap'",
-  dupId.status === 400 && /vcId trùng lặp/.test(msg(dupId)), errOf(dupId));
+// Doi dac ta v3: chi so nam trong dai [start, start+count) cua lo, KHONG con yeu cau tang nghiem ngat (goc Merkle va dai da khoa thu tu cap).
+// Truoc day (v2) lo dao thu tu -> 400 'tang nghiem ngat'; nay thu tu muc tuy y -> kiem kho 200 ok:true.
+const rev = await call("POST", CHECK, checkBody((x) => { x.items.reverse(); }), issuer.token);
+check("(E1d, v3) thu tu muc dao nguoc -> van hop le: 200 ok:true (khong con luat 'tang nghiem ngat')",
+  rev.status === 200 && rev.data?.data?.ok === true, errOf(rev));
+// Loi cua CA YEU CAU (trung vcId / trung chi so / chi so ngoai dai): tuyen tai that 400 voi thong diep cua muc loi;
+// kiem kho (gom moi loi) tra 200 {ok:false} voi DUNG thong diep do o problems[] (khong con 400 nhu v2: kiem kho khong bao gio dung o loi dau).
+async function reqLevel(name, mut, re) {
+  const real = await call("POST", ITEMS, issueBody(mut), issuer.token);
+  const dry = await call("POST", CHECK, checkBody(mut), issuer.token);
+  const p = dry.data?.data?.problems?.find((x) => x.index === 2);
+  check(`(E1d, v3) ${name}: tuyen tai that -> 400, thong diep khop`, real.status === 400 && re.test(msg(real)), errOf(real));
+  check(`(E1d, v3) ${name}: kiem kho -> 200 ok:false, problems co muc 2 voi CUNG thong diep cua tuyen that`,
+    dry.status === 200 && dry.data?.data?.ok === false && !!p && p.message === real.data?.error, errOf(dry) + " " + JSON.stringify(dry.data?.data?.problems));
+}
+await reqLevel("statusIndex trung trong yeu cau", (x) => { x.items[2].statusIndex = x.items[0].statusIndex; }, /chỉ số trạng thái \d+ trùng lặp trong yêu cầu/);
+await reqLevel("statusIndex ngoai dai [start, start+count) cua lo", (x) => { x.items[2].statusIndex = idx[0] + N; }, /chỉ số trạng thái \d+ nằm ngoài/);
+await reqLevel("vcId trung trong lo", (x) => { x.items[2].vcId = x.items[0].vcId; }, /vcId trùng lặp trong yêu cầu/);
 
-// Cap that lo hop le (sinh audit `vc.issue` cho E3), roi kiem kho lai: goc + vcId + chi so da ton tai.
-const iss1 = await call("POST", "/issuer/credentials", issueBody(), issuer.token);
-check("(E1e) tuyen cap that lo hop le -> 201", iss1.status === 201, errOf(iss1));
-const again = await call("POST", "/issuer/credentials/check", checkBody(), issuer.token);
-const ap = again.data?.data?.problems ?? [];
-check("(E1e) kiem kho lai lo da cap -> 200 ok:false; goc da ton tai co index:null (thong diep tuyen that), vcId da co o tung muc",
-  again.status === 200 && again.data?.data?.ok === false
-  && ap.some((p) => p.index === null && /Gốc Merkle này đã được ghi nhận/.test(p.message))
-  && [0, 1, 2].every((i) => ap.some((p) => p.index === i && p.vcId === b.vcIds[i] && /VC này đã được ghi nhận/.test(p.message))),
-  errOf(again) + " " + JSON.stringify(ap).slice(0, 300));
+// Tai that lo hop le (buoc 2), roi kiem kho lai: v3 tai lai CUNG (goc, chi so, vcId, contentHash) la lap lai duoc -> ok:true, unchanged = 3, new = 0.
+const iss1 = await call("POST", ITEMS, issueBody(), issuer.token);
+check("(E1e) tuyen tai that lo hop le -> 201 {inserted: 3, unchanged: 0}", iss1.status === 201 && iss1.data?.data?.inserted === N && iss1.data?.data?.unchanged === 0, errOf(iss1));
+const again = await call("POST", CHECK, checkBody(), issuer.token);
+check("(E1e, v3) kiem kho lai lo da tai -> 200 ok:true, problems rong, new:0 unchanged:3 (tai lai an toan, khong con 'VC da duoc ghi nhan')",
+  again.status === 200 && again.data?.data?.ok === true && again.data.data.new === 0 && again.data.data.unchanged === N && again.data.data.problems.length === 0,
+  errOf(again) + " " + JSON.stringify(again.data?.data).slice(0, 300));
+// vcId da tai nhung KHAC contentHash -> xung dot CSDL 409 (tuyen that) / problem 'VC nay da duoc ghi nhan' (kiem kho)
+const conflict = await call("POST", CHECK, checkBody((x) => { x.items[1].contentHash = rnd(); }), issuer.token);
+check("(E1e, v3) vcId da tai voi contentHash khac -> kiem kho lien quan Merkle truoc (problem index 1)", conflict.status === 200 && conflict.data?.data?.ok === false && conflict.data.data.problems.some((p) => p.index === 1), errOf(conflict) + " " + JSON.stringify(conflict.data?.data?.problems));
 
-// Mot lo hop le thu hai de co them hang audit
-const idx2 = await freeIndices(call, issuer, 2);
+// Mot lo hop le thu hai de co them hang audit (neo + tai)
+const idx2 = await nextRange(call, issuer, 2);
 const b2 = buildBatch(API, issuer, holder, idx2);
-const iss2 = await call("POST", "/issuer/credentials", batchBody(b2, fakeTx()), issuer.token);
-check("(E1e) cap lo thu hai (de co them hang audit) -> 201", iss2.status === 201, errOf(iss2));
+const iss2a = await call("POST", "/issuer/batches", anchorBody(b2, fakeTx()), issuer.token);
+const iss2 = await call("POST", `/issuer/batches/${b2.root}/items`, itemsBody(b2), issuer.token);
+check("(E1e) dang ky + tai lo thu hai (de co them hang audit) -> 201 + 201", iss2a.status === 201 && iss2.status === 201, errOf(iss2a) + " | " + errOf(iss2));
 
 // ======================= E3: chuoi bam audit_log =======================
 console.log("\n--- E3: audit_log prev_hash/row_hash + GET /admin/audit/verify ---");

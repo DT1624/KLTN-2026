@@ -20,6 +20,19 @@ var (
 
 func currentKeyView(authKey string) viewFn { return fixed(200, []any{1, "0x", authKey}) }
 
+// identityKeyView: get_identity (JSON that cua nguoi hoc trong v3-chain) voi auth_key thay bang authKey.
+// Doi ky vong (v3): khoa hien hanh lay tu get_identity, cung dem voi resolveRole va /auth/me, thay vi
+// key_history::get_current_key rieng (THIET-KE-V3 muc 3.4, 4.3).
+func identityKeyView(t *testing.T, authKey string) viewFn {
+	_, body := fxV3(t, "v3-chain/view-get_identity-nguoi-hoc.json")(nil)
+	rec := map[string]any{}
+	for k, v := range body.([]any)[0].(map[string]any) {
+		rec[k] = v
+	}
+	rec["auth_key"] = authKey
+	return fixed(200, []any{rec})
+}
+
 func missingModule() viewFn {
 	return fixed(400, map[string]any{"message": `Module ModuleId { address: 9ef9, name: Identifier("key_history") } can't be found`})
 }
@@ -28,22 +41,28 @@ func TestConfirmLoginKey(t *testing.T) {
 	boom := fixed(500, "x")
 	cases := []struct {
 		name     string
-		view     viewFn
+		view     func(t *testing.T) viewFn
 		pub      string
 		wantCode int
 		want     string
 	}{
-		{"khoá đã ghi danh là khoá hiện hành", currentKeyView(auth.DeriveAddress(keyOld)), keyOld, 0, ""},
-		{"khoá cũ sau khi đổi, chỉ mục chưa cập nhật", currentKeyView(auth.DeriveAddress(keyNew)), keyOld, 401, "đã được thay"},
-		{"khoá lạ", currentKeyView(auth.DeriveAddress(keyOld)), keyNew, 401, "đã được thay"},
-		{"chuỗi im lặng, khoá đã ghi danh", boom, keyOld, 0, ""},
-		{"chuỗi im lặng, khoá chưa xác nhận", boom, keyNew, 502, "Không đọc được khoá"},
-		{"gói chưa có module, khoá đã ghi danh", missingModule(), keyOld, 0, ""},
-		{"gói chưa có module, khoá khác", missingModule(), keyNew, 401, "Chữ ký không hợp lệ"},
+		{"khoá đã ghi danh là khoá hiện hành", func(t *testing.T) viewFn { return identityKeyView(t, auth.DeriveAddress(keyOld)) }, keyOld, 0, ""},
+		{"khoá cũ sau khi đổi, chỉ mục chưa cập nhật", func(t *testing.T) viewFn { return identityKeyView(t, auth.DeriveAddress(keyNew)) }, keyOld, 401, "đã được thay"},
+		{"khoá lạ", func(t *testing.T) viewFn { return identityKeyView(t, auth.DeriveAddress(keyOld)) }, keyNew, 401, "đã được thay"},
+		{"chuỗi im lặng, khoá đã ghi danh", func(*testing.T) viewFn { return boom }, keyOld, 0, ""},
+		// Doi ky vong: thong diep la thong diep cua get_identity khong doc duoc (nguon doc duy nhat), van 502.
+		{"chuỗi im lặng, khoá chưa xác nhận", func(*testing.T) viewFn { return boom }, keyNew, 502, "Không đọc được quyền trên chuỗi"},
+		// auth_key khong du 66 ky tu (fullnode tra "0x"): khong doan, 502 voi khoa chua xac nhan.
+		{"auth_key rỗng, khoá chưa xác nhận", func(t *testing.T) viewFn { return identityKeyView(t, "0x") }, keyNew, 502, "Không đọc được khoá của tài khoản"},
+		{"auth_key rỗng, khoá đã ghi danh", func(t *testing.T) viewFn { return identityKeyView(t, "0x") }, keyOld, 0, ""},
+		// Doi ky vong (THIET-KE-V3 muc 1): khong con duong roi ve khi thieu module (isFunctionMissing da go); fullnode
+		// bao thieu ham = loi doc => khoa da ghi danh van vao, khoa khac => 502 chu KHONG phai 401 "Chu ky khong hop le".
+		{"gói thiếu hàm, khoá đã ghi danh", func(*testing.T) viewFn { return missingModule() }, keyOld, 0, ""},
+		{"gói thiếu hàm, khoá khác", func(*testing.T) viewFn { return missingModule() }, keyNew, 502, "Không đọc được quyền trên chuỗi"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			a, _ := newChainAPI(t, map[string]viewFn{"get_current_key": c.view})
+			a, _ := newChainAPI(t, map[string]viewFn{"get_identity": c.view(t)})
 			err := a.confirmLoginKey(ctx(), &db.Entity{Address: addrOld, PublicKeyHex: keyOld}, c.pub)
 			if c.wantCode == 0 {
 				if err != nil {
@@ -69,8 +88,9 @@ func TestIsKeyOfAddress(t *testing.T) {
 	}{
 		"khoá mới theo chuỗi": {currentKeyView(auth.DeriveAddress(keyNew)), true, false},
 		"khoá người khác":     {currentKeyView(addrOld), false, false},
-		"gói chưa có module":  {missingModule(), false, false},
-		"chuỗi im lặng":       {fixed(500, "x"), false, true},
+		// Doi ky vong (v3): khong con "goi chua co module => khong loi"; thieu ham la loi doc => 502 (err != nil), ok=false.
+		"gói thiếu hàm": {missingModule(), false, true},
+		"chuỗi im lặng": {fixed(500, "x"), false, true},
 	} {
 		a, _ := newChainAPI(t, map[string]viewFn{"get_current_key": c.view})
 		if ok, err := a.isKeyOfAddress(ctx(), addrOld, keyNew); ok != c.ok || (err != nil) != c.err {
@@ -79,12 +99,19 @@ func TestIsKeyOfAddress(t *testing.T) {
 	}
 }
 
-// Đăng nhập trước đây hỏi chuỗi 3 lần (root, admin, issuer). Thêm phép hỏi khoá thì tổng không được tăng.
+// Đăng nhập = MOT get_identity (khoa hien hanh + vai tro, dem 5 s dung chung): 10 lan dang nhap cua cung mot dia chi
+// khong tang so loi goi, va khong con hoi get_current_key / get_root_admin / is_active_*.
 func TestLoginChainCallsDoNotGrow(t *testing.T) {
-	no := fixed(200, []any{false})
-	run := func(key, admin viewFn, role string) *fakeFullnode {
-		a, f := newChainAPI(t, map[string]viewFn{"get_current_key": key,
-			"get_root_admin": fixed(200, []any{"0xb2"}), "is_active_admin": admin, "is_active_issuer": no})
+	run := func(identityRel, role string) *fakeFullnode {
+		a, f := newChainAPI(t, map[string]viewFn{"get_identity": func(args []any) (int, any) {
+			_, body := fxV3(t, identityRel)(args)
+			rec := map[string]any{}
+			for k, v := range body.([]any)[0].(map[string]any) {
+				rec[k] = v
+			}
+			rec["auth_key"] = addrOld
+			return 200, []any{rec}
+		}})
 		for range 10 {
 			e := &db.Entity{Address: addrOld, PublicKeyHex: keyOld, Role: role}
 			if err := a.confirmLoginKey(ctx(), e, keyOld); err != nil {
@@ -94,16 +121,16 @@ func TestLoginChainCallsDoNotGrow(t *testing.T) {
 		}
 		return f
 	}
-	f := run(currentKeyView(addrOld), no, "holder")
-	if f.count("get_root_admin") != 0 || f.count("get_current_key") != 10 || f.count("is_active_admin") != 10 || f.count("is_active_issuer") != 10 {
-		t.Errorf("10 lần đăng nhập của người học: %v (mong 30 lời gọi như trước, không hỏi root)", f.calls)
-	}
-	f = run(currentKeyView(addrOld), fixed(200, []any{true}), "admin")
-	if f.count("get_root_admin") != 10 || f.count("is_active_issuer") != 0 || f.count("get_current_key") != 10 {
-		t.Errorf("10 lần đăng nhập của quản trị viên: %v (mong 30 lời gọi)", f.calls)
-	}
-	if f := run(missingModule(), no, "holder"); f.count("get_current_key") != 1 {
-		t.Errorf("gói chưa có module: hỏi %d lần, mong 1", f.count("get_current_key"))
+	for role, rel := range map[string]string{"holder": "v3-chain/view-get_identity-nguoi-hoc.json", "admin": "v3-chain/view-get_identity-admin-active.json"} {
+		f := run(rel, role)
+		if f.count("get_identity") != 1 {
+			t.Errorf("10 lần đăng nhập (%s): %v, mong đúng 1 get_identity", role, f.calls)
+		}
+		for _, old := range []string{"get_current_key", "get_root_admin", "is_active_admin", "is_active_issuer", "get_role", "get_info"} {
+			if f.count(old) != 0 {
+				t.Errorf("%s: không còn gọi %s: %v", role, old, f.calls)
+			}
+		}
 	}
 }
 
@@ -195,12 +222,14 @@ func TestHolderKeyProblem(t *testing.T) {
 		view viewFn
 		want string
 	}{
-		"khoá hiện hành":     {currentKeyView(auth.DeriveAddress(keyOld)), ""},
-		"đã đổi khoá":        {currentKeyView(auth.DeriveAddress(keyNew)), "đã đổi khoá"},
-		"chuỗi im lặng":      {fixed(500, "x"), "Không đọc được khoá"},
-		"gói chưa có module": {missingModule(), ""},
+		"khoá hiện hành": {identityKeyView(t, auth.DeriveAddress(keyOld)), ""},
+		"đã đổi khoá":    {identityKeyView(t, auth.DeriveAddress(keyNew)), "đã đổi khoá"},
+		"chuỗi im lặng":  {fixed(500, "x"), "Không đọc được khoá"},
+		// Doi ky vong (v3): thieu ham khong con duoc coi la "chua co module => bo qua"; chua kiem duoc => bao.
+		"gói thiếu hàm": {missingModule(), "Không đọc được khoá"},
+		"auth_key rỗng": {identityKeyView(t, "0x"), "Không đọc được khoá"},
 	} {
-		a, _ := newChainAPI(t, map[string]viewFn{"get_current_key": c.view})
+		a, _ := newChainAPI(t, map[string]viewFn{"get_identity": c.view})
 		if got := a.holderKeyProblem(ctx(), e); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q", name, got)
 		}

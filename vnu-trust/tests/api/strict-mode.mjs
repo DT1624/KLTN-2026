@@ -82,9 +82,14 @@ const tok2 = await account("Chi muc lech issuer", "issuer");
 const leaf = sha3("y");
 const v2Body = { txHash: fakeTx, root: leaf, vcType: 1, items: [{ vcId: `urn:uuid:${randomUUID()}`, statusIndex: 5,
   contentHash: leaf, proofValue: "z".repeat(32), merkleProof: [], envelope: {}, inboxTag: "0x" + "1".repeat(32), ackHash: leaf, issuedAt: new Date().toISOString(), expiresAt: null }] };
-const issue = await call("POST","/issuer/credentials",v2Body,tok2);
+// v3: cap lo 2 buoc -- quyen issuer tren chuoi chan CA hai tuyen (buoc 1 neo lo, buoc 2 tai phong bi) truoc khi doc than.
+const anchorV3 = { txHash: fakeTx(), root: leaf, vcType: 1, start: 5, count: 1 };
+const issue = await call("POST","/issuer/batches",anchorV3,tok2);
 const ok2 = issue.status === 403 && /issuer/i.test(issue.data?.error ?? "");
-console.log(`  ${ok2?"PASS":"FAIL"}  VERIFY_ONCHAIN=true: chỉ mục ghi issuer nhưng chuỗi không công nhận → 403 (cấp lô v2)  → HTTP ${issue.status} "${issue.data?.error}"`);
+console.log(`  ${ok2?"PASS":"FAIL"}  VERIFY_ONCHAIN=true: chỉ mục ghi issuer nhưng chuỗi không công nhận → 403 (cấp lô v3, bước 1)  → HTTP ${issue.status} "${issue.data?.error}"`);
+const upItems = await call("POST",`/issuer/batches/${leaf}/items`,{ items: v2Body.items },tok2);
+const ok2a = upItems.status === 403 && /issuer/i.test(upItems.data?.error ?? "");
+console.log(`  ${ok2a?"PASS":"FAIL"}  VERIFY_ONCHAIN=true: chỉ mục ghi issuer nhưng chuỗi không công nhận → 403 (cấp lô v3, bước 2 tải phong bì)  → HTTP ${upItems.status} "${upItems.data?.error}"`);
 // Cung than do, nhung la tuyen cap lai: cung rao quyen issuer.
 const reissue = await call("POST","/issuer/credentials/urn:uuid:bat-ky-0000/reissue",{ txHash: fakeTx, root: leaf, vcType: 1, item: v2Body.items[0] },tok2);
 const ok2b = reissue.status === 403 && /issuer/i.test(reissue.data?.error ?? "");
@@ -131,7 +136,7 @@ const accept = await call("POST","/authority/root/accept",{txHash:fakeTx},tok3);
 const ok6 = accept.status === 400 && /giao dịch/i.test(accept.data?.error ?? "");
 console.log(`  ${ok6?"PASS":"FAIL"}  VERIFY_ONCHAIN=true: nhận quyền root bằng txHash bịa bị từ chối  → HTTP ${accept.status} "${accept.data?.error}"`);
 
-const all = [ok1,ok2,ok2b,ok3,ok4,ok5,ok6,ok7,okF1,okF2,okF3,okF4,okF5];
+const all = [ok1,ok2,ok2a,ok2b,ok3,ok4,ok5,ok6,ok7,okF1,okF2,okF3,okF4,okF5];
 const passed = all.filter(Boolean).length;
 console.log(`\n${passed}/${all.length} PASS` + (passed===all.length ? "  — chế độ nghiêm ngặt giữ nguyên mọi rào chắn" : "  — CÓ RÀO CHẮN BỊ THỦNG"));
 process.exit(passed === all.length ? 0 : 1);

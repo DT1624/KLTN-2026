@@ -1,18 +1,28 @@
-// DOI KHOA (12/12/2026): dang nhap, ghi danh va phien dang nhap sau khi chu vi doi khoa ma giu nguyen dia chi.
+// DOI KHOA: dang nhap, ghi danh va phien dang nhap sau khi chu vi doi khoa ma giu nguyen dia chi (GOI V3).
 //
 //   cd tests && MOCK_PORT=4099 API_BASE=http://localhost:4096/api node api/key-rotation.mjs
 //
-// Backend chay VERIFY_ONCHAIN=true, CHAIN_FULLNODE=http://localhost:4099/v1. Fullnode gia co trang thai khoa xac thuc cua tung dia
-// chi va dem loi goi. Khoa xac thuc = sha3_256(khoa | 0x00) = dia chi ma chinh khoa do suy ra (accountAddress cua SDK).
+// Backend chay VERIFY_ONCHAIN=true, CHAIN_FULLNODE=http://localhost:4099/v1, CONTRACT_ADDRESS = goi trong chain.env.
+// Fullnode GIA CO TRANG THAI la tests/lib/fake-chain-v3.mjs: viec doi khoa duoc thuc hien bang giao dich THAT
+// `key_history::rotate_key` ap vao trang thai gia (khong chinh tay khoa xac thuc), dang nhap doc khoa hien hanh qua
+// verifier_view::get_identity (1 loi goi, dem 5 s theo dia chi, loi KHONG vao dem). Khoa xac thuc = sha3_256(khoa | 0x00).
 //   A  tai khoan chua doi khoa    B  khoa lo khong dung tiep duoc    C  chuoi im lang    D  ghi danh tai khoan da doi khoa
 //   C4-C6 la khoang ho da biet (docs/DESIGN_KEY_ROTATION.md muc 8): mo tu luc doi toi lan dang nhap dau bang khoa moi.
+//
+// Thong diep 502 khi chuoi im lang la "Khong doc duoc quyen tren chuoi" (cua get_identity, viewStrict): khoa hien hanh nay lay tu
+// CHINH get_identity (accountkey.go: khong them loi goi), khong con thong diep rieng "Khong doc duoc khoa".
+// Doi so voi ban goi v2: dang nhap TRUOC day ton 3 loi goi (get_root_admin, is_active_*, can_delegate...) nay chi con
+// get_identity (THIET-KE-V3 muc 4.3), nen A3 kiem "chi get_identity, dung 1 lan trong cua so dem". Dem 5 s la that (khong
+// the gia lap bang dong ho gia), nen moi lan doi trang thai chuoi phai doi het cua so dem truoc khi ky vong (expire()).
 import { Account } from "@aptos-labs/ts-sdk";
-import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
 import { guardBases } from "../lib/guard.mjs";
+import { startFakeChain, hexOf, norm, REAL_PKG } from "../lib/fake-chain-v3.mjs";
 guardBases(["API_BASE"]);
 
 const BASE = process.env.API_BASE;
 const PORT = Number(process.env.MOCK_PORT ?? 4099);
+const CONTRACT = (process.env.TEST_CONTRACT_ADDRESS ?? REAL_PKG).toLowerCase(); // trung voi CONTRACT_ADDRESS ma scripts/test.sh dat cho dich vu
 
 let total = 0, failed = 0;
 const check = (name, ok, detail = "") => {
@@ -20,35 +30,13 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "  PASS" : "  FAIL"}  ${name}${detail ? "  -> " + detail : ""}`);
 };
 
-// ---------- fullnode gia ----------
-const norm = (a) => "0x" + String(a).replace(/^0x/, "").toLowerCase().padStart(64, "0");
-const chain = { auth: new Map(), down: false, calls: new Map() };
-const count = (n) => chain.calls.get(n) ?? 0;
-const totalCalls = () => [...chain.calls.values()].reduce((a, b) => a + b, 0);
-function view(name, args) {
-  switch (name) {
-    case "authority::get_root_admin": return ["0x1"];
-    case "authority::is_active_admin": case "authority::is_active_issuer": case "authority::can_delegate": return [false];
-    case "did_registry::has_active_did": return [true];
-    case "key_history::get_current_key": { const a = norm(args[0]), k = chain.auth.get(a); return [k ? 1 : 0, "0x", k ?? a]; }
-    default: return null;
-  }
-}
-const server = createServer((req, res) => {
-  let body = "";
-  req.on("data", (c) => (body += c));
-  req.on("end", () => {
-    const send = (code, o) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
-    if (req.url !== "/v1/view") return send(req.url.startsWith("/v1") ? 200 : 404, { chain_id: 250, ledger_version: "1" });
-    const { function: fn, arguments: args } = JSON.parse(body);
-    const name = fn.split("::").slice(1).join("::");
-    chain.calls.set(name, count(name) + 1);
-    if (chain.down) return send(500, { message: "fullnode gia: loi he thong" });
-    const out = view(name, args ?? []);
-    return out ? send(200, out) : send(400, { message: "Move abort" });
-  });
-});
-await new Promise((ok, fail) => server.once("error", fail).listen(PORT, "127.0.0.1", ok));
+const chain = await startFakeChain({ port: PORT, contract: CONTRACT, root: "0x1" });
+const count = (n) => chain.state.calls.get(n) ?? 0;
+const totalCalls = () => [...chain.state.calls.values()].reduce((a, b) => a + b, 0);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Het cua so dem 5 s cua dich vu (chong 429, bai hoc 34): lan doc ke tiep that su hoi chuoi. */
+const expire = () => sleep(5300);
+const down = (on) => (on ? chain.state.failHttp.add("get_identity") : chain.state.failHttp.delete("get_identity"));
 
 // ---------- goi API ----------
 async function call(method, path, body, token) {
@@ -72,72 +60,98 @@ const me = async (token) => (await call("GET", "/auth/me", null, token)).status;
 const indexKey = async (a) => (await call("GET", `/entities/by-address/${a}`)).data.public_key_hex;
 const says = (r, status, want) => r.status === status && r.error.includes(want);
 const show = (r) => `${r.status} ${r.error}`;
+// Doi khoa tren chuoi bang giao dich that: DID phai con hoat dong (key_history::rotate_key, ham entry cua goi v3).
+const cidHex = () => hexOf("b" + "a".repeat(58));
+const hash32 = "0x" + "11".repeat(32);
+const registerDidOnChain = (k) => chain.tx(addrOf(k), "did_registry::register_did", [hexOf(`did:vnu:${norm(addrOf(k))}`), cidHex(), hash32]);
+const rotate = (address, oldKey, newKey) => chain.tx(address, "key_history::rotate_key", [pubOf(oldKey), pubOf(newKey), "0x00", "0x00"]);
 
 try {
   const k0 = Account.generate(), k1 = Account.generate(), k2 = Account.generate(), stranger = Account.generate();
   const a = addrOf(k0);
+  registerDidOnChain(k0);
 
   console.log("\n=== A. tai khoan chua doi khoa ===");
   { const c0 = totalCalls(); const r = await register(a, k0); check("A1 ghi danh khong hoi chuoi", r.status === 201 && totalCalls() === c0, show(r)); }
   const s0 = await login(a, k0, { withKey: false });
   check("A2 than yeu cau cu (khong publicKeyHex) van dang nhap duoc", s0.status === 200, show(s0));
   {
-    const before = new Map(chain.calls), c0 = totalCalls();
+    // Cua so dem dang mo tu lan dang nhap A2: 5 lan dang nhap ke tiep khong them loi goi nao.
+    chain.resetCalls();
     for (let i = 0; i < 5; i++) await login(a, k0);
-    const root = count("authority::get_root_admin") - (before.get("authority::get_root_admin") ?? 0);
-    check("A3 moi lan dang nhap khong qua 3 loi goi chuoi nhu truoc", totalCalls() - c0 === 15 && root === 0, `${totalCalls() - c0} loi goi / 5 lan`);
+    const names = [...chain.state.calls.keys()];
+    check("A3 5 lan dang nhap trong cua so dem: 0 loi goi (get_identity da dem), khong view nao khac", totalCalls() === 0 && names.length === 0, `${totalCalls()} loi goi: ${names}`);
+    await expire();
+    chain.resetCalls();
+    await login(a, k0);
+    const only = [...chain.state.calls.keys()];
+    check("A3b het cua so dem: 1 lan dang nhap = DUNG 1 loi goi get_identity va khong view nao khac (truoc v3: 3)",
+      count("get_identity") === 1 && only.length === 1, `${totalCalls()} loi goi: ${only}`);
+    chain.resetCalls();
+    const r = await me((await login(a, k0)).data.token);
+    check("A3c /auth/me ngay sau dang nhap dung chung dem: van 0 loi goi them", r === 200 && totalCalls() === 0, `${r} ${totalCalls()} loi goi`);
   }
   { const r = await login(a, stranger); check("A4 khoa la ky dung challenge cua a -> 401", says(r, 401, "Khoá này đã được thay"), show(r)); }
   { const r = await login(a, k0, { extra: { role: "admin" } }); check("A5 truong la -> 400", r.status === 400, show(r)); }
   { const r = await login(a, k0, { extra: { publicKeyHex: "0x12" } }); check("A6 publicKeyHex sai dang -> 400", says(r, 400, "publicKeyHex"), show(r)); }
   { const r = await login(a, k0, { extra: { publicKeyHex: pubOf(k1) } }); check("A7 khoa khai khac khoa da ky -> 401", says(r, 401, "Chữ ký không hợp lệ"), show(r)); }
 
-  console.log("\n=== B. doi khoa k0 -> k1 tren chuoi ===");
-  chain.auth.set(a, addrOf(k1));
-  { const r = await login(a, k0); check("B1 khoa cu bi tu choi NGAY, ca khi chi muc con ghi khoa cu", says(r, 401, "Khoá này đã được thay") && (await indexKey(a)) === pubOf(k0), show(r)); }
+  console.log("\n=== B. doi khoa k0 -> k1 tren chuoi (key_history::rotate_key that) ===");
+  rotate(a, k0, k1);
+  await expire();
+  check("B0 chuoi da ghi khoa moi (rotate_key ap he qua: khoa xac thuc = khoa k1)", chain.world.chainAuth.get(norm(a)) === norm(addrOf(k1)));
+  { const r = await login(a, k0); check("B1 khoa cu bi tu choi, ca khi chi muc con ghi khoa cu", says(r, 401, "Khoá này đã được thay") && (await indexKey(a)) === pubOf(k0), show(r)); }
   { const r = await login(a, k0, { withKey: false }); check("B2 khoa cu, than yeu cau cu -> 401", says(r, 401, "Khoá này đã được thay"), show(r)); }
   const s1 = await login(a, k1);
   check("B3 khoa moi dang nhap duoc, chi muc ghi khoa moi", s1.status === 200 && (await indexKey(a)) === pubOf(k1) && s1.data.entity?.address === a, show(s1));
   check("B4 phien mo bang khoa cu het hieu luc, phien moi dung duoc", (await me(s0.data.token)) === 401 && (await me(s1.data.token)) === 200);
   { const r = await call("GET", "/holder/shares", null, s0.data.token); check("B5 tuyen khac cung tu choi phien cu, noi ro ly do", says(r, 401, "Khoá của ví đã được đổi"), show(r)); }
-  chain.auth.set(a, addrOf(k2));
+  rotate(a, k1, k2);
+  await expire();
   const s2 = await login(a, k2);
   check("B6 doi lan nua: k1 cung bi bo, k2 vao duoc", s2.status === 200 && (await me(s1.data.token)) === 401 && (await login(a, k1)).status === 401);
 
   console.log("\n=== C. chuoi im lang ===");
-  chain.down = true;
+  await expire(); // B6 vua doc chuoi; C1 can lan doc moi that
+  down(true);
   check("C1 khoa da xac nhan van vao duoc (nhu truoc day)", (await login(a, k2)).status === 200);
-  { const r = await login(a, k1); check("C2 khoa cu khong vao duoc khi chuoi im lang", says(r, 502, "Không đọc được khoá"), show(r)); }
+  { const r = await login(a, k1); check("C2 khoa cu khong vao duoc khi chuoi im lang", says(r, 502, "Không đọc được quyền trên chuỗi"), show(r)); }
   { const r = await login(a, stranger); check("C3 khoa chua xac nhan -> 502, chi muc khong doi", r.status === 502 && (await indexKey(a)) === pubOf(k2), show(r)); }
-  chain.down = false;
+  down(false);
   const k3 = Account.generate();
-  chain.auth.set(a, addrOf(k3)); chain.down = true; // doi k2 -> k3, vi chua kip dang nhap lai thi chuoi sap
+  rotate(a, k2, k3);
+  await expire();
+  down(true); // doi k2 -> k3, vi chua kip dang nhap lai thi chuoi sap
   const s3 = await login(a, k2);
   check("C4 khoang ho: chuoi sap truoc lan dang nhap dau bang khoa moi thi khoa cu con vao duoc", s3.status === 200, show(s3));
-  chain.down = false;
+  down(false);
+  await expire();
   const s4 = await login(a, k3);
   check("C5 vi dang nhap bang khoa moi: phien lot qua khoang ho bi cat", s4.status === 200 && (await me(s3.data.token)) === 401);
-  chain.down = true;
-  { const r = await login(a, k2); check("C6 khoang ho da dong: chuoi sap lan nua khoa cu cung khong vao duoc", says(r, 502, "Không đọc được khoá"), show(r)); }
-  chain.down = false;
+  await expire();
+  down(true);
+  { const r = await login(a, k2); check("C6 khoang ho da dong: chuoi sap lan nua khoa cu cung khong vao duoc", says(r, 502, "Không đọc được quyền trên chuỗi"), show(r)); }
+  down(false);
 
   console.log("\n=== D. ghi danh tai khoan da doi khoa (chi muc moi) ===");
   const m0 = Account.generate(), m1 = Account.generate(), b = addrOf(m0);
-  chain.auth.set(b, addrOf(m1));
+  registerDidOnChain(m0);
+  rotate(b, m0, m1);
   { const r = await register(b, stranger); check("D1 khoa khong thuoc dia chi -> 400", says(r, 400, "không khớp khoá công khai"), show(r)); }
-  chain.down = true;
+  chain.state.failViews.add("get_current_key");
   { const r = await register(b, m1); check("D2 chuoi im lang -> 502, khong ghi", r.status === 502 && (await call("GET", `/entities/by-address/${b}`)).status === 404, show(r)); }
-  chain.down = false;
+  chain.state.failViews.delete("get_current_key");
   check("D3 khoa hien hanh theo chuoi -> 201", (await register(b, m1)).status === 201);
   check("D4 dang nhap bang khoa hien hanh", (await login(b, m1)).status === 200);
   const c0 = Account.generate(), c1 = Account.generate(), c = addrOf(c0);
-  chain.auth.set(c, addrOf(c1));
+  registerDidOnChain(c0);
+  rotate(c, c0, c1);
   await register(c, c0); // khoa cu van suy ra dia chi nen ghi danh duoc, nhung:
   check("D5 ghi danh bang khoa cu khong giup dang nhap", (await login(c, c0)).status === 401);
   check("D6 khoa hien hanh lay lai tai khoan do", (await login(c, c1)).status === 200 && (await indexKey(c)) === pubOf(c1));
 } catch (e) {
   check("bo chay den het", false, e.stack);
 }
-server.close(); server.closeAllConnections();
+await chain.close();
 console.log(`\n${failed ? "FAIL" : "DAT"}: ${total - failed}/${total}`);
 process.exit(failed ? 1 : 0);

@@ -46,6 +46,8 @@ const (
 	// Quản trị quyền hạn trên chuỗi
 	AuditGrantAdmin         = "authority.grant_admin"
 	AuditRevokeAdmin        = "authority.revoke_admin"
+	AuditAdminSuspended     = "authority.admin_suspended"
+	AuditAdminActive        = "authority.admin_active"
 	AuditApproveIssuer      = "authority.approve_issuer"
 	AuditIssuerSuspended    = "authority.issuer_suspended"
 	AuditIssuerActive       = "authority.issuer_active"

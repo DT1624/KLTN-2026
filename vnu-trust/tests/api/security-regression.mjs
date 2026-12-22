@@ -136,10 +136,10 @@ if (OFFLINE) {
   const t3c = await call("POST", `/inbox/${seal.inboxTag}/ack`, { ackSecret: seal.ackSecret, keep: false });
   check("B8-T3c (GĐ4) ack đúng bí mật (không cần đăng nhập) → 200", t3c.status === 200, `${t3c.status} ${errOf(t3c)}`);
   check("B8-T11 issuer khác đọc VC → 403", (await call("GET", `/issuer/credentials/${v}`, null, issuer2.token)).status === 403);
-  const t4 = await call("POST", `/issuer/credentials/${v}/suspend`, { reason: "không phải của tôi", txHash: fakeTx() }, issuer2.token);
+  const t4 = await call("POST", `/issuer/credentials/${v}/suspend`, { reasonCode: 2, txHash: fakeTx() }, issuer2.token);
   check("B8-T4 issuer khác tạm ngưng VC → 403", t4.status === 403, `${t4.status}`);
-  const s = await call("POST", `/issuer/credentials/${v}/suspend`, { reason: "kiểm thử", txHash: fakeTx() }, issuer.token);
-  const t5 = await call("POST", `/admin/credentials/${v}/reinstate`, { reason: "tự bật", txHash: fakeTx() }, issuer.token);
+  const s = await call("POST", `/issuer/credentials/${v}/suspend`, { reasonCode: 2, txHash: fakeTx() }, issuer.token);
+  const t5 = await call("POST", `/admin/credentials/${v}/reinstate`, { reasonCode: 7, txHash: fakeTx() }, issuer.token);
   check("B8-T5 issuer tự kích hoạt lại VC → 403", s.status === 200 && t5.status === 403, `${s.status}/${t5.status}`);
 
   // ĐỔI CÁCH KIỂM (P3): trước đây S-05 dựa vào việc máy chủ tính lại hash vcJson lúc
@@ -245,9 +245,12 @@ console.log("\n=== T-G. Đăng ký không tự lên admin/issuer/root được (
   const lg = await login(a);
   const who = lg.token ? await call("GET", "/auth/me", null, lg.token) : null;
   check("T-G đăng nhập ⇒ vai trò holder", lg.status === 200 && who?.data?.data?.entity?.role === "holder", `${lg.status} ${who?.data?.data?.entity?.role}`);
+  // Doi dac ta v3: tuyen admin kiem kind `staff` tren chuoi (get_identity), khong con doi entities.role => thong diep la
+  // "Dia chi nay khong phai admin dang hoat dong hay thanh vien hoi dong tren chuoi"; tuyen issuer van "Yeu cau vai tro: issuer".
+  const ROLE_MSG = { admin: /^Địa chỉ này không phải admin đang hoạt động hay thành viên hội đồng trên chuỗi$/, issuer: /^Yêu cầu vai trò: issuer$/ };
   for (const [path, tag] of [["/admin/audit", "admin"], ["/admin/overview", "admin"], ["/issuer/stats", "issuer"]]) {
     const r = lg.token ? await call("GET", path, null, lg.token) : { status: 0, data: "không có token (đăng ký/đăng nhập lỗi)" };
-    check(`T-G tài khoản mới gọi GET ${path} → 403 vì vai trò ${tag}`, r.status === 403 && /vai trò/i.test(errOf(r)), `${r.status} ${errOf(r)}`);
+    check(`T-G tài khoản mới gọi GET ${path} → 403 vì vai trò ${tag}`, r.status === 403 && ROLE_MSG[tag].test(errOf(r)), `${r.status} ${errOf(r)}`);
   }
 }
 
