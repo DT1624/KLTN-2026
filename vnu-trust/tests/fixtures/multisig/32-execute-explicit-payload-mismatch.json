@@ -1,0 +1,10 @@
+{
+  "accepted": false,
+  "stage": "submit",
+  "status": 400,
+  "body": {
+    "message": "Invalid transaction: Type: Validation Code: MULTISIG_TRANSACTION_PAYLOAD_DOES_NOT_MATCH",
+    "error_code": "vm_error",
+    "vm_error_code": 40
+  }
+}

@@ -6,7 +6,7 @@
 /// cua object goi, vi module moi) - khong can entry khoi tao rieng.
 ///
 /// Quyen: admin dang hoat dong hoac root, ca tam giu lan mo lai (khong co duong
-/// mot chieu "issuer tu mo"). Thu hoi lo that su van la vc_anchor::admin_revoke_root.
+/// mot chieu "issuer tu mo"). Thu hoi lo that su la vc_anchor::revoke_root (chi root).
 module vnu::root_hold {
 
     use std::signer;
@@ -56,13 +56,13 @@ module vnu::root_hold {
     // ========== Entry functions ==========
 
     /// Tam giu lo `root`. Thu tu kiem: ma ly do (E_INVALID_REASON_CODE), quyen
-    /// (E_NOT_ADMIN), goc ton tai (E_ROOT_NOT_FOUND), chua thu hoi
+    /// (E_DID_NOT_ACTIVE / E_ADMIN_NOT_ACTIVE nhu moi module khac), goc ton tai (E_ROOT_NOT_FOUND), chua thu hoi
     /// (E_ROOT_ALREADY_REVOKED), chua bi giu (E_ROOT_ALREADY_SUSPENDED).
     public entry fun suspend_root(caller: &signer, root: vector<u8>, reason_code: u8) acquires RootHolds {
-        constants::coded_reason(reason_code);
+        constants::assert_reason_code(reason_code);
         let caller_addr = signer::address_of(caller);
-        assert!(authority::is_active_admin(caller_addr), errors::not_admin());
-        let (found, _, _, _, _, revoked, _) = vc_anchor::get_root(root);
+        authority::assert_is_active_admin(caller_addr);
+        let (found, _, _, _, _, _, revoked, _, _, _) = vc_anchor::get_root(root);
         assert!(found, errors::root_not_found());
         assert!(!revoked, errors::root_already_revoked());
 
@@ -75,10 +75,10 @@ module vnu::root_hold {
 
     /// Mo lai lo dang bi giu. Cung quyen voi suspend_root. Khong xet lo da thu hoi:
     /// go co "giu" luon duoc (thu hoi/mo de hon cap).
-    /// Thu tu kiem: quyen (E_NOT_ADMIN), dang bi giu (E_ROOT_NOT_SUSPENDED).
+    /// Thu tu kiem: quyen (nhu suspend_root), dang bi giu (E_ROOT_NOT_SUSPENDED).
     public entry fun reinstate_root(caller: &signer, root: vector<u8>) acquires RootHolds {
         let caller_addr = signer::address_of(caller);
-        assert!(authority::is_active_admin(caller_addr), errors::not_admin());
+        authority::assert_is_active_admin(caller_addr);
         let holds = borrow_global_mut<RootHolds>(@vnu);
         assert!(smart_table::contains(&holds.held, root), errors::root_not_suspended());
         smart_table::remove(&mut holds.held, root);

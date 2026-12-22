@@ -1,0 +1,132 @@
+{
+  "request": {
+    "function": "verifier_view::get_verify_bundle_multi",
+    "arguments": [
+      "0x18ddb510f7199de2230b507c64a8fdd11822ba090332e7b0a294e9489f71f4ba",
+      [
+        "0x83e241b309f4da531a5da40e493f0f51a2afd837f0df0f15572d72f0876b95b9",
+        "0x0fd84c8b9d4387ef9ea511b8e245ef804f3f550a8bbbcaad73f9e525f1f79b5b",
+        "0x16b7b19ccd77654244c1dc76c536d723e31c81857d7376c1b30a243ac4f32da4"
+      ]
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    {
+      "holder_auth_key": "0x18ddb510f7199de2230b507c64a8fdd11822ba090332e7b0a294e9489f71f4ba",
+      "holder_did_active": true,
+      "holder_key_state": 0,
+      "issuers": [
+        {
+          "active": true,
+          "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+          "delegation_vc_cid": "0x",
+          "delegation_vc_hash": "0x",
+          "did_active": true,
+          "did_string": "0x6469643a766e753a307865666339633339346439633934666665393963383362653732663161343737646564303637393761343163306330643366646362376562616131386435336333",
+          "expires_at": "0",
+          "issuer": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+          "parent": "0x0",
+          "role_exists": true,
+          "role_status": 1,
+          "successor": "0x0",
+          "vc_type_mask": "3",
+          "windows": []
+        },
+        {
+          "active": true,
+          "approved_by": "0x73968ccdd256d16faeb6526cc1d430eaf28f6ee68e8d59d0d7bd45463bbbf17c",
+          "delegation_vc_cid": "0x6261666b72656963656366663365626a67746d6d693264646d7173347974727377616e34347971686d6f63746578796f7a656e797a7a6f66636f6d",
+          "delegation_vc_hash": "0x0909090909090909090909090909090909090909090909090909090909090909",
+          "did_active": true,
+          "did_string": "0x6469643a766e753a307866353230393337666530303036323636383666633438333837373735323165316265653633396532666634373433666662383965333836323437636665336438",
+          "expires_at": "0",
+          "issuer": "0xf520937fe000626686fc4838777521e1bee639e2ff4743ffb89e386247cfe3d8",
+          "parent": "0x73968ccdd256d16faeb6526cc1d430eaf28f6ee68e8d59d0d7bd45463bbbf17c",
+          "role_exists": true,
+          "role_status": 1,
+          "successor": "0x0",
+          "vc_type_mask": "1",
+          "windows": []
+        }
+      ],
+      "roots": [
+        {
+          "batch": {
+            "anchored_at": "1797929038",
+            "count": "4",
+            "exists": true,
+            "held": true,
+            "held_at": "1797929041",
+            "held_by": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+            "held_reason": 0,
+            "issuer": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+            "reason_code": 0,
+            "revoked": false,
+            "revoked_at": "0",
+            "revoked_bits": "0xb0",
+            "revoked_by": "0x0",
+            "start": "0",
+            "suspended_bits": "0x40",
+            "vc_type": "1"
+          },
+          "issuer_key": "0x",
+          "issuer_key_has_history": false,
+          "issuer_key_status": 1,
+          "valid_at_anchor": true,
+          "window_index": "18446744073709551615"
+        },
+        {
+          "batch": {
+            "anchored_at": "1797929039",
+            "count": "3",
+            "exists": true,
+            "held": false,
+            "held_at": "0",
+            "held_by": "0x0",
+            "held_reason": 0,
+            "issuer": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+            "reason_code": 0,
+            "revoked": false,
+            "revoked_at": "0",
+            "revoked_bits": "0x00",
+            "revoked_by": "0x0",
+            "start": "4",
+            "suspended_bits": "0x00",
+            "vc_type": "1"
+          },
+          "issuer_key": "0x",
+          "issuer_key_has_history": false,
+          "issuer_key_status": 1,
+          "valid_at_anchor": true,
+          "window_index": "18446744073709551615"
+        },
+        {
+          "batch": {
+            "anchored_at": "1797929039",
+            "count": "2",
+            "exists": true,
+            "held": false,
+            "held_at": "0",
+            "held_by": "0x0",
+            "held_reason": 0,
+            "issuer": "0xf520937fe000626686fc4838777521e1bee639e2ff4743ffb89e386247cfe3d8",
+            "reason_code": 0,
+            "revoked": false,
+            "revoked_at": "0",
+            "revoked_bits": "0x00",
+            "revoked_by": "0x0",
+            "start": "0",
+            "suspended_bits": "0x00",
+            "vc_type": "1"
+          },
+          "issuer_key": "0x",
+          "issuer_key_has_history": false,
+          "issuer_key_status": 1,
+          "valid_at_anchor": true,
+          "window_index": "18446744073709551615"
+        }
+      ]
+    }
+  ]
+}

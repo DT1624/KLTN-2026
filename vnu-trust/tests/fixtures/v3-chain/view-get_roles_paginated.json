@@ -1,0 +1,79 @@
+{
+  "request": {
+    "function": "authority::get_roles_paginated",
+    "arguments": [
+      "0",
+      "5"
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    [
+      {
+        "approved_at": "1797929035",
+        "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "delegation_vc_cid": "0x",
+        "delegation_vc_hash": "0x",
+        "expires_at": "0",
+        "owner": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+        "status": 1,
+        "status_reason": 0,
+        "status_updated_at": "1797929035",
+        "vc_type_mask": "0",
+        "version": "1"
+      },
+      {
+        "approved_at": "1797929036",
+        "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "delegation_vc_cid": "0x",
+        "delegation_vc_hash": "0x",
+        "expires_at": "0",
+        "owner": "0x4231e3f5c507f6c8b4a927b12d8bec8ba2fe46dd570986c130406597fecd8d79",
+        "status": 3,
+        "status_reason": 0,
+        "status_updated_at": "1797929036",
+        "vc_type_mask": "0",
+        "version": "1"
+      },
+      {
+        "approved_at": "1797929036",
+        "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "delegation_vc_cid": "0x",
+        "delegation_vc_hash": "0x",
+        "expires_at": "0",
+        "owner": "0x231f8bf22f1cfd5faab27dafce0f3eb2e992346e53b62a0196ee7b0b5ef80114",
+        "status": 1,
+        "status_reason": 0,
+        "status_updated_at": "1797929037",
+        "vc_type_mask": "0",
+        "version": "1"
+      },
+      {
+        "approved_at": "1797929037",
+        "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "delegation_vc_cid": "0x",
+        "delegation_vc_hash": "0x",
+        "expires_at": "0",
+        "owner": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+        "status": 1,
+        "status_reason": 0,
+        "status_updated_at": "1797929037",
+        "vc_type_mask": "3",
+        "version": "1"
+      },
+      {
+        "approved_at": "1797929037",
+        "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "delegation_vc_cid": "0x",
+        "delegation_vc_hash": "0x",
+        "expires_at": "0",
+        "owner": "0x4c0bb11a3a71faae14cf3310d3ae70cae00abf7ad96af8accf1fd11ab6fbded8",
+        "status": 3,
+        "status_reason": 0,
+        "status_updated_at": "1797929038",
+        "vc_type_mask": "3",
+        "version": "1"
+      }
+    ]
+  ]
+}

@@ -1,0 +1,985 @@
+{
+  "package": "0xecb7ba1cf92efa4bf2c58d13e1e2e3c5e8cd401800887d3277ae3d05b457418b",
+  "gas_unit_price": 100,
+  "rounds": 3,
+  "summary": {
+    "register_did": {
+      "n": 6,
+      "median": 674,
+      "min": 562,
+      "max": 1204,
+      "storage_fee_octas": {
+        "n": 6,
+        "median": 65960,
+        "min": 54720,
+        "max": 118840
+      },
+      "storage_refund_octas": {
+        "n": 6,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 6,
+        "median": 12,
+        "min": 11,
+        "max": 12
+      },
+      "io_gas_units": {
+        "n": 6,
+        "median": 3,
+        "min": 3,
+        "max": 3
+      }
+    },
+    "approve_issuer (root cấp, mask=3)": {
+      "n": 6,
+      "median": 85,
+      "min": 85,
+      "max": 85,
+      "storage_fee_octas": {
+        "n": 6,
+        "median": 6880,
+        "min": 6880,
+        "max": 6880
+      },
+      "storage_refund_octas": {
+        "n": 6,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 6,
+        "median": 12,
+        "min": 12,
+        "max": 13
+      },
+      "io_gas_units": {
+        "n": 6,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    },
+    "anchor_batch k=1, lô đầu của đơn vị (tạo danh sách)": {
+      "n": 3,
+      "median": 2803,
+      "min": 2803,
+      "max": 3163,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 277680,
+        "min": 277680,
+        "max": 313560
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 20,
+        "min": 19,
+        "max": 20
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 7,
+        "min": 7,
+        "max": 7
+      }
+    },
+    "anchor_batch k=1, lô thứ hai (cùng khối)": {
+      "n": 3,
+      "median": 80,
+      "min": 79,
+      "max": 1955,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 5760,
+        "min": 5760,
+        "max": 193000
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 16,
+        "min": 15,
+        "max": 18
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 7,
+        "min": 7,
+        "max": 7
+      }
+    },
+    "anchor_batch k=1, sang khối used mới": {
+      "n": 3,
+      "median": 191,
+      "min": 190,
+      "max": 191,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 16720,
+        "min": 16720,
+        "max": 16720
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 17,
+        "min": 17,
+        "max": 18
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 7,
+        "min": 7,
+        "max": 7
+      }
+    },
+    "anchor_batch k=256, lô đầu của đơn vị (tạo danh sách)": {
+      "n": 3,
+      "median": 3385,
+      "min": 2920,
+      "max": 4268,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 318520,
+        "min": 271920,
+        "max": 406760
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 193,
+        "min": 193,
+        "max": 193
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 8,
+        "min": 8,
+        "max": 8
+      }
+    },
+    "anchor_batch k=256, lô thứ hai (cùng khối)": {
+      "n": 3,
+      "median": 661,
+      "min": 197,
+      "max": 662,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 46600,
+        "min": 0,
+        "max": 46600
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 189,
+        "min": 189,
+        "max": 190
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 7,
+        "min": 7,
+        "max": 7
+      }
+    },
+    "anchor_batch k=256, sang khối used mới": {
+      "n": 3,
+      "median": 773,
+      "min": 773,
+      "max": 774,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 57560,
+        "min": 57560,
+        "max": 57560
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 191,
+        "min": 190,
+        "max": 191
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 7,
+        "min": 7,
+        "max": 7
+      }
+    },
+    "anchor_batch k=256, khối used mới thứ hai (dùng cho admin_revoke_root)": {
+      "n": 3,
+      "median": 793,
+      "min": 791,
+      "max": 860,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 57560,
+        "min": 57560,
+        "max": 64120
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 210,
+        "min": 209,
+        "max": 212
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 8,
+        "min": 7,
+        "max": 8
+      }
+    },
+    "status_list::revoke 1 chỉ số, khối revoked mới": {
+      "n": 3,
+      "median": 130,
+      "min": 130,
+      "max": 130,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 10960,
+        "min": 10960,
+        "max": 10960
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 16,
+        "min": 16,
+        "max": 17
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      }
+    },
+    "status_list::revoke 1 chỉ số, khối revoked đã có": {
+      "n": 3,
+      "median": 19,
+      "min": 19,
+      "max": 19,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 15,
+        "min": 15,
+        "max": 15
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      }
+    },
+    "status_list::revoke 256 chỉ số, khối revoked mới": {
+      "n": 3,
+      "median": 425,
+      "min": 425,
+      "max": 425,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 10960,
+        "min": 10960,
+        "max": 10960
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 311,
+        "min": 311,
+        "max": 311
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    },
+    "status_list::revoke 256 chỉ số, khối revoked đã có": {
+      "n": 3,
+      "median": 314,
+      "min": 314,
+      "max": 314,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 309,
+        "min": 309,
+        "max": 309
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    },
+    "vc_anchor::admin_revoke_root lô 256 (root, khối revoked mới)": {
+      "n": 3,
+      "median": 444,
+      "min": 443,
+      "max": 445,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 11000,
+        "min": 10960,
+        "max": 11000
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 330,
+        "min": 329,
+        "max": 330
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    }
+  },
+  "raw": {
+    "register_did": [
+      {
+        "hash": "0x007a1dbe860651ea12a38f7d4df31006a4b7edd017ca5401fb75a4b3467226de",
+        "gas_used": 674,
+        "fee": {
+          "execution": 12,
+          "io": 3,
+          "storage_fee_octas": 65960,
+          "storage_refund_octas": 0,
+          "total_charge": 674
+        }
+      },
+      {
+        "hash": "0x0ec98f447def918e227e068f87c28a0ed6b7e391dd755f7b850de888819ca7a9",
+        "gas_used": 674,
+        "fee": {
+          "execution": 12,
+          "io": 3,
+          "storage_fee_octas": 65960,
+          "storage_refund_octas": 0,
+          "total_charge": 674
+        }
+      },
+      {
+        "hash": "0xf5b0f6f9bf18a51bd638d75bcffca6e85364c96bdca1b6543df41859eb8d3b01",
+        "gas_used": 674,
+        "fee": {
+          "execution": 11,
+          "io": 3,
+          "storage_fee_octas": 65960,
+          "storage_refund_octas": 0,
+          "total_charge": 674
+        }
+      },
+      {
+        "hash": "0x89aeddd1064a22b721b2969e798d65e266dbbf09394ebe5bb550738eaf9ff202",
+        "gas_used": 674,
+        "fee": {
+          "execution": 12,
+          "io": 3,
+          "storage_fee_octas": 65960,
+          "storage_refund_octas": 0,
+          "total_charge": 674
+        }
+      },
+      {
+        "hash": "0x20d4ba4b60ff3fb6b88cd68f4e3a209bcc1459907ebd7fe6b05f9d48e2cb2b7f",
+        "gas_used": 1204,
+        "fee": {
+          "execution": 12,
+          "io": 3,
+          "storage_fee_octas": 118840,
+          "storage_refund_octas": 0,
+          "total_charge": 1204
+        }
+      },
+      {
+        "hash": "0x69b3e370edd7f64f17fe2808b38a9922d7e01ac01f9aff889630bb1f04114043",
+        "gas_used": 562,
+        "fee": {
+          "execution": 12,
+          "io": 3,
+          "storage_fee_octas": 54720,
+          "storage_refund_octas": 0,
+          "total_charge": 562
+        }
+      }
+    ],
+    "approve_issuer (root cấp, mask=3)": [
+      {
+        "hash": "0xf2fa1ab549a04a7fb365a3378c0b859b2e3481bdca7a387f30d7e049f846dcfd",
+        "gas_used": 85,
+        "fee": {
+          "execution": 12,
+          "io": 5,
+          "storage_fee_octas": 6880,
+          "storage_refund_octas": 0,
+          "total_charge": 85
+        }
+      },
+      {
+        "hash": "0xa68fadbda84b60afe83f4f153d0e4dc5eed16b96bb2a7f43377bc9d5b51d2d19",
+        "gas_used": 85,
+        "fee": {
+          "execution": 12,
+          "io": 5,
+          "storage_fee_octas": 6880,
+          "storage_refund_octas": 0,
+          "total_charge": 85
+        }
+      },
+      {
+        "hash": "0x064554dbac14382c2f5aa79968e7d24e2e7c277a40979dd4ae25fe64e0f02336",
+        "gas_used": 85,
+        "fee": {
+          "execution": 12,
+          "io": 5,
+          "storage_fee_octas": 6880,
+          "storage_refund_octas": 0,
+          "total_charge": 85
+        }
+      },
+      {
+        "hash": "0x738e0016df60140bb2c3512ece1e7a433021f3ec118e49666ff375fcde084d01",
+        "gas_used": 85,
+        "fee": {
+          "execution": 12,
+          "io": 5,
+          "storage_fee_octas": 6880,
+          "storage_refund_octas": 0,
+          "total_charge": 85
+        }
+      },
+      {
+        "hash": "0xda4c023f2a0efd6a2dc79c2adb9a3be73777a9f59049d7cfbff8246e1cef9139",
+        "gas_used": 85,
+        "fee": {
+          "execution": 13,
+          "io": 5,
+          "storage_fee_octas": 6880,
+          "storage_refund_octas": 0,
+          "total_charge": 85
+        }
+      },
+      {
+        "hash": "0x86fd851e50db991ae11588a20a8c6ea43d6006ac6551163d3982ec210d6ba631",
+        "gas_used": 85,
+        "fee": {
+          "execution": 13,
+          "io": 5,
+          "storage_fee_octas": 6880,
+          "storage_refund_octas": 0,
+          "total_charge": 85
+        }
+      }
+    ],
+    "anchor_batch k=1, lô đầu của đơn vị (tạo danh sách)": [
+      {
+        "hash": "0xe66afebfad65c7a18a1466a4fdd6ee05ba670a45ca7950b93dd6f8a45fd0608e",
+        "gas_used": 2803,
+        "fee": {
+          "execution": 19,
+          "io": 7,
+          "storage_fee_octas": 277680,
+          "storage_refund_octas": 0,
+          "total_charge": 2803
+        }
+      },
+      {
+        "hash": "0xae4f16e6e6202ffb34ac2e4fe3c6426dedea0c669e3fee794ce01852f72f91b1",
+        "gas_used": 2803,
+        "fee": {
+          "execution": 20,
+          "io": 7,
+          "storage_fee_octas": 277680,
+          "storage_refund_octas": 0,
+          "total_charge": 2803
+        }
+      },
+      {
+        "hash": "0x638fa20786ff8861684e655e8e7984040c1f3d06932c7302b1558a2a5ebb509c",
+        "gas_used": 3163,
+        "fee": {
+          "execution": 20,
+          "io": 7,
+          "storage_fee_octas": 313560,
+          "storage_refund_octas": 0,
+          "total_charge": 3163
+        }
+      }
+    ],
+    "anchor_batch k=1, lô thứ hai (cùng khối)": [
+      {
+        "hash": "0x61d5595a40918e78098cee3cf3eee7e5a7fea5dd1fdb6a753bf7ae6e29102276",
+        "gas_used": 79,
+        "fee": {
+          "execution": 15,
+          "io": 7,
+          "storage_fee_octas": 5760,
+          "storage_refund_octas": 0,
+          "total_charge": 79
+        }
+      },
+      {
+        "hash": "0xa90b45f299afd627e3828a4170e642443f31ab8ffa089370e9b42b54816ed58d",
+        "gas_used": 80,
+        "fee": {
+          "execution": 16,
+          "io": 7,
+          "storage_fee_octas": 5760,
+          "storage_refund_octas": 0,
+          "total_charge": 80
+        }
+      },
+      {
+        "hash": "0x06a24cc7b7c661a801d942612bcc45ca5d54f16453e064b965f36eaaaf24ccd3",
+        "gas_used": 1955,
+        "fee": {
+          "execution": 18,
+          "io": 7,
+          "storage_fee_octas": 193000,
+          "storage_refund_octas": 0,
+          "total_charge": 1955
+        }
+      }
+    ],
+    "anchor_batch k=1, sang khối used mới": [
+      {
+        "hash": "0xaecacce85260fa115cead1bcd51264974c2a059571293cb70d326b20263ce9f1",
+        "gas_used": 190,
+        "fee": {
+          "execution": 17,
+          "io": 7,
+          "storage_fee_octas": 16720,
+          "storage_refund_octas": 0,
+          "total_charge": 190
+        }
+      },
+      {
+        "hash": "0x5ae3ec443477dc2f5368c5dbd8d04701d72235cfa7b2669a4fbd617442d818c7",
+        "gas_used": 191,
+        "fee": {
+          "execution": 17,
+          "io": 7,
+          "storage_fee_octas": 16720,
+          "storage_refund_octas": 0,
+          "total_charge": 191
+        }
+      },
+      {
+        "hash": "0x29198c3b18e72f5e0e9ae11024d548556ffdf1bc9dac435eb165cb25b42ab675",
+        "gas_used": 191,
+        "fee": {
+          "execution": 18,
+          "io": 7,
+          "storage_fee_octas": 16720,
+          "storage_refund_octas": 0,
+          "total_charge": 191
+        }
+      }
+    ],
+    "anchor_batch k=256, lô đầu của đơn vị (tạo danh sách)": [
+      {
+        "hash": "0x2e0a8a44533705d212bc6ee3dcebf2ac6b26cfa64de6346317aff440769a5a90",
+        "gas_used": 3385,
+        "fee": {
+          "execution": 193,
+          "io": 8,
+          "storage_fee_octas": 318520,
+          "storage_refund_octas": 0,
+          "total_charge": 3385
+        }
+      },
+      {
+        "hash": "0xd02ae85505772e8c670566b5eef5f744fa357273deb6a9f1d4b34630ce7359b0",
+        "gas_used": 4268,
+        "fee": {
+          "execution": 193,
+          "io": 8,
+          "storage_fee_octas": 406760,
+          "storage_refund_octas": 0,
+          "total_charge": 4268
+        }
+      },
+      {
+        "hash": "0xdbb368dfd1bd861b6bf5a97442e47f72bf29b4eff61852655141e58e2c6c0a73",
+        "gas_used": 2920,
+        "fee": {
+          "execution": 193,
+          "io": 8,
+          "storage_fee_octas": 271920,
+          "storage_refund_octas": 0,
+          "total_charge": 2920
+        }
+      }
+    ],
+    "anchor_batch k=256, lô thứ hai (cùng khối)": [
+      {
+        "hash": "0x39520f1ecc6e38755605844b609dc3911db8012f2382eadba97e8919d601991b",
+        "gas_used": 661,
+        "fee": {
+          "execution": 189,
+          "io": 7,
+          "storage_fee_octas": 46600,
+          "storage_refund_octas": 0,
+          "total_charge": 661
+        }
+      },
+      {
+        "hash": "0x052aeee517218f02ddb862e55be49d0ae34471e542addef084de0710850ec449",
+        "gas_used": 662,
+        "fee": {
+          "execution": 189,
+          "io": 7,
+          "storage_fee_octas": 46600,
+          "storage_refund_octas": 0,
+          "total_charge": 662
+        }
+      },
+      {
+        "hash": "0xd33d9835f8a961951ec77185b43ec2a18afc5db7339d0a6b7b70a404e3220ddd",
+        "gas_used": 197,
+        "fee": {
+          "execution": 190,
+          "io": 7,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 197
+        }
+      }
+    ],
+    "anchor_batch k=256, sang khối used mới": [
+      {
+        "hash": "0x028abaa928ffb2407084de54ce6271ddc07964f15a1ee61bde33d2ed489b6db0",
+        "gas_used": 773,
+        "fee": {
+          "execution": 190,
+          "io": 7,
+          "storage_fee_octas": 57560,
+          "storage_refund_octas": 0,
+          "total_charge": 773
+        }
+      },
+      {
+        "hash": "0xef3883c435581217a4a43c287f2bbffaf9d68b0b7971373651fc784cad450d32",
+        "gas_used": 774,
+        "fee": {
+          "execution": 191,
+          "io": 7,
+          "storage_fee_octas": 57560,
+          "storage_refund_octas": 0,
+          "total_charge": 774
+        }
+      },
+      {
+        "hash": "0xc2cb238e8035528b9efcbc6f7d5973902e3f369fa60cbf0838954e13341187be",
+        "gas_used": 773,
+        "fee": {
+          "execution": 191,
+          "io": 7,
+          "storage_fee_octas": 57560,
+          "storage_refund_octas": 0,
+          "total_charge": 773
+        }
+      }
+    ],
+    "anchor_batch k=256, khối used mới thứ hai (dùng cho admin_revoke_root)": [
+      {
+        "hash": "0x1b2497a4dec2301d3d11e0b6134f8f34c7e480120c63ad525e20ac86892cb341",
+        "gas_used": 791,
+        "fee": {
+          "execution": 209,
+          "io": 7,
+          "storage_fee_octas": 57560,
+          "storage_refund_octas": 0,
+          "total_charge": 791
+        }
+      },
+      {
+        "hash": "0x646b2cc1b01a5ad4162f215f64256572cf01efd38c05e9d0e76c3e8bafb520da",
+        "gas_used": 793,
+        "fee": {
+          "execution": 210,
+          "io": 8,
+          "storage_fee_octas": 57560,
+          "storage_refund_octas": 0,
+          "total_charge": 793
+        }
+      },
+      {
+        "hash": "0x9840e8d03991cf9cef97ed28997aa79f44f7531d1ba6bd14efa384d5c58cb5ea",
+        "gas_used": 860,
+        "fee": {
+          "execution": 212,
+          "io": 8,
+          "storage_fee_octas": 64120,
+          "storage_refund_octas": 0,
+          "total_charge": 860
+        }
+      }
+    ],
+    "status_list::revoke 1 chỉ số, khối revoked mới": [
+      {
+        "hash": "0x53733c29e7d8f5c76980b5f313a02b556b86801a39b87329026c074bed81ffd7",
+        "gas_used": 130,
+        "fee": {
+          "execution": 16,
+          "io": 4,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 130
+        }
+      },
+      {
+        "hash": "0x5b66958ac735c02ed3003cee23f9f53306b7efd50bcbbb3ee802a64004a5791f",
+        "gas_used": 130,
+        "fee": {
+          "execution": 16,
+          "io": 4,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 130
+        }
+      },
+      {
+        "hash": "0x68001bfe67a33daf051e32a7c6ac8743dab535568281e40750e47e211a93de53",
+        "gas_used": 130,
+        "fee": {
+          "execution": 17,
+          "io": 4,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 130
+        }
+      }
+    ],
+    "status_list::revoke 1 chỉ số, khối revoked đã có": [
+      {
+        "hash": "0xbc9a8228319df43493326689e42c8710baf92d6726589a5ab27dcf634438b1c6",
+        "gas_used": 19,
+        "fee": {
+          "execution": 15,
+          "io": 4,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 19
+        }
+      },
+      {
+        "hash": "0xd5ff9ab8548964d3418f57db72b066ba2f0243905633f4db558cc3a21174b66d",
+        "gas_used": 19,
+        "fee": {
+          "execution": 15,
+          "io": 4,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 19
+        }
+      },
+      {
+        "hash": "0x0ce308172faeb87e42fdb2c74c125c996bb66df19c85ecc21c00fd9684afaba0",
+        "gas_used": 19,
+        "fee": {
+          "execution": 15,
+          "io": 4,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 19
+        }
+      }
+    ],
+    "status_list::revoke 256 chỉ số, khối revoked mới": [
+      {
+        "hash": "0xd55f4e5fcbf9ddd9f72101e4b6657b37a8fa4d5bd4d5f28303da07d7a238eb8b",
+        "gas_used": 425,
+        "fee": {
+          "execution": 311,
+          "io": 5,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 425
+        }
+      },
+      {
+        "hash": "0x92733ac20d8df38ea9968040e0817c5c6373dadce39ddcd8a9b702c1e7bfdebe",
+        "gas_used": 425,
+        "fee": {
+          "execution": 311,
+          "io": 5,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 425
+        }
+      },
+      {
+        "hash": "0x70580e018b588017efbbf6804c489787bef2295dab6de9f496f4c93a12b43d22",
+        "gas_used": 425,
+        "fee": {
+          "execution": 311,
+          "io": 5,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 425
+        }
+      }
+    ],
+    "status_list::revoke 256 chỉ số, khối revoked đã có": [
+      {
+        "hash": "0x08d121a7f35dbd4872bf3dded8cb4d527ce3897551c469e7f23d1d9b17ba6578",
+        "gas_used": 314,
+        "fee": {
+          "execution": 309,
+          "io": 5,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 314
+        }
+      },
+      {
+        "hash": "0xdcf4311afdac94ee4498763babd23029ae0ad0239e3084f78b122d245a40be81",
+        "gas_used": 314,
+        "fee": {
+          "execution": 309,
+          "io": 5,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 314
+        }
+      },
+      {
+        "hash": "0xb2c770dd08db3a59d907be49fdf618101b0337166fe24ed7f57bc1e6eeb45e6e",
+        "gas_used": 314,
+        "fee": {
+          "execution": 309,
+          "io": 5,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 314
+        }
+      }
+    ],
+    "vc_anchor::admin_revoke_root lô 256 (root, khối revoked mới)": [
+      {
+        "hash": "0x009f87c23fae5d1f7d938342028896d8e9f70aab372820faf182d3b7e54c70ec",
+        "gas_used": 443,
+        "fee": {
+          "execution": 329,
+          "io": 5,
+          "storage_fee_octas": 11000,
+          "storage_refund_octas": 0,
+          "total_charge": 443
+        }
+      },
+      {
+        "hash": "0xc9d4360d70f28d29d8ce78e62040da33141e02885490480365f5fbc2d601afe1",
+        "gas_used": 445,
+        "fee": {
+          "execution": 330,
+          "io": 5,
+          "storage_fee_octas": 11000,
+          "storage_refund_octas": 0,
+          "total_charge": 445
+        }
+      },
+      {
+        "hash": "0xfbe13a11eb8bffd0c116bd874020becd98ae9cd58c9bcf6a7be47e90cfbcb017",
+        "gas_used": 444,
+        "fee": {
+          "execution": 330,
+          "io": 5,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 444
+        }
+      }
+    ]
+  }
+}

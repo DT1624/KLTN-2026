@@ -1,0 +1,91 @@
+{
+  "request": {
+    "function": "verifier_view::get_roles",
+    "arguments": [
+      [
+        "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+        "0x4231e3f5c507f6c8b4a927b12d8bec8ba2fe46dd570986c130406597fecd8d79",
+        "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+        "0xf520937fe000626686fc4838777521e1bee639e2ff4743ffb89e386247cfe3d8",
+        "0x18ddb510f7199de2230b507c64a8fdd11822ba090332e7b0a294e9489f71f4ba",
+        "0xba449da5ba702c1eb999926c93a482db1203a49df1ad3120c7d6b87b73f99fd4"
+      ]
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    [
+      {
+        "addr": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "approved_by": "0x0",
+        "exists": false,
+        "expires_at": "0",
+        "is_admin": false,
+        "parent": "0x0",
+        "status": 0,
+        "vc_type_mask": "0"
+      },
+      {
+        "addr": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+        "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "exists": true,
+        "expires_at": "0",
+        "is_admin": true,
+        "parent": "0x0",
+        "status": 1,
+        "vc_type_mask": "0"
+      },
+      {
+        "addr": "0x4231e3f5c507f6c8b4a927b12d8bec8ba2fe46dd570986c130406597fecd8d79",
+        "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "exists": true,
+        "expires_at": "0",
+        "is_admin": true,
+        "parent": "0x0",
+        "status": 3,
+        "vc_type_mask": "0"
+      },
+      {
+        "addr": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+        "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "exists": true,
+        "expires_at": "0",
+        "is_admin": false,
+        "parent": "0x0",
+        "status": 1,
+        "vc_type_mask": "3"
+      },
+      {
+        "addr": "0xf520937fe000626686fc4838777521e1bee639e2ff4743ffb89e386247cfe3d8",
+        "approved_by": "0x73968ccdd256d16faeb6526cc1d430eaf28f6ee68e8d59d0d7bd45463bbbf17c",
+        "exists": true,
+        "expires_at": "0",
+        "is_admin": false,
+        "parent": "0x73968ccdd256d16faeb6526cc1d430eaf28f6ee68e8d59d0d7bd45463bbbf17c",
+        "status": 1,
+        "vc_type_mask": "1"
+      },
+      {
+        "addr": "0x18ddb510f7199de2230b507c64a8fdd11822ba090332e7b0a294e9489f71f4ba",
+        "approved_by": "0x0",
+        "exists": false,
+        "expires_at": "0",
+        "is_admin": false,
+        "parent": "0x0",
+        "status": 0,
+        "vc_type_mask": "0"
+      },
+      {
+        "addr": "0xba449da5ba702c1eb999926c93a482db1203a49df1ad3120c7d6b87b73f99fd4",
+        "approved_by": "0x0",
+        "exists": false,
+        "expires_at": "0",
+        "is_admin": false,
+        "parent": "0x0",
+        "status": 0,
+        "vc_type_mask": "0"
+      }
+    ]
+  ]
+}

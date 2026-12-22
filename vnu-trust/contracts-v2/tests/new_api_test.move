@@ -39,7 +39,7 @@ module vnu::new_api_test {
         assert!(ver1 == ver0 && by1 == by0 && at1 == at0 && mask1 == mask0, 1);
         assert!(e1 == t::now() + 1000 && st == t::role_active(), 2);
         assert!(authority::is_active_issuer(t::issuer1_addr()), 3);
-        vc_anchor::anchor_batch(&i, t::hash(1), t::master(), vector[0]);
+        vc_anchor::anchor_batch(&i, t::hash(1), t::master(), 0, 1);
     }
 
     #[test]
@@ -64,7 +64,7 @@ module vnu::new_api_test {
         authority::renew_issuer(&p, t::issuer2_addr(), t::now() + 900);
         assert!(expires_of(t::issuer2_addr()) == t::now() + 900, 0);
         // Lien ket cha con nguyen (id ban ghi cha khong doi): con neo duoc.
-        vc_anchor::anchor_batch(&s, t::hash(1), t::bachelor(), vector[0]);
+        vc_anchor::anchor_batch(&s, t::hash(1), t::bachelor(), 0, 1);
     }
 
     #[test]
@@ -125,7 +125,7 @@ module vnu::new_api_test {
     fun cannot_renew_suspended_issuer() {
         let root = t::setup();
         t::issuer(&root, t::issuer1_addr(), t::bachelor(), exp());
-        authority::suspend_issuer(&root, t::issuer1_addr(), b"x");
+        authority::suspend_issuer(&root, t::issuer1_addr(), 0);
         authority::renew_issuer(&root, t::issuer1_addr(), exp() + 10);
     }
 
@@ -134,7 +134,7 @@ module vnu::new_api_test {
     fun cannot_renew_revoked_issuer() {
         let root = t::setup();
         t::issuer(&root, t::issuer1_addr(), t::bachelor(), exp());
-        authority::revoke_issuer(&root, t::issuer1_addr(), b"x");
+        authority::revoke_issuer(&root, t::issuer1_addr(), 0);
         authority::renew_issuer(&root, t::issuer1_addr(), exp() + 10);
     }
 
@@ -211,7 +211,7 @@ module vnu::new_api_test {
         let root = t::setup();
         let p = t::delegator(&root, t::issuer1_addr(), t::bachelor(), 0);
         t::sub_issuer(&p, t::issuer2_addr(), t::bachelor(), exp());
-        authority::revoke_issuer(&root, t::issuer1_addr(), b"x");
+        authority::revoke_issuer(&root, t::issuer1_addr(), 0);
         authority::renew_issuer(&root, t::issuer2_addr(), exp() + 10);
     }
 

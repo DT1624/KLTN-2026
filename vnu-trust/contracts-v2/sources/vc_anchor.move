@@ -1,16 +1,19 @@
 /// Neo van bang theo lo (goc Merkle) - thay vc_registry cua goi v1.
 ///
-/// Mot lan cap = mot lo 1..256 van bang. Tren chuoi chi co:
+/// Mot lan cap = mot lo 1..1024 van bang. Tren chuoi chi co:
 ///   - goc Merkle 32 byte cua lo (la hash cua cac la; la = hash VC, tinh ngoai chuoi),
-///   - issuer, loai van bang (mot bit), so van bang, thoi diem neo,
-///   - cac chi so ma lo nay chiem trong danh sach trang thai cua issuer.
+///   - issuer, loai van bang (mot bit), dai chi so [start, start + count), thoi diem neo.
 /// KHONG co holder, KHONG co CID noi dung, KHONG co hash tung VC: nhin vao chuoi
 /// khong truy ra ai nhan van bang gi. Nguoi xac minh nhan tu holder bang chung
 /// Merkle + chi so, roi doi chieu goc va bitstring tren chuoi.
 ///
+/// Chi so cua lo la dai LIEN TUC bat dau tai next_index cua issuer luc neo (chuoi kiem
+/// start == next_index), nen RootRecord co kich thuoc co dinh; chi so hop le cua lo la
+/// start <= i < start + count.
+///
 /// Trang thai tung VC nam o vnu::status_list (thu hoi / tam ngung theo chi so).
-/// Ngoai ra root co the thu hoi CA LO (admin_revoke_root), vi du khi issuer gian lan;
-/// thu hoi lo lat bit thu hoi cua moi chi so trong lo (RootRecord.indices).
+/// Ngoai ra root co the thu hoi CA LO (revoke_root), vi du khi issuer gian lan;
+/// thu hoi lo lat bit thu hoi cua moi chi so trong dai [start, start + count).
 module vnu::vc_anchor {
 
     use std::signer;
@@ -34,14 +37,15 @@ module vnu::vc_anchor {
         issuer: address,
         /// Dung MOT bit loai van bang.
         vc_type: u64,
+        /// Chi so dau cua lo trong danh sach trang thai cua issuer.
+        start: u64,
         count: u64,
         anchored_at: u64,
         revoked: bool,
         revoked_at: u64,
         revoked_by: address,
-        reason: vector<u8>,
-        /// Cac chi so cua lo trong danh sach trang thai cua issuer, tang nghiem ngat.
-        indices: vector<u32>,
+        /// Ma ly do 0..8 khi thu hoi lo (0 khi chua thu hoi).
+        reason: u8,
     }
 
     struct AnchorRegistry has key {
@@ -52,14 +56,14 @@ module vnu::vc_anchor {
     // ========== Events ==========
 
     #[event]
-    /// `indices`: cac chi so trong danh sach trang thai cua issuer. Chi so khong
-    /// truy ra nguoi giu van bang; phat ra de indexer dung lai anh xa goc -> chi so.
+    /// Dai chi so [start, start + count) trong danh sach trang thai cua issuer. Chi so khong
+    /// truy ra nguoi giu van bang; phat ra de indexer dung lai anh xa goc -> dai chi so.
     struct VCBatchAnchoredEvent has drop, store {
         root: vector<u8>,
         issuer: address,
         vc_type: u64,
+        start: u64,
         count: u64,
-        indices: vector<u64>,
         at: u64,
     }
 
@@ -67,8 +71,10 @@ module vnu::vc_anchor {
     struct RootRevokedEvent has drop, store {
         root: vector<u8>,
         issuer: address,
+        start: u64,
+        count: u64,
         by: address,
-        reason: vector<u8>,
+        reason_code: u8,
         at: u64,
     }
 
@@ -95,45 +101,36 @@ module vnu::vc_anchor {
     /// - `root` dung 32 byte, chua tung neo;
     /// - `vc_type` dung MOT bit hop le va nam trong mask cua issuer; issuer phai
     ///   dang cap duoc (DID ACTIVE, vai tro ACTIVE, chua het han, cha con hop le);
-    /// - `indices`: 1..256 chi so tang nghiem ngat, chua cap cho VC nao, < 131072.
-    /// Thu tu kiem: do dai root, vc_type, lo, root da ton tai, quyen issuer, chi so.
+    /// - `start` phai bang next_index cua issuer (doc bang view next_index truoc khi dung van
+    ///   bang); `count` 1..1024; start + count <= 131072.
+    /// Thu tu kiem: do dai root, vc_type, count, root da ton tai, quyen issuer,
+    /// start (E_START_MISMATCH), khong vuot danh sach (E_INDEX_OUT_OF_RANGE).
     public entry fun anchor_batch(
         issuer: &signer,
         root: vector<u8>,
         vc_type: u64,
-        indices: vector<u64>,
+        start: u64,
+        count: u64,
     ) acquires AnchorRegistry {
         let issuer_addr = signer::address_of(issuer);
         assert!(vector::length(&root) == ROOT_BYTES, errors::hash_wrong_length());
         assert!(constants::is_single_vc_type(vc_type), errors::invalid_vc_type());
-        status_list::assert_batch(&indices);
+        status_list::assert_count(count);
 
         let reg = borrow_global_mut<AnchorRegistry>(@vnu);
         assert!(!smart_table::contains(&reg.roots, root), errors::root_exists());
 
         authority::assert_is_active_issuer(issuer_addr, vc_type);
-        status_list::mark_used(issuer_addr, &indices);
+        status_list::allocate(issuer_addr, start, count);
 
         let now = timestamp::now_seconds();
-        let count = vector::length(&indices);
-        smart_table::add(&mut reg.roots, root, RootRecord {
-            issuer: issuer_addr,
-            vc_type,
-            count,
-            anchored_at: now,
-            revoked: false,
-            revoked_at: 0,
-            revoked_by: @0x0,
-            reason: b"",
-            indices: to_u32s(&indices),
-        });
-        reg.root_count = reg.root_count + 1;
+        add_root(reg, root, issuer_addr, vc_type, start, count, now);
 
-        event::emit(VCBatchAnchoredEvent { root, issuer: issuer_addr, vc_type, count, indices, at: now });
+        event::emit(VCBatchAnchoredEvent { root, issuer: issuer_addr, vc_type, start, count, at: now });
     }
 
-    /// Cap lai nguyen tu: neo goc `root` voi DUNG mot chi so `new_index` cua nguoi ky
-    /// va thu hoi (ly do "replaced") chi so `old_index` trong danh sach `old_issuer`.
+    /// Cap lai nguyen tu: neo goc `new_root` voi DUNG mot chi so `start` (= next_index) cua
+    /// nguoi ky va thu hoi (ly do 5, cap lai) chi so `old_index` trong danh sach `old_issuer`.
     /// Quyen voi VC cu: `old_issuer` la nguoi ky, hoac nguoi ky la issuer cha hien hanh
     /// cua `old_issuer`; con lai abort E_NOT_STATUS_AUTHORITY (admin khong dung duong nay).
     /// VC cu phai da cap (E_INDEX_NOT_USED), chua thu hoi (E_VC_ALREADY_REVOKED), khong
@@ -142,18 +139,18 @@ module vnu::vc_anchor {
     /// trang thai VC cu, chi so moi. Mot giao dich: abort thi khong ghi gi.
     public entry fun reissue(
         issuer: &signer,
-        root: vector<u8>,
+        new_root: vector<u8>,
         vc_type: u64,
-        new_index: u64,
+        start: u64,
         old_issuer: address,
         old_index: u64,
     ) acquires AnchorRegistry {
         let issuer_addr = signer::address_of(issuer);
-        assert!(vector::length(&root) == ROOT_BYTES, errors::hash_wrong_length());
+        assert!(vector::length(&new_root) == ROOT_BYTES, errors::hash_wrong_length());
         assert!(constants::is_single_vc_type(vc_type), errors::invalid_vc_type());
 
         let reg = borrow_global_mut<AnchorRegistry>(@vnu);
-        assert!(!smart_table::contains(&reg.roots, root), errors::root_exists());
+        assert!(!smart_table::contains(&reg.roots, new_root), errors::root_exists());
 
         authority::assert_is_active_issuer(issuer_addr, vc_type);
         assert!(
@@ -161,53 +158,26 @@ module vnu::vc_anchor {
             errors::not_status_authority(),
         );
         status_list::revoke_for_reissue(old_issuer, old_index, issuer_addr);
-        let indices = vector[new_index];
-        status_list::mark_used(issuer_addr, &indices);
+        status_list::allocate(issuer_addr, start, 1);
 
         let now = timestamp::now_seconds();
-        smart_table::add(&mut reg.roots, root, RootRecord {
-            issuer: issuer_addr,
-            vc_type,
-            count: 1,
-            anchored_at: now,
-            revoked: false,
-            revoked_at: 0,
-            revoked_by: @0x0,
-            reason: b"",
-            indices: to_u32s(&indices),
-        });
-        reg.root_count = reg.root_count + 1;
+        add_root(reg, new_root, issuer_addr, vc_type, start, 1, now);
 
-        event::emit(VCBatchAnchoredEvent { root, issuer: issuer_addr, vc_type, count: 1, indices, at: now });
-        event::emit(VCReissuedEvent { root, issuer: issuer_addr, new_index, old_issuer, old_index, at: now });
+        event::emit(VCBatchAnchoredEvent { root: new_root, issuer: issuer_addr, vc_type, start, count: 1, at: now });
+        event::emit(VCReissuedEvent { root: new_root, issuer: issuer_addr, new_index: start, old_issuer, old_index, at: now });
     }
 
-    /// CHI root thu hoi CA LO. Vinh vien; lat bit "thu hoi" cua moi chi so trong lo.
-    /// Thu tu kiem: root, do dai ly do, goc ton tai, goc chua thu hoi.
-    public entry fun admin_revoke_root(
-        caller: &signer,
-        root: vector<u8>,
-        reason: vector<u8>,
-    ) acquires AnchorRegistry {
-        revoke_root_inner(caller, root, reason);
-    }
-
-    /// Nhu `admin_revoke_root` nhung ly do la ma 0..8 (constants::reason_bytes).
-    /// Ma > 8 abort E_INVALID_REASON_CODE, kiem truoc moi kiem khac.
-    public entry fun admin_revoke_root_coded(
+    /// CHI root thu hoi CA LO. Vinh vien; lat bit "thu hoi" cua moi chi so trong dai
+    /// [start, start + count) (lap theo byte). Ly do la ma 0..8.
+    /// Thu tu kiem: ma ly do, root, goc ton tai, goc chua thu hoi.
+    public entry fun revoke_root(
         caller: &signer,
         root: vector<u8>,
         reason_code: u8,
     ) acquires AnchorRegistry {
-        let reason = constants::coded_reason(reason_code);
-        revoke_root_inner(caller, root, reason);
-    }
-
-    /// Than chung cua admin_revoke_root va admin_revoke_root_coded.
-    fun revoke_root_inner(caller: &signer, root: vector<u8>, reason: vector<u8>) acquires AnchorRegistry {
+        constants::assert_reason_code(reason_code);
         let caller_addr = signer::address_of(caller);
         authority::assert_is_root(caller_addr);
-        status_list::assert_reason(&reason);
 
         let reg = borrow_global_mut<AnchorRegistry>(@vnu);
         assert!(smart_table::contains(&reg.roots, root), errors::root_not_found());
@@ -218,23 +188,24 @@ module vnu::vc_anchor {
         record.revoked = true;
         record.revoked_at = now;
         record.revoked_by = caller_addr;
-        record.reason = reason;
+        record.reason = reason_code;
         let issuer = record.issuer;
-        let indices = record.indices;
-        event::emit(RootRevokedEvent { root, issuer, by: caller_addr, reason, at: now });
-        status_list::revoke_batch_for_root(issuer, &indices, caller_addr, reason);
+        let start = record.start;
+        let count = record.count;
+        event::emit(RootRevokedEvent { root, issuer, start, count, by: caller_addr, reason_code, at: now });
+        status_list::revoke_range(issuer, start, count, caller_addr, reason_code);
     }
 
     // ========== Views ==========
 
     #[view]
-    /// (exists, issuer, vc_type, count, anchored_at, revoked, revoked_at).
-    /// Goc chua neo -> (false, @0x0, 0, 0, 0, false, 0).
-    public fun get_root(root: vector<u8>): (bool, address, u64, u64, u64, bool, u64) acquires AnchorRegistry {
+    /// (exists, issuer, vc_type, start, count, anchored_at, revoked, revoked_at, revoked_by,
+    /// reason_code) = cac truong cua RootRecord. Goc chua neo -> (false, @0x0, 0, 0, 0, 0, false, 0, @0x0, 0).
+    public fun get_root(root: vector<u8>): (bool, address, u64, u64, u64, u64, bool, u64, address, u8) acquires AnchorRegistry {
         let reg = borrow_global<AnchorRegistry>(@vnu);
-        if (!smart_table::contains(&reg.roots, root)) return (false, @0x0, 0, 0, 0, false, 0);
+        if (!smart_table::contains(&reg.roots, root)) return (false, @0x0, 0, 0, 0, 0, false, 0, @0x0, 0);
         let r = smart_table::borrow(&reg.roots, root);
-        (true, r.issuer, r.vc_type, r.count, r.anchored_at, r.revoked, r.revoked_at)
+        (true, r.issuer, r.vc_type, r.start, r.count, r.anchored_at, r.revoked, r.revoked_at, r.revoked_by, r.reason)
     }
 
     #[view]
@@ -242,41 +213,29 @@ module vnu::vc_anchor {
         borrow_global<AnchorRegistry>(@vnu).root_count
     }
 
-    #[view]
-    /// Chi so da duoc cap trong danh sach cua issuer chua.
-    public fun is_index_used(issuer: address, index: u64): bool {
-        status_list::is_used(issuer, index)
-    }
-
-    #[view]
-    /// Cac chi so cua lo `root` trong danh sach cua issuer, dung thu tu da neo.
-    /// Goc chua neo -> []. Tra ca danh sach, khong co phep hoi tung chi so.
-    public fun get_root_indices(root: vector<u8>): vector<u64> acquires AnchorRegistry {
-        let reg = borrow_global<AnchorRegistry>(@vnu);
-        if (!smart_table::contains(&reg.roots, root)) return vector[];
-        let list = &smart_table::borrow(&reg.roots, root).indices;
-        let out = vector::empty<u64>();
-        let n = vector::length(list);
-        let i = 0;
-        while (i < n) {
-            vector::push_back(&mut out, (*vector::borrow(list, i) as u64));
-            i = i + 1;
-        };
-        out
-    }
-
     // ========== Internal ==========
 
-    /// Chi so lo da qua mark_used nen < 131072: doi sang u32 khong mat gia tri.
-    fun to_u32s(indices: &vector<u64>): vector<u32> {
-        let out = vector::empty<u32>();
-        let n = vector::length(indices);
-        let i = 0;
-        while (i < n) {
-            vector::push_back(&mut out, (*vector::borrow(indices, i) as u32));
-            i = i + 1;
-        };
-        out
+    fun add_root(
+        reg: &mut AnchorRegistry,
+        root: vector<u8>,
+        issuer: address,
+        vc_type: u64,
+        start: u64,
+        count: u64,
+        now: u64,
+    ) {
+        smart_table::add(&mut reg.roots, root, RootRecord {
+            issuer,
+            vc_type,
+            start,
+            count,
+            anchored_at: now,
+            revoked: false,
+            revoked_at: 0,
+            revoked_by: @0x0,
+            reason: 0,
+        });
+        reg.root_count = reg.root_count + 1;
     }
 
     // ========== Test-only ==========
@@ -288,13 +247,22 @@ module vnu::vc_anchor {
 
     #[test_only]
     public fun vc_batch_anchored_event(
-        root: vector<u8>, issuer: address, vc_type: u64, count: u64, indices: vector<u64>, at: u64,
+        root: vector<u8>, issuer: address, vc_type: u64, start: u64, count: u64, at: u64,
     ): VCBatchAnchoredEvent {
-        VCBatchAnchoredEvent { root, issuer, vc_type, count, indices, at }
+        VCBatchAnchoredEvent { root, issuer, vc_type, start, count, at }
     }
 
     #[test_only]
-    public fun root_revoked_event(root: vector<u8>, issuer: address, by: address, reason: vector<u8>, at: u64): RootRevokedEvent {
-        RootRevokedEvent { root, issuer, by, reason, at }
+    public fun root_revoked_event(
+        root: vector<u8>, issuer: address, start: u64, count: u64, by: address, reason_code: u8, at: u64,
+    ): RootRevokedEvent {
+        RootRevokedEvent { root, issuer, start, count, by, reason_code, at }
+    }
+
+    #[test_only]
+    public fun vc_reissued_event(
+        root: vector<u8>, issuer: address, new_index: u64, old_issuer: address, old_index: u64, at: u64,
+    ): VCReissuedEvent {
+        VCReissuedEvent { root, issuer, new_index, old_issuer, old_index, at }
     }
 }

@@ -1,0 +1,24 @@
+{
+  "request": {
+    "function": "verifier_view::get_overview",
+    "arguments": []
+  },
+  "http_status": 200,
+  "response": [
+    {
+      "admin_active": "2",
+      "admin_revoked": "0",
+      "admin_suspended": "1",
+      "batch_count": "5",
+      "did_active": "9",
+      "did_revoked": "0",
+      "did_suspended": "0",
+      "issuer_active": "4",
+      "issuer_revoked": "0",
+      "issuer_suspended": "1",
+      "pending_root": "0x0",
+      "root": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+      "roster_version": "23"
+    }
+  ]
+}

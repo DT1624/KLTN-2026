@@ -32,6 +32,8 @@ module vnu::errors {
     const E_INVALID_ROOT_CANDIDATE:     u64 = 1021;
     /// Khoi tao authority voi root = 0x0 (khong hop le).
     const E_INVALID_ROOT_ADMIN:         u64 = 1023;
+    /// v3 (authority::reactivate_admin): quan tri vien khong dang tam ngung.
+    const E_ADMIN_NOT_SUSPENDED:        u64 = 1024;
 
     // ========== Trust window (module trust_window, dai 1030-1039) ==========
 
@@ -47,6 +49,12 @@ module vnu::errors {
     const E_WINDOW_ISSUER_NO_ROLE:      u64 = 1034;
     /// Ke nhiem khong hop le: trung chinh no, hoac tao vong.
     const E_SUCCESSOR_INVALID:          u64 = 1035;
+    /// Cua so do nguoi khong phai root tao: toi da 2 moi don vi (phan con lai danh cho root).
+    const E_WINDOW_ADMIN_LIMIT:         u64 = 1036;
+    /// link_successor: don vi cu chua tung co vai tro issuer.
+    const E_SUCCESSOR_OLD_NO_ROLE:      u64 = 1037;
+    /// link_successor: don vi cu da co ke nhiem, chi root ghi de.
+    const E_SUCCESSOR_EXISTS:           u64 = 1038;
 
     // ========== Identity ==========
 
@@ -83,7 +91,7 @@ module vnu::errors {
     // ========== Credential ==========
 
     const E_VC_ALREADY_REVOKED:         u64 = 3004;
-    /// C2: lo rong, qua 256 muc (MAX_BATCH), hoac co id trung.
+    /// Lo rong, qua 1024 muc (MAX_BATCH), hoac danh sach chi so khong tang nghiem ngat.
     const E_INVALID_BATCH:              u64 = 3011;
     /// v2 (vc_anchor): goc Merkle da duoc neo.
     const E_ROOT_EXISTS:                u64 = 3017;
@@ -91,35 +99,37 @@ module vnu::errors {
     const E_ROOT_NOT_FOUND:             u64 = 3018;
     /// v2 (vc_anchor): goc Merkle da bi thu hoi.
     const E_ROOT_ALREADY_REVOKED:       u64 = 3019;
-    /// v2 (status_list): chi so >= LIST_SIZE (131072).
+    /// status_list::allocate: start + count > LIST_SIZE (131072).
     const E_INDEX_OUT_OF_RANGE:         u64 = 3020;
-    /// v2 (status_list): chi so da duoc cap cho mot VC khac.
-    const E_INDEX_USED:                 u64 = 3021;
-    /// v2 (status_list): issuer chua co danh sach trang thai.
+    /// (3021 da bo o v3: khong con dai "used".)
+    /// status_list: issuer chua co danh sach trang thai.
     const E_LIST_NOT_FOUND:             u64 = 3022;
-    /// v2 (status_list): purpose khac 0, 1, 2 (thu hoi, tam ngung, da dung).
+    /// status_list::get_status_list: purpose khac 0, 1 (thu hoi, tam ngung).
     const E_INVALID_PURPOSE:            u64 = 3023;
-    /// v2 (status_list, vc_anchor): ly do dai qua 64 byte.
-    const E_REASON_TOO_LONG:            u64 = 3024;
-    /// v2 (status_list): nguoi goi khong phai issuer, issuer cha hien hanh, hay admin.
+    /// (3024 da bo o v3: ly do chi la ma u8.)
+    /// status_list: nguoi goi khong phai issuer, issuer cha hien hanh, hay admin/root dung quyen.
     const E_NOT_STATUS_AUTHORITY:       u64 = 3025;
-    /// v2 (status_list, vc_anchor::reissue): chi so chua duoc cap cho VC nao.
+    /// status_list, vc_anchor::reissue: chi so chua duoc cap (>= next_index cua don vi).
     const E_INDEX_NOT_USED:             u64 = 3026;
-    /// v2 (status_list, vc_anchor::reissue): VC cu dang tam ngung, khong cap lai qua duong nay.
+    /// status_list, vc_anchor::reissue: VC dang tam ngung (tam ngung lai, hoac cap lai qua duong nay).
     const E_VC_SUSPENDED:               u64 = 3027;
     /// v2 (root_hold): goc Merkle da bi tam giu.
     const E_ROOT_ALREADY_SUSPENDED:     u64 = 3030;
     /// v2 (root_hold): goc Merkle khong dang bi tam giu.
     const E_ROOT_NOT_SUSPENDED:         u64 = 3031;
-    /// v2 (ham *_coded): ma ly do > MAX_REASON_CODE (8).
+    /// Ma ly do u8 > MAX_REASON_CODE (8); kiem truoc moi kiem khac.
     const E_INVALID_REASON_CODE:        u64 = 3032;
+    /// v3 (status_list::allocate): start khac next_index cua don vi (tranh chap chi so:
+    /// doc lai next_index va dung lai van bang).
+    const E_START_MISMATCH:             u64 = 3033;
+    /// v3 (status_list::reinstate_*): VC khong dang tam ngung.
+    const E_VC_NOT_SUSPENDED:           u64 = 3034;
 
     // ========== Utils ==========
     const E_HASH_WRONG_LENGTH:          u64 = 4001;
     const E_INVALID_PAGE:               u64 = 4004;
     const E_RESULT_TOO_LARGE:           u64 = 4005;
-    /// Resource bo sung khi nang cap da duoc khoi tao.
-    const E_ALREADY_INITIALIZED:        u64 = 4006;
+    /// (4006 da bo o v3: khong con entry khoi tao bo sung.)
 
     // ========== Public accessors ==========
 
@@ -146,6 +156,7 @@ module vnu::errors {
     public fun invalid_vc_type(): u64           { E_INVALID_VC_TYPE }
     public fun invalid_root_candidate(): u64    { E_INVALID_ROOT_CANDIDATE }
     public fun invalid_root_admin(): u64        { E_INVALID_ROOT_ADMIN }
+    public fun admin_not_suspended(): u64       { E_ADMIN_NOT_SUSPENDED }
 
     // === Trust window ===
     public fun window_invalid_range(): u64      { E_WINDOW_INVALID_RANGE }
@@ -154,6 +165,9 @@ module vnu::errors {
     public fun window_not_open(): u64           { E_WINDOW_NOT_OPEN }
     public fun window_issuer_no_role(): u64     { E_WINDOW_ISSUER_NO_ROLE }
     public fun successor_invalid(): u64         { E_SUCCESSOR_INVALID }
+    public fun window_admin_limit(): u64        { E_WINDOW_ADMIN_LIMIT }
+    public fun successor_old_no_role(): u64     { E_SUCCESSOR_OLD_NO_ROLE }
+    public fun successor_exists(): u64          { E_SUCCESSOR_EXISTS }
 
     // === Identity ===
     public fun did_already_registered(): u64    { E_DID_ALREADY_REGISTERED }
@@ -184,21 +198,20 @@ module vnu::errors {
     public fun root_not_found(): u64            { E_ROOT_NOT_FOUND }
     public fun root_already_revoked(): u64      { E_ROOT_ALREADY_REVOKED }
     public fun index_out_of_range(): u64        { E_INDEX_OUT_OF_RANGE }
-    public fun index_used(): u64                { E_INDEX_USED }
     public fun list_not_found(): u64            { E_LIST_NOT_FOUND }
     public fun invalid_purpose(): u64           { E_INVALID_PURPOSE }
-    public fun reason_too_long(): u64           { E_REASON_TOO_LONG }
     public fun not_status_authority(): u64      { E_NOT_STATUS_AUTHORITY }
     public fun index_not_used(): u64            { E_INDEX_NOT_USED }
     public fun vc_suspended(): u64              { E_VC_SUSPENDED }
     public fun root_already_suspended(): u64    { E_ROOT_ALREADY_SUSPENDED }
     public fun root_not_suspended(): u64        { E_ROOT_NOT_SUSPENDED }
     public fun invalid_reason_code(): u64       { E_INVALID_REASON_CODE }
+    public fun start_mismatch(): u64            { E_START_MISMATCH }
+    public fun vc_not_suspended(): u64          { E_VC_NOT_SUSPENDED }
 
     // === Utils ===
 
     public fun hash_wrong_length(): u64         { E_HASH_WRONG_LENGTH }
     public fun invalid_page(): u64              { E_INVALID_PAGE }
     public fun result_too_large(): u64          { E_RESULT_TOO_LARGE }
-    public fun already_initialized(): u64       { E_ALREADY_INITIALIZED }
 }

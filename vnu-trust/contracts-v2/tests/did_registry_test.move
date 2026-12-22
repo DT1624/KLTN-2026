@@ -26,10 +26,7 @@ module vnu::did_registry_test {
         assert!(did_registry::total_dids() == 1 && did_registry::has_active_did(a), 4);
         assert!(event::was_event_emitted(&did_registry::did_registered_event(0, a, t::did_for(a), t::cid(), t::t0())), 5);
 
-        let (d1, c1, h1, s1, v1) = did_registry::resolve_did(t::did_for(a));
-        let (d2, c2, h2, s2, v2) = did_registry::resolve_did_by_owner(a);
-        assert!(d1 == d2 && c1 == c2 && h1 == h2 && s1 == s2 && v1 == v2, 6);
-        assert!(d1 == t::did_for(a) && s1 == t::did_active() && v1 == 1, 7);
+        // v3: resolve_did / resolve_did_by_owner da bo; get_did va get_did_by_owner tra cung ban ghi.
         assert!(did_registry::get_did(t::did_for(a)) == r, 8);
     }
 
@@ -181,10 +178,10 @@ module vnu::did_registry_test {
         let root = t::setup();
         let a = t::holder1_addr();
         let s = t::user(a);
-        authority::admin_revoke_did(&root, a, b"fraud");
+        authority::revoke_did(&root, a, 0);
 
         assert!(did_registry::did_id_of(a) == 0 && did_registry::version_of(a) == 1, 0);
-        let (_, _, _, old_status, old_version) = did_registry::resolve_did(t::did_for(a));
+        let (_, _, _, _, _, old_status, _, _, old_version, _) = did_registry::record_fields(&did_registry::get_did(t::did_for(a)));
         assert!(old_status == t::did_revoked() && old_version == 1, 1);
 
         did_registry::register_did(&s, t::did_with(b"did:vnu:v2:", a), t::cid_v2(), t::hash(2));
@@ -199,7 +196,7 @@ module vnu::did_registry_test {
         let root = t::setup();
         let a = t::holder1_addr();
         let s = t::user(a);
-        authority::admin_revoke_did(&root, a, b"fraud");
+        authority::revoke_did(&root, a, 0);
         did_registry::register_did(&s, t::did_for(a), t::cid(), t::hash(1));
     }
 
@@ -273,7 +270,7 @@ module vnu::did_registry_test {
         assert!(did_registry::status_of(a) == t::did_suspended(), 0);
         assert!(did_registry::suspended_by_of(a) == a, 1);
         assert!(!did_registry::has_active_did(a), 2);
-        assert!(event::was_event_emitted(&did_registry::did_status_changed_event(0, a, a, t::did_suspended(), b"Other", t::t0())), 3);
+        assert!(event::was_event_emitted(&did_registry::did_status_changed_event(0, a, a, t::did_suspended(), 0, t::t0())), 3);
     }
 
     #[test]
@@ -291,7 +288,7 @@ module vnu::did_registry_test {
         let root = t::setup();
         let a = t::holder1_addr();
         let s = t::user(a);
-        authority::admin_suspend_did(&root, a, b"x");
+        authority::suspend_did(&root, a, 0);
         did_registry::suspend_own_did(&s);
     }
 
@@ -308,7 +305,7 @@ module vnu::did_registry_test {
         let root = t::setup();
         let a = t::holder1_addr();
         let s = t::user(a);
-        authority::admin_revoke_did(&root, a, b"x");
+        authority::revoke_did(&root, a, 0);
         did_registry::suspend_own_did(&s);
     }
 
@@ -323,7 +320,7 @@ module vnu::did_registry_test {
         did_registry::reactivate_own_did(&s);
         assert!(did_registry::status_of(a) == t::did_active(), 0);
         assert!(did_registry::suspended_by_of(a) == @0x0, 1);
-        assert!(event::was_event_emitted(&did_registry::did_status_changed_event(0, a, a, t::did_active(), b"Other", t::t0())), 2);
+        assert!(event::was_event_emitted(&did_registry::did_status_changed_event(0, a, a, t::did_active(), 0, t::t0())), 2);
     }
 
     #[test]
@@ -339,7 +336,7 @@ module vnu::did_registry_test {
         let root = t::setup();
         let a = t::holder1_addr();
         let s = t::user(a);
-        authority::admin_suspend_did(&root, a, b"x");
+        authority::suspend_did(&root, a, 0);
         did_registry::reactivate_own_did(&s);
     }
 
@@ -358,11 +355,11 @@ module vnu::did_registry_test {
         let admin = t::admin(&root, t::admin1_addr());
         let a = t::holder1_addr();
         t::user(a);
-        authority::admin_suspend_did(&admin, a, b"policy");
+        authority::suspend_did(&admin, a, 7);
         assert!(did_registry::status_of(a) == t::did_suspended(), 0);
         assert!(did_registry::suspended_by_of(a) == t::admin1_addr(), 1);
         let id = did_registry::did_id_of(a);
-        assert!(event::was_event_emitted(&did_registry::did_status_changed_event(id, a, t::admin1_addr(), t::did_suspended(), b"policy", t::t0())), 2);
+        assert!(event::was_event_emitted(&did_registry::did_status_changed_event(id, a, t::admin1_addr(), t::did_suspended(), 7, t::t0())), 2);
     }
 
     #[test]
@@ -371,11 +368,11 @@ module vnu::did_registry_test {
         let a = t::holder1_addr();
         let s = t::user(a);
         did_registry::suspend_own_did(&s);
-        authority::admin_suspend_did(&root, a, b"investigation");
+        authority::suspend_did(&root, a, 0);
         assert!(did_registry::status_of(a) == t::did_suspended(), 0);
         assert!(did_registry::suspended_by_of(a) == t::root_addr(), 1);
         // tu nay chi admin mo duoc
-        authority::admin_reactivate_did(&root, a, b"cleared");
+        authority::reactivate_did(&root, a, 0);
         assert!(did_registry::status_of(a) == t::did_active(), 2);
     }
 
@@ -386,7 +383,7 @@ module vnu::did_registry_test {
         let a = t::holder1_addr();
         let s = t::user(a);
         did_registry::suspend_own_did(&s);
-        authority::admin_suspend_did(&root, a, b"investigation");
+        authority::suspend_did(&root, a, 0);
         did_registry::reactivate_own_did(&s);
     }
 
@@ -396,8 +393,8 @@ module vnu::did_registry_test {
         let root = t::setup();
         let a = t::holder1_addr();
         t::user(a);
-        authority::admin_suspend_did(&root, a, b"x");
-        authority::admin_suspend_did(&root, a, b"x");
+        authority::suspend_did(&root, a, 0);
+        authority::suspend_did(&root, a, 0);
     }
 
     #[test]
@@ -407,7 +404,7 @@ module vnu::did_registry_test {
         let a = t::holder1_addr();
         let s = t::user(a);
         did_registry::suspend_own_did(&s);
-        authority::admin_reactivate_did(&root, a, b"x");
+        authority::reactivate_did(&root, a, 0);
     }
 
     #[test]
@@ -416,7 +413,7 @@ module vnu::did_registry_test {
         let root = t::setup();
         let a = t::holder1_addr();
         t::user(a);
-        authority::admin_reactivate_did(&root, a, b"x");
+        authority::reactivate_did(&root, a, 0);
     }
 
     #[test]
@@ -427,8 +424,8 @@ module vnu::did_registry_test {
         t::user(a);
         let sb = t::user(b);
         did_registry::suspend_own_did(&sb);
-        authority::admin_revoke_did(&root, a, b"fraud");
-        authority::admin_revoke_did(&root, b, b"fraud");
+        authority::revoke_did(&root, a, 0);
+        authority::revoke_did(&root, b, 0);
         assert!(did_registry::status_of(a) == t::did_revoked(), 0);
         assert!(did_registry::status_of(b) == t::did_revoked(), 1);
         assert!(did_registry::suspended_by_of(b) == @0x0, 2);
@@ -440,8 +437,8 @@ module vnu::did_registry_test {
         let root = t::setup();
         let a = t::holder1_addr();
         t::user(a);
-        authority::admin_revoke_did(&root, a, b"x");
-        authority::admin_revoke_did(&root, a, b"x");
+        authority::revoke_did(&root, a, 0);
+        authority::revoke_did(&root, a, 0);
     }
 
     #[test]
@@ -450,31 +447,31 @@ module vnu::did_registry_test {
         let root = t::setup();
         let a = t::holder1_addr();
         t::user(a);
-        authority::admin_revoke_did(&root, a, b"x");
-        authority::admin_suspend_did(&root, a, b"x");
+        authority::revoke_did(&root, a, 0);
+        authority::suspend_did(&root, a, 0);
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_OWNER_NOT_EXISTS, location = did_registry)]
     fun admin_moderation_requires_target_did() {
         let root = t::setup();
-        authority::admin_suspend_did(&root, t::holder1_addr(), b"x");
+        authority::suspend_did(&root, t::holder1_addr(), 0);
     }
 
     // ================= Views =================
 
     #[test]
     #[expected_failure(abort_code = errors::E_DID_NOT_FOUND, location = did_registry)]
-    fun resolve_did_unknown_string_fails() {
+    fun get_did_unknown_string_fails() {
         t::setup();
-        did_registry::resolve_did(b"did:vnu:nobody");
+        did_registry::get_did(b"did:vnu:nobody");
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_OWNER_NOT_EXISTS, location = did_registry)]
-    fun resolve_did_by_owner_unknown_fails() {
+    fun get_did_by_owner_unknown_fails() {
         t::setup();
-        did_registry::resolve_did_by_owner(t::holder1_addr());
+        did_registry::get_did_by_owner(t::holder1_addr());
     }
 
     #[test]
@@ -485,7 +482,7 @@ module vnu::did_registry_test {
         did_registry::suspend_own_did(&s);
         assert!(!did_registry::has_active_did(t::holder1_addr()), 1);
         t::user(t::holder2_addr());
-        authority::admin_revoke_did(&root, t::holder2_addr(), b"x");
+        authority::revoke_did(&root, t::holder2_addr(), 0);
         assert!(!did_registry::has_active_did(t::holder2_addr()), 2);
     }
 
@@ -501,7 +498,7 @@ module vnu::did_registry_test {
         t::user(t::holder2_addr());
         // DOI DAC TA (C1): khong dang ky lai duoc nua; DID da thu hoi van nam
         // trong danh sach (truoc day test dang ky lai roi dem 3 chuoi DID).
-        authority::admin_revoke_did(&root, a, b"x");
+        authority::revoke_did(&root, a, 0);
 
         let page = did_registry::get_dids_paginated(0, 200);
         assert!(vector::length(&page) == 2, 0);

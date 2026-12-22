@@ -1,298 +1,341 @@
-// Dac ta C3 (fixer 138.8): cac ham *_coded nhan ma ly do 0..8 (constants::MAX_REASON_CODE).
-//   - ly do ghi vao su kien/trang thai la "RC" + hai chu so (RC00..RC08), giong het
-//     ham cu khi goi bang chinh chuoi do;
-//   - ma > 8 abort E_INVALID_REASON_CODE (3032, module constants) TRUOC moi kiem khac
-//     (ke ca kiem quyen), de dich vu/giao dien khong phu thuoc thu tu kiem quyen.
+// Dac ta v3 (THIET-KE-V3, abi-v3): MOI ham doi trang thai nhan ma ly do u8 0..8
+// (constants::MAX_REASON_CODE); ma > 8 abort E_INVALID_REASON_CODE (3032, module
+// vnu::constants) TRUOC moi kiem khac (kiem quyen, ton tai, do dai lo, khoang thoi gian),
+// de dich vu/giao dien khong phu thuoc thu tu kiem quyen. Khong con ham ly do chu (*_coded da bo).
+// Moi ca duoi day dung nguoi la khong co quyen gi va doi so sai: neu kiem ma ly do khong
+// dung dau thi se abort bang ma KHAC.
 #[test_only]
 module vnu::reason_code_test {
-    use std::vector;
+    use std::bcs;
     use aptos_framework::event;
     use vnu::authority;
     use vnu::constants;
     use vnu::did_registry;
     use vnu::errors;
+    use vnu::root_hold;
     use vnu::status_list;
+    use vnu::trust_window;
     use vnu::vc_anchor;
     use vnu::test_utils as t;
 
-    fun root_signer(): signer { t::signer_of(t::root_addr()) }
+    fun stranger(): signer { t::account(t::random1_addr()) }
 
-    /// Issuer1 (bachelor) da neo cac chi so 0..9 (goc hash(1)). Tra ve signer issuer.
+    /// Issuer1 (bachelor) da neo 10 chi so (goc hash(1)). Tra ve signer issuer.
     fun world(): signer {
-        let root = t::setup();
+        let root = t::setup_all();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
-        t::anchor_many(&i, t::bachelor(), 1, t::seq(0, 10));
+        t::anchor_n(&i, t::bachelor(), 1, 10);
         i
     }
 
     // ===================== constants =====================
 
     #[test]
-    fun reason_bytes_is_rc_plus_two_decimal_digits() {
-        assert!(constants::reason_bytes(0) == b"RC00", 0);
-        assert!(constants::reason_bytes(1) == b"RC01", 1);
-        assert!(constants::reason_bytes(4) == b"RC04", 2);
-        assert!(constants::reason_bytes(8) == b"RC08", 3);
-        // Hai chu so that su: 10 -> "RC10", 25 -> "RC25" (khong chan o 8, chi coded_reason chan).
-        assert!(constants::reason_bytes(10) == b"RC10", 4);
-        assert!(constants::reason_bytes(25) == b"RC25", 5);
-    }
-
-    #[test]
-    fun coded_reason_accepts_0_to_8_and_returns_rc_bytes() {
+    fun max_reason_code_is_8_and_0_to_8_all_accepted() {
+        assert!(constants::MAX_REASON_CODE() == 8, 0);
         let c = 0u8;
-        while (c <= 8) {
-            let r = constants::coded_reason(c);
-            assert!(vector::length(&r) == 4, (c as u64));
-            assert!(r == constants::reason_bytes(c), 100 + (c as u64));
-            c = c + 1;
-        };
-        assert!(constants::MAX_REASON_CODE() == 8, 200);
+        while (c <= 8) { constants::assert_reason_code(c); c = c + 1; };
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun coded_reason_9_aborts_3032() {
-        constants::coded_reason(9);
+    fun assert_reason_code_9_aborts_3032() { constants::assert_reason_code(9); }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun assert_reason_code_255_aborts_3032() { constants::assert_reason_code(255); }
+
+    // ===================== ma 9 bi chan TRUOC moi kiem khac =====================
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun status_list_revoke_one_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        status_list::revoke_one(&s, t::issuer1_addr(), 999999, 9);
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun coded_reason_255_aborts_3032() {
-        constants::coded_reason(255);
+    fun status_list_suspend_one_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        status_list::suspend_one(&s, t::issuer1_addr(), 999999, 9);
     }
 
-    // ===================== status_list =====================
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun status_list_reinstate_one_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        status_list::reinstate_one(&s, t::issuer1_addr(), 999999, 9);
+    }
 
     #[test]
-    fun revoke_coded_every_valid_code_writes_rc_reason_in_event() {
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun status_list_revoke_many_empty_batch_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        status_list::revoke_many(&s, t::issuer1_addr(), vector[], 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun status_list_suspend_many_unsorted_batch_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        status_list::suspend_many(&s, t::issuer1_addr(), vector[5, 1], 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun status_list_reinstate_many_empty_batch_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        status_list::reinstate_many(&s, t::issuer1_addr(), vector[], 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun authority_suspend_admin_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        authority::suspend_admin(&s, t::admin1_addr(), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun authority_reactivate_admin_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        authority::reactivate_admin(&s, t::admin1_addr(), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun authority_revoke_admin_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        authority::revoke_admin(&s, t::admin1_addr(), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun authority_suspend_issuer_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        authority::suspend_issuer(&s, t::issuer1_addr(), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun authority_reactivate_issuer_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        authority::reactivate_issuer(&s, t::issuer1_addr(), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun authority_revoke_issuer_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        authority::revoke_issuer(&s, t::issuer1_addr(), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun authority_suspend_did_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        authority::suspend_did(&s, t::holder1_addr(), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun authority_reactivate_did_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        authority::reactivate_did(&s, t::holder1_addr(), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun authority_revoke_did_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        authority::revoke_did(&s, t::holder1_addr(), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun vc_anchor_revoke_root_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        vc_anchor::revoke_root(&s, t::hash(1), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun root_hold_suspend_root_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        root_hold::suspend_root(&s, t::hash(1), 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun trust_window_add_window_bad_range_code_9_aborts_3032_first() {
+        t::setup_all();
+        let s = stranger();
+        trust_window::add_window(&s, t::issuer1_addr(), 5, 3, 9);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
+    fun code_255_also_aborts_3032_on_a_representative_function() {
+        t::setup_all();
+        let s = stranger();
+        authority::revoke_issuer(&s, t::issuer1_addr(), 255);
+    }
+
+    // Ma 8 (bien tren) hop le: cung nguoi la chi con bi chan boi KIEM QUYEN (ma khac 3032).
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_STATUS_AUTHORITY, location = vnu::status_list)]
+    fun code_8_passes_reason_check_and_stranger_is_stopped_by_authority() {
+        let _i = world();
+        let s = stranger();
+        status_list::revoke_one(&s, t::issuer1_addr(), 0, 8);
+    }
+
+    // ===================== ma hop le duoc ghi dung =====================
+
+    #[test]
+    fun revoke_one_every_valid_code_is_in_event_and_marks_bit() {
         let i = world();
         let c = 0u8;
         while (c <= 8) {
             t::advance(1);
-            status_list::revoke_coded(&i, t::issuer1_addr(), vector[(c as u64)], c);
+            status_list::revoke_one(&i, t::issuer1_addr(), (c as u64), c);
             assert!(event::was_event_emitted(&status_list::status_changed_event(
-                t::issuer1_addr(), 0, vector[(c as u64)], vector[], constants::reason_bytes(c),
-                t::issuer1_addr(), t::now())), (c as u64));
-            let (_, r, _) = status_list::get_status(t::issuer1_addr(), (c as u64));
-            assert!(r, 100 + (c as u64));
+                t::issuer1_addr(), 0, vector[(c as u64)], c, t::issuer1_addr(), t::now())), (c as u64));
+            let (issued, r, _) = status_list::get_status(t::issuer1_addr(), (c as u64));
+            assert!(issued && r, 100 + (c as u64));
             c = c + 1;
         };
     }
 
     #[test]
-    fun revoke_coded_same_state_and_event_as_revoke_with_rc_string() {
+    fun suspend_then_reinstate_many_use_own_actions_and_codes() {
         let i = world();
-        status_list::revoke_coded(&i, t::issuer1_addr(), vector[0], 3);
-        status_list::revoke(&i, t::issuer1_addr(), vector[1], b"RC03");
-        let (u0, r0, s0) = status_list::get_status(t::issuer1_addr(), 0);
-        let (u1, r1, s1) = status_list::get_status(t::issuer1_addr(), 1);
-        assert!(u0 == u1 && r0 == r1 && s0 == s1 && r0, 0);
-        let (_, _, rv, sp, _, _) = status_list::get_list_meta(t::issuer1_addr());
-        assert!(rv == 2 && sp == 0, 1);
-        assert!(event::was_event_emitted(&status_list::status_changed_event(
-            t::issuer1_addr(), 0, vector[0], vector[], b"RC03", t::issuer1_addr(), t::t0())), 2);
-        assert!(event::was_event_emitted(&status_list::status_changed_event(
-            t::issuer1_addr(), 0, vector[1], vector[], b"RC03", t::issuer1_addr(), t::t0())), 3);
-    }
-
-    #[test]
-    fun suspend_then_reinstate_coded_use_their_own_actions() {
-        let i = world();
-        let root = root_signer();
-        status_list::suspend_coded(&i, t::issuer1_addr(), vector[2], 1);
+        let root = t::signer_of(t::root_addr());
+        status_list::suspend_many(&i, t::issuer1_addr(), vector[2], 1);
         let (_, r, s) = status_list::get_status(t::issuer1_addr(), 2);
         assert!(!r && s, 0);
         assert!(event::was_event_emitted(&status_list::status_changed_event(
-            t::issuer1_addr(), 1, vector[2], vector[], b"RC01", t::issuer1_addr(), t::t0())), 1);
-        status_list::reinstate_coded(&root, t::issuer1_addr(), vector[2], 6);
+            t::issuer1_addr(), 1, vector[2], 1, t::issuer1_addr(), t::t0())), 1);
+        status_list::reinstate_many(&root, t::issuer1_addr(), vector[2], 6);
         let (_, r2, s2) = status_list::get_status(t::issuer1_addr(), 2);
         assert!(!r2 && !s2, 2);
         assert!(event::was_event_emitted(&status_list::status_changed_event(
-            t::issuer1_addr(), 2, vector[2], vector[], b"RC06", t::root_addr(), t::t0())), 3);
+            t::issuer1_addr(), 2, vector[2], 6, t::root_addr(), t::t0())), 3);
     }
 
     #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun revoke_coded_code_9_aborts_before_authority_check() {
-        t::setup();
-        // Nguoi la, issuer chua co danh sach: neu kiem ma ly do khong dung dau thi se
-        // abort ma khac (khong co quyen / chua co danh sach).
-        let stranger = t::account(t::random1_addr());
-        status_list::revoke_coded(&stranger, t::issuer1_addr(), vector[0], 9);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun suspend_coded_code_9_aborts_before_authority_check() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        status_list::suspend_coded(&stranger, t::issuer1_addr(), vector[0], 9);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun reinstate_coded_code_9_aborts_before_authority_check() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        status_list::reinstate_coded(&stranger, t::issuer1_addr(), vector[0], 9);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_NOT_STATUS_AUTHORITY, location = vnu::status_list)]
-    fun revoke_coded_valid_code_by_stranger_aborts_not_status_authority() {
-        let _i = world();
-        let stranger = t::account(t::random1_addr());
-        status_list::revoke_coded(&stranger, t::issuer1_addr(), vector[0], 8);
-    }
-
-    // ===================== authority =====================
-
-    #[test]
-    fun issuer_coded_lifecycle_writes_rc_reason() {
-        let root = t::setup();
+    fun issuer_lifecycle_stores_code_in_record_and_event() {
+        let root = t::setup_all();
         let admin = t::admin(&root, t::admin1_addr());
         let a = t::issuer1_addr();
         t::issuer(&root, a, t::bachelor(), 0);
-        authority::suspend_issuer_coded(&admin, a, 1);
-        assert!(authority::role_status(&authority::issuer_record(a)) == t::role_suspended(), 0);
+        authority::suspend_issuer(&admin, a, 1);
+        let (_, _, _, _, _, _, _, _, st, rc, _) = authority::record_fields(&authority::issuer_record(a));
+        assert!(st == t::role_suspended() && rc == 1, 0);
         assert!(event::was_event_emitted(&authority::issuer_status_changed_event(
-            a, t::admin1_addr(), t::role_suspended(), b"RC01", t::t0())), 1);
-        authority::reactivate_issuer_coded(&admin, a, 7);
-        assert!(authority::is_active_issuer(a), 2);
+            a, t::admin1_addr(), t::role_suspended(), 1, t::t0())), 1);
+        authority::reactivate_issuer(&admin, a, 7);
+        let (_, _, _, _, _, _, _, _, st2, rc2, _) = authority::record_fields(&authority::issuer_record(a));
+        assert!(st2 == t::role_active() && rc2 == 7, 2);
         assert!(event::was_event_emitted(&authority::issuer_status_changed_event(
-            a, t::admin1_addr(), t::role_active(), b"RC07", t::t0())), 3);
-        authority::revoke_issuer_coded(&admin, a, 4);
-        assert!(authority::role_status(&authority::issuer_record(a)) == t::role_revoked(), 4);
+            a, t::admin1_addr(), t::role_active(), 7, t::t0())), 3);
+        authority::revoke_issuer(&admin, a, 4);
+        let (_, _, _, _, _, _, _, _, st3, rc3, _) = authority::record_fields(&authority::issuer_record(a));
+        assert!(st3 == t::role_revoked() && rc3 == 4, 4);
         assert!(event::was_event_emitted(&authority::issuer_status_changed_event(
-            a, t::admin1_addr(), t::role_revoked(), b"RC04", t::t0())), 5);
+            a, t::admin1_addr(), t::role_revoked(), 4, t::t0())), 5);
     }
 
     #[test]
-    fun revoke_admin_coded_writes_rc_reason() {
-        let root = t::setup();
+    fun admin_lifecycle_stores_code_in_record_and_events() {
+        let root = t::setup_all();
         t::admin(&root, t::admin1_addr());
-        authority::revoke_admin_coded(&root, t::admin1_addr(), 5);
+        authority::suspend_admin(&root, t::admin1_addr(), 1);
+        assert!(event::was_event_emitted(&authority::admin_status_changed_event(
+            t::admin1_addr(), t::root_addr(), t::role_suspended(), 1, t::t0())), 0);
+        authority::reactivate_admin(&root, t::admin1_addr(), 3);
+        assert!(event::was_event_emitted(&authority::admin_status_changed_event(
+            t::admin1_addr(), t::root_addr(), t::role_active(), 3, t::t0())), 1);
+        authority::revoke_admin(&root, t::admin1_addr(), 5);
         let (_, _, _, _, _, _, _, _, status, reason, _) =
             authority::record_fields(&authority::admin_record(t::admin1_addr()));
-        assert!(status == t::role_revoked() && reason == b"RC05", 0);
+        assert!(status == t::role_revoked() && reason == 5, 2);
         assert!(event::was_event_emitted(&authority::admin_revoked_event(
-            t::admin1_addr(), t::root_addr(), b"RC05", t::t0())), 1);
+            t::admin1_addr(), t::root_addr(), 5, t::t0())), 3);
     }
 
     #[test]
-    fun admin_did_coded_lifecycle_writes_rc_reason() {
-        let root = t::setup();
+    fun did_moderation_lifecycle_writes_code_in_events() {
+        let root = t::setup_all();
         let admin = t::admin(&root, t::admin1_addr());
         let a = t::holder1_addr();
         t::user(a);
         let id = did_registry::did_id_of(a);
-        authority::admin_suspend_did_coded(&admin, a, 2);
+        authority::suspend_did(&admin, a, 2);
         assert!(did_registry::status_of(a) == t::did_suspended(), 0);
         assert!(event::was_event_emitted(&did_registry::did_status_changed_event(
-            id, a, t::admin1_addr(), t::did_suspended(), b"RC02", t::t0())), 1);
-        authority::admin_reactivate_did_coded(&admin, a, 3);
+            id, a, t::admin1_addr(), t::did_suspended(), 2, t::t0())), 1);
+        authority::reactivate_did(&admin, a, 3);
         assert!(did_registry::status_of(a) == t::did_active(), 2);
         assert!(event::was_event_emitted(&did_registry::did_status_changed_event(
-            id, a, t::admin1_addr(), t::did_active(), b"RC03", t::t0())), 3);
-        authority::admin_revoke_did_coded(&root, a, 8);
+            id, a, t::admin1_addr(), t::did_active(), 3, t::t0())), 3);
+        authority::revoke_did(&root, a, 8);
         assert!(did_registry::status_of(a) == t::did_revoked(), 4);
         assert!(event::was_event_emitted(&did_registry::did_status_changed_event(
-            id, a, t::root_addr(), t::did_revoked(), b"RC08", t::t0())), 5);
+            id, a, t::root_addr(), t::did_revoked(), 8, t::t0())), 5);
     }
 
     #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun suspend_issuer_coded_9_aborts_before_authority_check() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        authority::suspend_issuer_coded(&stranger, t::issuer1_addr(), 9);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun reactivate_issuer_coded_9_aborts_before_authority_check() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        authority::reactivate_issuer_coded(&stranger, t::issuer1_addr(), 9);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun revoke_issuer_coded_9_aborts_before_authority_check() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        authority::revoke_issuer_coded(&stranger, t::issuer1_addr(), 9);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun revoke_admin_coded_9_aborts_before_authority_check() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        authority::revoke_admin_coded(&stranger, t::admin1_addr(), 9);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun admin_suspend_did_coded_9_aborts_before_authority_check() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        authority::admin_suspend_did_coded(&stranger, t::holder1_addr(), 9);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun admin_reactivate_did_coded_9_aborts_before_authority_check() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        authority::admin_reactivate_did_coded(&stranger, t::holder1_addr(), 9);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun admin_revoke_did_coded_9_aborts_before_authority_check() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        authority::admin_revoke_did_coded(&stranger, t::holder1_addr(), 9);
-    }
-
-    // ===================== vc_anchor =====================
-
-    #[test]
-    fun admin_revoke_root_coded_writes_rc_reason_and_matches_old() {
-        let root = t::setup();
+    fun revoke_root_writes_code_in_record_and_event() {
+        let root = t::setup_all();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
-        t::anchor_many(&i, t::bachelor(), 1, vector[0, 1]);
-        t::anchor_many(&i, t::bachelor(), 2, vector[2, 3]);
+        t::anchor_n(&i, t::bachelor(), 1, 2);
+        t::anchor_n(&i, t::bachelor(), 2, 2);
         t::advance(10);
-        vc_anchor::admin_revoke_root_coded(&root, t::hash(1), 7);
-        vc_anchor::admin_revoke_root(&root, t::hash(2), b"RC07");
-        let (_, _, _, c1, _, rv1, at1) = vc_anchor::get_root(t::hash(1));
-        let (_, _, _, c2, _, rv2, at2) = vc_anchor::get_root(t::hash(2));
-        assert!(rv1 && rv2 && c1 == c2 && at1 == at2, 0);
+        vc_anchor::revoke_root(&root, t::hash(1), 7);
+        let (_, _, _, _, _, _, rv, at, by, rc) = vc_anchor::get_root(t::hash(1));
+        assert!(rv && at == t::t0() + 10 && by == t::root_addr() && rc == 7, 0);
         assert!(event::was_event_emitted(&vc_anchor::root_revoked_event(
-            t::hash(1), t::issuer1_addr(), t::root_addr(), b"RC07", t::t0() + 10)), 1);
-        assert!(event::was_event_emitted(&vc_anchor::root_revoked_event(
-            t::hash(2), t::issuer1_addr(), t::root_addr(), b"RC07", t::t0() + 10)), 2);
-        // Chi so cua lo bi thu hoi that (ham chung than voi ham cu).
-        let (_, r0, _) = status_list::get_status(t::issuer1_addr(), 0);
-        assert!(r0, 3);
+            t::hash(1), t::issuer1_addr(), 0, 2, t::root_addr(), 7, t::t0() + 10)), 1);
+        // Lo thu hai (chi so 2..3) khong bi anh huong.
+        let (_, r2, _) = status_list::get_status(t::issuer1_addr(), 2);
+        assert!(!r2, 2);
     }
 
     #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
-    fun admin_revoke_root_coded_9_aborts_before_root_check() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        vc_anchor::admin_revoke_root_coded(&stranger, t::hash(1), 9);
-    }
-
-    #[test]
-    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = vnu::authority)]
-    fun admin_revoke_root_coded_valid_code_by_stranger_aborts_not_root() {
-        t::setup();
-        let stranger = t::account(t::random1_addr());
-        vc_anchor::admin_revoke_root_coded(&stranger, t::hash(1), 8);
+    fun root_hold_and_trust_window_store_code() {
+        let root = t::setup_all();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        t::anchor(&i, t::bachelor(), 1);
+        root_hold::suspend_root(&root, t::hash(1), 6);
+        let (held, by, at, rc) = root_hold::is_root_suspended(t::hash(1));
+        assert!(held && by == t::root_addr() && at == t::t0() && rc == 6, 0);
+        trust_window::add_window(&root, t::issuer1_addr(), 0, 0, 1);
+        // bcs(vector<TrustWindow>) = [1 phan tu] ++ from ++ to ++ set_by ++ set_at ++ reason_code.
+        let expect = vector[1u8];
+        std::vector::append(&mut expect, bcs::to_bytes(&t::t0()));
+        std::vector::append(&mut expect, bcs::to_bytes(&0u64));
+        std::vector::append(&mut expect, bcs::to_bytes(&t::root_addr()));
+        std::vector::append(&mut expect, bcs::to_bytes(&t::t0()));
+        std::vector::append(&mut expect, bcs::to_bytes(&1u8));
+        assert!(bcs::to_bytes(&trust_window::get_windows(t::issuer1_addr())) == expect, 1);
     }
 }

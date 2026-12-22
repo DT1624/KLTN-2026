@@ -18,7 +18,7 @@ module vnu::vc_type_single_test {
     fun anchor_rejects_delegation_bit_32_even_if_issuer_holds_it() {
         let root = t::setup();
         let d = full_delegator(&root);
-        vc_anchor::anchor_batch(&d, t::hash(1), 32, vector[0]);
+        vc_anchor::anchor_batch(&d, t::hash(1), 32, 0, 1);
     }
 
     #[test]
@@ -26,7 +26,7 @@ module vnu::vc_type_single_test {
     fun anchor_rejects_vc_type_0() {
         let root = t::setup();
         let d = full_delegator(&root);
-        vc_anchor::anchor_batch(&d, t::hash(1), 0, vector[0]);
+        vc_anchor::anchor_batch(&d, t::hash(1), 0, 0, 1);
     }
 
     #[test]
@@ -34,7 +34,7 @@ module vnu::vc_type_single_test {
     fun anchor_rejects_vc_type_3() {
         let root = t::setup();
         let d = full_delegator(&root);
-        vc_anchor::anchor_batch(&d, t::hash(1), 3, vector[0]);
+        vc_anchor::anchor_batch(&d, t::hash(1), 3, 0, 1);
     }
 
     #[test]
@@ -42,7 +42,7 @@ module vnu::vc_type_single_test {
     fun anchor_rejects_vc_type_64() {
         let root = t::setup();
         let d = full_delegator(&root);
-        vc_anchor::anchor_batch(&d, t::hash(1), 64, vector[0]);
+        vc_anchor::anchor_batch(&d, t::hash(1), 64, 0, 1);
     }
 
     #[test]
@@ -50,7 +50,7 @@ module vnu::vc_type_single_test {
     fun anchor_rejects_vc_type_33_bit_32_plus_another() {
         let root = t::setup();
         let d = full_delegator(&root);
-        vc_anchor::anchor_batch(&d, t::hash(1), 33, vector[0]);
+        vc_anchor::anchor_batch(&d, t::hash(1), 33, 0, 1);
     }
 
     #[test]
@@ -58,7 +58,7 @@ module vnu::vc_type_single_test {
     fun reissue_rejects_delegation_bit_32() {
         let root = t::setup();
         let d = full_delegator(&root);
-        t::anchor(&d, 1, 1, 0);
+        t::anchor(&d, 1, 1);
         vc_anchor::reissue(&d, t::hash(2), 32, 1, t::issuer1_addr(), 0);
     }
 
@@ -67,7 +67,7 @@ module vnu::vc_type_single_test {
     fun reissue_rejects_vc_type_0() {
         let root = t::setup();
         let d = full_delegator(&root);
-        t::anchor(&d, 1, 1, 0);
+        t::anchor(&d, 1, 1);
         vc_anchor::reissue(&d, t::hash(2), 0, 1, t::issuer1_addr(), 0);
     }
 
@@ -76,7 +76,7 @@ module vnu::vc_type_single_test {
     fun reissue_rejects_vc_type_3() {
         let root = t::setup();
         let d = full_delegator(&root);
-        t::anchor(&d, 1, 1, 0);
+        t::anchor(&d, 1, 1);
         vc_anchor::reissue(&d, t::hash(2), 3, 1, t::issuer1_addr(), 0);
     }
 
@@ -85,7 +85,7 @@ module vnu::vc_type_single_test {
     fun reissue_rejects_vc_type_64() {
         let root = t::setup();
         let d = full_delegator(&root);
-        t::anchor(&d, 1, 1, 0);
+        t::anchor(&d, 1, 1);
         vc_anchor::reissue(&d, t::hash(2), 64, 1, t::issuer1_addr(), 0);
     }
 
@@ -98,12 +98,12 @@ module vnu::vc_type_single_test {
         while (k < 5) {
             let ty = *std::vector::borrow(&types, k);
             // Chi so 2k: neo; 2k+1: cap lai chi so 2k.
-            vc_anchor::anchor_batch(&d, t::hash((k as u8) + 10), ty, vector[2 * k]);
+            vc_anchor::anchor_batch(&d, t::hash((k as u8) + 10), ty, 2 * k, 1);
             vc_anchor::reissue(&d, t::hash((k as u8) + 50), ty, 2 * k + 1, t::issuer1_addr(), 2 * k);
             k = k + 1;
         };
-        let (e1, _, _, _, _, _, _) = vc_anchor::get_root(t::hash(10));
-        let (e2, _, _, _, _, _, _) = vc_anchor::get_root(t::hash(54));
+        let (e1, _, _, _, _, _, _, _, _, _) = vc_anchor::get_root(t::hash(10));
+        let (e2, _, _, _, _, _, _, _, _, _) = vc_anchor::get_root(t::hash(54));
         assert!(e1 && e2, 0);
     }
 
@@ -114,7 +114,7 @@ module vnu::vc_type_single_test {
         let s = t::sub_issuer(&d, t::issuer2_addr(), 1 | 2, 0);
         assert!(authority::can_delegate(t::issuer1_addr()), 0);
         assert!(!authority::can_delegate(t::issuer2_addr()), 1);
-        vc_anchor::anchor_batch(&s, t::hash(1), 2, vector[0]);
-        t::anchor(&d, 16, 2, 1);
+        vc_anchor::anchor_batch(&s, t::hash(1), 2, 0, 1);
+        t::anchor(&d, 16, 2);
     }
 }

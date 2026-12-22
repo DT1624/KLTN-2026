@@ -624,46 +624,93 @@ module vnu::key_history_test {
         assert!(did_registry::has_did(a) && !did_registry::has_active_did(a), 1);
     }
 
-    // ===================== verifier_view::get_verify_bundle_with_keys =====================
+    // ===================== verifier_view::get_verify_bundle_multi: khoa =====================
 
-    /// Ket qua = BCS cua get_verify_bundle | trang thai khoa don vi cap | khoa xac thuc nguoi giu.
-    fun assert_bundle(issuer: address, holder: address, root: vector<u8>, pk: vector<u8>, status: u8, holder_auth: vector<u8>) {
-        let want = bcs::to_bytes(&verifier_view::get_verify_bundle(issuer, holder, root));
-        vector::append(&mut want, bcs::to_bytes(&status));
-        vector::append(&mut want, bcs::to_bytes(&holder_auth));
-        assert!(bcs::to_bytes(&verifier_view::get_verify_bundle_with_keys(issuer, holder, root, pk)) == want, 130);
+    fun tail_from(v: &vector<u8>, from: u64): vector<u8> {
+        let out = vector[];
+        let i = from;
+        while (i < vector::length(v)) { vector::push_back(&mut out, *vector::borrow(v, i)); i = i + 1; };
+        out
+    }
+
+    fun head(v: &vector<u8>, n: u64): vector<u8> {
+        let out = vector[];
+        let i = 0;
+        while (i < n) { vector::push_back(&mut out, *vector::borrow(v, i)); i = i + 1; };
+        out
+    }
+
+    /// Phan dau cua bcs(VerifyBundleMulti) cho MOT goc: holder (did active, trang thai khoa, khoa xac thuc)
+    /// ++ [1 goc] ++ BatchStatus ++ valid_at_anchor ++ window_index ++ khoa don vi luc neo (co lich su,
+    /// trang thai, khoa). Ghep tu cac view doc lap (key_history, get_batch_status), khong tu bundle.
+    fun expected_prefix(holder: address, root: vector<u8>): vector<u8> {
+        let (hstate, _, hauth) = key_history::get_current_key(holder);
+        let batches = bcs::to_bytes(&verifier_view::get_batch_status(vector[root]));
+        let (found, issuer, _, _, _, anchored_at, _, _, _, _) = vc_anchor::get_root(root);
+        // Goc chua neo: dac ta ghi (valid = true, window_index = u64::MAX, khong co khoa: false, 0, []).
+        let (valid, idx, has_h, kstatus, kpk) = if (found) {
+            let (v, ix) = trust_window::issuer_valid_at(issuer, anchored_at);
+            let (hh, ks, pk) = key_history::get_key_at(issuer, anchored_at);
+            (v, ix, hh, ks, pk)
+        } else {
+            (true, 18446744073709551615, false, 0u8, vector[])
+        };
+        let out = bcs::to_bytes(&did_registry::has_active_did(holder));
+        vector::append(&mut out, bcs::to_bytes(&hstate));
+        vector::append(&mut out, bcs::to_bytes(&hauth));
+        vector::push_back(&mut out, 1u8);
+        vector::append(&mut out, tail_from(&batches, 1));
+        vector::append(&mut out, bcs::to_bytes(&valid));
+        vector::append(&mut out, bcs::to_bytes(&idx));
+        vector::append(&mut out, bcs::to_bytes(&has_h));
+        vector::append(&mut out, bcs::to_bytes(&kstatus));
+        vector::append(&mut out, bcs::to_bytes(&kpk));
+        out
+    }
+
+    fun assert_bundle_prefix(holder: address, root: vector<u8>, code: u64) {
+        let want = expected_prefix(holder, root);
+        let got = bcs::to_bytes(&verifier_view::get_verify_bundle_multi(holder, vector[root]));
+        assert!(head(&got, vector::length(&want)) == want, code);
     }
 
     #[test]
-    fun bundle_with_keys_uses_anchor_time_for_issuer_and_now_for_holder() {
+    fun bundle_multi_uses_anchor_time_for_issuer_key_and_now_for_holder_key() {
         world();
         let (i0, i1, h0, h1) = (new_key(), new_key(), new_key(), new_key());
         let issuer = user(&i0);
         let holder = user(&h0);
         let (ia, ha) = (signer::address_of(&issuer), signer::address_of(&holder));
         authority::approve_issuer(&t::signer_of(t::root_addr()), ia, t::bachelor(), b"", b"", 0);
-        t::anchor(&issuer, t::bachelor(), 5, 0);
+        t::anchor(&issuer, t::bachelor(), 5);
         t::advance(100);
         rotate(&issuer, &i0, &i1);
         rotate(&holder, &h0, &h1);
         t::advance(100);
 
+        // Van bang neo truoc khi doi khoa: khoa don vi luc neo la khoa CU i0; khoa nguoi giu la khoa MOI h1.
         let root = t::hash(5);
-        // Van bang neo truoc khi doi khoa: khoa cu van dung, khoa moi thi khong.
-        assert_bundle(ia, ha, root, i0.pk, YES, auth_of(h1.pk));
-        assert_bundle(ia, ha, root, i1.pk, NO, auth_of(h1.pk));
+        let (_, _, _, _, _, at5, _, _, _, _) = vc_anchor::get_root(root);
+        let (_, _, k5) = key_history::get_key_at(ia, at5);
+        assert!(k5 == i0.pk, 0);
+        let (_, hpk, hauth) = key_history::get_current_key(ha);
+        assert!(hpk == h1.pk && hauth == auth_of(h1.pk), 1);
+        assert_bundle_prefix(ha, root, 2);
 
-        // Van bang neo sau khi doi khoa: nguoc lai. Quyen cap van con sau khi doi khoa.
-        t::anchor(&issuer, t::bachelor(), 6, 1);
+        // Van bang neo sau khi doi khoa: khoa luc neo la khoa MOI i1. Quyen cap van con sau khi doi khoa.
+        t::anchor(&issuer, t::bachelor(), 6);
         root = t::hash(6);
-        assert_bundle(ia, ha, root, i1.pk, YES, auth_of(h1.pk));
-        assert_bundle(ia, ha, root, i0.pk, NO, auth_of(h1.pk));
+        let (_, _, _, _, _, at6, _, _, _, _) = vc_anchor::get_root(root);
+        let (_, _, k6) = key_history::get_key_at(ia, at6);
+        assert!(k6 == i1.pk, 3);
+        assert_bundle_prefix(ha, root, 4);
 
-        // Goc la: khong abort, khoa khong duoc tinh la dat (ke ca khoa dau tien, hop le tu luc 0).
+        // Goc la: khong abort, phan khoa don vi = (false, 0, []).
         root = t::hash(7);
-        assert_bundle(ia, ha, root, i0.pk, NO, auth_of(h1.pk));
-        // Khoa rac do ben ngoai dua vao: khong abort.
-        root = t::hash(6);
-        assert_bundle(ia, ha, root, b"", NO, auth_of(h1.pk));
+        assert_bundle_prefix(ha, root, 5);
+        let got = verifier_view::get_verify_bundle_multi(ha, vector[root]);
+        let bytes = bcs::to_bytes(&got);
+        // holder: true, state, khoa; 1 goc khong ton tai; 0 don vi o cuoi (bcs vector rong = 0x00).
+        assert!(*vector::borrow(&bytes, vector::length(&bytes) - 1) == 0u8, 6);
     }
 }

@@ -1,0 +1,89 @@
+{
+  "package": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986",
+  "cases": {
+    "get_verify_bundle_multi 16 goc x lo 1024 da thu hoi het": {
+      "status": 200,
+      "ok": true,
+      "ms": [
+        88,
+        95,
+        61
+      ],
+      "median_ms": 88,
+      "response_chars": 17618,
+      "error": null
+    },
+    "get_verify_bundle_multi 16 goc (1 goc moi lan, cung don vi)": {
+      "status": 200,
+      "ok": true,
+      "ms": [
+        50,
+        48,
+        48
+      ],
+      "median_ms": 48,
+      "response_chars": 1742,
+      "error": null
+    },
+    "get_batch_status 16 goc x lo 1024 da thu hoi": {
+      "status": 200,
+      "ok": true,
+      "ms": [
+        55,
+        55,
+        55
+      ],
+      "median_ms": 55,
+      "response_chars": 14662,
+      "error": null
+    },
+    "get_batch_status 64 goc (16 goc lap x4, lo 1024 da thu hoi)": {
+      "status": 200,
+      "ok": true,
+      "ms": [
+        85,
+        82,
+        82
+      ],
+      "median_ms": 82,
+      "response_chars": 58639,
+      "error": null
+    },
+    "get_status_list 16 KB (revoked)": {
+      "status": 200,
+      "ok": true,
+      "ms": [
+        37,
+        38,
+        28
+      ],
+      "median_ms": 37,
+      "response_chars": 32774,
+      "error": null
+    },
+    "get_verify_bundle_multi 17 goc (vuot gioi han 16, ky vong loi 4005)": {
+      "status": 400,
+      "ok": false,
+      "ms": [
+        45,
+        47,
+        44
+      ],
+      "median_ms": 45,
+      "response_chars": 546,
+      "error": "{\"message\":\"Failed to execute function: VMError { major_status: ABORTED, sub_status: Some(4005), message: Some(\\\"0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::verifier_view::get_verify_bundle_multi at offset 114\\\"), exec_state: Some(ExecutionState { stack_trace: [] }), location: Module(ModuleId { address: a955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986, name: Identifier(\\\"verifier_view\\\") }), indices: [], offsets: [(FunctionDefinitionIndex(7), 114)] }\",\"error_code\":\"invalid_input\",\"vm_error_code\":null}"
+    },
+    "get_batch_status 65 goc (vuot gioi han 64, ky vong loi 4005)": {
+      "status": 400,
+      "ok": false,
+      "ms": [
+        50,
+        46,
+        46
+      ],
+      "median_ms": 46,
+      "response_chars": 537,
+      "error": "{\"message\":\"Failed to execute function: VMError { major_status: ABORTED, sub_status: Some(4005), message: Some(\\\"0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::verifier_view::get_batch_status at offset 30\\\"), exec_state: Some(ExecutionState { stack_trace: [] }), location: Module(ModuleId { address: a955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986, name: Identifier(\\\"verifier_view\\\") }), indices: [], offsets: [(FunctionDefinitionIndex(1), 30)] }\",\"error_code\":\"invalid_input\",\"vm_error_code\":null}"
+    }
+  }
+}

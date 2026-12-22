@@ -1,0 +1,28 @@
+{
+  "request": {
+    "note": "ten -> dia chi/goc cua lan chay nay (khong co khoa)"
+  },
+  "http_status": 200,
+  "response": {
+    "package": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986",
+    "root": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+    "admin1": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+    "admin2_suspended": "0x4231e3f5c507f6c8b4a927b12d8bec8ba2fe46dd570986c130406597fecd8d79",
+    "admin3": "0x231f8bf22f1cfd5faab27dafce0f3eb2e992346e53b62a0196ee7b0b5ef80114",
+    "issuer_cha": "0x73968ccdd256d16faeb6526cc1d430eaf28f6ee68e8d59d0d7bd45463bbbf17c",
+    "issuer1": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+    "issuer2_suspended": "0x4c0bb11a3a71faae14cf3310d3ae70cae00abf7ad96af8accf1fd11ab6fbded8",
+    "issuer3_cua_so": "0xd353b3e0059eff859e9ac515bfeeafb99abb9cc95ada733aabdf6f91e4c09c3a",
+    "issuer_con": "0xf520937fe000626686fc4838777521e1bee639e2ff4743ffb89e386247cfe3d8",
+    "holder": "0x18ddb510f7199de2230b507c64a8fdd11822ba090332e7b0a294e9489f71f4ba",
+    "stranger": "0xba449da5ba702c1eb999926c93a482db1203a49df1ad3120c7d6b87b73f99fd4",
+    "roots": {
+      "b1_thu_hoi_tam_ngung_tam_giu": "0x83e241b309f4da531a5da40e493f0f51a2afd837f0df0f15572d72f0876b95b9",
+      "b2": "0x0fd84c8b9d4387ef9ea511b8e245ef804f3f550a8bbbcaad73f9e525f1f79b5b",
+      "b3_don_vi_con": "0x16b7b19ccd77654244c1dc76c536d723e31c81857d7376c1b30a243ac4f32da4",
+      "b4_cap_lai": "0xa422787d6310b47d4ea23cf099d8184511527155e9c897efb3b623a183e8ce64",
+      "b5_da_thu_hoi": "0x41508b4d7f4588a7a7d293ce9f9095ce75445ef6f9a1667d17ef0fb52d6e757c",
+      "khong_ton_tai": "0xff8a492fd9118dfcc7a27bd7d6cdc951c6604e2597ff7f6d967558d420713de0"
+    }
+  }
+}

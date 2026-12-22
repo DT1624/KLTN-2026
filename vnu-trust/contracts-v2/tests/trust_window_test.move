@@ -31,7 +31,7 @@ module vnu::trust_window_test {
 
     #[test]
     fun no_window_means_valid_with_sentinel_index() {
-        let (_r, _a) = world();
+        let (root, admin) = world();
         let (v, idx) = trust_window::issuer_valid_at(t::issuer1_addr(), t::t0());
         assert!(v && idx == NO_WINDOW, 0);
         // Dia chi khong co vai tro cung khong abort.
@@ -51,10 +51,10 @@ module vnu::trust_window_test {
 
     #[test]
     fun closed_window_boundaries_from_inclusive_to_exclusive() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         let from = t::t0() + 100;
         let to = t::t0() + 500;
-        trust_window::add_window(&admin, t::issuer1_addr(), from, to, 1);
+        trust_window::add_window(&root, t::issuer1_addr(), from, to, 1);
         let a = t::issuer1_addr();
         let (v0, _) = trust_window::issuer_valid_at(a, from - 1);
         assert!(v0, 0);
@@ -73,9 +73,9 @@ module vnu::trust_window_test {
 
     #[test]
     fun open_ended_window_is_infinite() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         let from = t::t0() + 100;
-        trust_window::add_window(&admin, t::issuer1_addr(), from, 0, 1);
+        trust_window::add_window(&root, t::issuer1_addr(), from, 0, 1);
         let a = t::issuer1_addr();
         let (v0, _) = trust_window::issuer_valid_at(a, from - 1);
         assert!(v0, 0);
@@ -87,10 +87,10 @@ module vnu::trust_window_test {
 
     #[test]
     fun two_windows_each_matches_with_its_own_index() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         let a = t::issuer1_addr();
-        trust_window::add_window(&admin, a, t::t0() + 100, t::t0() + 200, 1);
-        trust_window::add_window(&admin, a, t::t0() + 300, 0, 2);
+        trust_window::add_window(&root, a, t::t0() + 100, t::t0() + 200, 1);
+        trust_window::add_window(&root, a, t::t0() + 300, 0, 2);
         let (v_gap, i_gap) = trust_window::issuer_valid_at(a, t::t0() + 250);
         assert!(v_gap && i_gap == NO_WINDOW, 0);
         let (v_a, i_a) = trust_window::issuer_valid_at(a, t::t0() + 150);
@@ -103,10 +103,10 @@ module vnu::trust_window_test {
 
     #[test]
     fun overlapping_windows_report_first_matching_index() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         let a = t::issuer1_addr();
-        trust_window::add_window(&admin, a, t::t0() + 100, t::t0() + 400, 1);
-        trust_window::add_window(&admin, a, t::t0() + 200, t::t0() + 600, 2);
+        trust_window::add_window(&root, a, t::t0() + 100, t::t0() + 400, 1);
+        trust_window::add_window(&root, a, t::t0() + 200, t::t0() + 600, 2);
         let (v, i) = trust_window::issuer_valid_at(a, t::t0() + 300);
         assert!(!v && i == 0, 0);
         let (v2, i2) = trust_window::issuer_valid_at(a, t::t0() + 500);
@@ -117,12 +117,12 @@ module vnu::trust_window_test {
 
     #[test]
     fun add_window_stores_all_fields_and_emits_event() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         let from = t::t0() + 100;
-        trust_window::add_window(&admin, t::issuer1_addr(), from, 0, 1);
+        trust_window::add_window(&root, t::issuer1_addr(), from, 0, 1);
         // Cung tham so, cung nguoi, cung thoi diem: hai vector bang nhau; doi 1 truong thi khac.
-        trust_window::add_window(&admin, t::issuer2_addr(), from, 0, 1);
-        trust_window::add_window(&admin, t::issuer3_addr(), from, 0, 2);
+        trust_window::add_window(&root, t::issuer2_addr(), from, 0, 1);
+        trust_window::add_window(&root, t::issuer3_addr(), from, 0, 2);
         assert!(trust_window::get_windows(t::issuer1_addr()) == trust_window::get_windows(t::issuer2_addr()), 0);
         assert!(trust_window::get_windows(t::issuer1_addr()) != trust_window::get_windows(t::issuer3_addr()), 1);
         assert!(nwin(t::issuer1_addr()) == 1, 2);
@@ -131,7 +131,7 @@ module vnu::trust_window_test {
 
     #[test]
     fun root_can_add_window_and_from_equal_now_is_allowed() {
-        let (root, _a) = world();
+        let (root, admin) = world();
         trust_window::add_window(&root, t::issuer1_addr(), t::now(), 0, 0);
         assert!(nwin(t::issuer1_addr()) == 1, 0);
         let (v, _) = trust_window::issuer_valid_at(t::issuer1_addr(), t::now());
@@ -141,22 +141,22 @@ module vnu::trust_window_test {
     #[test]
     fun window_for_revoked_issuer_is_allowed_role_record_remains() {
         let (root, admin) = world();
-        authority::revoke_issuer(&root, t::issuer1_addr(), b"x");
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0(), 0, 1);
+        authority::revoke_issuer(&root, t::issuer1_addr(), 0);
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0(), 0, 1);
         assert!(nwin(t::issuer1_addr()) == 1, 0);
     }
 
     #[test]
     fun to_greater_than_now_is_allowed_on_add() {
-        let (_r, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0(), t::now() + 5000, 1);
+        let (root, admin) = world();
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0(), t::now() + 5000, 1);
         assert!(nwin(t::issuer1_addr()) == 1, 0);
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_INVALID_REASON_CODE, location = vnu::constants)]
     fun add_window_code_9_aborts_before_permission() {
-        let (_r, _a) = world();
+        let (root, admin) = world();
         let s = t::account(t::random1_addr());
         trust_window::add_window(&s, t::issuer1_addr(), t::t0(), 0, 9);
     }
@@ -164,7 +164,7 @@ module vnu::trust_window_test {
     #[test]
     #[expected_failure(abort_code = errors::E_NOT_ADMIN, location = vnu::trust_window)]
     fun ordinary_user_cannot_add_window_even_for_issuer_without_role() {
-        let (_r, _a) = world();
+        let (root, admin) = world();
         let u = t::user(t::holder1_addr());
         // Dia chi khong co vai tro + from > now: quyen phai duoc kiem truoc.
         trust_window::add_window(&u, t::random1_addr(), t::now() + 1, 0, 1);
@@ -173,7 +173,7 @@ module vnu::trust_window_test {
     #[test]
     #[expected_failure(abort_code = errors::E_NOT_ADMIN, location = vnu::trust_window)]
     fun issuer_cannot_add_window_for_itself() {
-        let (root, _a) = world();
+        let (root, admin) = world();
         let i = t::signer_of(t::issuer1_addr());
         let _ = root;
         trust_window::add_window(&i, t::issuer1_addr(), t::t0(), 0, 1);
@@ -182,59 +182,59 @@ module vnu::trust_window_test {
     #[test]
     #[expected_failure(abort_code = errors::E_WINDOW_ISSUER_NO_ROLE, location = vnu::trust_window)]
     fun add_window_for_address_without_role_aborts_1034_before_range() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         // from > now cung sai khoang: ma 1034 chung to kiem vai tro truoc kiem khoang.
-        trust_window::add_window(&admin, t::random1_addr(), t::now() + 1, 0, 1);
+        trust_window::add_window(&root, t::random1_addr(), t::now() + 1, 0, 1);
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
     fun add_window_from_in_future_aborts_1030() {
-        let (_r, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::now() + 1, 0, 1);
+        let (root, admin) = world();
+        trust_window::add_window(&root, t::issuer1_addr(), t::now() + 1, 0, 1);
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
     fun add_window_to_equal_from_aborts_1030() {
-        let (_r, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, t::t0() + 100, 1);
+        let (root, admin) = world();
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, t::t0() + 100, 1);
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
     fun add_window_to_before_from_aborts_1030() {
-        let (_r, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, t::t0() + 50, 1);
+        let (root, admin) = world();
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, t::t0() + 50, 1);
     }
 
     #[test]
     fun add_window_to_just_above_from_is_allowed() {
-        let (_r, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, t::t0() + 101, 1);
+        let (root, admin) = world();
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, t::t0() + 101, 1);
         assert!(nwin(t::issuer1_addr()) == 1, 0);
     }
 
     #[test]
     fun eight_windows_allowed_per_issuer_and_limit_is_per_issuer() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         let k = 0;
         while (k < 8) {
-            trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + k * 10, t::t0() + k * 10 + 5, 1);
+            trust_window::add_window(&root, t::issuer1_addr(), t::t0() + k * 10, t::t0() + k * 10 + 5, 1);
             k = k + 1;
         };
         assert!(nwin(t::issuer1_addr()) == 8, 0);
-        trust_window::add_window(&admin, t::issuer2_addr(), t::t0(), 0, 1);
+        trust_window::add_window(&root, t::issuer2_addr(), t::t0(), 0, 1);
         assert!(nwin(t::issuer2_addr()) == 1, 1);
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_WINDOW_LIMIT_REACHED, location = vnu::trust_window)]
     fun ninth_window_aborts_1031() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         let k = 0;
         while (k < 9) {
-            trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + k * 10, t::t0() + k * 10 + 5, 1);
+            trust_window::add_window(&root, t::issuer1_addr(), t::t0() + k * 10, t::t0() + k * 10 + 5, 1);
             k = k + 1;
         };
     }
@@ -242,13 +242,13 @@ module vnu::trust_window_test {
     #[test]
     #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
     fun range_check_precedes_limit_check() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         let k = 0;
         while (k < 8) {
-            trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + k * 10, t::t0() + k * 10 + 5, 1);
+            trust_window::add_window(&root, t::issuer1_addr(), t::t0() + k * 10, t::t0() + k * 10 + 5, 1);
             k = k + 1;
         };
-        trust_window::add_window(&admin, t::issuer1_addr(), t::now() + 1, 0, 1);
+        trust_window::add_window(&root, t::issuer1_addr(), t::now() + 1, 0, 1);
     }
 
     // ===================== close_window =====================
@@ -258,14 +258,14 @@ module vnu::trust_window_test {
         let (root, admin) = world();
         let a = t::issuer1_addr();
         let from = t::t0() + 100;
-        trust_window::add_window(&admin, a, from, 0, 1);
+        trust_window::add_window(&root, a, from, 0, 1);
         trust_window::close_window(&root, a, 0, t::t0() + 600);
         let (v_in, _) = trust_window::issuer_valid_at(a, t::t0() + 599);
         assert!(!v_in, 0);
         let (v_at, _) = trust_window::issuer_valid_at(a, t::t0() + 600);
         assert!(v_at, 1);
         // Cung ket qua nhu them thang cua so dong [from, to) cung luc (so khop moi truong).
-        trust_window::add_window(&admin, t::issuer2_addr(), from, t::t0() + 600, 1);
+        trust_window::add_window(&root, t::issuer2_addr(), from, t::t0() + 600, 1);
         assert!(trust_window::get_windows(a) == trust_window::get_windows(t::issuer2_addr()), 2);
         assert!(vector::length(&event::emitted_events<trust_window::TrustWindowClosedEvent>()) == 1, 3);
     }
@@ -274,8 +274,8 @@ module vnu::trust_window_test {
     fun close_to_equal_now_is_allowed_and_second_window_index_works() {
         let (root, admin) = world();
         let a = t::issuer1_addr();
-        trust_window::add_window(&admin, a, t::t0() + 10, t::t0() + 20, 1);
-        trust_window::add_window(&admin, a, t::t0() + 30, 0, 2);
+        trust_window::add_window(&root, a, t::t0() + 10, t::t0() + 20, 1);
+        trust_window::add_window(&root, a, t::t0() + 30, 0, 2);
         trust_window::close_window(&root, a, 1, t::now());
         let (v, _) = trust_window::issuer_valid_at(a, t::now());
         assert!(v, 0);
@@ -286,22 +286,22 @@ module vnu::trust_window_test {
     #[test]
     #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = vnu::trust_window)]
     fun admin_cannot_close_window() {
-        let (_r, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, 0, 1);
+        let (root, admin) = world();
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, 0, 1);
         trust_window::close_window(&admin, t::issuer1_addr(), 0, t::t0() + 200);
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = vnu::trust_window)]
     fun close_permission_precedes_window_lookup() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         trust_window::close_window(&admin, t::issuer1_addr(), 5, 0);
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_WINDOW_NOT_FOUND, location = vnu::trust_window)]
     fun close_for_issuer_without_windows_aborts_1032() {
-        let (root, _a) = world();
+        let (root, admin) = world();
         trust_window::close_window(&root, t::issuer1_addr(), 0, t::t0() + 200);
     }
 
@@ -309,7 +309,7 @@ module vnu::trust_window_test {
     #[expected_failure(abort_code = errors::E_WINDOW_NOT_FOUND, location = vnu::trust_window)]
     fun close_index_out_of_range_aborts_1032() {
         let (root, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, 0, 1);
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, 0, 1);
         trust_window::close_window(&root, t::issuer1_addr(), 1, t::t0() + 200);
     }
 
@@ -317,7 +317,7 @@ module vnu::trust_window_test {
     #[expected_failure(abort_code = errors::E_WINDOW_NOT_OPEN, location = vnu::trust_window)]
     fun closing_twice_aborts_1033() {
         let (root, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, 0, 1);
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, 0, 1);
         trust_window::close_window(&root, t::issuer1_addr(), 0, t::t0() + 200);
         trust_window::close_window(&root, t::issuer1_addr(), 0, t::t0() + 300);
     }
@@ -326,7 +326,7 @@ module vnu::trust_window_test {
     #[expected_failure(abort_code = errors::E_WINDOW_NOT_OPEN, location = vnu::trust_window)]
     fun closing_window_added_closed_aborts_1033_before_range_check() {
         let (root, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, t::t0() + 200, 1);
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, t::t0() + 200, 1);
         // to = 1 vua <= from vua sai khoang: 1033 phai den truoc 1030.
         trust_window::close_window(&root, t::issuer1_addr(), 0, 1);
     }
@@ -335,7 +335,7 @@ module vnu::trust_window_test {
     #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
     fun close_to_in_future_aborts_1030() {
         let (root, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, 0, 1);
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, 0, 1);
         trust_window::close_window(&root, t::issuer1_addr(), 0, t::now() + 1);
     }
 
@@ -343,7 +343,7 @@ module vnu::trust_window_test {
     #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
     fun close_to_equal_from_aborts_1030() {
         let (root, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, 0, 1);
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, 0, 1);
         trust_window::close_window(&root, t::issuer1_addr(), 0, t::t0() + 100);
     }
 
@@ -351,7 +351,7 @@ module vnu::trust_window_test {
     #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
     fun close_to_before_from_aborts_1030() {
         let (root, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, 0, 1);
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, 0, 1);
         trust_window::close_window(&root, t::issuer1_addr(), 0, t::t0() + 50);
     }
 
@@ -359,7 +359,7 @@ module vnu::trust_window_test {
 
     #[test]
     fun admin_links_successor_and_view_reports_it() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         assert!(trust_window::get_successor(t::issuer1_addr()) == @0x0, 0);
         trust_window::link_successor(&admin, t::issuer1_addr(), t::issuer2_addr());
         assert!(trust_window::get_successor(t::issuer1_addr()) == t::issuer2_addr(), 1);
@@ -370,24 +370,26 @@ module vnu::trust_window_test {
 
     #[test]
     fun root_links_and_relinking_overwrites() {
-        let (root, _a) = world();
+        let (root, admin) = world();
         trust_window::link_successor(&root, t::issuer1_addr(), t::issuer2_addr());
         trust_window::link_successor(&root, t::issuer1_addr(), t::issuer3_addr());
         assert!(trust_window::get_successor(t::issuer1_addr()) == t::issuer3_addr(), 0);
         assert!(vector::length(&event::emitted_events<trust_window::SuccessorLinkedEvent>()) == 2, 1);
     }
 
+    // DOI KY VONG (145.12, quyet dinh N1): truoc day `old` khong can vai tro; nay link_successor dong
+    // vai tro issuer cua old (1037 successor_old_no_role).
     #[test]
-    fun old_issuer_need_not_have_role_only_new_must() {
-        let (_r, admin) = world();
+    #[expected_failure(abort_code = 1037, location = vnu::trust_window)]
+    fun old_issuer_must_have_role_too() {
+        let (_root, admin) = world();
         trust_window::link_successor(&admin, t::random1_addr(), t::issuer2_addr());
-        assert!(trust_window::get_successor(t::random1_addr()) == t::issuer2_addr(), 0);
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_NOT_ADMIN, location = vnu::trust_window)]
     fun ordinary_user_cannot_link_and_permission_precedes_old_eq_new() {
-        let (_r, _a) = world();
+        let (root, admin) = world();
         let u = t::user(t::holder1_addr());
         trust_window::link_successor(&u, t::issuer1_addr(), t::issuer1_addr());
     }
@@ -395,14 +397,14 @@ module vnu::trust_window_test {
     #[test]
     #[expected_failure(abort_code = errors::E_SUCCESSOR_INVALID, location = vnu::trust_window)]
     fun link_to_itself_aborts_1035() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         trust_window::link_successor(&admin, t::issuer1_addr(), t::issuer1_addr());
     }
 
     #[test]
     #[expected_failure(abort_code = errors::E_SUCCESSOR_INVALID, location = vnu::trust_window)]
     fun old_eq_new_checked_before_role_check() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         // Dia chi khong vai tro: neu kiem vai tro truoc se ra 1034.
         trust_window::link_successor(&admin, t::random1_addr(), t::random1_addr());
     }
@@ -410,7 +412,7 @@ module vnu::trust_window_test {
     #[test]
     #[expected_failure(abort_code = errors::E_SUCCESSOR_INVALID, location = vnu::trust_window)]
     fun one_step_cycle_aborts_1035() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         trust_window::link_successor(&admin, t::issuer1_addr(), t::issuer2_addr());
         trust_window::link_successor(&admin, t::issuer2_addr(), t::issuer1_addr());
     }
@@ -418,15 +420,152 @@ module vnu::trust_window_test {
     #[test]
     #[expected_failure(abort_code = errors::E_WINDOW_ISSUER_NO_ROLE, location = vnu::trust_window)]
     fun new_without_role_aborts_1034() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         trust_window::link_successor(&admin, t::issuer1_addr(), t::random1_addr());
     }
 
     #[test]
     fun chain_a_to_b_to_c_is_allowed() {
-        let (_r, admin) = world();
+        let (root, admin) = world();
         trust_window::link_successor(&admin, t::issuer1_addr(), t::issuer2_addr());
         trust_window::link_successor(&admin, t::issuer2_addr(), t::issuer3_addr());
         assert!(trust_window::get_successor(t::issuer2_addr()) == t::issuer3_addr(), 0);
+    }
+
+    // ===================== v3: quyen them / dong cua so (ma tran quyen) =====================
+    // from = 0 nghia "bay gio" (quan tri vien dung); from < now (lui ve qua khu) CHI root (1001);
+    // from > now: 1030 cho moi nguoi (kiem khoang TRUOC kiem quyen lui); dong cua so CHI root (1001).
+
+    fun window_bytes(from: u64, to: u64, by: address, at: u64, rc: u8): vector<u8> {
+        let out = vector[1u8];
+        vector::append(&mut out, std::bcs::to_bytes(&from));
+        vector::append(&mut out, std::bcs::to_bytes(&to));
+        vector::append(&mut out, std::bcs::to_bytes(&by));
+        vector::append(&mut out, std::bcs::to_bytes(&at));
+        vector::append(&mut out, std::bcs::to_bytes(&rc));
+        out
+    }
+
+    #[test]
+    fun admin_add_window_from_zero_stores_now_and_all_fields() {
+        let (_root, admin) = world();
+        let now = t::now();
+        trust_window::add_window(&admin, t::issuer1_addr(), 0, 0, 2);
+        // Absolute: from = now (khong phai 0), to = 0 (mo), set_by = admin1, set_at = now, ma 2.
+        assert!(std::bcs::to_bytes(&trust_window::get_windows(t::issuer1_addr()))
+            == window_bytes(now, 0, t::admin1_addr(), now, 2), 0);
+        let (v_now, idx) = trust_window::issuer_valid_at(t::issuer1_addr(), now);
+        let (v_before, _) = trust_window::issuer_valid_at(t::issuer1_addr(), now - 1);
+        assert!(!v_now && idx == 0 && v_before, 1);
+        assert!(vector::length(&event::emitted_events<trust_window::TrustWindowAddedEvent>()) == 1, 2);
+        assert!(event::was_event_emitted(&trust_window::trust_window_added_event(t::issuer1_addr(), 0, now, 0, t::admin1_addr(), 2, now)), 3);
+    }
+
+    #[test]
+    fun admin_add_window_from_equal_now_is_allowed() {
+        let (_root, admin) = world();
+        let now = t::now();
+        trust_window::add_window(&admin, t::issuer1_addr(), now, now + 50, 1);
+        assert!(std::bcs::to_bytes(&trust_window::get_windows(t::issuer1_addr()))
+            == window_bytes(now, now + 50, t::admin1_addr(), now, 1), 0);
+    }
+
+    #[test]
+    fun root_add_window_from_zero_also_means_now() {
+        let (root, _admin) = world();
+        let now = t::now();
+        trust_window::add_window(&root, t::issuer1_addr(), 0, 0, 0);
+        assert!(std::bcs::to_bytes(&trust_window::get_windows(t::issuer1_addr()))
+            == window_bytes(now, 0, t::root_addr(), now, 0), 0);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = vnu::trust_window)]
+    fun admin_add_window_in_the_past_aborts_1001() {
+        let (_root, admin) = world();
+        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, 0, 1);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = vnu::trust_window)]
+    fun admin_add_window_one_second_in_the_past_aborts_1001() {
+        let (_root, admin) = world();
+        trust_window::add_window(&admin, t::issuer1_addr(), t::now() - 1, 0, 1);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = vnu::trust_window)]
+    fun admin_add_window_from_one_aborts_1001() {
+        let (_root, admin) = world();
+        trust_window::add_window(&admin, t::issuer1_addr(), 1, 0, 1);
+    }
+
+    #[test]
+    fun root_can_add_window_back_to_from_1_covering_everything_before() {
+        let (root, _admin) = world();
+        trust_window::add_window(&root, t::issuer1_addr(), 1, t::t0() + 10, 4);
+        let (v0, _) = trust_window::issuer_valid_at(t::issuer1_addr(), 0);
+        let (v1, i1) = trust_window::issuer_valid_at(t::issuer1_addr(), 1);
+        let (v_in, _) = trust_window::issuer_valid_at(t::issuer1_addr(), t::t0());
+        let (v_end, _) = trust_window::issuer_valid_at(t::issuer1_addr(), t::t0() + 10);
+        assert!(v0 && !v1 && i1 == 0 && !v_in && v_end, 0);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
+    fun admin_add_window_from_in_future_aborts_1030_not_1001() {
+        let (_root, admin) = world();
+        trust_window::add_window(&admin, t::issuer1_addr(), t::now() + 1, 0, 1);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
+    fun admin_add_window_with_to_not_after_past_from_aborts_1030_before_permission() {
+        let (_root, admin) = world();
+        // from < now (se la 1001) nhung to <= from: khoang sai duoc kiem truoc.
+        trust_window::add_window(&admin, t::issuer1_addr(), t::t0() + 100, t::t0() + 100, 1);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
+    fun admin_add_window_from_zero_with_to_not_after_now_aborts_1030() {
+        let (_root, admin) = world();
+        // from = 0 -> now; to = now khong lon hon from.
+        trust_window::add_window(&admin, t::issuer1_addr(), 0, t::now(), 1);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ADMIN, location = vnu::trust_window)]
+    fun plain_user_add_window_from_zero_aborts_1002() {
+        let (_root, _admin) = world();
+        let u = t::user(t::holder1_addr());
+        trust_window::add_window(&u, t::issuer1_addr(), 0, 0, 1);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = vnu::trust_window)]
+    fun admin_cannot_close_a_root_added_window_1001() {
+        let (root, admin) = world();
+        trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, 0, 1);
+        trust_window::close_window(&admin, t::issuer1_addr(), 0, t::t0() + 300);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = vnu::trust_window)]
+    fun close_window_permission_precedes_existence() {
+        let (_root, admin) = world();
+        trust_window::close_window(&admin, t::issuer1_addr(), 5, t::t0() + 300);
+    }
+
+    #[test]
+    fun admin_window_from_now_is_closed_by_root_only_and_then_validity_resumes() {
+        let (root, admin) = world();
+        trust_window::add_window(&admin, t::issuer1_addr(), 0, 0, 1);
+        t::advance(60);
+        let end = t::now();
+        trust_window::close_window(&root, t::issuer1_addr(), 0, end);
+        let (v_inside, _) = trust_window::issuer_valid_at(t::issuer1_addr(), end - 1);
+        let (v_end, _) = trust_window::issuer_valid_at(t::issuer1_addr(), end);
+        assert!(!v_inside && v_end, 0);
     }
 }
