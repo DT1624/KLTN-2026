@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/config"
@@ -131,7 +132,13 @@ func rootView(exists bool, issuer string, vcType int, count string, revoked bool
 	return fixed(200, []any{exists, issuer, vcType, count, "1700000000", revoked, "0"})
 }
 
-func ctx() context.Context { return context.Background() }
+// ctx: ngu canh cua moi ca; co HAN CHOT 60 s. Khong han chot thi mot vong lap vo han (vd doc danh sach theo trang khi fullnode gia luon tra
+// cung mot trang day, dot bien G-roster-per-address pageSize=1) treo ca goi cho toi timeout 600 s cua `go test`; co han chot thi ca do DO sau <= 60 s.
+func ctx() context.Context {
+	c, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	time.AfterFunc(61*time.Second, cancel)
+	return c
+}
 
 // mustErr kiểm lỗi là *httpx.Error đúng mã HTTP VÀ thông điệp chứa wantSub (bài học #2: không
 // chỉ so mã trạng thái).

@@ -1,16 +1,18 @@
-# CI định kỳ (7 ngày / chạy tay): toàn bộ kiểm thử + đột biến + quét phụ thuộc. KHÔNG deploy.
+# CI T3 (định kỳ 2 tuần / chạy tay): toàn bộ kiểm thử + đột biến lõi (--all) + quét phụ thuộc. KHÔNG deploy.
 #   plan           Cron: bỏ qua kiểm thử/đột biến nếu vnu-trust/ và .github/ không đổi từ lượt định kỳ xanh gần nhất.
 #                  Chạy tay luôn chạy. Quét phụ thuộc KHÔNG phụ thuộc plan (lỗ hổng mới công bố dù mã không đổi).
-#   kiem-thu       static + integration + e2e + chain với fullnode thật (thử lại 1 lần vì hạn mức).
-#   dot-bien       mut-contracts×2, mut-backend×3, mut-frontend, mut-ui×6.
+#   kiem-thu       static + unit + api + system (E1..E4).
+#   khoi-chuoi-that  CHƯA chạy: bộ NEEDS: network (strict-mode) cần gói v3 đã publish trên testnet; bật khi có gói.
+#   dot-bien       core.py --all, bốn loại (move, go, ts, ui).
 #   quet-phu-thuoc govulncheck (chặn) + npm audit (cảnh báo).
+#   mo-issue       Khi bất kỳ job nào đỏ: mở issue kèm khoảng commit kể từ lượt xanh gần nhất.
 # Luôn kiểm nhánh main (cron chạy ở nhánh mặc định; chạy tay ở nhánh khác vẫn checkout main).
 # Không bao giờ đưa khoá gốc/khoá publish vào GitHub secrets.
 name: CI định kỳ
 
 on:
   schedule:
-    - cron: "17 19 * * 0" # 02:17 sáng thứ Hai giờ Việt Nam, mỗi tuần một lần (tránh phút 0: GitHub hay dồn lịch, trễ nhiều giờ)
+    - cron: "17 19 1,15 * *" # 02:17 sáng giờ Việt Nam, ngày 2 và 16 hằng tháng (~2 tuần/lần; tránh phút 0: GitHub hay dồn lịch)
   workflow_dispatch:
     inputs:
       mutation:
@@ -18,7 +20,7 @@ on:
         type: boolean
         default: true
       toan_bo:
-        description: "Chạy hết (bỏ qua việc lọc theo tệp đổi); tắt = chỉ nhóm mã đổi kể từ lượt định kỳ xanh gần nhất"
+        description: "Chạy hết (bỏ qua việc lọc theo tệp đổi); tắt = chỉ khi mã đổi kể từ lượt định kỳ xanh gần nhất"
         type: boolean
         default: true
 
@@ -39,10 +41,7 @@ jobs:
     outputs:
       run: ${{ steps.p.outputs.run }}
       mutation: ${{ steps.p.outputs.mutation }}
-      mut_contracts: ${{ steps.p.outputs.mut_contracts }}
-      mut_backend: ${{ steps.p.outputs.mut_backend }}
-      mut_frontend: ${{ steps.p.outputs.mut_frontend }}
-      mut_ui: ${{ steps.p.outputs.mut_ui }}
+      mot: ${{ steps.p.outputs.mot }}
     defaults:
       run:
         shell: bash
@@ -83,42 +82,52 @@ jobs:
             fi
           fi
           printf '%s\n' "$changed" | FULL=$full bash vnu-trust/scripts/ci-plan.sh > plan.out 2> plan.md
-          cat plan.out
+          grep -E '^run=' plan.out
           # Lượt chạy tay có thể tắt đột biến.
           mutation=true
           if [ "$EVENT" != schedule ] && [ "$INPUT_MUTATION" = false ]; then
             mutation=false
-            sed -i -E 's/^(mut_[a-z]+)=.*/\1=false/' plan.out
           fi
           {
             echo "### Kế hoạch lượt định kỳ (FULL=$full, mốc: ${last:-không có})"
             cat plan.md
             [ "$mutation" = true ] || echo "Đột biến bị tắt (input mutation=false)."
           } >> "$GITHUB_STEP_SUMMARY"
-          cat plan.out >> "$GITHUB_OUTPUT"
+          grep -E '^run=' plan.out >> "$GITHUB_OUTPUT"
           echo "mutation=$mutation" >> "$GITHUB_OUTPUT"
+          echo "mot=${last:-}" >> "$GITHUB_OUTPUT"
 
   kiem-thu:
-    name: Kiểm thử đầy đủ + chuỗi thật
+    name: T3
     needs: [plan]
     if: ${{ needs.plan.outputs.run == 'true' }}
     uses: ./.github/workflows/_kiem-thu.yml
     with:
-      chay_e2e: true
-      chuoi_that: true
+      chay_system: true
       ref: main
 
-  dot-bien:
-    name: Đột biến
+  khoi-chuoi-that:
+    name: khoi-chuoi-that
     needs: [plan]
-    if: ${{ needs.plan.outputs.mutation == 'true' && (needs.plan.outputs.mut_contracts == 'true' || needs.plan.outputs.mut_backend == 'true' || needs.plan.outputs.mut_frontend == 'true' || needs.plan.outputs.mut_ui == 'true') }}
+    if: ${{ needs.plan.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Chỉ báo cáo
+        run: |
+          {
+            echo "### khoi-chuoi-that: bỏ qua có chủ đích"
+            echo "Chế độ nghiêm ngặt cần gói v3 đã publish trên testnet; chưa có nên chưa chạy bộ NEEDS: network."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  dot-bien:
+    name: dot-bien
+    needs: [plan]
+    if: ${{ needs.plan.outputs.mutation == 'true' && needs.plan.outputs.run == 'true' }}
     uses: ./.github/workflows/_dot-bien.yml
     with:
       ref: main
-      chay_contracts: ${{ needs.plan.outputs.mut_contracts == 'true' }}
-      chay_backend: ${{ needs.plan.outputs.mut_backend == 'true' }}
-      chay_frontend: ${{ needs.plan.outputs.mut_frontend == 'true' }}
-      chay_ui: ${{ needs.plan.outputs.mut_ui == 'true' }}
+      tat_ca: true
 
   # Không cần plan: lỗ hổng mới được công bố độc lập với commit.
   quet-phu-thuoc:
@@ -167,3 +176,55 @@ jobs:
             [ "$NPM_AUDIT_CHAN" = true ] && exit $rc
           fi
           exit 0
+
+  mo-issue:
+    name: Mở issue khi đỏ
+    needs: [plan, kiem-thu, dot-bien, quet-phu-thuoc]
+    if: ${{ always() && (needs.kiem-thu.result == 'failure' || needs.dot-bien.result == 'failure' || needs.quet-phu-thuoc.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Tạo issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MOT: ${{ needs.plan.outputs.mot }}
+          R_KT: ${{ needs.kiem-thu.result }}
+          R_DB: ${{ needs.dot-bien.result }}
+          R_QP: ${{ needs.quet-phu-thuoc.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "$MOT" ] && git cat-file -e "$MOT^{commit}" 2>/dev/null; then
+            khoang=$(git log --oneline "$MOT"..HEAD -- vnu-trust .github | head -50)
+            tu="$MOT"
+          else
+            khoang=$(git log --oneline -20 -- vnu-trust .github)
+            tu="(không có mốc xanh; 20 commit gần nhất)"
+          fi
+          {
+            echo "Lượt CI định kỳ đỏ: $RUN_URL"
+            echo
+            echo "| Phần | Kết quả |"
+            echo "|---|---|"
+            echo "| Kiểm thử (T3) | $R_KT |"
+            echo "| Đột biến lõi | $R_DB |"
+            echo "| Quét phụ thuộc | $R_QP |"
+            echo
+            echo "Khoảng commit kể từ lượt xanh gần nhất ($tu):"
+            echo '```'
+            echo "$khoang"
+            echo '```'
+          } > body.md
+          gh issue create --title "CI định kỳ đỏ ($(date -u +%F))" --body-file body.md

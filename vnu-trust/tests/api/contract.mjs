@@ -6,7 +6,7 @@
 //   - quyền tuyến: mọi vai trò dùng được /holder/*, /verify/history; tuyến admin vẫn chặn holder, issuer (S3);
 //   - bản trình bày phải có 1–20 văn bằng (59.2), ở cả /verify/share/{token} và /record;
 //   - đối soát khi offline → 409 (GD5 E2).
-// Mỗi luật có một đột biến trong tests/mutation/backend.py (loại contract-Go) phải làm bộ này ĐỎ.
+// Mỗi luật có một đột biến trong tests/mutation/core.py (kind go; mục gốc ở tests/mutation/engine/backend.py) phải làm bộ này ĐỎ.
 //
 //   cd tests && DB_NAME=vnu_trust_test API_BASE=http://localhost:4011/api node api/contract.mjs   (backend offline)
 import { ed25519 } from "@noble/curves/ed25519";

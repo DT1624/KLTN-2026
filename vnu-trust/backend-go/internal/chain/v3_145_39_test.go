@@ -1,6 +1,6 @@
 package chain
 
-// Task 145.39: hai ca cho dot bien V3-ms-owners-cached va V3-ms-invalidate (tests/mutation/backend.py).
+// Task 145.39: hai ca cho dot bien V3-ms-owners-cached va V3-ms-invalidate (tests/mutation/core.py; mục gốc ở tests/mutation/engine/backend.py).
 
 import (
 	"context"

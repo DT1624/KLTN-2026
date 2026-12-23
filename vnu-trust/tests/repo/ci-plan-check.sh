@@ -23,7 +23,7 @@ ca() {
 	shift 3
 	local out got
 	out=$(printf '%s' "$(printf '%s\n' "$@")" | FULL="$full" bash "$PLAN" 2>/dev/null)
-	got=$(printf '%s\n' "$out" | sed -E 's/^[a-z_]+=//' | paste -sd, -)
+	got=$(printf '%s\n' "$out" | grep -E '^(run|mut_contracts|mut_backend|mut_frontend|mut_ui)=' | sed -E 's/^[a-z_]+=//' | paste -sd, -)
 	if [ "$got" = "$kv" ]; then ok "$ten"; else bad "$ten: nhận $got, cần $kv"; fi
 }
 
@@ -47,6 +47,13 @@ ca "frontend/tests/support -> frontend" 0 "true,false,false,true,false" "vnu-tru
 ca "tests/static chỉ chạy kiểm thử" 0 "true,false,false,false,false" "vnu-trust/tests/static/orphan-check.mjs"
 ca "tệp lạ trong vnu-trust (không khớp) -> chỉ chạy kiểm thử, không đột biến" 0 "true,false,false,false,false" "vnu-trust/zz-khong-co-luat/x.bin"
 ca "impact.map đổi -> chạy kiểm thử, không đột biến" 0 "true,false,false,false,false" "vnu-trust/tests/impact.map"
+
+# mut_files / mut_all: đưa cho core.py --files / --all
+mf() { printf '%s\n' "$@" | FULL=0 bash "$PLAN" 2>/dev/null | sed -n 's/^mut_files=//p'; }
+[ "$(mf vnu-trust/frontend/src/lib/verify.ts vnu-trust/backend-go/internal/handlers/review.go vnu-trust/docs/API.md)" = "frontend/src/lib/verify.ts backend-go/internal/handlers/review.go" ] \
+	&& ok "mut_files: chỉ tệp có luật mut:*, bỏ tiền tố vnu-trust/, bỏ docs" || bad "mut_files sai: $(mf vnu-trust/frontend/src/lib/verify.ts vnu-trust/backend-go/internal/handlers/review.go vnu-trust/docs/API.md)"
+[ -z "$(mf KLTN_X/c.tex vnu-trust/docs/API.md)" ] && ok "mut_files rỗng khi không có tệp nào cần đột biến" || bad "mut_files đáng ra rỗng"
+[ "$(printf '' | FULL=1 bash "$PLAN" 2>/dev/null | sed -n 's/^mut_all=//p')" = true ] && ok "FULL=1 -> mut_all=true" || bad "FULL=1 đáng ra mut_all=true"
 
 # --- B. SENSITIVE / none / UNMATCHED ---
 sens() { # sens <tệp> : phải có dòng SENSITIVE
@@ -75,6 +82,46 @@ v=$(listing frontend/src/lib/verify.ts)
 g=$(listing backend-go/internal/handlers/inbox.go)
 { grep -q "^unit	go-test$" <<<"$g" && grep -q "^api	inbox$" <<<"$g" && ! grep -q "^api	contract$" <<<"$g"; } \
 	&& ok "--changed: handlers/inbox.go -> go-test + api/inbox (không kéo cả api)" || bad "--changed: inbox.go chọn sai: $(tr '\n' ' ' <<<"$g")"
+
+# --- B2. sửa theo rà soát 147.4 (mỗi ca đỏ trước khi sửa) ---
+# V1: luật "->" chỉ có đích tsc KHÔNG được che luật mặc định "=>" (vcid.ts từng chỉ ra tsc, không ra unit TS)
+r=$(impact_resolve frontend/src/lib/vcid.ts)
+{ grep -qx tsc <<<"$r" && grep -qx ts <<<"$r"; } && ok "V1: frontend/src/lib/vcid.ts -> tsc + ts (luật => vẫn áp)" || bad "V1: vcid.ts phải ra tsc và ts, nhận: $(tr '\n' ' ' <<<"$r")"
+v=$(listing frontend/src/lib/vcid.ts)
+{ grep -q "^static	tsc$" <<<"$v" && grep -q "^unit	verify-check$" <<<"$v"; } && ok "V1: --changed vcid.ts -> static/tsc + unit TS" || bad "V1: --changed vcid.ts thiếu tsc/unit TS: $(tr '\n' ' ' <<<"$v")"
+ca "V1: ci-plan vcid.ts -> chạy + đột biến frontend/ui" 0 "true,false,false,true,true" "vnu-trust/frontend/src/lib/vcid.ts"
+# V2/V3: lược đồ kéo cả Go; thư viện test kéo static + api; hai tệp nguồn của kế hoạch kéo ci-plan-check
+has_t() { local r; r=$(impact_resolve "$1"); grep -qx "$2" <<<"$r"; }   # không dùng ống + grep -q: pipefail + SIGPIPE cho kết quả ngẫu nhiên
+has_t db/schema.sql go && ok "V2: db/schema.sql -> go" || bad "V2: db/schema.sql thiếu đích go"
+{ has_t tests/lib/envelope.mjs static && has_t tests/lib/envelope.mjs api; } && ok "V3: tests/lib/* -> static + api" || bad "V3: tests/lib/* thiếu static/api"
+has_t tests/lib/impact.sh repo:ci-plan-check && ok "V3: tests/lib/impact.sh -> repo:ci-plan-check" || bad "V3: tests/lib/impact.sh thiếu repo:ci-plan-check"
+has_t tests/e2e-ui/phases.tsv repo:ci-plan-check && ok "V3: tests/e2e-ui/phases.tsv -> repo:ci-plan-check" || bad "V3: phases.tsv thiếu repo:ci-plan-check"
+for f in KLTN_TranAnhDuong_22028334/chapters/c1.tex KLTN_TranAnhDuong_22028334/build/main.pdf x/y.tex x/y.pdf; do none "$f"; done
+has_t docker-compose.yml repo && ok "V3: docker-compose.yml -> repo" || bad "V3: docker-compose.yml thiếu repo"
+has_t deploy/render.yaml repo && ok "V3: deploy/* -> repo" || bad "V3: deploy/* thiếu repo"
+
+# V9: bộ máy đột biến đổi tên archive/ -> engine/: sửa nó phải chạy lại mọi đột biến; thư mục cũ không còn
+ca "V9: tests/mutation/engine/* -> mọi đột biến" 0 "true,true,true,true,true" "vnu-trust/tests/mutation/engine/backend.py"
+[ ! -e "$ROOT/tests/mutation/archive" ] && [ -d "$ROOT/tests/mutation/engine" ] && ok "V9: tests/mutation/engine/ có, archive/ không còn" || bad "V9: archive/ còn hoặc engine/ thiếu"
+! grep -rIl "mutation/archive" "$ROOT/tests" "$ROOT/scripts" "$ROOT/Makefile" "$ROOT/../.github" 2>/dev/null | grep -v "ci-plan-check.sh" | grep -q . && ok "V9: không còn tham chiếu mutation/archive trong tests, scripts, Makefile, .github" || bad "V9: còn tham chiếu mutation/archive: $(grep -rIl 'mutation/archive' "$ROOT/tests" "$ROOT/scripts" "$ROOT/Makefile" "$ROOT/../.github" 2>/dev/null | grep -v ci-plan-check.sh | tr '\n' ' ')"
+
+# N1: tệp CHƯA THEO DÕI trong vnu-trust (không dùng CHANGED_FILES, đi qua git thật) phải thành bộ được chọn
+tmp_api="$ROOT/tests/api/zz-ci-plan-tmp.mjs"
+printf '// PROFILE: offline\n' >"$tmp_api"
+trap 'rm -f "$tmp_api"' EXIT
+n1=$(bash "$TEST" --changed --list 2>&1)
+# Lỗi cũ: git ls-files --full-name rồi thêm tiền tố vnu-trust/ lần nữa => "vnu-trust/vnu-trust/tests/api/…" => "không khớp luật nào".
+# (Cây làm việc thật có thể đã kéo cả nhóm api bởi tệp khác, nên bắt dấu hiệu của lỗi chứ không chỉ bắt "có bộ api".)
+{ grep -q "api  *zz-ci-plan-tmp " <<<"$n1" && ! grep -q "zz-ci-plan-tmp.mjs: không khớp" <<<"$n1"; } \
+	&& ok "N1: tệp api chưa theo dõi -> --changed nhận đúng đường dẫn (không nhân đôi tiền tố vnu-trust/)" || bad "N1: tệp api chưa theo dõi bị đọc sai đường dẫn: $(grep zz- <<<"$n1" | tr '\n' '|')"
+rm -f "$tmp_api"; trap - EXIT
+
+# N2: không có gì để chạy => nói thẳng, KHÔNG in TẤT CẢ ĐẠT, thoát 0; mọi lượt --changed nêu mốc so sánh
+n2=$(CHANGED_FILES=docs/API.md bash "$TEST" --changed 2>&1); rc=$?
+{ [ $rc = 0 ] && grep -q "^KHÔNG CÓ GÌ ĐỂ CHẠY (so với " <<<"$n2" && ! grep -q "TẤT CẢ ĐẠT" <<<"$n2"; } \
+	&& ok "N2: --changed không có gì để chạy -> KHÔNG CÓ GÌ ĐỂ CHẠY, không TẤT CẢ ĐẠT, thoát 0" || bad "N2: sai ($rc): $(tail -3 <<<"$n2" | tr '\n' '|')"
+n2b=$(CHANGED_FILES=frontend/src/lib/vcid.ts bash "$TEST" --changed --list 2>&1)
+grep -q "so với: " <<<"$n2b" && ok "N2: --changed --list in mốc so sánh" || bad "N2: --changed không in mốc so sánh"
 
 # --- C. mọi đích trong impact.map có thật ---
 all=$(bash "$TEST" --list --porcelain --all 2>/dev/null)

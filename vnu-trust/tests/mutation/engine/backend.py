@@ -19,10 +19,11 @@ Loai test (bo test o tests/api/):
                 "parity" (doi chieu voi backend TS); backend TS da go, cac dot bien do chuyen sang contract.mjs.
   flow/sec/tamper/ttl/inbox/gd5-Go, pin-Go : cac bo cung ten tren backend offline (pin: Pinata gia).
 """
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))  # _guard.py nam o tests/mutation/
 import hashlib, os, re, signal, subprocess, sys, time, urllib.request
 import _guard
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 DB = os.environ.get("MUT_DB", "vnu_trust_mut")   # song-song.py: moi manh mot CSDL rieng (vnu_trust_mut_s<i>)
 PO = int(os.environ.get("MUT_PORT_OFFSET", "0"))  # song-song.py: moi manh dich cong +100*(i+1); mac dinh 0 = cong cu
 assert re.fullmatch(r"vnu_trust_mut[a-z0-9_]*", DB), f"MUT_DB sai: {DB!r}"
@@ -820,8 +821,9 @@ def ensure_db():
     sys.exit("Postgres khong san sang sau 120 s (da tat lai)")
 
 
-def run(chosen):
-    kinds = sorted({k for m in chosen for k in m[1].split('+')}, key=lambda k: KIND_ORDER.index(k.split('-')[0]))
+def baseline(kinds):
+    """Luot moc cac loai test tren ma goc (chua sua). Tra ve (True, "") hoac (False, ten loai do + dong cuoi). Co thu lai MOT lan (dong ho WSL, bai hoc #35)."""
+    kinds = sorted({k for kk in kinds for k in kk.split('+')}, key=lambda k: KIND_ORDER.index(k.split('-')[0]))
     print("== Luot moc (chua sua) ==", flush=True)
     for k in kinds:
         ok = run_tests(k)
@@ -830,33 +832,46 @@ def run(chosen):
             ok = run_tests(k)
         print(f"  {k:8} {'XANH' if ok else 'DO/LOI'}  {run_tests.last if ok is not None else 'khong khoi dong'}", flush=True)
         if not ok:
-            print("Moc khong xanh — dung lai, ket qua dot bien se vo nghia.")
-            return 2
+            return False, f"{k}: {run_tests.last if ok is not None else 'khong khoi dong'}"
+    return True, ""
+
+
+def run_item(mid, kind, path, old, new):
+    """Dot bien MOT muc (dung chung voi core.py). Tra ve (ket qua, ca bat, chi tiet); ca bat = cac dong FAIL dau tien cua bo test."""
+    full = os.path.join(ROOT, path)
+    before = sha(path)
+    src, why = _guard.mutated_text(full, [(old, new)])
+    if why:
+        return "KHONG-AP-DUNG", [], why
+    with _guard.mutate("backend", full, src.encode("utf-8")):
+        ok = run_tests(kind)
+    last = run_tests.last if ok is not None else ""
+    if sha(path) != before:
+        return "LOI-KHOI-PHUC", [], path
+    if ok is None:
+        return "KHONG-KHOI-DONG", [], "dich vu khong khoi dong"
+    if ok:
+        return "SONG-SOT", [], last
+    if "[build failed]" in last:
+        return "KHONG-BIEN-DICH", [], last      # dot bien viet hong, khong co ca nao truot: khong tinh la bi bat
+    return "BI-BAT", [x.strip() for x in last.split(" | ")[1:]] or [last], last
+
+
+def run(chosen):
+    ok, why = baseline([m[1] for m in chosen])
+    if not ok:
+        print("Moc khong xanh — dung lai, ket qua dot bien se vo nghia.")
+        return 2
     bad = 0
     spent = 0.0
     print("\n== Dot bien ==", flush=True)
     for i, (mid, kind, path, old, new) in enumerate(chosen, 1):
         t0 = time.time()
-        full = os.path.join(ROOT, path)
-        before = sha(path)
-        src, why = _guard.mutated_text(full, [(old, new)])
-        if why:
-            print(f"[{i}/{len(chosen)}] {mid:22} KHONG-AP-DUNG ({why})"
-                  f" {time.time() - t0:.0f}s", flush=True)
-            spent += time.time() - t0
-            bad += 1
-            continue
-        with _guard.mutate("backend", full, src.encode("utf-8")):
-            ok = run_tests(kind)
-        restored = sha(path) == before
-        verdict = "KHONG-KHOI-DONG" if ok is None else ("SONG-SOT" if ok else "BI-BAT")
-        if verdict == "BI-BAT" and "[build failed]" in run_tests.last:
-            verdict = "KHONG-BIEN-DICH"     # dot bien viet hong, khong co ca nao truot: khong tinh la bi bat
-        bad += verdict != "BI-BAT" or not restored
+        verdict, ca, det = run_item(mid, kind, path, old, new)
+        bad += verdict != "BI-BAT"
         dt = time.time() - t0
         spent += dt
-        print(f"[{i}/{len(chosen)}] {mid:22} {verdict:15} sha {before[:12]} {'= khoi phuc' if restored else '!= LOI KHOI PHUC'}"
-              f"  {run_tests.last if ok is not None else ''} | {dt:.0f}s — ước còn ~{eta(i, len(chosen), spent)} phút", flush=True)
+        print(f"[{i}/{len(chosen)}] {mid:22} {verdict:15} sha {sha(path)[:12]} = khoi phuc  {det} | {dt:.0f}s — ước còn ~{eta(i, len(chosen), spent)} phút", flush=True)
     psql(f"DROP DATABASE IF EXISTS {DB} WITH (FORCE)")
     print(f"\n{len(chosen) - bad}/{len(chosen)} dot bien bi bat")
     return 1 if bad else 0

@@ -339,7 +339,7 @@ export async function expectAbort(w, fn, args, hexCode, maxGas = 50_000) {
 
 /** Ngan hang cap gas: 0x1::aptos_account::transfer. Chi dung trong bo do nay; ung dung khong co chuc nang chuyen token. */
 export async function fundFrom(bank, to, octas) {
-  if (process.env.LIVE_DRY_MINT === "1") { // CHI de chay thu tren fullnode gia (tests/e2e-ui/fake-chain.mjs): POST /mint, khong co o chuoi that
+  if (process.env.LIVE_DRY_MINT === "1") { // CHI de chay thu tren fullnode gia (tests/fakes/fake-chain-v3-http.mjs): POST /mint, khong co o chuoi that
     if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(CFG.NODE + "/")) throw new Error("LIVE_DRY_MINT=1 chi duoc dung voi fullnode loopback, nhan " + CFG.NODE);
     const r = await fetch(`${CFG.NODE.replace(/\/v1$/, "")}/mint?address=${to.address}&amount=${octas}`, { method: "POST" });
     if (!r.ok) throw new Error("mint gia that bai: " + r.status);

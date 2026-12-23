@@ -258,7 +258,7 @@ console.log("\n=== T-G. Đăng ký không tự lên admin/issuer/root được (
 
 // ====================================================================================================================
 // Ca chuyen tu tests/api/e2e.mjs (da xoa 23/12/2026: trung full-flow.mjs, chi con cac ca duoi day KHONG bo kiem nao khac giu).
-// Moi ca ung voi mot dot bien trong tests/mutation/backend.py (nhom "sec-Go", ten G-mig-*): go rao thi ca do DO.
+// Moi ca ung voi mot dot bien trong tests/mutation/core.py (kind go; muc goc o tests/mutation/engine/backend.py, ten G-mig-*): go rao thi ca do DO.
 // Gia tri ky vong lay tu ma Go (handlers/auth.go, services/store.go, auth/jwt.go, handlers/lookup.go, handlers/did.go,
 // httpx/validate.go) va doi chieu voi chay that.
 // ====================================================================================================================

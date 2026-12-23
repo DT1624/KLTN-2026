@@ -20,7 +20,7 @@ Ket qua gop: <log-dir>/song-song-<script>-gop.txt.  Log: <log-dir> = $MUT_LOG_DI
 import datetime, os, re, shutil, signal, subprocess, sys, threading, time, json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.dirname(os.path.dirname(HERE))
+SRC = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 BASE = os.path.expanduser(os.environ.get("MUT_SHARD_BASE", "~/KLTN-wt"))
 LOW, HIGH, START_MIN = 800, 1300, 1500
 SKIP = {".git", ".run", "bin", "build", "__pycache__", ".aptos", ".movement", "out", "dist"}
@@ -158,7 +158,7 @@ def main():
         print(f"da tao {N} ban sao ({fixed} tep goc cua danh dau cay goc da thay vao)", flush=True)
         # danh sach muc: lay tu ban sao 0 (script --list chay _guard.startup => khong duoc chay o cay goc)
         if not ids:
-            r = subprocess.run(["python3", "-B", f"tests/mutation/{script}.py", "--list"], cwd=dirs[0], capture_output=True, text=True,
+            r = subprocess.run(["python3", "-B", f"tests/mutation/engine/{script}.py", "--list"], cwd=dirs[0], capture_output=True, text=True,
                                env={k: v for k, v in os.environ.items() if k != "MUT_SHARD"})
             ids = [l.strip() for l in r.stdout.splitlines() if l.strip()]
             if r.returncode or not ids:
@@ -181,7 +181,7 @@ def main():
             env = dict(os.environ, MUT_DB=dbs[i], MUT_PORT_OFFSET=str(PORT_STEP * (i + 1)), MUT_NO_COMPOSE="1")
             env.pop("MUT_SHARD", None)
             env.setdefault("GOFLAGS", "-mod=mod")
-            procs[i] = subprocess.Popen(["python3", "-B", f"tests/mutation/{script}.py", *parts[i]], cwd=dirs[i], env=env,
+            procs[i] = subprocess.Popen(["python3", "-B", f"tests/mutation/engine/{script}.py", *parts[i]], cwd=dirs[i], env=env,
                                         stdout=open(logs[i], "w"), stderr=subprocess.STDOUT, start_new_session=True)
             print(f"phan {i}: {len(parts[i])} muc, DB {dbs[i]}, offset +{PORT_STEP * (i + 1)}, log {logs[i]}", flush=True)
             time.sleep(8)

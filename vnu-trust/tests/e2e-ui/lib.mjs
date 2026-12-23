@@ -264,7 +264,23 @@ export function createHarness(phase) {
     await page.goto(UI + "/wallet"); await page.getByLabel("Mật khẩu ví").fill(pass);
     await page.getByRole("button", { name: "Mở ví", exact: true }).click();
     await page.waitForURL(/\/(holder|issuer|admin)/, { timeout: 20000 });
+    await H.waitKeySession(page);
   };
+  // useWallet ghi phiên ví vào IndexedDB KHÔNG chờ (void keySession.save): page.goto ngay sau khi mở ví có lúc
+  // tải lại trang khi bản ghi chưa có => ví coi như đã khoá (pha 2 S4.32/S4.34 đỏ chập chờn 24/12). Chờ bản ghi đúng sid.
+  H.waitKeySession = (page) => page.waitForFunction(() => new Promise((res) => {
+    const sid = sessionStorage.getItem("vnu_trust_sid");
+    if (!sid) return res(false);
+    const rq = indexedDB.open("vnu-trust-session", 1);
+    rq.onerror = () => res(false);
+    rq.onsuccess = () => {
+      try {
+        const g = rq.result.transaction("sessions", "readonly").objectStore("sessions").get(sid);
+        g.onsuccess = () => { res(!!g.result); rq.result.close(); };
+        g.onerror = () => { res(false); rq.result.close(); };
+      } catch { rq.result.close(); res(false); }
+    };
+  }), null, { timeout: 15000, polling: 200 });
   H.restoreWallet = async (a, words, pass = PASS) => {
     const { page } = a;
     await page.goto(UI + "/wallet"); await page.getByRole("tab", { name: "Khôi phục ví" }).click();

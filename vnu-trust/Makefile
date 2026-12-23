@@ -4,7 +4,7 @@ SH := ./scripts
 NPM_CACHE ?= /tmp/vnu-trust-npm-cache
 
 .PHONY: help install build up down restart status \
-        db db-shell test test-all test-quick test-step test-list hooks clean clean-all sync-env deploy-check deploy-simulate deploy-contract deploy-upgrade chain-probe local-account local-faucet chain-which dev-chain-publish dev-chain-seed
+        db db-shell test test-all test-quick test-step test-list hooks mut mut-all clean clean-all sync-env deploy-check deploy-simulate deploy-contract deploy-upgrade chain-probe local-account local-faucet chain-which dev-chain-publish dev-chain-seed
 
 help: ## Danh sách lệnh
 	@grep -hE '^[a-z%-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-15s\033[0m %s\n", $$1, $$2}'
@@ -49,11 +49,19 @@ test-all: ## Đầy đủ như CI: static + unit + repo + api + e2e trình duy�
 test-quick: ## Chỉ phần tĩnh + unit + repo (Move, Go, TS, ABI, deploy.sh giả) — không cần CSDL, không build
 	@$(SH)/test.sh --quick
 
-test-step: ## Chọn bộ: make test-step S=api/contract | S=unit | S=chain (tầng/bộ, tầng, hoặc tên bước cũ); xem `make test-list`
+test-step: ## Chọn bộ: make test-step S=api/contract | S=unit | S=api (tầng/bộ, tầng; `api` = cả tầng api). Bước cũ: S=step:api, S=chain, S=service… ; xem `make test-list`
 	@$(SH)/test.sh --only $(S)
 
 test-list: ## Liệt kê mọi bộ kiểm thử (tầng, tên, profile, tệp) mà test.sh sẽ nhặt
 	@$(SH)/test.sh --list --all
+
+mut: ## Đột biến LÕI chỉ cho tệp đã đổi (so với nhánh gốc; tests/mutation/core.py --files). Chọn loại: make mut K=ts
+	@base=$$(git merge-base HEAD @{upstream} 2>/dev/null || git merge-base HEAD origin/dev 2>/dev/null || git merge-base HEAD dev 2>/dev/null || echo HEAD); \
+	files=$$( { git diff --name-only $$base --; git ls-files -o --exclude-standard --full-name; } | sort -u ); \
+	python3 tests/mutation/core.py --files "$$files" $(if $(K),--kind $(K))
+
+mut-all: ## Đột biến LÕI toàn bộ (tuần tự, cần Postgres + aptos). Chọn loại: make mut-all K=go
+	@python3 tests/mutation/core.py --all $(if $(K),--kind $(K))
 
 hooks: ## Cài hook pre-push (static + unit trước khi đẩy) vào .git; không commit
 	@$(SH)/test.sh --install-hooks

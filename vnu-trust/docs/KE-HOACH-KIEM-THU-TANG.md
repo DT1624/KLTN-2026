@@ -1,8 +1,8 @@
 # Kế hoạch tái cấu trúc kiểm thử theo tầng — bản triển khai
 
-> Trạng thái: **CHỜ NGƯỜI DÙNG DUYỆT** (23/12/2026, vòng 146). Bản 1 (hướng) đã thống nhất sáng 23/12; bản này
-> là kế hoạch triển khai dựa trên kiểm kê thật (phân tích 146.1–146.3, ghi tóm tắt trong `DECISION_LOG.md`).
-> Làm trên nhánh mới `f/v3-kiem-thu` tách từ `f/v3-dich-vu` (691cdc2), trong worktree `~/KLTN-wt/v3-go`.
+> Trạng thái: **ĐÃ TRIỂN KHAI PHẦN LÕI, một phần HOÃN** (cập nhật 24/12/2026, vòng 147.5). Kế hoạch gốc (23/12, vòng 146) dựa trên
+> kiểm kê thật; mục 8b chốt phạm vi lần này. Các mục 3.1, 3.2, 3.3, 4, 6, 7.0, 8, 8b dưới đây đã sửa cho khớp THỰC TẾ trên nhánh
+> `f/v3-kiem-thu` (worktree `~/KLTN-wt/v3-go`); chỗ nào còn là dự kiến thì ghi rõ **HOÃN**.
 
 ## 1. Vấn đề (số đo thật 23/12)
 
@@ -27,61 +27,62 @@ Một ca cũ chỉ được bỏ khi ca thay thế ở tầng giữ **đã đỏ
 
 ## 3. Phân loại: mỗi tầng một thư mục, mỗi hành vi một tầng chính
 
-### 3.1. Tầng ↔ thư mục ↔ lệnh ↔ CI
+### 3.1. Tầng ↔ thư mục ↔ lệnh ↔ CI (THỰC TẾ)
 
-`test.sh` **duyệt thư mục**, không liệt kê tên bộ. Thêm tệp vào đúng thư mục là được chạy; bước `repo` đỏ nếu có tệp mồ côi.
+`test.sh` **duyệt thư mục và hậu tố**, không liệt kê tên bộ. Thêm tệp vào đúng thư mục là được chạy; bộ kiểm mồ côi
+(`tests/static/orphan-check.mjs`) đỏ nếu có tệp test không bộ nào chạy. Có **năm tầng**, không có tầng `chain`/`IC`:
 
-| Nhãn | Tầng | Thư mục / glob | Lệnh | Job CI | Chặn |
-|---|---|---|---|---|---|
-| `static` | tĩnh | gofmt/vet, tsc, abi-check, guard/config-guard, anchors, lint "cấm sleep cứng" | `test.sh --tier static` | `static` | push |
-| `UM` | unit Move | `contracts-v2/tests/*.move` | `aptos move test` + `movement move test` | `unit` | push |
-| `UG` | unit Go (kể cả httptest + PG tạm) | `backend-go/internal/**/<tệp>_test.go` | `go test ./...` (khẳng định SKIP=0) | `unit` | push |
-| `UT` | unit TS | `frontend/tests/unit/**/*.test.ts` (mới, `node:test`) + `frontend/tests/legacy/*-check.ts` (cũ) | `node --import tsx --test` / harness | `unit` | push |
-| `IA` | tích hợp dịch vụ + CSDL | `tests/api/*.mjs` | `test.sh --tier api --shard i/3` | `api` ×3 | push |
-| `IC` | tích hợp có fullnode giả / chế độ chạy | `tests/api/chain/*.mjs` | `test.sh --tier chain` | `api` | push |
-| `S` | hệ thống, trình duyệt thật | `tests/system/s<NN>-<tính-năng>.mjs` (đổi tên từ `e2e-ui`) | `tests/system/run.sh --shard E1..E4` | `system` ×4 | **PR vào main** |
-| `R` | repo/triển khai | `tests/repo/*` | `test.sh --tier repo` | `static` | push |
-| `M` | đột biến lõi | `tests/mutation/core.py` | `core.py --files …` / `--all` | `dot-bien-loi` | **PR vào main** |
-| `X` | chạy tay, chuỗi thật, đo | `tests/tools/` (live-*, gas, eval) | tay / định kỳ | `dinh-ky` | không |
+| Tầng | Thư mục / glob | Lệnh | Job CI | Chặn |
+|---|---|---|---|---|
+| `static` | gofmt + vet, tsc, `tests/static/*`, `tests/fakes/*.check.mjs`, abi-check, neo đột biến | `test.sh --tier static` | `static` (cùng `repo`) | push |
+| `unit` | Move (`contracts-v2/tests`, `aptos move test`), Go (`go test -json`, đếm cả skip), TS (`frontend/tests/*.ts` + `frontend/tests/unit/**/*.test.ts`) | `test.sh --tier unit` | `unit` | push |
+| `repo` | `tests/repo/*-check.*` (deploy.sh CLI giả, cách ly IPFS, manifest build, kế hoạch CI, Move chỉ ASCII, địa chỉ hợp đồng, cấu hình Vercel) | `test.sh --tier repo` | `static` | push |
+| `api` | `tests/api/*.mjs` trên CSDL riêng; **dòng đầu `// PROFILE: offline\|strict-live\|strict-fake\|pinata-fake`** nói bộ cần dịch vụ Go nào (thay cho tầng `IC`/thư mục `api/chain/`); tuỳ chọn `// NEEDS: network\|build`, `// ORDER: n` | `test.sh --tier api` | `api` (MỘT job; **không có `--shard` cho api**) | push |
+| `system` | `tests/e2e-ui/*` (giữ tên thư mục, **không** đổi thành `tests/system`); pha khai ở `tests/e2e-ui/phases.tsv` | `tests/e2e-ui/run.sh [--shard E1..E4]` (hoặc `test.sh --tier system`) | `system` ×4 (E1 = 1 a2, E2 = 2, E3 = 3, E4 = v3 yc dk) | **PR vào main** |
+| đột biến lõi | `tests/mutation/core.py` (133 mục: Move 24, Go 65, TS 40, UI 4); bản cũ ở `tests/mutation/engine/` | `core.py --files …` / `--all` / `make mut` | `dot-bien-loi` (job `chon` + `dot-bien-move\|go\|ts\|ui`) | **PR vào main** |
+| chạy tay | `tests/tools/` (đo, thăm dò), `eval/` | tay / định kỳ | `dinh-ky` | không |
 
-Hỗ trợ dùng chung (không phải tầng): `tests/lib/` (harness.mjs, batch-builder.mjs ← đổi tên từ v2.mjs, v3svc, seed,
-envelope), `tests/fakes/` (MỘT fullnode giả v3, hai cửa: trong tiến trình + HTTP), `tests/fixtures/`, `frontend/tests/support/`.
+`--shard` chỉ tồn tại ở `tests/e2e-ui/run.sh`. `test.sh --only` nhận `<tầng>/<bộ>`, tên tầng (`api` = cả 17 bộ api), tên bộ không trùng,
+và bước cũ qua `step:<tên>` (`step:api` = chỉ profile offline; `contract service frontend deploy chain` và số 1–6 vẫn dùng được).
 
-### 3.2. Quy ước tên
+Hỗ trợ dùng chung (không phải tầng): `tests/lib/` (harness.mjs, batch-builder.mjs, v3svc, seed, envelope, impact.sh, gojson.mjs),
+`tests/fakes/` (MỘT fullnode giả v3, hai cửa: trong tiến trình + HTTP), `tests/fixtures/`, `frontend/tests/support/`.
 
-- Tệp theo **chức năng**, không theo đợt: Go `<tệp mã>_test.go` cạnh tệp mã; TS `unit/<module>.test.ts`; API
-  `api/<tính-năng>.mjs`; hệ thống `system/s<NN>-<tính-năng>.mjs`; Move `<module>_<chủ đề>_tests.move`. Mã đợt (P4, 145.x)
-  chỉ ở chú thích.
-- Mã ca: `<nhãn tầng>.<tính năng>-<số>` (`UG.batch-12`, `UT.verify-07`, `IA.inbox-03`, `IC.txbind-21`, `UM.authority-05`);
-  hệ thống `S<NN>.<số>`. Lọc được bằng `--test-name-pattern`.
-- Vùng hệ thống: S01 ví/phiên · S02 cấp văn bằng/lô · S03 két/hộp thư/chia sẻ · S04 xác minh · S05 trạng thái/thu hồi ·
-  S06 quản trị/uỷ quyền · S07 hội đồng · S08 đổi khoá · S09 yêu cầu xác minh · S10 giới hạn tần suất. Danh mục:
-  `tests/SYSTEM-TESTS.md`. Tính năng mới thêm ca vào vùng sẵn có, không mở mảnh mới.
+### 3.2. Quy ước tên (THỰC TẾ)
+
+- Tệp theo **chức năng**, không theo đợt: Go `<tệp mã>_test.go` cạnh tệp mã; TS `frontend/tests/<tên>-check.ts` (cũ, giữ) hoặc
+  `frontend/tests/unit/<module>.test.ts` (mới, `node:test`); API `tests/api/<tính-năng>.mjs`; Move `<module>_<chủ đề>_tests.move`.
+  Mã đợt (P4, 145.x) chỉ ở chú thích.
+- Bộ được gọi bằng `<tầng>/<tên bộ>` (`api/contract`, `unit/verify-check`, `static/guard-check`, `repo/ci-plan-check`).
+  Mã ca do harness in: `<tầng>.<bộ>-<nn>` (vd `static.harness-selfcheck-07`). Các nhãn `UG/UT/IA/IC/S<NN>` của bản kế hoạch gốc **không dùng**.
+- Pha hệ thống: tên trong `tests/e2e-ui/phases.tsv` (`1 2 3 v3 yc a2 dk`); vùng S01–S10 và `tests/SYSTEM-TESTS.md` **HOÃN** (chưa có).
 
 ### 3.3. Thêm tính năng thì thêm test ở đâu (MỘT chỗ chính + tối đa một ca khói)
 
-| Thay đổi | Chỗ chính | Ca khói được phép | Dòng `impact.map` |
+| Thay đổi | Chỗ chính (tầng) | Ca khói được phép | Dòng `impact.map` |
 |---|---|---|---|
-| Rào quyền / bất biến Move | `UM` (ca `expected_failure(abort_code)`) | abi-check tự đối chiếu | `sources/x.move -> move,abi` |
-| Hàm thuần Go | `UG` bảng ca cạnh tệp mã | — | `internal/<gói>/x.go -> go` |
-| Tuyến API mới / đổi | `UG` httptest: mã + thông điệp + thứ tự kiểm rẻ→đắt | 1 dòng `IA` contract | `handlers/x.go -> go,api:contract` |
-| Đối chiếu giao dịch (txHash, người gửi, tham số) | `UG` với fullnode giả | 1 ca `IC` tx-binding | `chain/** -> go,chain:tx-binding` |
-| Hàm thuần TS (lib) | `UT` `unit/<module>.test.ts` | — | `src/lib/x.ts -> ts:x` |
-| Bất biến Go ↔ TS | véc-tơ chung `frontend/tests/fixtures` + 1 test mỗi phía | — | `fixtures/** -> go,ts ; SENSITIVE` |
-| Luồng nhiều dịch vụ + CSDL | `IA` `api/<tính-năng>.mjs` | — | `handlers/x.go -> api:x` |
-| Phụ thuộc cấu hình / chế độ (VERIFY_ONCHAIN, Pinata giả) | `IC` | — | `config/** -> chain:*` |
-| Trang / luồng người dùng | tách logic xuống `UT`; phần luồng = 1 ca `S<NN>` | — | `pages/x.tsx -> system:S<NN>` |
-| Script triển khai, CLI | `R` | — | `scripts/** -> repo` |
+| Rào quyền / bất biến Move | `unit/move` (ca `expected_failure(abort_code)`) | abi-check tự đối chiếu | `sources/x.move -> move,abi` |
+| Hàm thuần Go | `unit/go-test`: bảng ca cạnh tệp mã | — | `internal/<gói>/x.go -> go` |
+| Tuyến API mới / đổi | `unit/go-test` httptest: mã + thông điệp + thứ tự kiểm rẻ→đắt | 1 dòng `api/contract` | `handlers/x.go -> go,api:contract` |
+| Đối chiếu giao dịch (txHash, người gửi, tham số) | `unit/go-test` với fullnode giả | 1 ca `api/tx-binding` (profile `strict-fake`) | `chain/* -> go,chain:tx-binding` |
+| Hàm thuần TS (lib) | `unit/<module>-check` hoặc `frontend/tests/unit/<module>.test.ts` | — | `src/lib/x.ts -> ts:x` |
+| Bất biến Go ↔ TS | véc-tơ chung `frontend/tests/fixtures` + 1 test mỗi phía | — | `fixtures/* -> go,ts ; SENSITIVE` |
+| Luồng nhiều dịch vụ + CSDL | tầng `api`: `tests/api/<tính-năng>.mjs` | — | `handlers/x.go -> api:x` |
+| Phụ thuộc cấu hình / chế độ (VERIFY_ONCHAIN, Pinata giả) | tầng `api`, profile `strict-live` / `strict-fake` / `pinata-fake` | — | `config/* -> chain` |
+| Trang / luồng người dùng | tách logic xuống `unit` TS; phần luồng = 1 ca ở một pha `system` | — | `pages/x.tsx -> system:<pha>` |
+| Script triển khai, CLI, cấu hình triển khai | tầng `repo` (`tests/repo/<tên>-check.sh`) | — | `scripts/* -> repo` |
 | Rào **"lặng lẽ đạt"** (gỡ rào mà kết quả vẫn ra đạt) | ca ở tầng chính + **1 mục `core.py`** gắn tệp nguồn | — | cột đột biến |
+| **Thêm một bộ `api`** | thêm tệp `tests/api/<tên>.mjs` có dòng đầu `// PROFILE: …` (không sửa `test.sh`) | — | thêm dòng `tests/impact.map` nếu có tệp nguồn riêng |
+| **Thêm một pha e2e** | thêm MỘT dòng vào `tests/e2e-ui/phases.tsv` + tệp kịch bản (không sửa `run.sh`, `_kiem-thu.yml`) | — | `pages/x.tsx -> system:<id pha>` |
 
 Quy trình một tính năng: viết test → ĐỎ (bằng chứng, thay cho viết mục đột biến) → viết mã → XANH →
-`test.sh --changed` (tự nâng khi đụng vùng nhạy cảm) → push (hook `--pre-push`) → CI.
+`test.sh --changed` (tự nâng lên cả nhóm + abi khi đụng vùng nhạy cảm, và GỢI Ý `make mut`; không tự chạy đột biến) → push (hook `--pre-push`) → CI.
 
-### 3.4. Ca đang trùng tầng: giữ ở đâu, co ở đâu
+### 3.4. Ca đang trùng tầng: giữ ở đâu, co ở đâu (định hướng; nhãn tầng đọc theo 3.1 — **HOÃN**, làm khi chạm)
 
 | Hành vi | Giữ (tầng chính) | Co lại |
 |---|---|---|
-| Mã + thông điệp lỗi từng tuyến (contract 681 + tx-binding 268) | `UG` bảng ca httptest | `IA` còn 1 ca khói/tuyến (~30); tx-binding còn khói ở `IC` |
+| Mã + thông điệp lỗi từng tuyến (contract 681 + tx-binding 268) | `unit/go-test` bảng ca httptest | `api` còn 1 ca khói/tuyến (~30); tx-binding còn khói ở profile `strict-fake` — **HOÃN** (làm khi chạm; hiện contract/tx-binding vẫn giữ nguyên) |
 | Đổi khoá (5 tầng) | `UT` key-rotation + verify-key-rotation; `UG` login_rotate_cache | `IA` 1 mạch khói; `S08` 1–2 ca người dùng |
 | Yêu cầu xác minh (4 tầng) | `UG` vprequest (nộp 1 lần, đọc xong xoá); `UT` ký/đối chiếu | `IA` 1 mạch khói (đồng hồ giả bỏ 52 s); `S09` luồng |
 | Hộp thư mù | `UG` checkBatch*/ack; `UT` quét/mở | `IA` giữ mạch đầu-cuối + kiểm đường truy vấn mù (bài học 24) |
@@ -92,7 +93,10 @@ Quy trình một tính năng: viết test → ĐỎ (bằng chứng, thay cho vi
 | Phân trang (120 ca) | `UG` services.Store | `IA` 5–10 ca |
 | `api/e2e.mjs` ≡ `api/full-flow.mjs` | full-flow | bỏ e2e.mjs |
 
-## 4. Đột biến: 935 → ~78 mục lõi
+## 4. Đột biến: 935 → 133 mục lõi (đã làm; 78 mục A + mục C giữ tạm)
+
+Thực tế `core.py --list --all` = **133 mục**: Move 24, Go 65, TS 40, UI 4 (gồm nhóm A "rào lặng lẽ đạt" và nhóm C giữ tạm; con số kế hoạch gốc
+~78 chỉ là nhóm A). Bảng dưới là kiểm kê kế hoạch gốc.
 
 | Bộ | Tổng | A giữ (→ core.py) | B bỏ | C viết 1 ca rồi bỏ |
 |---|---|---|---|---|
@@ -109,11 +113,11 @@ Quy trình một tính năng: viết test → ĐỎ (bằng chứng, thay cho vi
   thông điệp). Biên bản "mục X bị ca Y bắt": log Move/Go lượt 23/12 dùng được ngay; TS chạy lại một lượt in tên ca.
 - **C** = 49 mục chỉ bị bắt gián tiếp: viết ca riêng (Move 4 ca giá trị tuyệt đối; Go tách subtest trong 9 test có sẵn;
   TS 12 ca) → đỏ khi gỡ rào → bỏ mục.
-- Thời gian `core.py`: ~26' toàn bộ (Move 7, Go 16, TS 3); theo diff PR thường < 10'.
+- Thời gian `core.py`: ước kế hoạch ~26' cho ~78 mục; với 133 mục **chưa đo lượt `--all` đầy đủ ở bản này** (đo bằng `make mut-all`, ghi vào `DECISION_LOG.md`); theo diff PR dùng `make mut` / `core.py --files`.
 - Đột biến tự động (Stryker, gremlins): **không dùng** cho toàn bộ (tests TS là script, không có phân tích độ phủ theo
   đột biến ⇒ hàng chục giờ; Go phải build lại từng mục). Có thể thử theo diff ở định kỳ sau này, chỉ báo cáo.
-- `tests/mutation/{contracts,backend,frontend,ui}.py` chuyển vào `tests/mutation/archive/` sau khi có biên bản; `_guard.py`,
-  `song-song.py`, `mutation-anchors-check.py` sửa theo `core.py` (bài học 36).
+- `tests/mutation/{contracts,backend,frontend,ui}.py` đã chuyển vào `tests/mutation/engine/` (`engine/` = bộ máy đột biến theo loại do `core.py` nạp, kèm biên bản `engine/BIEN-BAN.md`; thêm mục mới vào `core.py`, không vào `engine/`); `_guard.py` giữ,
+  `mutation-anchors-check.py` sửa theo `core.py` (bài học 36). 49 ca C **HOÃN** (viết dần; xong ca nào thì gỡ mục C tương ứng).
 
 ## 5. Ca tồn đọng: quyết định
 
@@ -131,17 +135,18 @@ Quy trình một tính năng: viết test → ĐỎ (bằng chứng, thay cho vi
 | Tệp | Việc | Nội dung |
 |---|---|---|
 | `ci-dev.yml` | SỬA → **T1** | push ≠ main + PR vào dev: `static` · `unit` (Move, Go, TS) · `api` (1 job gộp, chia 3 mảnh khi cần). Không e2e, không deploy, không đột biến |
-| `ci-pr-main.yml` | **MỚI → T2** | PR vào main: T1 + `system` matrix E1–E4 (Playwright cache, artifact log khi đỏ) + `khoi-chuoi-that` (fullnode thật, thử lại 1 lần) + `dot-bien-loi` (`core.py --files <diff>`). **Bắt buộc đạt** |
+| `ci-pr-main.yml` | **MỚI → T2** | PR vào main, KHÔNG lọc `paths`: job `plan` (git diff có/không `vnu-trust`) → `T2` (static, unit, api, system E1–E4) + `dot-bien-loi` (job `chon` rồi `core.py --files <diff>` theo loại mã có mục) có `if:`; `khoi-chuoi-that` **chỉ báo cáo** (chưa chạy chuỗi thật: cần gói v3 đã publish); job `ket-qua` luôn chạy và tổng hợp. **Bắt buộc đạt: `ket-qua`** |
 | `ci-main.yml` | SỬA nhẹ | push main: static + unit + api + system → `_trien-khai.yml` (giữ `if:` và `permissions` hiện có) |
 | `ci-dinh-ky.yml` | SỬA → **T3** | 2 tuần/lần + chạy tay: `core.py --all`, chuỗi thật đủ, đo, quét phụ thuộc; đỏ ⇒ tự mở issue kèm khoảng commit |
-| `_kiem-thu.yml` | SỬA | tách job `static` / `unit` / `api` (matrix shard) / `system` (matrix mảnh); gọi `test.sh --tier …` |
-| `_dot-bien.yml` | SỬA | gọi `core.py` (`--files` hoặc `--all`) thay 4 tệp cũ |
+| `_kiem-thu.yml` | SỬA | tách job `static` / `unit` / `api` (MỘT job, không matrix) / `system` (matrix mảnh E1..E4); gọi `test.sh --tier …`; `STRICT_COUNT`, `FAIL_ON_SKIP` đặt ở env |
+| `_dot-bien.yml` | SỬA | job `chon` (`core.py --list … --json` → loại nào có mục) + 4 job theo loại, mỗi job gọi `core.py --kind <loại>` (`--files` hoặc `--all`) thay 4 tệp cũ |
 | `_trien-khai.yml` | **GIỮ NGUYÊN** | so tag `deployed`, rào `db/schema.sql`, ghi tag |
 | `scripts/ci-plan.sh` | SỬA | đọc `tests/impact.map` (một nguồn sự thật cho máy và CI) |
 
 - **Không job `continue-on-error` trong `_kiem-thu.yml`** (che lỗi điều kiện deploy `needs.kiem-thu.result == 'success'`).
-- **Required checks** cho PR vào main (`static`, `unit`, `api`, `system (E1..E4)`, `khoi-chuoi-that`, `dot-bien-loi`): **người
-  dùng tự bật** ở GitHub → Settings → Branches; tên job giữ ổn định.
+- **Required check** cho PR vào main: **chỉ `ket-qua`** (job tổng hợp luôn chạy; các tên cũ `T2 / static`, `T2 / unit`, `T2 / api`,
+  `T2 / system (E1..E4)`, `dot-bien-loi / dot-bien-*` KHÔNG bắt buộc từng cái vì job con bị bỏ qua khi PR chỉ đổi tài liệu). **Người
+  dùng tự bật** ở GitHub → Settings → Branches → Require status checks.
 - Phút CI (repo riêng, 2.000/tháng, ước, đo lại sau đợt 2): T1 ~15'/push × 40 ≈ 600 · T2 ~80' × 6 PR ≈ 480 · push main
   ~50' × 6 ≈ 300 · T3 ~120' × 2 ≈ 240 ⇒ **~1.600**. Nếu vượt: T1 bỏ chia mảnh API, T3 một tháng/lần.
 
@@ -151,24 +156,24 @@ Quy trình một tính năng: viết test → ĐỎ (bằng chứng, thay cho vi
 
 | Khi nào | Lệnh | Làm gì (tự chọn, không phải nhớ bộ nào) |
 |---|---|---|
-| Đang viết mã, muốn biết có hỏng gì | `make test` | = `test.sh --changed`: đọc tệp đã đổi so với nhánh gốc → `impact.map` → chạy đúng bộ liên quan; đụng vùng nhạy cảm tự thêm abi + đột biến lõi của tệp đó; không khớp ⇒ tĩnh + unit |
+| Đang viết mã, muốn biết có hỏng gì | `make test` | = `test.sh --changed`: đọc tệp đã đổi so với nhánh gốc → `impact.map` → chạy đúng bộ liên quan; đụng vùng nhạy cảm tự thêm cả nhóm + abi và **gợi ý** `make mut` (không tự chạy đột biến); không khớp luật nào ⇒ tĩnh + unit; không có gì để chạy ⇒ in `KHÔNG CÓ GÌ ĐỂ CHẠY (so với <mốc>)`, không in `TẤT CẢ ĐẠT` |
 | Trước khi push | (tự động) | hook pre-push gọi `test.sh --pre-push` (tĩnh + mọi unit, ~3–4'); không phải gõ |
 | Muốn chạy hết như CI (hiếm) | `make test-all` | = `test.sh` đầy đủ mọi tầng kể cả hệ thống, tự dọn |
 
-Mọi lệnh khác (`--tier`, `--shard`, `core.py --files`, `tests/system/run.sh --shard`) là **lệnh nội bộ cho CI**, không
+Mọi lệnh khác (`--tier`, `core.py --files`, `tests/e2e-ui/run.sh --shard`) là **lệnh nội bộ cho CI**, không
 phải nhớ; `make help` liệt kê. Gộp: 4 tệp đột biến → 1 `core.py` (CI tự gọi theo diff); `tests/e2e-ui/run.sh` chạy qua
 `test.sh --tier system`; `frontend/tests/*.ts` chạy qua `--tier unit` (không gọi từng tệp); bước kiểm mồ côi bảo đảm
-tệp mới tự được nhặt. Cuối lượt luôn in một bảng: tầng, số bộ, số ca, thời gian, và **lệnh để chạy lại riêng bộ đỏ**.
+tệp mới tự được nhặt. Cuối lượt luôn in một bảng: tầng, số bộ, số ca, thời gian, và **lệnh để chạy lại riêng bộ đỏ**; bộ unit/api thoát 0 mà không đếm được ca hiện cột `KHÔNG ĐẾM ĐƯỢC` (đỏ khi `STRICT_COUNT=1`); dòng cuối liệt kê bộ BỎ kèm lý do.
 
 - `test.sh --changed`: đọc `tests/impact.map` (bản nháp trong log 146.1), chạy bộ ứng với tệp đổi; đụng vùng nhạy cảm
   (`contracts-v2/sources`, `internal/{auth,chain,merkle,disclosure}`, `src/lib/{verify,merkle,bcs,vcCrypto,selectiveDisclosure,dataIntegrity,keyRotation}`,
   `db/schema.sql`, fixtures chung) ⇒ thêm cả nhóm + abi + mục `core.py` của tệp đó; không khớp dòng nào ⇒ `--quick`.
-- Hook `--pre-push` = `--tier static,unit` (~3–4').
-- Làn: `LANE=i` ⇒ `PORT_BASE=4200+20·i`, `DB_NAME=vnu_trust_test_i`, `UI_DB=vnu_trust_ui_i`; mọi bộ đọc cổng từ môi trường
+- Hook `--pre-push` = `--tier static,unit` (~3–4'). Tự bỏ qua (exit 0, in lý do) khi mọi commit sắp đẩy không đụng `vnu-trust/` (ca kiểm `tests/repo/prepush-hook-check.sh`).
+- Làn (**HOÃN**, chưa làm): `LANE=i` ⇒ `PORT_BASE=4200+20·i`, `DB_NAME=vnu_trust_test_i`, `UI_DB=vnu_trust_ui_i`; mọi bộ đọc cổng từ môi trường
   (bỏ 4011/4096/4099/4180… ghi cứng). Cho phép chạy song song có kiểm soát RAM, và CI chia mảnh.
 - Harness `tests/lib/harness.mjs` (check/section/finish, in `a/b DAT|LOI`, JSON, exit code đúng) thay 4 kiểu cũ; `test.sh`
   đọc JSON thay vì regex dòng cuối. Unit TS mới dùng `node:test` (Node 24 có sẵn, không thêm phụ thuộc).
-- e2e: hàm `until(cond, {timeout, label})`; lint cấm `sleep(` mới trong `tests/system/`; mỗi mảnh tự seed.
+- e2e: hàm `until(cond, {timeout, label})` có sẵn; lint `tests/static/no-hard-sleep.mjs` chỉ cho số `sleep`/`waitForTimeout`/`new Promise(…setTimeout…)` GIẢM so với `sleep.baseline.json` (baseline hiện 293 chỗ, luật quét mới); mỗi mảnh tự seed **HOÃN**.
 
 ## 8. Các đợt (mỗi đợt kết thúc bằng `test.sh` đầy đủ xanh + CI xanh trên nhánh)
 
@@ -177,8 +182,11 @@ tệp mới tự được nhặt. Cuối lượt luôn in một bảng: tầng, 
 | 0 | Sửa X2.3 (sản phẩm), X2.2, SEG-KN, Y31 đã xong; một lượt e2e trọn xanh | 0,5 ngày | thấp |
 | 1 | harness.mjs; `test.sh` duyệt thư mục + `--tier/--changed/--shard` (giữ `--quick/--only/--integration` cũ); `impact.map`; hook pre-push; kiểm mồ côi; xoá rác v2 + đổi tên v2.mjs/gd5; dời live-* vào tools | 2 ngày | thấp: bộ không đổi nội dung |
 | 2 | Làn cổng/CSDL; `tests/fakes/` một fullnode giả; e2e → `tests/system` 4 mảnh, `until()`, seed riêng; **CI theo tầng** (6 tệp workflow + ci-plan.sh) | 3 ngày | trung bình |
-| 3 | Đột biến: biên bản B (TS chạy 1 lượt in tên ca); viết 49 ca C; `core.py` 78 mục; archive 4 tệp cũ; sửa anchors | 2 ngày | thấp |
+| 3 | Đột biến: biên bản B (TS chạy 1 lượt in tên ca); viết 49 ca C; `core.py` 78 mục; chuyển 4 tệp cũ vào `engine/`; sửa anchors | 2 ngày | thấp |
 | 4 | Hạ dần xuống unit: bảng ca Go cho mã lỗi tuyến (thay phần lớn contract.mjs, tx-binding), đồng hồ giả cho 5 bộ TS chậm, co ca trùng theo 3.4 (có bảng ca↔ca) | làm dần khi chạm | cao nếu bỏ ca API trước khi ca Go đỏ→xanh tương đương |
+
+Trạng thái các đợt (24/12): đợt 1 **xong** (trừ dời `legacy/`: KHÔNG làm); đợt 2: `tests/fakes/` xong, CI theo tầng xong, làn cổng/CSDL và đổi `e2e-ui`→`system` **HOÃN/KHÔNG**;
+đợt 3: `core.py` (133 mục) + `engine/` xong, 49 ca C **HOÃN**; đợt 4 **HOÃN** (làm khi chạm).
 
 Sau đợt 3 cập nhật `vnu-trust/CLAUDE.md` (tiêu chí "xong" mục 2 điểm 4–5: bỏ "mọi rào mới có đột biến", thay bằng
 "đỏ trước khi sửa"; chỉ thêm mục `core.py` cho rào lặng lẽ đạt) và đề xuất sửa `../CLAUDE.md` mục 4–5 cho người dùng duyệt.
@@ -204,11 +212,15 @@ biến, CI, docs và chứng minh số ca không đổi).
 | Xoá `api/e2e.mjs` (chuyển ~6 ca thiếu sang security-regression), `tools/multisig-spike.mjs`; đổi tên `v2.mjs`→`batch-builder.mjs`, `gd5.mjs`→`batch-check-audit.mjs` | **LÀM** | (4) |
 | Dọn tệp rối: `test.sh` (viết lại), `e2e-ui/run.sh` (bảng pha thay if/elif, bỏ biến chết), `phase3.mjs` (mã chết DEPS/closure, sql riêng), `strict-mode.mjs` (SKIP không tính) | **LÀM** | (4), rủi ro thấp |
 | Dọn tệp rối khác (`contract.mjs` dbq*, `spawn-backend`, `bundle.ts`, `phase1` harness) | **HOÃN** — làm khi chạm | lợi ích nhỏ so với công kiểm |
-| Đột biến: `core.py` = 78 mục A **+ 49 mục C giữ tạm** (đánh dấu "chờ ca"); 4 tệp cũ → `archive/` | **LÀM** | (5): từ ~6 h còn ~40'; không mất độ phủ vì C chưa bỏ |
+| Đột biến: `core.py` = 78 mục A **+ 49 mục C giữ tạm** (đánh dấu "chờ ca"); 4 tệp cũ → `engine/` | **LÀM** | (5): từ ~6 h còn ~40'; không mất độ phủ vì C chưa bỏ |
 | Viết 49 ca C | **HOÃN** — viết dần, mỗi ca xong thì gỡ mục C | |
 | CI: sửa đường dẫn/lệnh theo `test.sh` mới; `ci-pr-main.yml` (T2: e2e + đột biến lõi theo diff, bắt buộc); thêm pha `v3` vào ma trận e2e; định kỳ 2 tuần | **LÀM** | (3) |
 | Làn cổng/CSDL, chia e2e 4 mảnh độc lập, thay 263 `sleep` | **HOÃN** (đợt sau) | phục vụ song song hoá; CI đã chia 2 mảnh. Riêng SEG-KN/X2.2 sửa tối thiểu nếu còn đỏ |
 | Hạ ca API xuống unit Go, co ca trùng 5 tầng | **HOÃN** — làm khi chạm (quy tắc 3.3 áp cho mã mới) | rủi ro mất độ phủ cao nếu làm gấp |
+
+Trạng thái HOÃN (24/12): dọn tệp rối khác; 49 ca C (mục C của `core.py` còn giữ); làn cổng/CSDL; e2e độc lập từng mảnh + thay `sleep` (chỉ có lint
+chặn tăng, baseline 293); hạ ca API xuống unit Go. Đã làm thêm ngoài bảng: bộ `repo` cho Move chỉ ASCII, địa chỉ hợp đồng, cấu hình Vercel
+(thay bước inline ở CI); `STRICT_COUNT`; job `plan`/`ket-qua` ở `ci-pr-main.yml`; job `chon` ở `_dot-bien.yml`.
 
 Ước: 5–7 giờ (gồm kiểm). Thứ tự: (a) `test.sh`+make+impact.map+mồ côi+guard-check+harness → (b) dời/xoá/đổi tên + dọn
 tệp rối → (c) `core.py` → (d) CI → (e) rà soát độc lập → (f) `make test-all` + `core.py --all` một lượt.

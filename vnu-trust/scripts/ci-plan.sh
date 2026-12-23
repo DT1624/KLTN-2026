@@ -3,8 +3,12 @@
 # quyết định chạy kiểm thử thường và job đột biến của nhóm mã nào.
 # Luật nằm ở MỘT nơi: tests/impact.map (dùng chung với `test.sh --changed`); các đích `mut:<nhóm>` quyết định đột biến.
 # Vào : stdin = tệp đổi; FULL=1 = chạy tất cả; IMPACT_MAP=<tệp> để thử bản map khác.
-# Ra  : stdout = dòng key=value (run, mut_contracts, mut_backend, mut_frontend, mut_ui);
-#       stderr = bảng lý do (nhóm <- tệp đầu tiên khớp).
+# Ra  : stdout = dòng key=value:
+#         run, mut_contracts, mut_backend, mut_frontend, mut_ui   (khoá cũ, GIỮ để tương thích; workflow hiện không đọc mut_*)
+#         mut_all=true|false   FULL=1 ⇒ chạy mọi mục:  tests/mutation/core.py --all
+#         mut_files=<tệp ...>  tệp đổi (đường dẫn tính từ vnu-trust/, cách nhau dấu cách) có luật mut:*;
+#                              đưa nguyên cho:  tests/mutation/core.py --files "$mut_files"  (core.py tự chọn mục, rỗng ⇒ "không có mục nào")
+#       Không khoá nào bị bỏ. stderr = bảng lý do (nhóm <- tệp đầu tiên khớp).
 # Không dùng git để test được độc lập.
 set -euo pipefail
 
@@ -25,6 +29,7 @@ w_contracts=""
 w_backend=""
 w_frontend=""
 w_ui=""
+mut_files=""
 
 while IFS= read -r f || [ -n "$f" ]; do
 	[ -n "$f" ] || continue
@@ -46,6 +51,7 @@ while IFS= read -r f || [ -n "$f" ]; do
 		run=true
 		[ -n "$w_run" ] || w_run="$f"
 	fi
+	grep -qE '^mut:' <<<"$targets" && mut_files="${mut_files:+$mut_files }$rel"
 	grep -qxE 'mut:(contracts|all)' <<<"$targets" && { mut_contracts=true; [ -n "$w_contracts" ] || w_contracts="$f"; }
 	grep -qxE 'mut:(backend|all)' <<<"$targets" && { mut_backend=true; [ -n "$w_backend" ] || w_backend="$f"; }
 	grep -qxE 'mut:(frontend|all)' <<<"$targets" && { mut_frontend=true; [ -n "$w_frontend" ] || w_frontend="$f"; }
@@ -80,3 +86,5 @@ echo "mut_contracts=$mut_contracts"
 echo "mut_backend=$mut_backend"
 echo "mut_frontend=$mut_frontend"
 echo "mut_ui=$mut_ui"
+echo "mut_all=$([ "$FULL" = 1 ] && echo true || echo false)"
+echo "mut_files=$mut_files"

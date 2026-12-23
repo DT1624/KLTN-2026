@@ -120,7 +120,7 @@ Chuỗi DID: `did:vnu:` + phần giữa tuỳ ý + địa chỉ chủ (`0x` + 64
 ## Kiểm thử
 
 303 phép kiểm (197 phép dựng hành vi vi phạm), đạt với cả hai trình biên dịch. Kiểm thử đột biến (chạy **tuần tự**,
-máy 3 GB RAM): `python3 ../tests/mutation/contracts.py` — 42/42 bị bắt (28/11/2026).
+máy 3 GB RAM): `python3 ../tests/mutation/core.py --all --kind move` (hoặc `make mut-all K=move` từ thư mục gốc) — 24 mục lõi; bộ 42 mục cũ lưu ở `tests/mutation/engine/contracts.py` (42/42 bị bắt, 28/11/2026).
 
 ```bash
 aptos move test --skip-fetch-latest-git-deps      # aptos 7.x

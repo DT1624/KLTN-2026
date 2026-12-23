@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Dot bien cho vault.ts / verify.ts / chain.ts / inbox.ts / vcCrypto.ts. Chay TUAN TU. Moi dot bien: sua tam tren tep that,
 chay test, khooi phuc tu ban sao trong bo nho, doi chieu sha256. Dung: python3 tests/mutation/frontend.py [ten...]"""
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))  # _guard.py nam o tests/mutation/
 import hashlib, os, re, subprocess, sys, time
 sys.stdout.reconfigure(line_buffering=True)
 import _guard
-ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "frontend")
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "frontend")
 LIB = os.path.join(ROOT, "src", "lib")
 TSX = os.path.join(ROOT, "..", "tests", "node_modules", ".bin", "tsx")
 M = [
@@ -525,40 +526,60 @@ def classify(r, fails):
     if r.returncode == 0: return "XANH"
     return "DO" if fails else "LOI-CHAY"
 sha = lambda b: hashlib.sha256(b).hexdigest()
-if "--kiem-mau" in sys.argv[1:]: sys.exit(_guard.kiem_mau("frontend", [(m[0], os.path.join(LIB, m[1]), m[3]) for m in M]))
-if "--list" in sys.argv[1:]: print("\n".join(m[0] for m in M)); sys.exit(0)   # song-song.py: liet ke ten muc (khong dong vao ma, khong quet danh dau)
-_guard.startup()   # quet danh dau sot (--recover-only), cai bat SIGTERM/SIGHUP/SIGINT
-want = sys.argv[1:]
-# Chap nhan ten day du hoac tien to (vd "r121_b" -> "r121_b_grantedby_from_other_input"; "k3" -> "k3_verify_no_list_cache").
-sel = [m for m in M if not want or any(m[0] == w or m[0].startswith(w + "_") for w in want)]
-unknown = [w for w in want if not any(m[0] == w or m[0].startswith(w + "_") for m in M)]
-if unknown: print("KHONG CO muc:", ", ".join(unknown)); sys.exit(2)
-# Luot moc: moi bo test duoc dung chay MOT lan tren ma goc; do o moc thi dung (exit 2), khong tinh dot bien.
-base_bad = 0
-for t in sorted({m[2] for m in sel}):
-    r, out, fails = run_suite(t)
+
+
+def baseline_suite(test):
+    """Luot moc MOT bo test tren ma goc. Tra ve (xanh?, dong giai thich)."""
+    r, out, fails = run_suite(test)
     ok_b = r.returncode == 0 and not fails
-    print(f"Luot moc {t}: {'XANH' if ok_b else 'DO (moc hong)'} exit={r.returncode}")
-    if not ok_b:
-        base_bad += 1
-        for l in (fails or out.strip().splitlines()[-6:])[:6]: print("   ", l)
-if base_bad: print(f"{base_bad} bo test do tren ma goc: dung, khong chay dot bien."); sys.exit(2)
-bad = 0
-T0 = time.time(); done = 0
-for name, f, test, subs in sel:
-    t_item = time.time(); red = ok = False; kind = None
-    p = os.path.join(LIB, f); orig = open(p, "rb").read(); h0 = sha(orig)
+    why = "" if ok_b else " | ".join((fails or out.strip().splitlines()[-6:])[:6])
+    return ok_b, f"exit={r.returncode} {why}".strip()
+
+
+def run_item(name, f, test, subs):
+    """Dot bien MOT muc (dung chung voi core.py). Tra ve (ket qua, ca bat, chi tiet):
+    ket qua = BI-BAT | SONG-SOT | LOI-CHAY | KHONG-AP-DUNG | LOI-KHOI-PHUC; ca bat = cac dong FAIL/LOI dau tien."""
+    p = os.path.join(LIB, f); h0 = sha(open(p, "rb").read())
     s, why = _guard.mutated_text(p, subs)
-    if why: print(f"{name}: KHONG AP DUNG: {why}"); bad += 1
-    else:
-        with _guard.mutate("frontend", p, s.encode()) as _m:
-            r, out, fails = run_suite(test)
-            kind = classify(r, fails); red = kind == "DO"
-        ok = _m.ok and sha(open(p, "rb").read()) == h0
-        print(f"{name}: { {'DO': 'DO (tot)', 'XANH': 'XANH (SONG SOT!)', 'LOI-CHAY': 'LOI-CHAY (khong co ca truot: loi nap/bien dich, KHONG tinh la bi bat)'}[kind] } exit={r.returncode} khoiphuc_sha={'khop' if ok else 'LECH'}")
-        for l in (fails[:4] if fails else (out.strip().splitlines()[-6:] if kind == "LOI-CHAY" else [])): print("   ", l)
-        if not red or not ok: bad += 1
-    done += 1
-    el = time.time() - T0; per = el / done; left = per * (len(sel) - done) / 60
-    print(f"[{done}/{len(sel)}] {name} {'DO' if red and ok else ('LOI-CHAY' if kind == 'LOI-CHAY' else 'SONG-SOT/LOI')} {time.time() - t_item:.0f}s -- uoc con ~{left:.1f} phut")
-sys.exit(1 if bad else 0)
+    if why: return "KHONG-AP-DUNG", [], why
+    with _guard.mutate("frontend", p, s.encode()) as _m:
+        r, out, fails = run_suite(test)
+        kind = classify(r, fails)
+    if not (_m.ok and sha(open(p, "rb").read()) == h0): return "LOI-KHOI-PHUC", fails[:4], p
+    if kind == "DO": return "BI-BAT", fails[:4], f"exit={r.returncode}"
+    if kind == "XANH": return "SONG-SOT", [], "bo test van xanh"
+    return "LOI-CHAY", out.strip().splitlines()[-6:], "khong co ca truot: loi nap/bien dich"
+
+
+def main():
+    if "--kiem-mau" in sys.argv[1:]: sys.exit(_guard.kiem_mau("frontend", [(m[0], os.path.join(LIB, m[1]), m[3]) for m in M]))
+    if "--list" in sys.argv[1:]: print("\n".join(m[0] for m in M)); sys.exit(0)   # song-song.py: liet ke ten muc (khong dong vao ma, khong quet danh dau)
+    _guard.startup()   # quet danh dau sot (--recover-only), cai bat SIGTERM/SIGHUP/SIGINT
+    want = sys.argv[1:]
+    # Chap nhan ten day du hoac tien to (vd "r121_b" -> "r121_b_grantedby_from_other_input"; "k3" -> "k3_verify_no_list_cache").
+    sel = [m for m in M if not want or any(m[0] == w or m[0].startswith(w + "_") for w in want)]
+    unknown = [w for w in want if not any(m[0] == w or m[0].startswith(w + "_") for m in M)]
+    if unknown: print("KHONG CO muc:", ", ".join(unknown)); sys.exit(2)
+    # Luot moc: moi bo test duoc dung chay MOT lan tren ma goc; do o moc thi dung (exit 2), khong tinh dot bien.
+    base_bad = 0
+    for t in sorted({m[2] for m in sel}):
+        ok_b, why = baseline_suite(t)
+        print(f"Luot moc {t}: {'XANH' if ok_b else 'DO (moc hong)'} {why if not ok_b else ''}")
+        if not ok_b: base_bad += 1
+    if base_bad: print(f"{base_bad} bo test do tren ma goc: dung, khong chay dot bien."); sys.exit(2)
+    bad = 0
+    T0 = time.time(); done = 0
+    for name, f, test, subs in sel:
+        t_item = time.time()
+        kq, ca, det = run_item(name, f, test, subs)
+        print(f"{name}: {kq} {det}")
+        for l in ca: print("   ", l)
+        if kq != "BI-BAT": bad += 1
+        done += 1
+        el = time.time() - T0; per = el / done; left = per * (len(sel) - done) / 60
+        print(f"[{done}/{len(sel)}] {name} {'DO' if kq == 'BI-BAT' else kq} {time.time() - t_item:.0f}s -- uoc con ~{left:.1f} phut")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

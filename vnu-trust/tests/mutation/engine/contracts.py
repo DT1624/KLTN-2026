@@ -13,6 +13,7 @@ Dau/cuoi lan chay in sha256 cua cac tep nguon that va doi chieu: phai khop.
 CHAY TUAN TU co chu y: may 3 GB RAM, moi `aptos move test` ~1 GB; chay song song
 lam sap WSL (bai hoc #34).
 """
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))  # _guard.py nam o tests/mutation/
 import hashlib
 import os
 import shutil
@@ -22,7 +23,7 @@ import tempfile
 import time
 import _guard
 
-PKG = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "contracts-v2")
+PKG = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "contracts-v2")
 S = "sources/status_list.move"
 V = "sources/vc_anchor.move"
 A = "sources/authority.move"
@@ -506,6 +507,21 @@ def run_one(mid, path, old, new, flt, base):
                 return "KHONG-BIEN-DICH", out.strip().splitlines()[-1][:120] if out.strip() else ""
             wide = " [bo loc]"
         return "SONG-SOT", "khong test nao do (ke ca khong loc)"
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def baseline(base):
+    """Luot moc: MOI test Move tren ban sao KHONG sua cua goi. Tra ve (xanh?, dong cuoi)."""
+    d = os.path.join(base, "_moc")
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(PKG, d, ignore=shutil.ignore_patterns("scripts", "build"))
+    try:
+        r = subprocess.run(["aptos", "move", "test", "--skip-fetch-latest-git-deps"], cwd=d, capture_output=True, text=True)
+        out = (r.stdout + r.stderr).strip()
+        fails = [l for l in out.splitlines() if l.startswith("[ FAIL")]
+        ok = r.returncode == 0 and "Test result: OK" in out and not fails
+        return ok, (out.splitlines() or ["?"])[-1] if ok else " | ".join(fails[:3] or out.splitlines()[-3:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

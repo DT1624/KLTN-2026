@@ -50,13 +50,12 @@ Các lệnh chạy tuần tự, không song song (cổng và CSDL cố định).
 |---|---|---|
 | Toàn bộ kiểm thử (CSDL, cổng riêng, tự dọn) | `./scripts/test.sh` | dòng cuối `TẤT CẢ ĐẠT`, exit 0 |
 | Chỉ phần tĩnh | `./scripts/test.sh --quick` | dòng cuối `TẤT CẢ ĐẠT` |
-| Chỉ vài bước | `./scripts/test.sh --only api,chain` | bảng tổng kết cuối lượt |
+| Chỉ một tầng / một bộ | `./scripts/test.sh --tier api` · `--only api/contract` · `--changed` (theo tệp đã đổi) | bảng tổng kết cuối lượt; `--only api` = cả tầng api (bước cũ: `--only step:api`) |
 | Giao diện bằng trình duyệt thật | `./tests/e2e-ui/run.sh` | ghi `tests/e2e-ui/out/report-phase1.json`; các pha sau (cần kiểm: cách chọn pha) |
-| Neo đột biến (vài giây, có trong `test.sh --quick`) | `python3 tests/repo/mutation-anchors-check.py`; một bộ: `python3 tests/mutation/<bộ>.py --kiem-mau` | mọi mẫu còn áp được; mục lệch in `LỆCH` |
-| Đột biến hợp đồng | `python3 tests/mutation/contracts.py` | mọi đột biến bị bắt |
-| Đột biến backend Go | `python3 tests/mutation/backend.py` | mọi đột biến bị bắt |
-| Đột biến thư viện giao diện | `python3 tests/mutation/frontend.py` | mọi đột biến bị bắt |
-| Đột biến giao diện | `python3 tests/mutation/ui.py [u1 … u5]` | mọi đột biến bị bắt |
+| Neo đột biến (vài giây, có trong `test.sh --quick`) | `python3 tests/repo/mutation-anchors-check.py`; riêng lõi: `python3 tests/mutation/core.py --kiem-mau` | mọi mẫu còn áp được; mục lệch in `LỆCH` |
+| Đột biến lõi theo tệp đã đổi | `make mut` (hoặc `python3 tests/mutation/core.py --files <tệp đổi>`); chọn loại: `make mut K=ts` | mọi mục bị bắt (exit 0); 1 = có mục sống; 2 = vỡ |
+| Đột biến lõi toàn bộ (133 mục: Move 24, Go 65, TS 40, UI 4) | `make mut-all` (hoặc `python3 tests/mutation/core.py --all [--kind move\|go\|ts\|ui]`) | mọi mục bị bắt; chạy tuần tự |
+| Danh sách mục lõi | `python3 tests/mutation/core.py --list [--all\|--files …] [--json]` | mỗi mục: id, loại, nhóm, tệp nguồn, bộ test bắt |
 | Test Move | `cd contracts-v2 && aptos move test --skip-fetch-latest-git-deps` và `movement move test --skip-fetch-latest-git-deps` | cùng xanh |
 
 ### 4.2 Số đo Chương 4 (gói v2 thử, không ghi lên chuỗi)
@@ -121,7 +120,7 @@ Tiêu chí: `build.sh` ra PDF; `generated/` chỉ sinh bằng công cụ, không
 | `sweep-go.json`, `scale-go.json` | 1 + 1 | `eval/v2/run-go.sh` (qua `tests/tools/eval-load-go.mjs`) |
 | `inbox-scan.json`, `inbox-scan.log` | 1 + 1 | `frontend/tools/eval-inbox.mts` |
 | `live-v2.json` | 1 | giao dịch thật trên gói thử, làn Go (trích từ nhật ký; chỉ `plot_v3.py` đọc, bảng `tab-live` hiện không dùng) |
-| `mutation-move.log`, `mutation-go.log` | 1 + 1 | `tests/mutation/contracts.py`, `backend.py` |
+| `mutation-move.log`, `mutation-go.log` | 1 + 1 | `tests/mutation/engine/contracts.py`, `engine/backend.py` (nay gộp vào `core.py`) |
 | `verify-calls.json` | 1 | `eval/v2/verify-calls.mts` |
 
 ### 5.2 `vnu-trust/eval/results/` (hệ thống thật)

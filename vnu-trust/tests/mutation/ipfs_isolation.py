@@ -8,7 +8,7 @@ sys.stdout.reconfigure(line_buffering=True)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CHECK = os.path.join(ROOT, "tests/repo/ipfs-isolation-check.sh")
-TESTSH, BACKEND = "scripts/test.sh", "tests/mutation/backend.py"
+TESTSH, BACKEND = "scripts/test.sh", "tests/mutation/engine/backend.py"
 
 # (id, tep, nguyen van (phai khop DUNG 1 cho), thay bang, thong diep FAIL mong doi)
 MUTS = [

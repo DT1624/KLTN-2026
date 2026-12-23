@@ -1,8 +1,8 @@
-# CI nhánh main (merge): kiểm tĩnh + tích hợp + giao diện trình duyệt, rồi triển khai.
+# CI nhánh main (merge): static + unit + api + system (E1..E4), rồi triển khai.
 #   deploy: chỉ khi kiểm thử XANH và (push lên main, hoặc chạy tay có chủ đích trien_khai=true trên main):
 #           RENDER_DEPLOY_HOOK (đúng commit) rồi VERCEL_DEPLOY_HOOK. Đỏ thì không gọi gì.
 #   Chạy tay mặc định chỉ kiểm thử. trien_khai=true là lối thoát khi rào db/schema.sql dừng deploy
-#   (áp lược đồ lên Neon trước). Đột biến nằm ở ci-dinh-ky.yml, deploy không đợi đột biến.
+#   (áp lược đồ lên Neon trước). Đột biến nằm ở ci-pr-main.yml (theo diff) và ci-dinh-ky.yml (toàn bộ); deploy không đợi đột biến.
 name: CI main
 
 on:
@@ -29,13 +29,12 @@ jobs:
     name: Kiểm thử đầy đủ
     uses: ./.github/workflows/_kiem-thu.yml
     with:
-      chay_e2e: true
-      chuoi_that: false
+      chay_system: true
 
   trien-khai:
     name: Triển khai
     needs: [kiem-thu]
-    # Kết quả của job gọi reusable = success chỉ khi mọi job con (static, integration, e2e×2) xanh.
+    # Kết quả của job gọi reusable = success chỉ khi mọi job con (static, unit, api, system×4) xanh.
     if: ${{ !cancelled() && needs.kiem-thu.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.trien_khai)) }}
     # Job gọi phải cấp ĐỦ quyền con cần (reusable không tự nâng quyền).
     permissions:

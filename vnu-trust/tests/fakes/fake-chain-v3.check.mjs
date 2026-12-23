@@ -1,5 +1,5 @@
 // Tu kiem fullnode gia v3: doi chieu TUNG view / giao dich cua fake voi JSON that trong tests/fixtures/{v3-chain,multisig}.
-//   cd tests && node lib/fake-chain-v3.check.mjs
+//   cd tests && node fakes/fake-chain-v3.check.mjs        (hoac ./scripts/test.sh --only static/fake-chain-v3)
 // - Kich ban 1: dung lai "the gioi" world.json (cung dia chi, goc) bang cac thao tac, doi chieu moi giao dich co fixture
 //   (payload, vm_status, su kien) va moi view (cau truc + gia tri, tru truong thoi gian/so thu tu/gas).
 // - Kich ban 2: da chu ky (00..32) tren goi cu 0x4d18.. de so BYTE payload de xuat.

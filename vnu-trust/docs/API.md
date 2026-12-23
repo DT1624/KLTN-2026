@@ -575,7 +575,7 @@ backend và giao diện trỏ hai gói khác nhau thì mọi giao dịch bị t�
 
 ```bash
 ./scripts/test.sh                                   # toàn bộ, CSDL + cổng riêng, tự dọn
-./scripts/test.sh --only api                        # chỉ API tích hợp (bước 5)
+./scripts/test.sh --only api                        # cả tầng api (17 bộ tests/api; bước cũ "5" = --only step:api, chỉ profile offline)
 cd tests && API_BASE=http://localhost:4011/api node api/contract.mjs   # một bộ, lên backend kiểm thử đang chạy
 cd backend-go && go test ./...
 node tests/repo/abi-check.mjs                       # tên hàm contract ↔ backend Go ↔ giao diện
@@ -591,4 +591,4 @@ node tests/repo/abi-check.mjs                       # tên hàm contract ↔ bac
 
 Thứ tự kiểm tra đầu vào cũng là một phần của hợp đồng. Nguyên tắc đã chốt là **rẻ trước, đắt sau** —
 kiểm định dạng và dữ liệu trong bộ nhớ trước, truy vấn CSDL sau, gọi fullnode sau cùng. Mỗi luật mới cần
-một đột biến trong `tests/mutation/backend.py` làm bộ kiểm tương ứng đỏ.
+một mục đột biến trong `tests/mutation/core.py` (loại go; thêm bằng `make mut` để chạy riêng cho tệp đã đổi) làm bộ kiểm tương ứng đỏ.

@@ -1,7 +1,7 @@
 package handlers
 
 // Task 145.39: ca bo sung de dot bien con SONG o lan chay dau bi bat (G-roster-parent-lost, G-roster-list-err,
-// G-r143-batch-per-vc-calls). Moi ca ghi dac ta; xem tests/mutation/backend.py.
+// G-r143-batch-per-vc-calls). Moi ca ghi dac ta; xem tests/mutation/core.py (mục gốc ở tests/mutation/engine/backend.py).
 
 import (
 	"errors"

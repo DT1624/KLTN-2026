@@ -47,10 +47,12 @@ backend-go/internal/handlers/*          => go,api:contract,mut:backend
 backend-go/internal/httpx/*             => go,api:contract,mut:backend
 backend-go/*_test.go                    -> go,mut:backend
 backend-go/*                            => go,mut:backend
-db/schema.sql                           -> api,chain,system,repo,mut:backend ; SENSITIVE
+db/schema.sql                           -> go,api,chain,system,repo,mut:backend ; SENSITIVE
 db/migrations/*                         -> api,repo
 
-# --- Giao dien: moi tep ma/test TS deu phai qua tsc (kiem kieu) ---
+# --- Giao dien: kiem kieu. frontend/tsconfig.json chi `include: ["src"]`: tsc that su chi kiem frontend/src (tep frontend/tests/*.ts
+#     chay bang tsx, loi kieu o do khong bi tsc bat; chung duoc kiem bang chinh bo test). Luat chi-tsc la lop PHU: khong che luat "=>"
+#     mac dinh cua cung tep (frontend/src/lib/vcid.ts van ra ts). ---
 frontend/src/*|frontend/tests/*|frontend/tsconfig*.json|frontend/package.json -> tsc
 
 # --- Giao dien: thu vien (frontend/src/lib) ---
@@ -106,19 +108,19 @@ frontend/*                              => ts
 
 # --- Ha tang kiem thu ---
 tests/fixtures/*                        -> go,static,api,ts,mut:backend ; SENSITIVE
-tests/lib/*                             -> api,mut:backend
+tests/lib/*                             -> static,api,mut:backend
+tests/lib/impact.sh                     -> repo:ci-plan-check
 tests/api/*                             -> mut:backend
 tests/fakes/*                           -> static,api,system,ts:pending-scale-check,ts:key-rotation-check,ts:verify-key-rotation-check,mut:backend,mut:ui
 tests/static/*                          -> static
 tests/repo/*                            -> repo
 tests/e2e-ui/*                          -> system,mut:ui
+tests/e2e-ui/phases.tsv                 -> repo:ci-plan-check
 tests/tools/*                           -> static
-tests/mutation/contracts.py             -> static,mut:contracts
-tests/mutation/backend.py               -> static,mut:backend
-tests/mutation/frontend.py              -> static,mut:frontend
-tests/mutation/ipfs_isolation.py        -> static,mut:frontend
-tests/mutation/ui.py                    -> static,mut:ui
+tests/mutation/core.py                  -> static,mut:all
 tests/mutation/_guard.py                -> static,mut:all
+tests/mutation/engine/*                -> static,mut:all
+tests/mutation/ipfs_isolation.py        -> static
 tests/mutation/*                        => static
 tests/package.json|tests/package-lock.json -> api,system,mut:all
 tests/impact.map|tests/ORPHAN-EXEMPT    -> static,repo:ci-plan-check
@@ -131,6 +133,8 @@ scripts/test.sh|scripts/ci-plan.sh|scripts/lib.sh -> static,repo:ci-plan-check
 scripts/*                               => repo
 Makefile                                -> repo:ci-plan-check
 chain.env|chain.dev.env                 -> abi,mut:backend
+docker-compose.yml                      -> repo
+deploy/*                                -> repo
 .github/*                               -> static,repo:ci-plan-check,mut:all
 
 # --- Tai lieu, so do (khong anh huong kiem thu) ---
@@ -138,3 +142,5 @@ docs/*                                  -> none
 eval/*                                  -> none
 DECISION_LOG.md                         -> none
 *.md                                    -> none
+*.pdf|*.tex                             -> none
+KLTN_TranAnhDuong_22028334/*            -> none

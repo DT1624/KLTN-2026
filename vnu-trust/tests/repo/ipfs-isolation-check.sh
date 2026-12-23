@@ -2,7 +2,7 @@
 # KIEM TINH (S1): kiem thu KHONG BAO GIO ghi len Pinata that. backend-go/.env cua may dev co the mang IPFS_PROVIDER=pinata + PINATA_JWT
 # that; moi lenh KHOI DONG backend trong bo kiem thu phai ep kho gia ngay tren dong lenh.
 #
-#   ./tests/repo/ipfs-isolation-check.sh            (tep: scripts/test.sh, tests/e2e-ui/run.sh, eval/v2/run-go.sh, tests/mutation/backend.py)
+#   ./tests/repo/ipfs-isolation-check.sh            (tep: scripts/test.sh, tests/e2e-ui/run.sh, eval/v2/run-go.sh, tests/mutation/engine/backend.py)
 #   IPFS_CHECK_ROOT=<thu muc> ...                   (dung cay khac, de thu)
 #
 # Rao (moi rao mot ket qua FAIL co ten tep:dong; harness tests/mutation/ipfs_isolation.py go tung rao de chung minh check do):
@@ -75,8 +75,8 @@ for rel in scripts/test.sh tests/e2e-ui/run.sh eval/v2/run-go.sh; do
   if [ -n "$real" ]; then bad "$rel: co gia tri PINATA_JWT khong phai gia ($real)"; else ok "$rel: khong co PINATA_JWT that"; fi
 done
 
-py="$ROOT/tests/mutation/backend.py"
-if [ ! -f "$py" ]; then bad "tests/mutation/backend.py: khong thay tep"; else
+py="$ROOT/tests/mutation/engine/backend.py"
+if [ ! -f "$py" ]; then bad "tests/mutation/engine/backend.py: khong thay tep"; else
   a=$(grep -nE 'env\["IPFS_PROVIDER"\] = "mock"' "$py" | head -1 | cut -d: -f1)
   b=$(grep -nE 'env\["PINATA_JWT"\] = ""' "$py" | head -1 | cut -d: -f1)
   x=$(grep -nE '^[[:space:]]+if extra:' "$py" | head -1 | cut -d: -f1)

@@ -18,13 +18,15 @@
 #   ./scripts/test.sh --integration    manifest build + api                           (CI job tích hợp)
 #   ./scripts/test.sh --tier static,unit        chọn tầng
 #   ./scripts/test.sh --only api/contract       một bộ (tầng/bộ, hoặc tên bộ nếu không trùng); nhiều bộ cách nhau dấu phẩy
-#   ./scripts/test.sh --only api,chain          TÊN BƯỚC CŨ vẫn dùng được: contract service frontend deploy api chain (hoặc 1–6)
+#   ./scripts/test.sh --only api                `api` = TẦNG api (mọi bộ tests/api, 17 bộ). Bước cũ: contract service frontend deploy chain (hoặc 1–6),
+#                                               riêng bước cũ "api" (chỉ profile offline) gọi bằng `step:api`
 #                                               (cũ: api = các bộ profile offline; chain = các bộ còn lại của api)
 #   ./scripts/test.sh --list [--porcelain]      in tập bộ sẽ chạy (kết hợp được với các cờ chọn), không chạy gì
 #   ./scripts/test.sh --install-hooks           cài hook pre-push vào .git (make hooks); không commit
 #
 #   SKIP_LIVE_CHAIN=1  bỏ các bộ `// NEEDS: network` (gọi fullnode testnet thật; CI dùng khi push/PR tránh 429)
 #   FAIL_ON_SKIP=1     go test có test bị bỏ qua (thiếu PostgreSQL) thì ĐỎ (CI)
+#   STRICT_COUNT=1     bộ unit/api thoát 0 mà không đếm được ca nào (hoặc 0 ca) thì ĐỎ (mặc định: chỉ cảnh báo + cột KHÔNG ĐẾM ĐƯỢC) (CI)
 #   GO_COVER=1         in độ phủ Go (tích hợp + unit); chỉ in, không đổi kết quả
 #
 # Cách ly: CSDL `vnu_trust_test` (tạo mới mỗi lượt, xoá khi xong); cổng: offline 4011, strict-live 4098, strict-fake 4096 (+4099 fullnode
@@ -139,11 +141,16 @@ old_step_has() { # old_step_has <bước cũ> <chỉ số bộ>
 }
 select_token() { # select_token <token của --only>
   local tok=$1 i hit=0 name n
-  case "$tok" in 1) tok=contract ;; 2) tok=service ;; 3) tok=frontend ;; 4) tok=deploy ;; 5) tok=api ;; 6) tok=chain ;; esac
+  # `api` trùng tên giữa TẦNG (mọi bộ tests/api, 17 bộ) và BƯỚC CŨ (chỉ profile offline): ưu tiên nghĩa TẦNG. Bước cũ: `step:api`
+  # (số 5 vẫn là bước cũ). Các bước cũ khác (contract service frontend deploy chain) không trùng tên tầng nên giữ nguyên.
+  case "$tok" in 1) tok=step:contract ;; 2) tok=step:service ;; 3) tok=step:frontend ;; 4) tok=step:deploy ;; 5) tok=step:api ;; 6) tok=step:chain ;;
+    contract|service|frontend|deploy|chain) tok=step:$tok ;; esac
   case "$tok" in
-    contract|service|frontend|deploy|api|chain)
+    step:*)
+      tok=${tok#step:}
+      case "$tok" in contract|service|frontend|deploy|api|chain) ;; *) err "bước cũ lạ: $tok (contract service frontend deploy api chain)"; exit 2 ;; esac
       for i in "${!S_ID[@]}"; do old_step_has "$tok" "$i" && { want_idx "$i"; hit=1; }; done ;;
-    static|unit|repo|system)
+    static|unit|repo|system|api)
       for i in "${!S_ID[@]}"; do [ "${S_TIER[$i]}" = "$tok" ] && { want_idx "$i"; hit=1; }; done ;;
     */*)
       for i in "${!S_ID[@]}"; do [ "${S_TIER[$i]}/${S_ID[$i]}" = "$tok" ] && { want_idx "$i"; hit=1; }; done ;;
@@ -161,21 +168,42 @@ select_tier() { # select_tier <tầng> [bỏ bộ cần build]
 
 # --changed: tệp đã đổi -> đích (tests/impact.map) -> bộ.
 CHANGED_NOTES=()
+CHANGED_BASE_REF=""; CHANGED_BASE_LABEL=""
+pick_base() { # đặt CHANGED_BASE_REF (commit so sánh) và CHANGED_BASE_LABEL (tên để in)
+  local up b
+  CHANGED_BASE_REF=""; CHANGED_BASE_LABEL=""
+  if [ -n "${CHANGED_FILES:-}" ]; then CHANGED_BASE_LABEL="CHANGED_FILES (danh sách đưa vào)"; return; fi
+  for up in "@{upstream}" origin/dev dev main; do
+    git -C "$ROOT" rev-parse --verify -q "$up" >/dev/null 2>&1 || continue
+    b=$(git -C "$ROOT" merge-base HEAD "$up" 2>/dev/null) && [ -n "$b" ] || continue
+    CHANGED_BASE_REF=$b; CHANGED_BASE_LABEL="$up (${b:0:9})"; return
+  done
+  CHANGED_BASE_REF=HEAD; CHANGED_BASE_LABEL="HEAD (không tìm thấy nhánh gốc)"
+}
 changed_files() {
   if [ -n "${CHANGED_FILES:-}" ]; then tr ' ' '\n' <<<"$CHANGED_FILES"; return; fi
-  local top prefix base up
+  local top prefix
   top=$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null) || { err "không phải kho git"; return 1; }
   prefix=$(realpath --relative-to="$top" "$ROOT")/; [ "$prefix" = "./" ] && prefix=""
-  for up in "@{upstream}" origin/dev dev main; do
-    git -C "$ROOT" rev-parse --verify -q "$up" >/dev/null 2>&1 && { base=$(git -C "$ROOT" merge-base HEAD "$up" 2>/dev/null) && [ -n "$base" ] && break; }
-  done
-  { git -C "$ROOT" diff --name-only "${base:-HEAD}" -- 2>/dev/null; git -C "$ROOT" ls-files -o --exclude-standard --full-name 2>/dev/null | sed "s|^|$(realpath --relative-to="$top" "$ROOT")/|;s|^\./||"; } \
-    | sed '/^$/d' | sed "s|^$prefix||" | sort -u
+  # Tệp đã theo dõi: git diff cho đường dẫn tính từ gốc kho, bỏ tiền tố vnu-trust/. Tệp CHƯA theo dõi: `ls-files -o` chạy trong ROOT
+  # đã cho đường dẫn tính từ ROOT (KHÔNG thêm tiền tố nữa: lỗi cũ làm "vnu-trust/vnu-trust/…" thành tệp lạ); .github ở gốc kho lấy riêng.
+  # node_modules là liên kết tượng trưng (gitignore dấu "/" không khớp) nên lọc ra.
+  {
+    git -C "$ROOT" diff --name-only "${CHANGED_BASE_REF:-HEAD}" -- 2>/dev/null | sed "s|^$prefix||"
+    git -C "$ROOT" ls-files -o --exclude-standard 2>/dev/null
+    git -C "$top" ls-files -o --exclude-standard -- .github 2>/dev/null
+  } | sed '/^$/d' | grep -vE '(^|/)node_modules(/|$)' | sort -u
+}
+print_notes() { # in ghi chú --changed, bỏ dòng trùng (giữ thứ tự)
+  [ ${#CHANGED_NOTES[@]} -gt 0 ] || return 0
+  printf '%s\n' "${CHANGED_NOTES[@]}" | awk '!seen[$0]++ { print "  · " $0 }'
 }
 select_changed() {
   local f res tgt sens=0 anyunmatched=0 any=0 i
   local -a groups=() hints=()
   impact_load "$ROOT/tests/impact.map" || exit 2
+  pick_base
+  CHANGED_NOTES+=("so với: $CHANGED_BASE_LABEL")
   local files; files=$(changed_files) || exit 2
   [ -n "$files" ] || { CHANGED_NOTES+=("không có tệp nào đổi so với nhánh gốc"); return; }
   while IFS= read -r f; do
@@ -221,13 +249,16 @@ select_changed() {
     done
     [ "$kind" = system ] && CHANGED_NOTES+=("gợi ý chạy tay (không tự chạy, ~25 phút): PHASES=\"${name:-1 2 3 v3 yc a2 dk}\" ./tests/e2e-ui/run.sh   hoặc --tier system")
   done
-  [ ${#hints[@]} -gt 0 ] && [ $sens = 1 ] && CHANGED_NOTES+=("SENSITIVE: nên chạy đột biến nhóm: $(printf '%s\n' "${hints[@]}" | sort -u | tr '\n' ' ')(python3 tests/mutation/<nhóm>.py)")
+  [ ${#hints[@]} -gt 0 ] && [ $sens = 1 ] && CHANGED_NOTES+=("SENSITIVE: nên chạy đột biến nhóm: $(printf '%s\n' "${hints[@]}" | sort -u | tr '\n' ' ')-> make mut   (hoặc python3 tests/mutation/core.py --files <tệp đổi>)")
   [ $any = 0 ] && [ ${#WANT[@]} -eq 0 ] && CHANGED_NOTES+=("không có bộ nào cần chạy (tệp đổi không ảnh hưởng kiểm thử)")
   return 0
 }
 
 # ───────────────────────── Chạy ─────────────────────────
 ROWS=()       # tầng|bộ|kết quả|đạt|tổng|mốc|giây|bỏ|lệnh chạy lại
+SKIPPED=()    # "tầng/bộ: lý do" của mọi bộ BỎ (in ở dòng cuối; CI in ::warning::)
+UNCOUNTED=()  # bộ unit/api thoát 0 mà không đếm được ca nào
+STRICT_COUNT=${STRICT_COUNT:-0}   # 1 = bộ unit/api thoát 0 mà đếm được 0 ca (hoặc không đếm được) => ĐỎ
 FAILED=()
 RERUN=()
 
@@ -242,8 +273,10 @@ count_of() { # count_of <tầng> <bộ> <log>
   fi
   local tail3; tail3=$(tail -n 4 "$3" 2>/dev/null)
   if [ "$1/$2" = system/e2e-ui ]; then
+    # Chỉ báo cáo của các pha VỪA CHẠY ở lượt này (mới hơn mốc ghi trước khi chạy): run.sh có thể chạy một phần, tệp cũ còn trong out/.
     CNT_T=0; CNT_P=0; local r
     for r in "$ROOT"/tests/e2e-ui/out/report-phase*.json; do [ -f "$r" ] || continue
+      [ -f "$LOGDIR/.system-start" ] && [ ! "$r" -nt "$LOGDIR/.system-start" ] && continue
       CNT_T=$((CNT_T + $(grep -c '"ok":' "$r"))); CNT_P=$((CNT_P + $(grep -c '"ok": true' "$r"))); done
     [ "$CNT_T" != 0 ] && { CNT_MODE="~"; return; }
   fi
@@ -263,10 +296,12 @@ run_suite() { # run_suite <chỉ số>
   echo; echo "── $tier/$id"
   # Bộ không chạy được ở lượt này: ghi rõ BỎ (không im lặng)
   if [ "${S_NEEDS[$i]}" = network ] && [ "${SKIP_LIVE_CHAIN:-0}" = 1 ]; then
-    echo "  BỎ QUA: cần mạng/fullnode thật, SKIP_LIVE_CHAIN=1"; ROWS+=("$tier|$id|BỎ|0|0||0|1|"); return
+    echo "  BỎ QUA: cần mạng/fullnode thật, SKIP_LIVE_CHAIN=1"; ROWS+=("$tier|$id|BỎ|0|0||0|1|")
+    SKIPPED+=("$tier/$id: cần mạng/fullnode thật, SKIP_LIVE_CHAIN=1"); return
   fi
   envs=""; [ -n "${S_ENV[$i]}" ] && envs="export ${S_ENV[$i]}; "   # biến môi trường của bộ (dòng `# ENV:` + profile api)
   rm -f "$REPORTS/${tier}__${id}.json"
+  [ "$tier" = system ] && : >"$LOGDIR/.system-start"
   t0=$(date +%s)
   if [ "$tier" = system ]; then
     bash -o pipefail -c "$envs${S_CMD[$i]} 2>&1" 2>&1 | tee "$lf"; rc=${PIPESTATUS[0]}
@@ -276,6 +311,13 @@ run_suite() { # run_suite <chỉ số>
   fi
   sec=$(( $(date +%s) - t0 ))
   count_of "$tier" "$id" "$lf"
+  # Ở tầng unit/api, thoát 0 mà số ca là 0 hoặc không đọc được thì "đạt" không có bằng chứng (bộ rỗng/đổi định dạng dòng cuối).
+  if [ $rc = 0 ] && { [ "$tier" = unit ] || [ "$tier" = api ]; } && { [ -z "${CNT_T:-}" ] || [ "${CNT_T:-0}" = 0 ]; }; then
+    UNCOUNTED+=("$tier/$id")
+    echo "  CẢNH BÁO: $tier/$id thoát 0 nhưng không đếm được ca nào (số ca: '${CNT_T:-}')"
+    [ "${GITHUB_ACTIONS:-}" = true ] && echo "::warning::$tier/$id thoát 0 nhưng không đếm được ca nào"
+    if [ "$STRICT_COUNT" = 1 ]; then rc=97; echo "  ĐỎ: STRICT_COUNT=1 coi bộ không đếm được ca là đỏ"; fi
+  fi
   if [ $rc = 0 ]; then ROWS+=("$tier|$id|ĐẠT|${CNT_P:-}|${CNT_T:-}|$CNT_MODE|$sec|$CNT_S|")
   else
     fail=1; FAILED+=("$tier/$id"); RERUN+=("$(rerun_cmd "$tier" "$id")")
@@ -291,13 +333,14 @@ not_up() { # not_up <tầng/bộ...>: bộ không chạy được vì dịch v�
 pad() { local s=$1 w=$2; [ ${#s} -gt $w ] && s="${s:0:$((w-1))}…"; printf '%s%*s' "$s" $((w - ${#s})) ''; }
 summary() {
   echo; echo "════ Tổng kết"
-  echo "  $(pad Tầng 7) $(pad Bộ 34) $(pad KQ 6) $(pad 'Số ca' 14) $(pad Giây 5) Chạy lại bộ đỏ"
+  echo "  $(pad Tầng 7) $(pad Bộ 34) $(pad KQ 6) $(pad 'Số ca' 16) $(pad Giây 5) Chạy lại bộ đỏ"
   local r tr id kq p t m s bo rr cell
   for r in "${ROWS[@]}"; do
     IFS='|' read -r tr id kq p t m s bo rr <<<"$r"
     if [ -n "$t" ]; then cell="$p/$t"; [ "${bo:-0}" != 0 ] && cell="$cell (+$bo bỏ)"; cell="$m$cell"; else cell="—"; fi
+    case " ${UNCOUNTED[*]:-} " in *" $tr/$id "*) cell="KHÔNG ĐẾM ĐƯỢC" ;; esac   # chỉ bộ thoát 0 mà không đếm được (bộ đỏ vì lý do khác giữ "—")
     [ "$kq" = BỎ ] && cell="bỏ"
-    echo "  $(pad "$tr" 7) $(pad "$id" 34) $(pad "$kq" 6) $(pad "$cell" 14) $(pad "$s" 5) $rr"
+    echo "  $(pad "$tr" 7) $(pad "$id" 34) $(pad "$kq" 6) $(pad "$cell" 16) $(pad "$s" 5) $rr"
   done
   echo "  ── theo tầng (ca đếm theo khung/regex; bộ không có số ca không tính)"
   local ti nb nc ncf nr ns
@@ -309,6 +352,7 @@ summary() {
   done
   echo "  log từng bộ: $LOGDIR  (JSON khung: $REPORTS)"
   [ ${#RERUN[@]} -eq 0 ] || { echo "  Chạy lại riêng bộ đỏ:"; printf '    %s\n' "${RERUN[@]}"; }
+  [ ${#UNCOUNTED[@]} -eq 0 ] || echo "  CẢNH BÁO: ${#UNCOUNTED[@]} bộ unit/api không đếm được ca (cột KHÔNG ĐẾM ĐƯỢC; STRICT_COUNT=1 thì đỏ): ${UNCOUNTED[*]}"
 }
 
 # ───────────────────────── Môi trường tích hợp (cho api) ─────────────────────────
@@ -388,7 +432,7 @@ while [ $# -gt 0 ]; do
     --porcelain)   PORCELAIN=1 ;;
     --only)        [ -n "${2:-}" ] || { err "--only cần danh sách: tầng/bộ, tên bộ hoặc bước cũ (contract service frontend deploy api chain)"; exit 2; }; ONLY="$2"; shift ;;
     --tier)        [ -n "${2:-}" ] || { err "--tier cần danh sách tầng: ${TIERS[*]}"; exit 2; }; TIERSEL="$2"; shift ;;
-    -h|--help)     sed -n '2,38p' "$0"; exit 0 ;;
+    -h|--help)     sed -n '2,35p' "$0"; exit 0 ;;
     *) err "đối số lạ: $1 (xem ./scripts/test.sh --help)"; exit 2 ;;
   esac
   shift
@@ -405,8 +449,21 @@ if [ $INSTALL_HOOKS = 1 ]; then
 #!/usr/bin/env bash
 # pre-push cài bởi `make hooks` (vnu-trust/scripts/test.sh --install-hooks): chạy static + unit (~3-4 phút) trước khi đẩy.
 # Bỏ qua một lần: git push --no-verify   hoặc   SKIP_PREPUSH=1 git push
+# Tự bỏ qua (exit 0, in lý do) khi mọi commit sắp đẩy KHÔNG đụng vnu-trust/ (vd chỉ sửa khoá luận): kiểm thử không liên quan.
 [ "${SKIP_PREPUSH:-0}" = 1 ] && exit 0
 top=$(git rev-parse --show-toplevel) || exit 0
+zero=0000000000000000000000000000000000000000
+touched=0; seen=0
+while read -r lref lsha rref rsha; do   # stdin của pre-push: <ref cục bộ> <sha cục bộ> <ref xa> <sha xa>
+  [ -n "${lsha:-}" ] || continue
+  seen=1                                # có ít nhất một ref được đẩy
+  [ "$lsha" = "$zero" ] && continue     # xoá nhánh xa: không có commit nào được đẩy
+  if [ "$rsha" = "$zero" ]; then range=("$lsha" --not --remotes); else range=("$rsha..$lsha"); fi
+  files=$(git log --name-only --pretty=format: "${range[@]}" 2>/dev/null) || { touched=1; continue; }   # không xác định được khoảng => cứ chạy
+  if [ -d "$top/vnu-trust" ]; then grep -q '^vnu-trust/' <<<"$files" && touched=1
+  else grep -q . <<<"$files" && touched=1; fi
+done
+if [ $seen = 1 ] && [ $touched = 0 ]; then echo "pre-push: bỏ qua kiểm thử, không commit nào sắp đẩy đụng vnu-trust/"; exit 0; fi
 for d in vnu-trust .; do
   [ -x "$top/$d/scripts/test.sh" ] && exec "$top/$d/scripts/test.sh" --pre-push
 done
@@ -451,7 +508,15 @@ if [ $LIST = 1 ]; then
     if [ $PORCELAIN = 1 ]; then printf '%s\t%s\t%s\t%s\t%s\n' "${S_TIER[$i]}" "${S_ID[$i]}" "${S_FILE[$i]}" "${S_PROFILE[$i]:--}" "${S_NEEDS[$i]:--}"
     else printf '  %-7s %-34s %-12s %s\n' "${S_TIER[$i]}" "${S_ID[$i]}" "${S_PROFILE[$i]:-}" "${S_FILE[$i]}"; fi
   done
-  [ $PORCELAIN = 1 ] || { for n in "${CHANGED_NOTES[@]+"${CHANGED_NOTES[@]}"}"; do echo "  · $n"; done; echo "  ${#SEL[@]} bộ"; }
+  [ $PORCELAIN = 1 ] || { print_notes; echo "  ${#SEL[@]} bộ"; }
+  exit 0
+fi
+
+# Không chọn được bộ nào: nói thẳng, KHÔNG in "TẤT CẢ ĐẠT" (chưa chạy gì thì chưa đạt gì). Đặt TRƯỚC khi dọn log/báo cáo để một lượt rỗng
+# (kể cả test.sh --changed do ci-plan-check gọi từ trong một lượt đang chạy) không xoá nhật ký của lượt khác.
+if [ ${#SEL[@]} -eq 0 ]; then
+  [ $CHANGED = 1 ] && print_notes
+  if [ $CHANGED = 1 ]; then echo "KHÔNG CÓ GÌ ĐỂ CHẠY (so với $CHANGED_BASE_LABEL)"; else echo "KHÔNG CÓ GÌ ĐỂ CHẠY (không chọn được bộ nào)"; fi
   exit 0
 fi
 
@@ -461,8 +526,7 @@ ALL_LIST="$LOGDIR/suites.tsv"; : >"$ALL_LIST"
 for i in "${IDX[@]}"; do printf '%s\t%s\t%s\n' "${S_TIER[$i]}" "${S_ID[$i]}" "${S_FILE[$i]}" >>"$ALL_LIST"; done
 export TEST_REPORT_DIR="$REPORTS" TEST_SUITES_FILE="$ALL_LIST"
 
-[ $CHANGED = 1 ] && for n in "${CHANGED_NOTES[@]+"${CHANGED_NOTES[@]}"}"; do echo "  · $n"; done
-[ ${#SEL[@]} -gt 0 ] || { echo "Không có bộ nào để chạy."; echo; echo "TẤT CẢ ĐẠT"; exit 0; }
+[ $CHANGED = 1 ] && print_notes
 echo "Kho IPFS: mock (ép cho kiểm thử). Chạy ${#SEL[@]} bộ."
 
 # Phân loại theo nhu cầu hạ tầng, giữ thứ tự
@@ -504,5 +568,8 @@ if [ "${GO_COVER:-0}" = 1 ]; then
         grep -E '/(handlers|services|chain)/' "$COVDIR/func.txt" | sort -t$'\t' -k3 -n -k3 | awk '{p=$NF; sub("%","",p); print p+0, $0}' | sort -n | head -40 | cut -d' ' -f2-)
 fi
 summary
-echo; [ $fail = 0 ] && echo "TẤT CẢ ĐẠT" || echo "THẤT BẠI: ${FAILED[*]}"
+# Bộ BỎ không im lặng: CI in ::warning:: cho từng bộ (không làm đỏ); dòng cuối liệt kê bộ BỎ kèm lý do.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then for n in "${SKIPPED[@]+"${SKIPPED[@]}"}"; do echo "::warning::bộ BỎ $n"; done; fi
+skipnote=""; [ ${#SKIPPED[@]} -eq 0 ] || skipnote=" (BỎ ${#SKIPPED[@]} bộ: $(IFS=';'; echo "${SKIPPED[*]}" | sed 's/;/; /g'))"
+echo; [ $fail = 0 ] && echo "TẤT CẢ ĐẠT$skipnote" || echo "THẤT BẠI: ${FAILED[*]}$skipnote"
 exit $fail

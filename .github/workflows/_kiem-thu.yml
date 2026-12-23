@@ -1,22 +1,20 @@
-# Khối dùng lại: kiểm tĩnh + tích hợp (+ giao diện trình duyệt, + bước chuỗi thật). Gọi bằng workflow_call.
-# Nguồn sự thật của các bước kiểm là vnu-trust/scripts/test.sh; tệp này chỉ dựng môi trường rồi gọi nó.
-#   static       Move (aptos CLI), ABI, Go (gofmt/vet/test + govulncheck), typecheck, các bộ kiểm frontend,
-#                deploy-check (CLI giả) — `test.sh --quick`, không cần CSDL.
-#   integration  Postgres (docker compose) + backend Go thật — `test.sh --integration`.
-#                Bỏ bộ "Chế độ nghiêm ngặt" (fullnode testnet thật) trừ khi chuoi_that=true.
-#   e2e          Trình duyệt thật — `tests/e2e-ui/run.sh`, matrix hai runner (pha "1 3 a2" và pha "2 yc dk"); chay_e2e=false thì bỏ qua.
+# Khối dùng lại: kiểm thử theo TẦNG. Mỗi job gọi `vnu-trust/scripts/test.sh --tier <tầng>` (nguồn sự thật của việc chạy gì);
+# tệp này chỉ dựng môi trường. KHÔNG có continue-on-error: ci-main.yml quyết định deploy theo kết quả của khối này.
+#   static  gofmt/vet, tsc, tests/static, tests/fakes, abi-check, neo đột biến + tests/repo (deploy-check, manifest, ci-plan, move-ascii,
+#           contract-address, vercel-config) + govulncheck
+#           (test.sh --tier static,repo; không CSDL)
+#   unit    Move (aptos), Go (go test; cần PostgreSQL cục bộ, FAIL_ON_SKIP=1 để thiếu Postgres thì đỏ), TS (frontend/tests)
+#   api     tests/api/*.mjs trên Postgres (docker compose) + dịch vụ Go thật; bộ NEEDS: network (fullnode testnet thật) bị bỏ qua
+#   system  trình duyệt thật, matrix mảnh E1..E4 (tests/e2e-ui/run.sh --shard); chay_system=false thì bỏ qua
+# Chuỗi thật (strict-mode với fullnode testnet) KHÔNG nằm ở đây: cần gói v3 đã publish; xem job khoi-chuoi-that ở workflow gọi.
 # Giới hạn reusable workflow: env/defaults cấp workflow của bên gọi KHÔNG truyền sang, nên khai báo lại ở đây.
 name: Khối kiểm thử
 
 on:
   workflow_call:
     inputs:
-      chay_e2e:
-        description: "Chạy job giao diện trình duyệt (e2e)"
-        type: boolean
-        default: true
-      chuoi_that:
-        description: "Chạy thêm bước chain với fullnode thật (thử lại 1 lần)"
+      chay_system:
+        description: "Chạy tầng hệ thống (giao diện trình duyệt, matrix E1..E4)"
         type: boolean
         default: false
       ref:
@@ -33,6 +31,12 @@ env:
   GOFLAGS: -mod=mod
   GOTOOLCHAIN: auto # go.mod ghi toolchain go1.26.12 (bản vá D-01); để Go tự tải đúng bản
   FORCE_COLOR: "0"
+  FAIL_ON_SKIP: "1" # go test bị bỏ qua (thiếu PostgreSQL) = ĐỎ
+  SKIP_LIVE_CHAIN: "1" # bỏ bộ NEEDS: network (cần gói v3 trên testnet; chưa có)
+  # Bộ unit/api thoát 0 mà không đếm được ca nào (bộ rỗng, đổi định dạng dòng cuối) = ĐỎ. Bật vì ở lượt kiểm 24/12 KHÔNG bộ unit/api nào rơi vào
+  # trường hợp đó (43 bộ unit, 16 bộ api chạy, đều đếm được số ca; bộ strict-mode NEEDS: network bị BỎ ở CI). Nếu sau này một bộ mới
+  # không đếm được: đặt dòng cuối `a/b DAT` (harness) thay vì tắt cờ này.
+  STRICT_COUNT: "1"
 
 defaults:
   run:
@@ -41,7 +45,54 @@ defaults:
 
 jobs:
   static:
-    name: Kiểm tĩnh (Move, Go, frontend)
+    name: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: vnu-trust/backend-go/go.mod
+          cache-dependency-path: vnu-trust/backend-go/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            vnu-trust/tests/package-lock.json
+            vnu-trust/frontend/package-lock.json
+
+      - name: Cài gói npm (frontend + tests/)
+        run: |
+          set -euo pipefail
+          (cd tests && npm ci --no-audit --no-fund)
+          (cd frontend && npm ci --no-audit --no-fund)
+
+      # Move chỉ ASCII, địa chỉ hợp đồng nhất quán, cấu hình Vercel: nay là bộ tầng repo (tests/repo/{move-ascii,contract-address,vercel-config}-check.sh,
+      # mỗi bộ có ca đỏ tự kiểm) nên chạy trong bước dưới cùng mọi bộ repo khác, và chạy được ở máy bằng test.sh.
+      - name: test.sh --tier static,repo
+        run: ./scripts/test.sh --tier static,repo
+
+      - name: govulncheck
+        working-directory: vnu-trust/backend-go
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+
+      - name: Lưu log khi đỏ
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: static-logs
+          path: |
+            vnu-trust/.run/test-logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  unit:
+    name: unit
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -80,73 +131,40 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/aptos" --version
 
-      - name: Cài gói npm (frontend + gói kiểm thử tests/)
+      - name: Cài gói npm (frontend + tests/)
         run: |
           set -euo pipefail
           (cd tests && npm ci --no-audit --no-fund)
           (cd frontend && npm ci --no-audit --no-fund)
 
-      # Movement CLI từ chối ký tự ngoài ASCII kể cả trong chú thích (aptos 7.x thì nhận) — bài học 19.
-      - name: Move chỉ chứa ASCII
-        working-directory: vnu-trust/contracts-v2
-        run: |
-          if grep -rnP '[^\x00-\x7F]' sources tests; then
-            echo "::error::Có ký tự ngoài ASCII trong mã Move (Movement CLI sẽ từ chối)"; exit 1
-          fi
-
-      # chain.env là nguồn duy nhất của địa chỉ; render.yaml và các .env.example phải khớp.
-      - name: Địa chỉ hợp đồng nhất quán
+      # go test dựng PostgreSQL riêng bằng initdb; ubuntu-24.04 có sẵn postgresql-16 (không nằm trong PATH), thiếu thì cài.
+      - name: PostgreSQL cho go test
         run: |
           set -euo pipefail
-          want=$(grep -E '^CONTRACT_ADDRESS=' chain.env | cut -d= -f2)
-          bad=0
-          check() { [ "$2" = "$want" ] || { echo "::error file=vnu-trust/$1::CONTRACT_ADDRESS=$2, chain.env=$want"; bad=1; }; }
-          check deploy/render.yaml "$(grep -A1 'key: CONTRACT_ADDRESS' deploy/render.yaml | grep -oE '0x[0-9a-f]{64}')"
-          check backend-go/.env.example "$(grep -E '^CONTRACT_ADDRESS=' backend-go/.env.example | cut -d= -f2)"
-          check frontend/.env.example   "$(grep -E '^VITE_CONTRACT_ADDRESS=' frontend/.env.example | cut -d= -f2)"
-          [ $bad = 0 ] && echo "khớp: $want"
-          exit $bad
+          if ! ls /usr/lib/postgresql/*/bin/initdb >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql
+          fi
+          pgbin=$(ls -d /usr/lib/postgresql/*/bin | tail -1)
+          echo "PG_BIN=$pgbin" >> "$GITHUB_ENV"
+          "$pgbin/initdb" --version
 
-      # Deploy chỉ qua hook sau khi CI xanh: vercel.json phải tắt tự deploy theo commit, và KHÔNG được có
-      # github.enabled=false (cờ cũ đó chặn luôn cả deploy hook theo tài liệu Vercel).
-      - name: Cấu hình deploy Vercel
-        run: |
-          python3 - <<'EOF'
-          import json, sys
-          d = json.load(open("deploy/vercel/vercel.json"))
-          bad = []
-          if (d.get("git") or {}).get("deploymentEnabled") is not False:
-              bad.append('thiếu "git": {"deploymentEnabled": false} (Vercel sẽ tự deploy mỗi commit, kể cả khi CI đỏ)')
-          if (d.get("github") or {}).get("enabled") is False:
-              bad.append('"github": {"enabled": false} chặn cả VERCEL_DEPLOY_HOOK')
-          for b in bad:
-              print(f"::error file=vnu-trust/deploy/vercel/vercel.json::{b}")
-          print("vercel.json: chỉ deploy qua hook" if not bad else "")
-          sys.exit(1 if bad else 0)
-          EOF
-
-      - name: test.sh --quick
-        run: ./scripts/test.sh --quick
-
-      - name: govulncheck
-        working-directory: vnu-trust/backend-go
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+      - name: test.sh --tier unit
+        run: ./scripts/test.sh --tier unit
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: static-logs
-          path: vnu-trust/.run/test-logs/
+          name: unit-logs
+          path: |
+            vnu-trust/.run/test-logs/
           retention-days: 7
+          if-no-files-found: ignore
 
-  integration:
-    name: Tích hợp (Postgres + backend Go)
+  api:
+    name: api
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      # Chuỗi thật chỉ khi bên gọi bật (lượt định kỳ / chạy tay).
-      LIVE_CHAIN: ${{ inputs.chuoi_that && '1' || '0' }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -171,8 +189,7 @@ jobs:
           (cd tests && npm ci --no-audit --no-fund)
           (cd frontend && npm ci --no-audit --no-fund)
 
-      # .env chỉ sống trong runner: mật khẩu CSDL = mặc định của docker-compose.yml (không có vnu-trust/.env),
-      # JWT_SECRET sinh ngẫu nhiên mỗi lượt. Địa chỉ chuỗi lấy từ chain.env.
+      # .env chỉ sống trong runner: mật khẩu CSDL = mặc định của docker-compose.yml, JWT_SECRET ngẫu nhiên mỗi lượt.
       - name: Tạo .env cho môi trường kiểm thử
         run: |
           set -euo pipefail
@@ -181,48 +198,31 @@ jobs:
           cp frontend/.env.example frontend/.env
           ./scripts/sync-chain-env.sh
 
-      # Bỏ bộ fullnode thật.
-      - name: test.sh --integration (không gọi fullnode thật)
-        env:
-          SKIP_LIVE_CHAIN: "1"
-        run: ./scripts/test.sh --integration
-
-      # Lượt định kỳ / chạy tay: bước 6 (chain) chạy riêng với fullnode thật, thử lại 1 lần vì hạn mức/429 ngẫu nhiên.
-      - name: test.sh bước chain với fullnode thật (định kỳ)
-        if: env.LIVE_CHAIN == '1'
-        env:
-          SKIP_LIVE_CHAIN: "0"
-        run: |
-          set -uo pipefail
-          for i in 1 2; do
-            echo "::group::chain, lượt $i"
-            ./scripts/test.sh --only chain && { echo "::endgroup::"; exit 0; }
-            echo "::endgroup::"
-            sleep 20
-          done
-          exit 1
+      # Bỏ bộ fullnode thật (SKIP_LIVE_CHAIN=1 ở cấp workflow); test.sh tự bật Postgres, dựng CSDL vnu_trust_test và dọn.
+      - name: test.sh --tier api
+        run: ./scripts/test.sh --tier api
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: integration-logs
+          name: api-logs
           path: |
             vnu-trust/.run/test-logs/
             vnu-trust/.run/*.log
           retention-days: 7
+          if-no-files-found: ignore
 
-  # Mỗi phần tử matrix là một runner riêng (cổng và CSDL của run.sh cố định nhưng không đụng nhau giữa các runner).
-  # Chia cho hai runner gần bằng nhau ("1 3 a2" 6m42, pha 2 5m37 trên CI; yc 2m10 đo ở máy).
-  e2e:
-    name: Giao diện trình duyệt (pha ${{ matrix.phases }})
-    if: ${{ inputs.chay_e2e }}
+  # Mỗi mảnh là một runner riêng (xem tests/e2e-ui/phases.tsv): E1 = pha 1 a2, E2 = pha 2, E3 = pha 3, E4 = v3 yc dk.
+  system:
+    name: system (${{ matrix.shard }})
+    if: ${{ inputs.chay_system }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        phases: ["1 3 a2", "2 yc dk"]
+        shard: [E1, E2, E3, E4]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -241,7 +241,6 @@ jobs:
             vnu-trust/tests/package-lock.json
             vnu-trust/frontend/package-lock.json
             vnu-trust/tests/e2e-ui/package-lock.json
-
       - name: Cài gói npm (frontend + tests/ + tests/e2e-ui/)
         run: |
           set -euo pipefail
@@ -259,6 +258,7 @@ jobs:
         working-directory: vnu-trust/tests/e2e-ui
         run: npx playwright-core install --with-deps chromium-headless-shell
 
+      # .env chỉ sống trong runner: mật khẩu CSDL = mặc định của docker-compose.yml, JWT_SECRET ngẫu nhiên mỗi lượt.
       - name: Tạo .env cho môi trường kiểm thử
         run: |
           set -euo pipefail
@@ -267,17 +267,17 @@ jobs:
           cp frontend/.env.example frontend/.env
           ./scripts/sync-chain-env.sh
 
-      # run.sh tự bật Postgres (start_db) và dọn khi xong; PHASES là danh sách cách nhau bằng dấu cách.
-      - name: tests/e2e-ui/run.sh (pha ${{ matrix.phases }})
+      # run.sh tự bật Postgres và dọn khi xong; --shard chọn các pha của mảnh.
+      - name: tests/e2e-ui/run.sh --shard ${{ matrix.shard }}
         env:
-          PHASES: ${{ matrix.phases }}
-        run: ./tests/e2e-ui/run.sh
+          SHARD: ${{ matrix.shard }}
+        run: ./tests/e2e-ui/run.sh --shard "$SHARD"
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-logs-${{ strategy.job-index }}
+          name: system-logs-${{ matrix.shard }}
           path: |
             vnu-trust/.run/*.log
             vnu-trust/tests/e2e-ui/out/

@@ -1,5 +1,7 @@
+> Mảnh e2e đã chốt (E4 = v3 yc dk; E1 = 1 a2, E2 = 2, E3 = 3): nguồn thật là `tests/e2e-ui/phases.tsv`, bảng A1 dưới đây (E4 = `yc dk v3`) đã cũ.
+
 # Bản đồ thực thi đợt 1–2 (tái cấu trúc kiểm thử)
-> **Phạm vi đã rút gọn (KE-HOACH mục 8b) ĐÈ lên bản đồ này**: KHÔNG dời `legacy/`, KHÔNG đổi `e2e-ui`→`system`, KHÔNG tách `api/chain/` (dùng `// PROFILE:`), HOÃN làn và 4 mảnh. Phần còn lại dùng như hướng dẫn.
+> **Phạm vi đã rút gọn (KE-HOACH mục 8b) ĐÈ lên bản đồ này**: KHÔNG dời `legacy/`, KHÔNG đổi `e2e-ui`→`system`, KHÔNG tách `api/chain/` (dùng `// PROFILE:`), HOÃN làn cổng/CSDL (4 mảnh e2e E1..E4 ĐÃ có, theo `phases.tsv`). Phần còn lại dùng như hướng dẫn.
 >
 
 > Nguồn: phân tích 147.1a (chỉ đọc). Kế hoạch: `docs/KE-HOACH-KIEM-THU-TANG.md`. Số dòng là tại 691cdc2 — luôn `grep`
@@ -9,7 +11,7 @@
 
 | # | Điểm | Quyết định |
 |---|---|---|
-| A1 | CI không chạy pha `v3` | mảnh E4 = `yc dk v3` |
+| A1 | CI không chạy pha `v3` | mảnh E4 = `v3 yc dk` (theo `phases.tsv`) |
 | A2 | 3 bộ mồ côi (`vault-key-check.ts`, `fake-chain-v3-http.check.mjs`, `repo/ci-plan-check.sh`) | chạy riêng lấy đường cơ sở TRƯỚC khi nối; đỏ ⇒ báo, không nới |
 | A3 | `deploy.sh:202` gọi `tests/repo/abi-check.mjs` | KHÔNG dời `tests/repo/` |
 | A4 | `guard-check.mjs` TARGETS thiếu 5 bộ | nhặt theo thư mục `tests/api/**/*.mjs` |
@@ -50,7 +52,7 @@ nguyên dòng in `DAT|HONG <id>` (neo `ui.py`) và `report-phase*.json`, bên tr
 
 ## 3. `scripts/test.sh`
 
-- Cờ: `--tier static|unit|api|chain|system|repo`, `--only <tầng>/<bộ>`, `--shard i/n` (băm sha256 tên, theo NHÓM profile ở
+- (Thực tế: tầng chỉ có static|unit|repo|api|system; không có tầng `chain`, `--shard` chỉ ở `tests/e2e-ui/run.sh`.) Cờ dự kiến: `--tier static|unit|api|chain|system|repo`, `--only <tầng>/<bộ>`, `--shard i/n` (băm sha256 tên, theo NHÓM profile ở
   `chain`), `--changed`, `--pre-push`, `--list`; giữ `--quick` (=static,unit,repo), `--integration` (=repo:manifest,api,chain), `--only <bước cũ>` qua bảng ánh xạ.
 - Khám phá theo thư mục: static = `tests/static/*`, `tests/fakes/*.check.mjs`, gofmt/vet, tsc, abi-check, anchors;
   unit = Move + `go test -json` + `frontend/tests/legacy/*.ts` + `frontend/tests/unit/**/*.test.ts`; api = `tests/api/*.mjs`;

@@ -7,11 +7,12 @@ Moi dot bien: ghi sha256 truoc, sao luu nguyen ban vao .run/agent/mut-guard/ui/ 
 chay `PHASES=3 P3_SEGS=<doan> ./tests/e2e-ui/run.sh`, doc ca HONG, khoi phuc tu ban sao luu va doi chieu sha256
 (khong dung git). Bo loc doan: phase3.mjs tu keo theo doan tien quyet (bang DEPS) va in "P3_SEGS: ... thuc chay=[...]"; moi gia tri segs duoc kiem 0 HONG tren ma goc (TASK 136.5). Chay TUAN TU; run.sh dung cong co dinh 4180/4181/4182/4189.
 """
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))  # _guard.py nam o tests/mutation/
 import hashlib, os, re, shutil, subprocess, sys, time
 import _guard
 sys.stdout.reconfigure(line_buffering=True)
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 FE = "frontend/src/pages/"
 MUT = {
     # 07/12/2026: old cua u2 doi thut le 10 -> 6 khoang trang (CredentialsTab doi sang ma ly do, doan tam ngung lo lui mot cap); noi dung khong doi.
@@ -345,6 +346,7 @@ def sha(p):
     return hashlib.sha256(open(p, "rb").read()).hexdigest()
 
 def run(name):
+    run.last = []
     m = MUT[name]; path = os.path.join(ROOT, m["file"])
     before = sha(path)
     src, why = _guard.mutated_text(path, [(m["old"], m["new"])])
@@ -363,6 +365,7 @@ def run(name):
         open(log, "w").write(out)
         hong = [l[:420] for l in out.splitlines() if l.startswith("HONG")]
         red = p.returncode != 0 and any(re.search(m["expect"], l) for l in hong)
+        run.last = [l for l in hong if re.search(m["expect"], l)][:3]   # core.py: ca bat
     after = sha(path)
     print(f"{name} ({m['why']}): exit={p.returncode} DO={'CO' if red else 'KHONG'} sha_truoc={before[:16]} sha_dotbien={mutated[:16]} sha_sau={after[:16]} khop={after == before}")
     for l in hong: print("   ", l)

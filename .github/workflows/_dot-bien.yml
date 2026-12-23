@@ -1,30 +1,27 @@
-# Khối dùng lại: toàn bộ kiểm thử đột biến, chia mảnh qua biến MUT_SHARD=i/n (i từ 0).
+# Khối dùng lại: đột biến LÕI qua tests/mutation/core.py, mỗi loại mã một job (--kind move|go|ts|ui).
+#   Job `chon` (rẻ, chỉ python3) chạy `core.py --list [--all|--files …] --json` để biết LOẠI nào có mục cần chạy; job của loại không có mục
+#   bị bỏ qua (`if:`) thay vì dựng máy (Move/Go/Node/Chromium) chỉ để in "không có mục nào".
+#   tat_ca=true   core.py --all        (lượt định kỳ T3)
+#   tat_ca=false  core.py --files "$(git diff --name-only <so_voi>...HEAD)"   (PR vào main, T2)
+# Giao diện core.py: exit 0 = mọi mục bị bắt; 1 = có mục sống; 2 = vỡ. Job đỏ khi khác 0.
 # Giới hạn reusable workflow: env/defaults cấp workflow của bên gọi KHÔNG truyền sang, nên khai báo lại ở đây.
 name: Khối đột biến
 
 on:
   workflow_call:
     inputs:
+      tat_ca:
+        description: "true = mọi mục (--all); false = chỉ mục của tệp đổi (--files)"
+        type: boolean
+        default: false
+      so_voi:
+        description: "Mốc so sánh khi tat_ca=false (vd origin/main)"
+        type: string
+        default: origin/main
       ref:
         description: "Nhánh/commit cần kiểm (rỗng = commit của sự kiện gọi)"
         type: string
         default: ""
-      chay_contracts:
-        description: "Chạy đột biến hợp đồng"
-        type: boolean
-        default: true
-      chay_backend:
-        description: "Chạy đột biến backend Go"
-        type: boolean
-        default: true
-      chay_frontend:
-        description: "Chạy đột biến giao diện + cô lập IPFS"
-        type: boolean
-        default: true
-      chay_ui:
-        description: "Chạy đột biến giao diện trình duyệt"
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -35,6 +32,7 @@ env:
   GOFLAGS: -mod=mod
   GOTOOLCHAIN: auto
   FORCE_COLOR: "0"
+  FAIL_ON_SKIP: "1"
 
 defaults:
   run:
@@ -42,19 +40,52 @@ defaults:
     working-directory: vnu-trust
 
 jobs:
-  mut-contracts:
-    name: Đột biến hợp đồng (${{ matrix.shard }})
-    if: ${{ inputs.chay_contracts }}
+  chon:
+    name: chon
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ["0/2", "1/2"]
+    timeout-minutes: 10
+    outputs:
+      move: ${{ steps.k.outputs.move }}
+      go: ${{ steps.k.outputs.go }}
+      ts: ${{ steps.k.outputs.ts }}
+      ui: ${{ steps.k.outputs.ui }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      # --list --json in mảng các mục {id, kind, …}; loại nào có ít nhất một mục thì đặt true.
+      - name: core.py --list --json (loại nào có mục cần chạy)
+        id: k
+        env:
+          TAT_CA: ${{ inputs.tat_ca }}
+          SO_VOI: ${{ inputs.so_voi }}
+        run: |
+          set -euo pipefail
+          if [ "$TAT_CA" = true ]; then
+            json=$(python3 tests/mutation/core.py --list --all --json)
+          else
+            files=$(git diff --name-only "$SO_VOI"...HEAD)
+            json=$(python3 tests/mutation/core.py --list --files "$files" --json)
+          fi
+          for k in move go ts ui; do
+            n=$(python3 -c 'import json,sys; print(sum(1 for m in json.load(sys.stdin) if m["kind"] == sys.argv[1]))' "$k" <<<"$json")
+            if [ "$n" -gt 0 ]; then echo "$k=true" >> "$GITHUB_OUTPUT"; else echo "$k=false" >> "$GITHUB_OUTPUT"; fi
+            echo "$k: $n mục"
+          done
+
+  dot-bien-move:
+    name: dot-bien-move
+    needs: chon
+    if: ${{ needs.chon.outputs.move == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
 
       - uses: actions/cache@v6
         with:
@@ -73,35 +104,44 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/aptos" --version
 
-      - name: contracts.py (MUT_SHARD=${{ matrix.shard }})
+      # Công cụ đột biến đã cố định giao diện: exit 0 = mọi mục bị bắt, 1 = có mục sống, 2 = vỡ (đều làm job đỏ).
+      - name: core.py --kind move
         env:
-          MUT_SHARD: ${{ matrix.shard }}
-        run: python3 tests/mutation/contracts.py
+          TAT_CA: ${{ inputs.tat_ca }}
+          SO_VOI: ${{ inputs.so_voi }}
+        run: |
+          set -uo pipefail
+          if [ "$TAT_CA" = true ]; then
+            python3 tests/mutation/core.py --all --kind move
+          else
+            files=$(git diff --name-only "$SO_VOI"...HEAD)
+            if [ -z "$files" ]; then echo "Không có tệp đổi so với $SO_VOI: không có gì để đột biến"; exit 0; fi
+            python3 tests/mutation/core.py --files "$files" --kind move
+          fi
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: mut-contracts-${{ strategy.job-index }}-logs
+          name: dot-bien-move-logs
           path: |
             vnu-trust/.run/*.log
             vnu-trust/.run/agent/*mut*.log
+            vnu-trust/tests/e2e-ui/out/
           retention-days: 7
           if-no-files-found: ignore
 
-  mut-backend:
-    name: Đột biến backend Go (${{ matrix.shard }})
-    if: ${{ inputs.chay_backend }}
+  dot-bien-go:
+    name: dot-bien-go
+    needs: chon
+    if: ${{ needs.chon.outputs.go == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ["0/3", "1/3", "2/3"]
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
 
       - uses: actions/setup-go@v7
         with:
@@ -112,16 +152,32 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: vnu-trust/tests/package-lock.json
+          cache-dependency-path: |
+            vnu-trust/tests/package-lock.json
+            vnu-trust/frontend/package-lock.json
 
       - name: Cài gói npm (tests/)
         run: (cd tests && npm ci --no-audit --no-fund)
 
-      - name: Tạo .env và bật Postgres
+      - name: PostgreSQL cho go test
+        run: |
+          set -euo pipefail
+          if ! ls /usr/lib/postgresql/*/bin/initdb >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql
+          fi
+          echo "PG_BIN=$(ls -d /usr/lib/postgresql/*/bin | tail -1)" >> "$GITHUB_ENV"
+
+      - name: Tạo .env cho môi trường kiểm thử
         run: |
           set -euo pipefail
           cp backend-go/.env.example backend-go/.env
           sed -i -E "s|^DB_PASSWORD=.*|DB_PASSWORD=vnu_trust|; s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" backend-go/.env
+          cp frontend/.env.example frontend/.env
+          ./scripts/sync-chain-env.sh
+
+      - name: Bật Postgres (docker compose)
+        run: |
+          set -euo pipefail
           docker compose up -d
           # Dùng TCP (-h 127.0.0.1) vì máy chủ tạm lúc init chỉ nghe unix socket.
           for i in $(seq 1 60); do
@@ -130,34 +186,45 @@ jobs:
           done
           docker exec vnu_trust_postgres pg_isready -h 127.0.0.1 -U vnu_trust
 
-      - name: backend.py (MUT_SHARD=${{ matrix.shard }})
+      # Công cụ đột biến đã cố định giao diện: exit 0 = mọi mục bị bắt, 1 = có mục sống, 2 = vỡ (đều làm job đỏ).
+      - name: core.py --kind go
         env:
-          MUT_SHARD: ${{ matrix.shard }}
-        run: python3 tests/mutation/backend.py
+          TAT_CA: ${{ inputs.tat_ca }}
+          SO_VOI: ${{ inputs.so_voi }}
+        run: |
+          set -uo pipefail
+          if [ "$TAT_CA" = true ]; then
+            python3 tests/mutation/core.py --all --kind go
+          else
+            files=$(git diff --name-only "$SO_VOI"...HEAD)
+            if [ -z "$files" ]; then echo "Không có tệp đổi so với $SO_VOI: không có gì để đột biến"; exit 0; fi
+            python3 tests/mutation/core.py --files "$files" --kind go
+          fi
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: mut-backend-${{ strategy.job-index }}-logs
+          name: dot-bien-go-logs
           path: |
-            vnu-trust/.run/test-logs/
             vnu-trust/.run/*.log
             vnu-trust/.run/agent/*mut*.log
+            vnu-trust/tests/e2e-ui/out/
           retention-days: 7
           if-no-files-found: ignore
 
-  mut-frontend:
-    name: Đột biến giao diện + cô lập IPFS
-    if: ${{ inputs.chay_frontend }}
+  dot-bien-ts:
+    name: dot-bien-ts
+    needs: chon
+    if: ${{ needs.chon.outputs.ts == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
 
-      # Go chỉ để phòng ipfs_isolation.py cần biên dịch; có cache nên rẻ.
       - uses: actions/setup-go@v7
         with:
           go-version-file: vnu-trust/backend-go/go.mod
@@ -177,39 +244,44 @@ jobs:
           (cd tests && npm ci --no-audit --no-fund)
           (cd frontend && npm ci --no-audit --no-fund)
 
-      - name: frontend.py và ipfs_isolation.py
+      # Công cụ đột biến đã cố định giao diện: exit 0 = mọi mục bị bắt, 1 = có mục sống, 2 = vỡ (đều làm job đỏ).
+      - name: core.py --kind ts
+        env:
+          TAT_CA: ${{ inputs.tat_ca }}
+          SO_VOI: ${{ inputs.so_voi }}
         run: |
           set -uo pipefail
-          rc=0
-          python3 tests/mutation/frontend.py || rc=1
-          python3 tests/mutation/ipfs_isolation.py || rc=1
-          exit $rc
+          if [ "$TAT_CA" = true ]; then
+            python3 tests/mutation/core.py --all --kind ts
+          else
+            files=$(git diff --name-only "$SO_VOI"...HEAD)
+            if [ -z "$files" ]; then echo "Không có tệp đổi so với $SO_VOI: không có gì để đột biến"; exit 0; fi
+            python3 tests/mutation/core.py --files "$files" --kind ts
+          fi
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: mut-frontend-logs
+          name: dot-bien-ts-logs
           path: |
             vnu-trust/.run/*.log
             vnu-trust/.run/agent/*mut*.log
+            vnu-trust/tests/e2e-ui/out/
           retention-days: 7
           if-no-files-found: ignore
 
-  mut-ui:
-    name: Đột biến giao diện trình duyệt (${{ matrix.shard }})
-    if: ${{ inputs.chay_ui }}
-    # Mục pha 1/2 chạy cả pha (~5-6 phút/mục; phase1/2.mjs chưa lọc đoạn) => chia 6 mảnh, ui.py sắp theo pha rồi lấy [i::n].
+  dot-bien-ui:
+    name: dot-bien-ui
+    needs: chon
+    if: ${{ needs.chon.outputs.ui == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ["0/6", "1/6", "2/6", "3/6", "4/6", "5/6"]
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
 
       - uses: actions/setup-go@v7
         with:
@@ -241,7 +313,6 @@ jobs:
         working-directory: vnu-trust/tests/e2e-ui
         run: npx playwright-core install --with-deps chromium-headless-shell
 
-      # Giống job e2e: run.sh tự bật Postgres và dọn khi xong.
       - name: Tạo .env cho môi trường kiểm thử
         run: |
           set -euo pipefail
@@ -250,16 +321,26 @@ jobs:
           cp frontend/.env.example frontend/.env
           ./scripts/sync-chain-env.sh
 
-      - name: ui.py (MUT_SHARD=${{ matrix.shard }})
+      # Công cụ đột biến đã cố định giao diện: exit 0 = mọi mục bị bắt, 1 = có mục sống, 2 = vỡ (đều làm job đỏ).
+      - name: core.py --kind ui
         env:
-          MUT_SHARD: ${{ matrix.shard }}
-        run: python3 tests/mutation/ui.py
+          TAT_CA: ${{ inputs.tat_ca }}
+          SO_VOI: ${{ inputs.so_voi }}
+        run: |
+          set -uo pipefail
+          if [ "$TAT_CA" = true ]; then
+            python3 tests/mutation/core.py --all --kind ui
+          else
+            files=$(git diff --name-only "$SO_VOI"...HEAD)
+            if [ -z "$files" ]; then echo "Không có tệp đổi so với $SO_VOI: không có gì để đột biến"; exit 0; fi
+            python3 tests/mutation/core.py --files "$files" --kind ui
+          fi
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: mut-ui-${{ strategy.job-index }}-logs
+          name: dot-bien-ui-logs
           path: |
             vnu-trust/.run/*.log
             vnu-trust/.run/agent/*mut*.log
