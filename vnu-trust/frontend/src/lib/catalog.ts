@@ -18,12 +18,14 @@ export const MAJOR_NAME_MAX = 200;
 const MAJORS_PAGE = 100;
 
 /**
- * Xếp loại dự phòng, CHỈ dùng khi không đọc được `/catalog/classifications` (giao diện báo cảnh báo);
- * nguồn đúng là máy chủ. Thứ tự từ cao xuống thấp.
+ * Thứ bậc xếp loại CỐ ĐỊNH, nguồn duy nhất cho phép so điều kiện "xếp loại từ ... trở lên" (requestMatch). Không lấy thứ bậc từ
+ * máy chủ: dịch vụ không được quyết định văn bằng nào đạt điều kiện của bên hỏi. Thứ tự từ cao xuống thấp.
  */
-export const FALLBACK_CLASSIFICATIONS: Classification[] = [
+export const CLASSIFICATION_RANKS: Classification[] = [
   { value: "Xuất sắc", rank: 4 }, { value: "Giỏi", rank: 3 }, { value: "Khá", rank: 2 }, { value: "Trung bình", rank: 1 },
 ];
+/** Tên cũ của hằng trên (còn dùng làm danh sách hiển thị khi không đọc được `/catalog/classifications`). */
+export const FALLBACK_CLASSIFICATIONS: Classification[] = CLASSIFICATION_RANKS;
 
 /** Ảnh chụp danh mục dùng để kiểm một dòng người nhận; `null` = không đọc được (chỉ kiểm dạng). */
 export interface CatalogView {

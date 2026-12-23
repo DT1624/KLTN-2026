@@ -120,27 +120,16 @@ export const VIEW = {
   isActiveIssuer: `${MODULE.authority}::is_active_issuer`,
   canDelegate: `${MODULE.authority}::can_delegate`,
   getRootAdmin: `${MODULE.authority}::get_root_admin`,
-  getPendingRoot: `${MODULE.authority}::get_pending_root`,
   /** Bản ghi vai trò hiện hành (struct RoleRecord, `status_reason` là u8); không có vai trò ⇒ abort 2006. */
   getRole: `${MODULE.authority}::get_role`,
-  /** Địa chỉ đã cấp quyền uỷ quyền cho issuer (0x0 nếu cấp trực tiếp). */
-  getDelegator: `${MODULE.authority}::get_delegator`,
   /** Bản ghi DID đầy đủ — cần trường `suspended_by` (ai đã khoá DID); chưa có DID ⇒ abort 2006. */
   getDidByOwner: `${MODULE.didRegistry}::get_did_by_owner`,
-  /** (exists, issuer, vc_type, start, count, anchored_at, revoked, revoked_at, revoked_by, reason_code) của một gốc Merkle. */
-  getRoot: `${MODULE.vcAnchor}::get_root`,
-  /** (issued, revoked, suspended) của một chỉ số trong danh sách trạng thái của đơn vị cấp. */
-  getStatus: `${MODULE.statusList}::get_status`,
   /** Dải bit 16384 byte; purpose 0 = thu hồi, 1 = tạm ngưng (v3 không còn dải "đã dùng"). */
   getStatusList: `${MODULE.statusList}::get_status_list`,
   /** Chỉ số kế tiếp của đơn vị (u64): `start` của lô mới phải bằng nó. */
   nextIndex: `${MODULE.statusList}::next_index`,
-  /** (exists, next_index, revoked_count, suspended_count, version, updated_at) của danh sách trạng thái. */
-  getListMeta: `${MODULE.statusList}::get_list_meta`,
   /** (held, by, at, reason_code) của một gốc Merkle. */
   isRootSuspended: `${MODULE.rootHold}::is_root_suspended`,
-  /** (valid, window_index): đơn vị có KHÔNG nằm trong cửa sổ bất tín nhiệm tại thời điểm t. */
-  issuerValidAt: `${MODULE.trustWindow}::issuer_valid_at`,
   getWindows: `${MODULE.trustWindow}::get_windows`,
   /** Đơn vị kế nhiệm; 0x0 nếu không có. */
   getSuccessor: `${MODULE.trustWindow}::get_successor`,
@@ -158,17 +147,11 @@ export const VIEW = {
   getIdentity: `${MODULE.verifierView}::get_identity`,
   /** Tối đa 64 địa chỉ ⇒ {addr, did_active, did_string, auth_key}[] (kiểm người nhận khi cấp lô). */
   getRecipients: `${MODULE.verifierView}::get_recipients`,
-  /** Tối đa 64 địa chỉ ⇒ {addr, exists, is_admin, status, vc_type_mask, expires_at, approved_by, parent}[]. */
-  getRoles: `${MODULE.verifierView}::get_roles`,
-  /** Bảng điều khiển của một đơn vị cấp (DID, vai trò, danh sách trạng thái, số cửa sổ, kế nhiệm). */
-  getIssuerDashboard: `${MODULE.verifierView}::get_issuer_dashboard`,
-  getOverview: `${MODULE.verifierView}::get_overview`,
 
   // Hội đồng gốc = multisig_account của framework (0x1): chỉ đọc; hàm ghi (P3b) chưa khai ở ENTRY.
   multisigOwners: `${MODULE.multisig}::owners`,
   multisigThreshold: `${MODULE.multisig}::num_signatures_required`,
   multisigPending: `${MODULE.multisig}::get_pending_transactions`,
-  multisigTransaction: `${MODULE.multisig}::get_transaction`,
   multisigCanExecute: `${MODULE.multisig}::can_be_executed`,
   multisigNextSequence: `${MODULE.multisig}::next_sequence_number`,
   multisigLastResolved: `${MODULE.multisig}::last_resolved_sequence_number`,
@@ -440,7 +423,8 @@ export interface TxOutcome {
  *
  * Hàm chưa đo (update_did_document, reissue, *_admin còn lại, *_issuer, suspend_many, reinstate_*, root_hold, trust_window,
  * rotate_key…) giữ mặc định 200000. revoke_many chỉ đo ở 256 chỉ số: trần 21000 là ngoại suy cho 1024, cần đo lại ở P3m.
- * Đa chữ ký (multisig_account::create/approve và thực thi qua `via`) cũng 200000 vì chưa đo; sẽ đo ở P4 trên testnet rồi thu hẹp.
+ * Đa chữ ký: các hàm multisig_account (tạo/duyệt/từ chối) 20000; thực thi qua `via` = trần hàm bên trong + 2000 (nâng cấp gói giữ 200000).
+ * Nguồn: tests/fixtures/gas-v3-p4.json đo trên localnet; testnet đo lại.
  * Trần thấp hơn mặc định cũng làm tiền gas phải có trước khi ký (trần x giá) giảm tương ứng.
  */
 const DEFAULT_MAX_GAS = "200000";
@@ -453,9 +437,22 @@ const MAX_GAS_BY_ENTRY: Record<string, string> = {
   "status_list::revoke_one": "20000",
   "status_list::suspend_one": "20000",
   "status_list::revoke_many": "21000",
+  // Quy trình đa chữ ký (số đo localnet ở tests/fixtures/gas-v3-p4.json; testnet đo lại).
+  "multisig_account::create_transaction": "20000",
+  "multisig_account::create_transaction_with_hash": "20000",
+  "multisig_account::approve_transaction": "20000",
+  "multisig_account::reject_transaction": "20000",
+  "multisig_account::execute_rejected_transaction": "20000",
 };
 /** Trần gas của một hàm entry (tên đầy đủ `0x…::module::fn`); chưa đo thì mặc định. */
 export const maxGasFor = (fn: string): string => MAX_GAS_BY_ENTRY[fn.split("::").slice(1).join("::")] ?? DEFAULT_MAX_GAS;
+/** Phần bao ngoài của giao dịch thực thi qua đa chữ ký (kiểm chữ ký, đọc payload, sự kiện). */
+const MULTISIG_WRAP_GAS = 2000;
+/** Trần gas khi thực thi `fn` qua đa chữ ký; nâng cấp gói (object_code_deployment::upgrade) giữ mặc định vì còn tuỳ kích cỡ gói. */
+export const maxGasViaFor = (fn: string): string =>
+  fn.split("::").slice(1).join("::") === "object_code_deployment::upgrade"
+    ? DEFAULT_MAX_GAS
+    : String(Number(maxGasFor(fn)) + MULTISIG_WRAP_GAS);
 export const EXPIRY_SECONDS = 120;
 
 let cachedGasPrice: string | null = null;
@@ -525,8 +522,8 @@ export async function submitEntry(
   const tx = {
     sender: wallet.address,
     sequence_number: sequence,
-    // Qua đa chữ ký: gas của hàm bên trong chưa đo kèm phần bao ngoài ⇒ mặc định.
-    max_gas_amount: opts.via ? DEFAULT_MAX_GAS : maxGasFor(fn),
+    // Qua đa chữ ký: trần của hàm bên trong + phần bao ngoài (maxGasViaFor).
+    max_gas_amount: opts.via ? maxGasViaFor(fn) : maxGasFor(fn),
     gas_unit_price: price,
     expiration_timestamp_secs: String(opts.expiresAt ?? Math.floor(Date.now() / 1000) + EXPIRY_SECONDS),
     payload,

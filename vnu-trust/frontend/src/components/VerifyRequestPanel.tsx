@@ -13,11 +13,10 @@ import {
   conditionOk, CONDITION_OP, describeCondition, MAX_CONDITIONS, MAX_ISSUERS, MAX_MAJOR_CODES, MIN_GRAD_YEAR,
   type Condition, type ConditionField, type PendingRequest, type ReceivedAnswer, type VpAnswerBlob, type VpRequest,
 } from "../lib/vpRequest";
-import { fetchClassifications, FALLBACK_CLASSIFICATIONS, sortClassifications } from "../lib/catalog";
+import { CLASSIFICATION_RANKS, sortClassifications } from "../lib/catalog";
 import { EACH_TYPE_NOTE, fieldsOfType, matchRequest, requiredFields } from "../lib/requestMatch";
 import { ClientResult, type VerifyResult } from "../pages/Verify";
 import RequestMatch from "./RequestMatch";
-import { useClassifications } from "../hooks/useCatalog";
 import { Alert, Field, Mono, Row, Section, Spinner } from "./ui";
 
 interface Active { pending: PendingRequest; req: VpRequest }
@@ -153,9 +152,8 @@ function RequestForm({ wallet, onCreated }: { wallet: UnlockedWallet; onCreated:
   const [ttl, setTtl] = useState<number>(REQUEST_TTLS[1]);
   const [drafts, setDrafts] = useState<CondDraft[]>([]);
   const cond = draftsToConditions(drafts);
-  // Xếp loại lấy từ máy chủ; không đọc được thì dùng bản dự phòng (cùng thứ bậc) để vẫn tạo được yêu cầu.
-  const cls = useQuery({ queryKey: ["catalog", "classifications"], queryFn: fetchClassifications, staleTime: 300_000, retry: false });
-  const ranks = sortClassifications(cls.data ?? FALLBACK_CLASSIFICATIONS);
+  // Mức xếp loại chọn được lấy từ hằng cố định: chỉ giá trị có trong hằng mới so được (máy chủ không quyết định thứ bậc).
+  const ranks = sortClassifications(CLASSIFICATION_RANKS);
   const needed = requiredFields({ fields, conditions: cond.conds });
   const impossible = types.length > 0 ? needed.filter((f) => !types.some((t) => fieldsOfType(t).includes(f))) : [];
   const setDraft = (i: number, patch: Partial<CondDraft>) => setDrafts((p) => p.map((d, j) => (j === i ? { ...d, ...patch } : d)));
@@ -400,12 +398,10 @@ function AnswerReport({ answered, verdictRef, onRecheck }: {
   const { req, result } = answered;
   const client = result.client!;
   const recheck = useMutation({ mutationFn: onRecheck });
-  // Xếp hạng lấy từ danh mục máy chủ; chưa tải được thì matchRequest dùng bản dự phòng.
-  const ranks = useClassifications().data;
   useEffect(() => { verdictRef.current?.focus(); }, [answered, verdictRef]);
   return (
     <div className="space-y-6" aria-live="polite">
-      <RequestMatch match={matchRequest(req, client, result.vp, ranks)} />
+      <RequestMatch match={matchRequest(req, client, result.vp)} />
       <ClientResult result={result} verdictRef={verdictRef} />
       {client.overallValid === null && (
         <button type="button" className="btn-secondary" disabled={recheck.isPending} onClick={() => recheck.mutate()}>

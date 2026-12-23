@@ -33,6 +33,23 @@ type KeyLookup func(ctx context.Context, address string) (string, error)
 // RequireAuth kiểm JWT, đối chiếu khoá của phiên với khoá hiện hành (chủ ví đổi khoá thì phiên mở
 // bằng khoá cũ, kể cả của kẻ lấy được khoá, hết hiệu lực) và gắn claims vào context. Chỉ đọc CSDL.
 func RequireAuth(secret string, keyOf KeyLookup, next httpx.Handler) httpx.Handler {
+	return RequireAuthOnChain(secret, keyOf, nil, next)
+}
+
+// isWriteMethod: tuyến GHI, nơi phiên mang khoá cũ phải bị chặn dù chỉ mục chưa kịp cập nhật.
+func isWriteMethod(m string) bool {
+	switch m {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	}
+	return false
+}
+
+// RequireAuthOnChain như RequireAuth, thêm: với tuyến GHI, khoá của phiên phải còn là auth_key hiện hành
+// trên chuỗi. rotate_key gửi thẳng fullnode không đi qua dịch vụ nên chỉ mục có thể còn khoá cũ; không có
+// bước này, phiên mở bằng khoá cũ (kể cả của kẻ lấy được khoá) vẫn ghi được. Dùng get_identity qua đệm 5 s
+// (cùng nguồn với kiểm quyền on-chain nên không thêm lời gọi). cc == nil hoặc chế độ không nối chuỗi: bỏ qua.
+func RequireAuthOnChain(secret string, keyOf KeyLookup, cc *chain.Client, next httpx.Handler) httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		h := r.Header.Get("Authorization")
 		if !strings.HasPrefix(h, "Bearer ") {
@@ -49,6 +66,20 @@ func RequireAuth(secret string, keyOf KeyLookup, next httpx.Handler) httpx.Handl
 		// Chưa có tài khoản: để handler tự trả lỗi như trước.
 		if pub != "" && !sessionKeyOK(claims, pub) {
 			return httpx.Unauthorized("Khoá của ví đã được đổi, phiên này hết hiệu lực: hãy đăng nhập lại")
+		}
+		if pub != "" && cc != nil && !cc.Offline() && isWriteMethod(r.Method) {
+			id, err := cc.GetIdentity(r.Context(), claims.Address)
+			if err != nil {
+				return err // 502: không đọc được chuỗi thì không coi khoá là còn hiệu lực
+			}
+			if id.HasDID {
+				if len(id.AuthKey) != 66 {
+					return httpx.Upstream("Không đọc được khoá của tài khoản trên chuỗi, thử lại sau")
+				}
+				if auth.DeriveAddress(pub) != strings.ToLower(id.AuthKey) {
+					return httpx.Unauthorized("Khoá của phiên đã bị thay trên chuỗi — hãy đăng nhập lại bằng khoá mới")
+				}
+			}
 		}
 		return next(w, r.WithContext(context.WithValue(r.Context(), claimsKey, claims)))
 	}

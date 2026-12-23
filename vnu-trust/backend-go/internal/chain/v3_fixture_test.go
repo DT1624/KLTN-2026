@@ -212,9 +212,6 @@ func TestV3GetRootFromFixture(t *testing.T) {
 	if a := n.lastArgs["vc_anchor::get_root"]; len(a) != 1 || a[0] != fxRoot1 {
 		t.Errorf("tham so view: %v", a)
 	}
-	if g := c.GetRoot(ctx, fxRoot1); g == nil || *g != want {
-		t.Errorf("GetRoot khac GetRootStrict: %+v", g)
-	}
 
 	n.setViewFx(t, "vc_anchor::get_root", "v3-chain/view-get_root-khong-ton-tai.json")
 	if r, err := c.GetRootStrict(ctx, fxRootX); r != nil || err != nil {
@@ -686,15 +683,6 @@ func TestV3OverviewDashboardListMetaNextIndex(t *testing.T) {
 	admins, issuers := c.AuthorityStats(ctx)
 	if admins != 3 || issuers != 5 {
 		t.Errorf("AuthorityStats = %d, %d; mong 3, 5 (tong ba trang thai)", admins, issuers)
-	}
-
-	n.setViewFx(t, "verifier_view::get_issuer_dashboard", "v3-chain/view-get_issuer_dashboard.json")
-	d, err := c.GetIssuerDashboard(ctx, fxIssuer1)
-	wd := IssuerDashboard{DIDActive: true, DID: "did:vnu:" + fxIssuer1, RoleExists: true, RoleStatus: "active", Active: true,
-		VCTypeMask: 3, ApprovedBy: fxRoot, ListExists: true, NextIndex: 10, RevokedCount: 5, SuspendedCount: 1,
-		WindowCount: 0, Version: 11, UpdatedAt: 1797929041}
-	if err != nil || d == nil || *d != wd {
-		t.Errorf("get_issuer_dashboard sai: %+v %v\nmong %+v", d, err, wd)
 	}
 
 	n.setViewFx(t, "status_list::next_index", "v3-chain/view-next_index.json")

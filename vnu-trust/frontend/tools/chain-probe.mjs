@@ -27,7 +27,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** Đọc thông số từ chain.env — cùng nguồn duy nhất mà giao diện dùng. */
 const chainEnv = Object.fromEntries(
-  readFileSync(join(root, "chain.env"), "utf8")
+  readFileSync(process.env.CHAIN_ENV || join(root, "chain.env"), "utf8") // CHAIN_ENV=<tep> de thu goi dev/localnet
     .split("\n")
     .filter((l) => l.includes("=") && !l.trimStart().startsWith("#"))
     .map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1).trim()]),

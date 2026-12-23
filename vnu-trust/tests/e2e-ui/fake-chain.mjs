@@ -662,4 +662,6 @@ const server = http.createServer(async (req, res) => {
     return send(res, 404, { message: `mock: khong co tuyen ${req.method} ${p}`, error_code: "web_framework_error" });
   } catch (e) { console.error("fake-chain loi:", e); send(res, 500, { message: String(e.message) }); }
 });
+// Node dong ket noi nhan roi sau 5 s: trinh duyet dung lai dung luc do => ERR_EMPTY_RESPONSE (X2.2 do mot lan o luot e2e 23/12). Giu lau hon do tre cua trinh duyet.
+server.keepAliveTimeout = 120_000; server.headersTimeout = 125_000;
 server.listen(PORT, "127.0.0.1", () => console.log(`fake-chain :${PORT} root=${ROOT} contract=${CONTRACT}`));

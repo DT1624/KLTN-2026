@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -82,6 +83,7 @@ func startPG() {
 		pgSkip = pgReason
 		return
 	}
+	watchPG(data)
 	ctx := context.Background()
 	admin, err := pgxpool.New(ctx, pgDSN("postgres"))
 	if err != nil {
@@ -117,8 +119,28 @@ func stopPG() {
 	}
 }
 
+// watchPG chay mot tien trinh giam sat tach phien: khi tien trinh test chet (ke ca panic o goroutine cua ca kiem,
+// khi do defer cua TestMain khong chay, hoac bi SIGKILL) no dung Postgres tam va xoa thu muc. Tien trinh nay khong
+// giu stdout/stderr cua `go test`.
+func watchPG(data string) {
+	script := `while kill -0 "$1" 2>/dev/null; do sleep 0.5; done; "$2" -D "$3" -m immediate stop >/dev/null 2>&1; rm -rf "$4"`
+	c := exec.Command("sh", "-c", script, "sh", fmt.Sprint(os.Getpid()), filepath.Join(pgBin, "pg_ctl"), data, pgDir)
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if c.Start() == nil {
+		_ = c.Process.Release()
+	}
+}
+
 func TestMain(m *testing.M) {
-	code := m.Run()
+	code := 1
+	defer func() {
+		// panic ngay trong TestMain: don roi nem lai
+		if r := recover(); r != nil {
+			stopPG()
+			panic(r)
+		}
+	}()
+	code = m.Run()
 	stopPG()
 	os.Exit(code)
 }

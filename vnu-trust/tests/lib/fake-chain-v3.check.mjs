@@ -106,7 +106,9 @@ async function scenario1(chain, name, txFx) {
   // view
   const viewDiffs = [];
   const skipFx = new Set(["world.json"]);
-  const fixtures = readdirSync(new URL("v3-chain/", FX)).filter((f) => f.startsWith("view-"));
+  // Cac fixture key_history phu thuoc trang thai rieng (doi khoa that, dia chi multisig that) khong co trong "the gioi" cua world.json:
+  // chung duoc phat lai o scenarioKeys() (so luong duoc kiem de khong bo sot im lang).
+  const fixtures = readdirSync(new URL("v3-chain/", FX)).filter((f) => f.startsWith("view-") && !KEY_STATE_FX.test(f));
   let n = 0;
   for (const f of fixtures) {
     const fx = jf("v3-chain", f); const r = await viewCall(chain, fx.request.function, fx.request.arguments); n++;
@@ -123,6 +125,33 @@ async function scenario1(chain, name, txFx) {
     for (const x of d) viewDiffs.push(`${f}: ${x}`);
   }
   return { diffs, viewDiffs, views: n };
+}
+
+const KEY_STATE_FX = /^view-(check_key_at|find_owner_by_key|get_key_history|get_current_key)-.*(sau-doi|luc-doi|multisig)/;
+// ---------- kich ban 3: key_history sau DOI KHOA that + dia chi multisig that (P4: JSON do bang gas-v3.mjs keys tren localnet) ----------
+async function scenarioKeys() {
+  const names = readdirSync(new URL("v3-chain/", FX)).filter((f) => KEY_STATE_FX.test(f));
+  const d = [];
+  const hist = jf("v3-chain", "view-get_key_history-sau-doi-khoa.json");
+  const a = hist.request.arguments[0], [p0, p1] = hist.response[0];
+  const msFx = jf("v3-chain", "view-get_key_history-dia-chi-multisig.json").request.arguments[0];
+  const chain = await startFakeChain({ contract: W.package, root: W.root });
+  chain.tx(a, "did_registry::register_did", [DIDHEX(a), CID, H07]);
+  const h = chain.tx(a, "key_history::rotate_key", [p0.public_key, p1.public_key, "0x", "0x"]);
+  if (chain.txs.get(h)?.success !== true) d.push("rotate_key (fake) hong: " + chain.txs.get(h)?.vm_status);
+  const ks = chain.world.keys.get(a); ks[0].to = Number(p0.to); ks[1].from = Number(p1.from); // dung dung moc thoi gian that
+  const ms = chain.createMultisig({ owners: [W.admin1, W.admin3], threshold: 2 });
+  for (const f of names) {
+    const fx = jf("v3-chain", f);
+    const args = fx.request.arguments.map((x) => x === msFx ? ms : x);
+    const r = await viewCall(chain, fx.request.function, args);
+    const dd = [];
+    if (r.status !== fx.http_status) dd.push(`http ${fx.http_status} != ${r.status}`);
+    else cmp(fx.response, r.body, "$", { mode: "value" }, dd);
+    for (const x of dd) d.push(`${f}: ${x}`);
+  }
+  await chain.close();
+  return { d, n: names.length };
 }
 
 // ---------- kich ban 2 (da chu ky) ----------
@@ -210,6 +239,9 @@ const main = async () => {
   const d2 = await scenario2();
   check("kich ban 2 (da chu ky 00..32): giao dich, su kien, view, loi 400 vm_error khop fixture", d2.length === 0, d2.slice(0, 12).join("\n      "));
 
+  const sk = await scenarioKeys();
+  check(`kich ban 3: ${sk.n} view key_history sau doi khoa that / dia chi multisig that khop fixture (gom get_current_key multisig = state 2)`, sk.d.length === 0 && sk.n === 13, sk.d.slice(0, 12).join("\n      "));
+
   // view khong ton tai -> chuoi that
   const miss = await viewCall(chain, "authority::get_admins", []);
   check("view v2 da bo (get_admins) -> 400 'could not find entry function by'", miss.status === 400 && /^could not find entry function by 0x[0-9a-f]+::authority::get_admins$/.test(miss.body.message) && miss.body.error_code === "invalid_input");
@@ -251,7 +283,7 @@ const main = async () => {
     check("check_key_at: khoa khac ⇒ 0 (KEY_NO); khoa sai do dai ⇒ 0, khong abort", c2.body[0] === 0 && (await viewCall(chain, "key_history::check_key_at", [native, "0x12", "1"])).body[0] === 0, JSON.stringify(c2.body));
     const h = await viewCall(chain, "key_history::get_key_history", [ms]);
     const cur = await viewCall(chain, "key_history::get_current_key", [ms]);
-    check("dia chi multisig (khong co lich su, khong co khoa): get_key_history = [] (KHONG abort), get_current_key = state 0 (NATIVE) khi auth = chinh dia chi", h.status === 200 && JSON.stringify(h.body) === "[[]]" && cur.status === 200 && cur.body[0] === 0, JSON.stringify([h.body, cur.body]));
+    check("dia chi multisig (khong co lich su, khong co khoa): get_key_history = [] (KHONG abort), get_current_key = state 0 (NATIVE) khi chua co tai khoan nao (auth = chinh dia chi; multisig THAT thi state 2, xem kich ban 3)", h.status === 200 && JSON.stringify(h.body) === "[[]]" && cur.status === 200 && cur.body[0] === 0, JSON.stringify([h.body, cur.body]));
   }
   // ---- key_history sau khi DOI KHOA (rotate_key cua fake: khong kiem chu ky chung minh): find_owner_by_key / check_key_at theo lich su ----
   {

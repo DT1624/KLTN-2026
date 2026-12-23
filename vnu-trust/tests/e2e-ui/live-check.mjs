@@ -1,18 +1,25 @@
-// Kiem he thong THAT da deploy bang trinh duyet (chi doc: khong giao dich chuoi, khong faucet).
-// Chay: cd e2e-ui && node live-check.mjs   (env: UI_LIVE, SHOT_DIR, STEPS=1,2,3,4,5)
-// Vi thu: $LIVE_HOME/wallets.json (mac dinh ~/.vnu-trust-prod-9ef9), nhap bang "Tu khoa rieng" (khoa khong in ra log/anh: o nhap type=password,
+// Kiem he thong da chay bang trinh duyet (chi doc: khong giao dich chuoi, khong faucet).
+// Chay: cd e2e-ui && node live-check.mjs   (env: UI_LIVE, SHOT_DIR, LIVE_HOME, STEPS=1,2,3,4,5)
+// MAC DINH LA LOCAL (giao dien :5173, dich vu :4001, vi thu o ~/.vnu-trust-dev sau eval/live/dev-flow.mjs --go): doi bang env.
+// Kiem he thong that: UI_LIVE=https://vnu-trust.vercel.app LIVE_HOME=~/.vnu-trust-prod-9ef9 ACTIVE_HOLDER=... ISSUERS=... (cac vi cua
+// production co ten rieng, xem wallets.json). Anh luu o SHOT_DIR (mac dinh thu muc tam, KHONG ghi de anh khoa luan).
+// Vi thu: $LIVE_HOME/wallets.json, nhap bang "Tu khoa rieng" (khoa khong in ra log/anh: o nhap type=password,
 // anh chi chup sau khi da vao ung dung; lien ket chia se (chua khoa #k=) va QR bi che truoc khi chup).
+// Doi chieu v3 (voi ban v2): get_status_list / get_root_indices / get_status khong con duoc verify goi; moi lan xac minh phai
+// la get_verify_bundle_multi (xem hang 2.idx, 2.views).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import { findChrome, openPassed, readGroups, discloseAll } from "./lib.mjs";
 
-const UI = process.env.UI_LIVE ?? "https://vnu-trust.vercel.app";
-const API = process.env.API_LIVE ?? "https://vnu-trust-go.onrender.com/api";
-const SHOT = process.env.SHOT_DIR ?? "/home/tad/KLTN/KLTN_TranAnhDuong_22028334/figures/screenshots";
+const UI = process.env.UI_LIVE ?? "http://localhost:5173";
+const API = process.env.API_LIVE ?? "http://localhost:4001/api";
+const SHOT = process.env.SHOT_DIR ?? path.join(os.tmpdir(), "vnu-live-check-shots");
+// Dia chi nut chuoi de dem view / chan giao dich / gia lap chuoi khong tra loi: testnet cong khai hoac nut tren may (mac dinh localnet :18080)
+const CHAIN_RE = new RegExp(process.env.CHAIN_RE ?? "movementnetwork\\.xyz|127\\.0\\.0\\.1:\\d+/v1");
 const PASS = "Live-Check!2026-xyz9"; // mat khau ephemeral cua keystore trong ho so trinh duyet tam, khong phai bi mat
-const W = JSON.parse(fs.readFileSync(path.join(process.env.LIVE_HOME ?? path.join(os.homedir(), ".vnu-trust-prod-9ef9"), "wallets.json"), "utf8"));
+const W = JSON.parse(fs.readFileSync(path.join(process.env.LIVE_HOME ?? path.join(os.homedir(), ".vnu-trust-dev"), "wallets.json"), "utf8"));
 const WS = (n) => Object.keys(W).find((k) => k.endsWith("-" + n) || k === n);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(SHOT, { recursive: true });
@@ -58,16 +65,16 @@ async function newCtx(browser, opts = {}) {
     const s = r.status(), u = r.url();
     if (/\/api\/(auth|did)/.test(u) || s >= 400) {
       if (s >= 400 && !(opts.expect4xx ?? []).some((re) => re.test(`${r.request().method()} ${u}`))) {
-        if (/movementnetwork/.test(u) && s === 404) return; // tai khoan/tai nguyen chua co tren chuoi: binh thuong
+        if (CHAIN_RE.test(u) && s === 404) return; // tai khoan/tai nguyen chua co tren chuoi: binh thuong
         issue("http" + s, `${r.request().method()} ${u.replace(/0x[0-9a-f]{40,}/g, "0x..").slice(0, 160)}`);
       }
     }
   });
   page.on("request", (r) => {
-    if (/movementnetwork/.test(r.url()) && r.method() === "POST" && /\/view$/.test(r.url())) {
+    if (CHAIN_RE.test(r.url()) && r.method() === "POST" && /\/view$/.test(r.url())) {
       try { const fn = JSON.parse(r.postData() ?? "{}").function?.split("::").pop(); chainViews[fn] = (chainViews[fn] ?? 0) + 1; } catch { /* bo qua */ }
     }
-    if (/movementnetwork/.test(r.url()) && r.method() === "POST" && /\/transactions/.test(r.url())) issue("GIAO-DICH-CHUOI", r.url()); // phai khong bao gio xay ra
+    if (CHAIN_RE.test(r.url()) && r.method() === "POST" && /\/transactions/.test(r.url())) issue("GIAO-DICH-CHUOI", r.url()); // phai khong bao gio xay ra
   });
   return { ctx, page };
 }
@@ -116,7 +123,7 @@ try {
   }
 
   // ---------------------------------------------------------------- B2 (holder, VC con hieu luc) + B4 (chuoi khong tra loi)
-  const ACTIVE_HOLDER = process.env.ACTIVE_HOLDER ?? WS("20261130102644-h1"); // 03-flows: co VC con hieu luc (r7-11 da thu hoi het)
+  const ACTIVE_HOLDER = process.env.ACTIVE_HOLDER ?? WS("holder"); // dev-holder: co VC con hieu luc sau dev-flow (lo 3: chi so 1, 2)
   if (want.has("2") || want.has("4")) {
     curStep = "B2";
     const { ctx, page } = await newCtx(browser);
@@ -175,8 +182,11 @@ try {
         row("2.verify", "xac minh: ba nhom xanh", /thật/.test(verdict) && allOk, t() - t0, `${verdict} ${JSON.stringify(groups)}`);
         await openPassed(v.page); // 117: moi phep nam trong <details> "Xem chi tiet phep kiem"
         const vbody = await v.page.evaluate(() => document.body.innerText);
-        row("2.idx", "co phep 'Chi so trang thai hop le' (nhom hieu luc; 126: gop phep) va dat; chuoi duoc hoi get_root_indices", /Chỉ số trạng thái hợp lệ/.test(vbody) && (chainViews.get_root_indices ?? 0) > 0, 0, `get_root_indices=${chainViews.get_root_indices ?? 0}`);
-        row("2.views", "chuoi: goi get_status_list, KHONG goi get_status", (chainViews.get_status_list ?? 0) > 0 && !chainViews.get_status, 0, JSON.stringify(chainViews));
+        // v3: chi so thuoc lo da neo duoc doc trong goi gon (get_verify_bundle_multi), khong con get_root_indices
+        row("2.idx", "co phep 'Chi so trang thai hop le' (nhom hieu luc) va dat; chuoi duoc hoi get_verify_bundle_multi, khong get_root_indices", /Chỉ số trạng thái hợp lệ/.test(vbody) && (chainViews.get_verify_bundle_multi ?? 0) > 0 && !chainViews.get_root_indices, 0, `get_verify_bundle_multi=${chainViews.get_verify_bundle_multi ?? 0}; get_root_indices=${chainViews.get_root_indices ?? 0}`);
+        // v3: khong con ham doc le cua v2 (get_status, get_status_list 16 KB, snapshot); do tren trang chia se cua dung mot ban trinh bay
+        const OLD_VIEWS = ["get_status", "get_status_list", "get_root_indices", "get_issuer_snapshot", "get_batch_snapshot", "get_verify_bundle"];
+        row("2.views", "chuoi: goi get_verify_bundle_multi, KHONG con ham doc le cua v2", (chainViews.get_verify_bundle_multi ?? 0) > 0 && OLD_VIEWS.every((f) => !chainViews[f]), 0, JSON.stringify(chainViews));
         {
           const d = await v.page.evaluate(() => {
             const txt = document.body.innerText;
@@ -206,7 +216,7 @@ try {
       if (want.has("4") && shareLink) {
         curStep = "B4";
         const d = await newCtx(browser, { expect4xx: [/./] });
-        await d.ctx.route(/movementnetwork\.xyz/, (r) => r.abort("connectionrefused"));
+        await d.ctx.route(CHAIN_RE, (r) => r.abort("connectionrefused"));
         await d.page.goto(shareLink, { waitUntil: "networkidle" });
         t0 = t();
         await d.page.getByRole("button", { name: "Xác minh", exact: true }).click();
@@ -232,7 +242,7 @@ try {
   // ---------------------------------------------------------------- B3: van bang bi thu hoi (r11 h1): tao lien ket cuong buc, xac minh
   if (want.has("3")) {
     curStep = "B3";
-    const rh = process.env.REVOKED_HOLDER ?? WS("20261130102644-h1");
+    const rh = process.env.REVOKED_HOLDER ?? WS("holder"); // dev-holder cung giu van bang da thu hoi (lo 3 chi so 0, lo lon da thu hoi goc)
     const { ctx, page } = await newCtx(browser);
     try {
       await login(page, rh); await openHolder(page);
@@ -277,7 +287,7 @@ try {
   // ---------------------------------------------------------------- B5 issuer / admin / lich su
   if (want.has("5")) {
     curStep = "B5";
-    const cands = (process.env.ISSUERS ?? "20261130102644-i1,20261130102644-i2,20261130102644-i4,20261130174129-issuer").split(",").map(WS).filter(Boolean);
+    const cands = (process.env.ISSUERS ?? "dev-issuer,dev-issuer-2").split(",").map(WS).filter(Boolean);
     let done = false;
     for (const iw of cands) {
       const { ctx, page } = await newCtx(browser);
@@ -298,7 +308,7 @@ try {
     {
       const { ctx, page } = await newCtx(browser);
       try {
-        const t0 = t(); await login(page, "admin");
+        const t0 = t(); await login(page, process.env.ADMIN_WALLET ?? WS("admin"));
         await page.goto(UI + "/admin", { waitUntil: "networkidle" });
         await page.getByRole("tab", { name: /Đơn vị cấp bằng/ }).click();
         for (let i = 0; i < 60; i++) { if (!(await page.getByText("Đang tải").count()) && (await page.locator("table tbody tr").count())) break; await sleep(1000); }

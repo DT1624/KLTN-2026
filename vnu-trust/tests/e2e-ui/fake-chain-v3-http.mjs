@@ -154,7 +154,8 @@ export async function startFakeChainV3Http(opts = {}) {
     const a = acct(sender);
     if (!a.exists) return { status: 400, body: INVALID_TX("SENDING_ACCOUNT_DOES_NOT_EXIST", VM.SENDING_ACCOUNT_DOES_NOT_EXIST) };
     if (addrOfPub(pub) !== authOf(sender)) return { status: 400, body: INVALID_TX("INVALID_AUTH_KEY", VM.INVALID_AUTH_KEY) };
-    if (Number(t.expiration_timestamp_secs) <= W().now) return { status: 400, body: { message: `'UserTransactionRequest' invalid: Expiration time for transaction is in the past, ${t.expiration_timestamp_secs}`, error_code: "invalid_input", vm_error_code: null } };
+    // JSON THAT (validation-errors.mjs, localnet): o buoc GUI loi la "Submitted transaction invalid': …" (encode_submission moi la "'UserTransactionRequest' invalid: …")
+    if (Number(t.expiration_timestamp_secs) <= W().now) return { status: 400, body: { message: `Submitted transaction invalid': Expiration time for transaction is in the past, ${t.expiration_timestamp_secs}`, error_code: "invalid_input", vm_error_code: null } };
     if (mutant !== "no-seq-check") {
       const want = seqOf(sender), got = Number(t.sequence_number);
       if (got < want) return { status: 400, body: INVALID_TX("SEQUENCE_NUMBER_TOO_OLD", VM.SEQUENCE_NUMBER_TOO_OLD) };
@@ -337,6 +338,7 @@ export async function startFakeChainV3Http(opts = {}) {
     }
   }
 
+  server.keepAliveTimeout = 120_000; server.headersTimeout = 125_000; // nhu fake-chain.mjs: tranh ERR_EMPTY_RESPONSE do dong ket noi nhan roi
   await new Promise((ok, fail) => server.once("error", fail).listen(opts.port ?? 0, opts.host ?? "127.0.0.1", ok));
   const port = server.address().port;
   return {

@@ -126,7 +126,8 @@ func (c *Client) rpcOnce(ctx context.Context, method, path string, payload []byt
 	case c.sem <- struct{}{}:
 		defer func() { <-c.sem }()
 	case <-ctx.Done():
-		return nil, 0, 0, false, httpx.Upstream("Không gọi được fullnode: %v", ctx.Err())
+		slog.Warn("fullnode: hết hạn/huỷ khi chờ lượt gọi", "path", path, "err", ctx.Err())
+		return nil, 0, 0, false, httpx.Upstream("Không gọi được fullnode, thử lại sau")
 	}
 	var rdr io.Reader
 	if payload != nil {
@@ -141,7 +142,9 @@ func (c *Client) rpcOnce(ctx context.Context, method, path string, payload []byt
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, 0, 0, isTransientNetErr(err), httpx.Upstream("Không gọi được fullnode: %v", err)
+		// Chi tiết (có cả URL fullnode) chỉ vào log, không trả cho client.
+		slog.Warn("fullnode: lỗi mạng", "path", path, "err", err)
+		return nil, 0, 0, isTransientNetErr(err), httpx.Upstream("Không gọi được fullnode, thử lại sau")
 	}
 	defer res.Body.Close()
 
@@ -339,17 +342,7 @@ func (c *Client) GetTransaction(ctx context.Context, hash string) (*Transaction,
 	return &tx, nil
 }
 
-// VerifyTransaction kiểm giao dịch có thật, thành công, đúng hàm và đúng người gửi.
-//
-// Đây là điểm khác biệt quan trọng so với các backend cũ: trước đây client gửi
-// txHash nào thì backend ghi thẳng, nên có thể bịa ra bản ghi không hề tồn tại
-// trên chuỗi.
-func (c *Client) VerifyTransaction(ctx context.Context, hash, expectedFn, expectedSender string) error {
-	_, err := c.VerifyTransactionArgs(ctx, hash, expectedFn, expectedSender, nil)
-	return err
-}
-
-// VerifyTransactionArgs như VerifyTransaction, thêm: tham số giao dịch phải khớp
+// VerifyTransactionArgs kiểm giao dịch có thật, thành công, đúng hàm, đúng người gửi và tham số khớp
 // đúng bản ghi đang ghi (S-02). Trả về giao dịch để đọc sự kiện; trả nil khi
 // VERIFY_ONCHAIN=false (không có giao dịch nào được đọc).
 func (c *Client) VerifyTransactionArgs(ctx context.Context, hash, expectedFn, expectedSender string, args []Arg) (*Transaction, error) {

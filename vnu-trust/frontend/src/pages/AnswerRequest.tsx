@@ -4,7 +4,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type EffectiveStatus } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
-import { useClassifications } from "../hooks/useCatalog";
 import { openPlains, usePickedPlains } from "../hooks/usePickedPlains";
 import { openVault } from "../lib/vault";
 import { openRecord } from "../lib/vcStore";
@@ -175,8 +174,6 @@ function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
   // Thuộc tính người học tự đổi, theo văn bằng; chưa đổi thì là đúng phần được hỏi (requestedNames).
   const [disclose, setDisclose] = useState<Record<string, string[]>>({});
   const [page, setPage] = useState(0);
-  // Xếp hạng từ danh mục máy chủ (chưa tải được ⇒ undefined ⇒ answerGaps dùng bản dự phòng).
-  const ranks = useClassifications().data;
   const local = useQuery({ queryKey: ["vault", "holder", wallet.address], queryFn: () => vault.list("holder"), retry: false });
   const matching = (local.data ?? []).filter((r) => !req.types || req.types.includes(r.meta.vcType));
   const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
@@ -216,7 +213,7 @@ function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
   const gaps = answerGaps(req, recs.flatMap((r) => {
     const vc = pickedPlains.plains?.get(r.vcId);
     return vc ? [{ vcType: r.meta.vcType, vc: selectDisclosures(vc, namesOf(r.vcId, vc)) }] : [];
-  }), ranks);
+  }));
 
   const send = useMutation({
     mutationFn: async () => {

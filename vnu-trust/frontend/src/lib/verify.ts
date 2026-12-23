@@ -528,7 +528,7 @@ export async function verifyPayload(
   };
   const issuerNameByAddress: Record<string, { name: string; code?: string }> = {};
   // Phép kiểm tên theo đúng thứ tự quyết định của đặc tả; chỉ đơn vị đạt mới vào issuerNameByAddress.
-  const FORMER_SIGNER = "Người ký chứng thư không còn trong hội đồng phê duyệt";
+  const FORMER_SIGNER = "Người ký chứng thư không thuộc hội đồng phê duyệt hiện tại";
   const checkIssuerName = async (addr: string): Promise<{ passed: boolean | null; detail: string; facts: CheckFact[]; code?: string }> => {
     const bi = issuerOf.get(addr);
     // Chưa có vai trò, hoặc chứng thư không giải mã được ⇒ chưa kiểm được (như get_info cũ).

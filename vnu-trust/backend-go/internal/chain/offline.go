@@ -291,20 +291,6 @@ func (o *offlineDB) batchStatus(ctx context.Context, root string) BatchStatus {
 	return b
 }
 
-func (o *offlineDB) dashboard(ctx context.Context, addr string) *IssuerDashboard {
-	d := &IssuerDashboard{}
-	did, st, has := o.didOf(ctx, addr)
-	d.DID, d.DIDActive = did, has && st == "active"
-	if o.role(ctx, addr) == "issuer" {
-		d.RoleExists, d.RoleStatus, d.Active = true, "active", true
-	}
-	if m := o.listMeta(ctx, addr); m != nil {
-		d.ListExists, d.NextIndex, d.RevokedCount, d.SuspendedCount = m.Exists, m.NextIndex, m.Revoked, m.Suspended
-		d.Version, d.UpdatedAt = m.Version, m.UpdatedAt
-	}
-	return d
-}
-
 func (o *offlineDB) overview(ctx context.Context) *Overview {
 	o.warnOnce()
 	ov := &Overview{Root: o.rootFromDB(ctx)}

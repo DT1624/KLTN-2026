@@ -1,0 +1,25 @@
+{
+  "request": {
+    "function": "key_history::get_key_history",
+    "arguments": [
+      "0xacaa51d9300e88f2b75e1b50ff6ee830648ae99b2812cb4c3e7a00aa1005efbe"
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    [
+      {
+        "exact": true,
+        "from": "0",
+        "public_key": "0x88056086a68723e90b2b17a737451120aea21a1603f777780c3c852da1339600",
+        "to": "1797998750"
+      },
+      {
+        "exact": true,
+        "from": "1797998750",
+        "public_key": "0xf0196a15c8caffab4584e5326b027e16d8f169ae29545fdf83db738c2edfa9a6",
+        "to": "0"
+      }
+    ]
+  ]
+}

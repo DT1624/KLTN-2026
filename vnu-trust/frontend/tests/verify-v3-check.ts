@@ -328,10 +328,11 @@ try {
       rec(9, mkMeta(undefined, 1)), rec(10, mkMeta(R(1), null)), rec(11, mkMeta(R(1), 13, "2001-01-01T00:00:00Z")),
     ];
     const got = await H.statusesOfRecords(recs, fakeViews(w)) as Map<string, string>;
-    const exp: Record<string, string> = { vc1: "revoked", vc2: "suspended", vc3: "active", vc4: "unknown", vc5: "suspended", vc6: "revoked", vc7: "unknown", vc8: "revoked", vc9: "unknown", vc10: "unknown", vc11: "expired" };
+    const exp: Record<string, string> = { vc1: "revoked", vc2: "suspended", vc3: "active", vc4: "unknown", vc5: "suspended", vc6: "revoked", vc7: "unknown", vc8: "unknown", vc9: "unknown", vc10: "unknown", vc11: "expired" };
     check("F1 trạng thái từng văn bằng: bit thu hồi/tạm ngưng, lô giữ ⇒ suspended, lô thu hồi ⇒ revoked, ngoài dải ⇒ unknown, lát sai ⇒ unknown, thiếu gốc/chỉ số ⇒ unknown, hết hạn ⇒ expired",
       Object.entries(exp).every(([k, v]) => got.get(k) === v), JSON.stringify([...got]));
-    check("F2 gốc chưa neo ⇒ 'revoked' (hành vi có từ v2: không có lô = không còn hiệu lực)", got.get("vc8") === "revoked");
+    // 145.78 mục 13 (đặc tả mới): lô không tồn tại ⇒ "unknown" (chưa kiểm được), không khẳng định "revoked"; ca cũ khoá hành vi v2.
+    check("F2 gốc chưa neo ⇒ 'unknown' (không khẳng định thu hồi)", got.get("vc8") === "unknown", String(got.get("vc8")));
     check("F3 11 văn bằng / 5 gốc ⇒ ĐÚNG 1 lời gọi get_batch_status", w.calls.length === 1 && w.calls[0]!.fn === "getBatchStatus" && (w.calls[0]!.args[0] as string[]).length === 5, JSON.stringify(w.calls.map((c) => [c.fn, (c.args[0] as string[]).length])));
     // m lô lớn
     const w2 = newWorld();

@@ -72,7 +72,10 @@ try {
   registerDidOnChain(k0);
 
   console.log("\n=== A. tai khoan chua doi khoa ===");
-  { const c0 = totalCalls(); const r = await register(a, k0); check("A1 ghi danh khong hoi chuoi", r.status === 201 && totalCalls() === c0, show(r)); }
+  // Doi dac ta 145.78 muc 6 (145.81): DID dang hoat dong tren chuoi thi ghi danh doc get_identity DUNG 1 lan de so khoa dang ky
+  // voi auth_key hien hanh (truoc day "khong hoi chuoi").
+  { chain.resetCalls(); const r = await register(a, k0);
+    check("A1 ghi danh DID dang hoat dong: 201, DUNG 1 get_identity (so khoa voi auth_key), khong view nao khac", r.status === 201 && count("get_identity") === 1 && totalCalls() === 1, `${show(r)} ${totalCalls()} loi goi`); }
   const s0 = await login(a, k0, { withKey: false });
   check("A2 than yeu cau cu (khong publicKeyHex) van dang nhap duoc", s0.status === 200, show(s0));
   {
@@ -132,7 +135,8 @@ try {
   console.log("\n=== C. chuoi im lang ===");
   await expire(); // B6 vua doc chuoi; C1 can lan doc moi that
   down(true);
-  check("C1 khoa da xac nhan van vao duoc (nhu truoc day)", (await login(a, k2)).status === 200);
+  // Doi dac ta 145.78 muc 5a (145.81): chuoi im lang thi KHONG mo phien, ke ca khoa da ghi danh (truoc day: van vao duoc).
+  { const r = await login(a, k2); check("C1 khoa da xac nhan nhung chuoi im lang -> 502, khong mo phien", says(r, 502, "Không đọc được quyền trên chuỗi"), show(r)); }
   { const r = await login(a, k1); check("C2 khoa cu khong vao duoc khi chuoi im lang", says(r, 502, "Không đọc được quyền trên chuỗi"), show(r)); }
   { const r = await login(a, stranger); check("C3 khoa chua xac nhan -> 502, chi muc khong doi", r.status === 502 && (await indexKey(a)) === pubOf(k2), show(r)); }
   down(false);
@@ -140,12 +144,12 @@ try {
   rotate(a, k2, k3);
   await expire();
   down(true); // doi k2 -> k3, vi chua kip dang nhap lai thi chuoi sap
-  const s3 = await login(a, k2);
-  check("C4 khoang ho: chuoi sap truoc lan dang nhap dau bang khoa moi thi khoa cu con vao duoc", s3.status === 200, show(s3));
+  // Doi dac ta 145.78 muc 5a: khong con "khoang ho" (chuoi sap truoc lan dang nhap dau bang khoa moi thi khoa cu CUNG khong vao duoc).
+  { const r = await login(a, k2); check("C4 khong con khoang ho: chuoi sap sau doi khoa -> khoa cu 502, khong co phien lot", says(r, 502, "Không đọc được quyền trên chuỗi"), show(r)); }
   down(false);
   await expire();
   const s4 = await login(a, k3);
-  check("C5 vi dang nhap bang khoa moi: phien lot qua khoang ho bi cat", s4.status === 200 && (await me(s3.data.token)) === 401);
+  check("C5 chuoi tro lai: khoa moi vao duoc, khoa cu bi tu choi 401", s4.status === 200 && says(await login(a, k2), 401, "Khoá này đã được thay"));
   await expire();
   down(true);
   { const r = await login(a, k2); check("C6 khoang ho da dong: chuoi sap lan nua khoa cu cung khong vao duoc", says(r, 502, "Không đọc được quyền trên chuỗi"), show(r)); }
@@ -164,9 +168,31 @@ try {
   const c0 = Account.generate(), c1 = Account.generate(), c = addrOf(c0);
   registerDidOnChain(c0);
   rotate(c, c0, c1);
-  await register(c, c0); // khoa cu van suy ra dia chi nen ghi danh duoc, nhung:
-  check("D5 ghi danh bang khoa cu khong giup dang nhap", (await login(c, c0)).status === 401);
-  check("D6 khoa hien hanh lay lai tai khoan do", (await login(c, c1)).status === 200 && (await indexKey(c)) === pubOf(c1));
+  // Doi dac ta 145.78 muc 6 (145.81): DID hoat dong thi khoa ghi danh phai la khoa HIEN HANH; khoa cu (dang suy ra dia chi) bi tu choi.
+  { const r = await register(c, c0);
+    check("D5 ghi danh bang khoa cu cua DID hoat dong -> 400 'khong phai khoa hien hanh', khong ghi", says(r, 400, "không phải khoá hiện hành") && (await call("GET", `/entities/by-address/${c}`)).status === 404, show(r)); }
+  check("D5b khoa cu cung khong dang nhap duoc (chua co tai khoan)", (await login(c, c0)).status !== 200);
+  check("D6 khoa hien hanh ghi danh 201 va dang nhap", (await register(c, c1)).status === 201 && (await login(c, c1)).status === 200 && (await indexKey(c)) === pubOf(c1));
+
+  console.log("\n=== E. tuyen GHI voi phien khoa cu (145.81 muc 5b) ===");
+  {
+    const e0 = Account.generate(), e1 = Account.generate(), ea = addrOf(e0);
+    registerDidOnChain(e0);
+    await register(ea, e0); await expire();
+    const se = await login(ea, e0);
+    const w0 = await call("POST", "/did/save", {}, se.data.token);
+    check("E0 doi chung: khoa chua doi -> tuyen ghi qua buoc xac thuc (khong 401)", w0.status !== 401 && w0.status !== 502, show(w0));
+    rotate(ea, e0, e1); // gui thang fullnode, chi muc van ghi khoa cu
+    await expire();
+    const w1 = await call("POST", "/did/save", {}, se.data.token);
+    check("E1 tuyen GHI voi phien khoa cu sau doi auth_key -> 401 'Khoá của phiên đã bị thay trên chuỗi'", says(w1, 401, "Khoá của phiên đã bị thay trên chuỗi"), show(w1));
+    check("E2 tuyen DOC cung phien van 200 (chi tuyen ghi so khoa tren chuoi)", (await me(se.data.token)) === 200 && (await call("GET", "/holder/shares", null, se.data.token)).status === 200);
+    await expire();
+    down(true);
+    const w2 = await call("POST", "/did/save", {}, se.data.token);
+    check("E3 chuoi im lang -> tuyen ghi 502, khong coi khoa la con hieu luc", w2.status === 502, show(w2));
+    down(false);
+  }
 } catch (e) {
   check("bo chay den het", false, e.stack);
 }

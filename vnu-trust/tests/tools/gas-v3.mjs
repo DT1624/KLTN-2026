@@ -2,11 +2,16 @@
 //   node tests/tools/gas-v3.mjs gas      <thu muc localnet> <tep ra gas-v3.json>
 //   node tests/tools/gas-v3.mjs fixtures <thu muc localnet> <thu muc ra tests/fixtures/v3-chain>
 //   node tests/tools/gas-v3.mjs views    <thu muc localnet> <tep ra>     (gas view: 16 goc x lo 1024 da thu hoi, 64 goc)
+//   node tests/tools/gas-v3.mjs gas2     <thu muc localnet> <tep ra>     (P4/A7: khoi revoked moi khi bang da co + multisig; 3 luot; CAN localnet MOI
+//                                                                          publish: ca multisig CHUYEN root sang multisig nen chay CUOI, mot lan)
+//   node tests/tools/gas-v3.mjs keys     <thu muc localnet> <thu muc ra tests/fixtures/v3-chain>   (JSON that key_history::check_key_at / find_owner_by_key)
 // Khoa vi thu sinh tai cho; khong ghi khoa ra tep fixture. Khung theo 145.6 (multisig-spike.mjs).
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { rotationProof } from "../lib/rotation-proof.mjs";
+import { connect, walletFromPriv, entryPayload, multisigPayload, pad64 } from "../../scripts/lib/chain-tx.mjs";
 
 const req = createRequire(fileURLToPath(new URL("../../frontend/package.json", import.meta.url)));
 const { ed25519 } = req("@noble/curves/ed25519");
@@ -147,6 +152,169 @@ async function gas() {
     console.log(`${k.padEnd(66)} n=${v.n} gas p50=${v.median} [${v.min}-${v.max}]` + (v.storage_fee_octas ? ` storage_fee p50=${v.storage_fee_octas.median} exec=${v.execution_gas_units.median} io=${v.io_gas_units.median}` : ""));
 }
 
+// ======================================================= GAS 2 (P4/A7)
+// (a) khoi revoked MOI khi bang da co: 6 lo 1024 lien tiep (chi so 0..6143; 1 khoi = 2048 bit nen lo 0,1 cung khoi 0, lo 2,3 khoi 1, lo 4,5 khoi 2);
+//     revoke_root lo 0 (bang rong, khoi 0 moi) -> lo 2 (bang da co, khoi 1 moi) -> lo 4 (khoi 2 moi) -> lo 1 (khoi 0 da co).
+// (b) multisig 2/3: create_with_owners_then_remove_bootstrapper, create_transaction, approve, thuc thi bao ngoai, reject + execute_rejected,
+//     object::transfer truc tiep va qua multisig. Multisig dau tien tro thanh ROOT (propose_root + accept_root qua multisig) => chay cuoi.
+async function gas2() {
+  const root = rootKey();
+  const raw = {};
+  const note = {};
+  const rec = (name, r) => { ok(r, name); (raw[name] ??= []).push({ hash: r.hash, gas_used: Number(r.t.gas_used), fee: fee(r.t) }); };
+  const ROUNDS = 3;
+  for (let r = 0; r < ROUNDS; r++) {
+    console.log("luot", r + 1, "(khoi revoked)");
+    const E = await newWallet();
+    ok(await registerDid(E), "did"); ok(await approve(root, E, 3), "approve");
+    const bs = [];
+    for (let i = 0; i < 6; i++) { const b = rnd(); bs.push(b); ok(await anchor(E, b, i * 1024, 1024), "anchor " + i); }
+    rec("revoke_root lo 1024 khoi 0, BANG RONG (khoi revoked dau tien)", await send(root, M("vc_anchor", "revoke_root"), [bs[0], 0]));
+    rec("revoke_root lo 1024 khoi 1, bang DA CO khoi 0 (khoi moi)", await send(root, M("vc_anchor", "revoke_root"), [bs[2], 0]));
+    rec("revoke_root lo 1024 khoi 2, bang DA CO khoi 0,1 (khoi moi)", await send(root, M("vc_anchor", "revoke_root"), [bs[4], 0]));
+    rec("revoke_root lo 1024 khoi 0 DA CO (lo ke tiep cung khoi)", await send(root, M("vc_anchor", "revoke_root"), [bs[1], 0]));
+  }
+  // ---- multisig
+  const c = await connect(join(DIR, "chain.env"), { allow: [
+    ...["create_with_owners_then_remove_bootstrapper", "create_transaction", "approve_transaction", "reject_transaction", "execute_rejected_transaction"].map((f) => "0x1::multisig_account::" + f),
+    "0x1::object::transfer"] });
+  const MA = "0x1::multisig_account::";
+  const CORE = "0x1::object::ObjectCore";
+  const w = async (n) => { const k = newKey(); const x = walletFromPriv(k.priv, n); await fund(x.address); return x; };
+  const first = async (f, a) => (await c.view(f, a))[0];
+  const fe = (x) => { const e = (x.events ?? []).find((y) => y.type === "0x1::transaction_fee::FeeStatement"); return e ? fee({ events: [e] }) : null; };
+  const recM = (name, x) => {
+    if (!x.ok) throw new Error(`${name}: ${x.vm}`);
+    (raw[name] ??= []).push({ hash: x.hash, gas_used: x.gas, fee: fe(x) });
+  };
+  const bootstrapper = await w("boot");
+  const rootW = { ...walletFromPriv(root.priv, "root") };
+  let M0, o0;
+  for (let r = 0; r < ROUNDS; r++) {
+    console.log("luot", r + 1, "(multisig)");
+    const [c1, c2, c3] = [await w("c1"), await w("c2"), await w("c3")];
+    const owners = [c1, c2, c3].map((x) => x.address);
+    const ms = pad64(await first(MA + "get_next_multisig_account_address", [bootstrapper.address]));
+    recM("multisig: create_with_owners_then_remove_bootstrapper (3 chu, nguong 2)", await c.send(bootstrapper, entryPayload(MA + "create_with_owners_then_remove_bootstrapper", [owners, "2", [], []])));
+    if (r === 0) {
+      M0 = ms; o0 = [c1, c2, c3];
+      recM("authority::propose_root (truc tiep, root hien tai)", await c.send(rootW, entryPayload(M("authority", "propose_root"), [ms])));
+    }
+    const via = async (ownersW, inner, label, o = {}) => {
+      const [a, b, d] = ownersW;
+      const msA = o.ms ?? M0;
+      const bytes = await c.multisigPayloadBytes(inner);
+      const seq = String(await first(MA + "next_sequence_number", [msA]));
+      recM(`multisig: create_transaction (${label}, ${bytes.length} byte)`, await c.send(a, entryPayload(MA + "create_transaction", [msA, hex(bytes)])));
+      note[`can_be_executed sau create (${label})`] = await first(MA + "can_be_executed", [msA, seq]);
+      if (o.noApprove) {   // nguoi thuc thi KHONG phe duyet truoc: framework co tinh phieu cua nguoi thuc thi khong
+        const K = "thuc thi khong phe duyet truoc (nguoi thuc thi la chu thu hai)";
+        let done = false;
+        try {
+          const x = await c.send(b, multisigPayload(msA, inner));
+          note[K] = x.ok ? "THANH CONG (phieu cua nguoi thuc thi duoc tinh)" : "HONG: " + x.vm;
+          if (x.ok) { recM(`multisig: thuc thi bao ngoai KHONG phe duyet truoc (${label})`, x); done = true; }
+        } catch (e) { note[K] = "BI TU CHOI: " + String(e.message).slice(0, 160); }
+        if (!done) {   // giai phong hang doi (giao dich phai thuc thi theo thu tu)
+          await c.send(b, entryPayload(MA + "approve_transaction", [msA, seq]));
+          const y = await c.send(d, multisigPayload(msA, inner));
+          if (!y.ok) throw new Error("don hang doi: " + y.vm);
+        }
+        return seq;
+      }
+      recM(`multisig: approve_transaction (${label})`, await c.send(b, entryPayload(MA + "approve_transaction", [msA, seq])));
+      recM(`multisig: thuc thi bao ngoai (${label})`, await c.send(d, multisigPayload(msA, inner)));
+      return seq;
+    };
+    if (r === 0) {
+      await via(o0, entryPayload(M("authority", "accept_root"), []), "accept_root");
+      note["root sau accept_root = multisig dau"] = pad64(await first(M("authority", "get_root_admin"), [])) === M0;
+    }
+    // grant_admin cho dia chi co DID (multisig la root)
+    const D = await newWallet(); ok(await registerDid(D), "did admin");
+    await via(o0, entryPayload(M("authority", "grant_admin"), [D.addr]), "grant_admin");
+    // thuc thi khong phe duyet truoc (chi lan dau: de ghi nhan hanh vi)
+    if (r === 0) {
+      const D2 = await newWallet(); ok(await registerDid(D2), "did admin2");
+      await via([o0[0], o0[1], o0[2]], entryPayload(M("authority", "grant_admin"), [D2.addr]), "grant_admin, khong approve", { noApprove: true });
+    }
+    // reject + execute_rejected: 3 chu, nguong 2 => can 2 phieu tu choi (n - t + 1 = 2); chu de xuat tu dong "approve"
+    const D3 = await newWallet(); ok(await registerDid(D3), "did admin3");
+    const inner3 = entryPayload(M("authority", "grant_admin"), [D3.addr]);
+    const b3 = await c.multisigPayloadBytes(inner3);
+    const seq3 = String(await first(MA + "next_sequence_number", [M0]));
+    recM("multisig: create_transaction (de bi tu choi)", await c.send(o0[0], entryPayload(MA + "create_transaction", [M0, hex(b3)])));
+    recM("multisig: reject_transaction", await c.send(o0[1], entryPayload(MA + "reject_transaction", [M0, seq3])));
+    recM("multisig: reject_transaction (phieu thu hai)", await c.send(o0[2], entryPayload(MA + "reject_transaction", [M0, seq3])));
+    recM("multisig: execute_rejected_transaction", await c.send(o0[0], entryPayload(MA + "execute_rejected_transaction", [M0])));
+    // object::transfer: truc tiep root->multisig, roi qua multisig multisig->root
+    const pkg = c.PKG;
+    recM("object::transfer goi -> multisig (truc tiep, chu goi)", await c.send(rootW, entryPayload("0x1::object::transfer", [pkg, M0], [CORE])));
+    note["ObjectCore.owner sau transfer = multisig"] = pad64((await c.resource(pkg, CORE)).data.owner) === M0;
+    await via(o0, entryPayload("0x1::object::transfer", [pkg, rootW.address], [CORE]), "object::transfer ve chu goc");
+    note["ObjectCore.owner sau transfer ve = ve goc"] = pad64((await c.resource(pkg, CORE)).data.owner) === rootW.address;
+  }
+  const table = Object.fromEntries(Object.entries(raw).map(([k, v]) => {
+    const g = stats(v.map((x) => x.gas_used)); const f = v.filter((x) => x.fee);
+    return [k, { ...g, storage_fee_octas: f.length ? stats(f.map((x) => x.fee.storage_fee_octas)) : null,
+      storage_refund_octas: f.length ? stats(f.map((x) => x.fee.storage_refund_octas)) : null,
+      execution_gas_units: f.length ? stats(f.map((x) => x.fee.execution)) : null, io_gas_units: f.length ? stats(f.map((x) => x.fee.io)) : null }];
+  }));
+  writeFileSync(OUT, JSON.stringify({ package: PKG, gas_unit_price: 100, rounds: ROUNDS, notes: note, summary: table, raw }, null, 2) + "\n");
+  for (const [k, v] of Object.entries(table))
+    console.log(`${k.padEnd(78)} n=${v.n} gas p50=${v.median} [${v.min}-${v.max}]` + (v.storage_fee_octas ? ` storage_fee p50=${v.storage_fee_octas.median} exec=${v.execution_gas_units.median} io=${v.io_gas_units.median}` : ""));
+  console.log(JSON.stringify(note, null, 1));
+}
+
+// ======================================================= KEY_HISTORY (JSON that cho fake-chain-v3)
+async function keys() {
+  const sv = async (name, fn, args) => {
+    const r = await rawCall("/view", { function: fn, type_arguments: [], arguments: args });
+    save(`view-${name}`, { function: fn.split("::").slice(1).join("::"), arguments: args }, r.body, r.status);
+    return r;
+  };
+  const KH = (f) => M("key_history", f);
+  const k0 = newKey(), k1 = newKey();
+  const a = authKey(k0.pub);
+  await fund(a);
+  const W = { ...k0, addr: a };
+  ok(await registerDid(W), "did");
+  const t0 = Math.floor(Date.now() / 1000);
+  // chua doi khoa
+  await sv("find_owner_by_key-chua-doi-khoa", KH("find_owner_by_key"), [hex(k0.pub)]);
+  await sv("find_owner_by_key-sai-do-dai", KH("find_owner_by_key"), ["0x1234"]);
+  await sv("check_key_at-chua-doi-khoa-khoa-suy-ra-dia-chi", KH("check_key_at"), [a, hex(k0.pub), String(t0)]);
+  await sv("check_key_at-chua-doi-khoa-khoa-khac", KH("check_key_at"), [a, hex(k1.pub), String(t0)]);
+  await sv("check_key_at-sai-do-dai-tra-0-khong-abort", KH("check_key_at"), [a, "0x12", String(t0)]);
+  // dia chi multisig (khong lich su khoa)
+  const c = await connect(join(DIR, "chain.env"), { allow: ["0x1::multisig_account::create_with_owners_then_remove_bootstrapper"] });
+  const boot = walletFromPriv(ed25519.utils.randomPrivateKey(), "boot"); await fund(boot.address);
+  const own = [walletFromPriv(ed25519.utils.randomPrivateKey()), walletFromPriv(ed25519.utils.randomPrivateKey())];
+  const ms = pad64((await c.view("0x1::multisig_account::get_next_multisig_account_address", [boot.address]))[0]);
+  const x = await c.send(boot, entryPayload("0x1::multisig_account::create_with_owners_then_remove_bootstrapper", [own.map((o) => o.address), "2", [], []]));
+  if (!x.ok) throw new Error("multisig: " + x.vm);
+  await sv("get_key_history-dia-chi-multisig", KH("get_key_history"), [ms]);
+  await sv("get_current_key-dia-chi-multisig", KH("get_current_key"), [ms]);
+  await sv("check_key_at-dia-chi-multisig-khoa-la", KH("check_key_at"), [ms, hex(k1.pub), String(t0)]);
+  // doi khoa k0 -> k1 (dung thong diep ky hai khoa, nhu rotation-proof.mjs)
+  const sequence = BigInt(await seqOf(a));
+  const m = rotationProof({ sequence, address: a, authKey: authKey(k0.pub), newPublicKeyHex: hex(k1.pub) });
+  const rot = await send(W, KH("rotate_key"), [hex(k0.pub), hex(k1.pub), hex(ed25519.sign(m, k0.priv)), hex(ed25519.sign(m, k1.priv))]);
+  ok(rot, "rotate");
+  const h = await sv("get_key_history-sau-doi-khoa", KH("get_key_history"), [a]);
+  const tNew = Number(h.body[0][1].from), tOld = Number(h.body[0][0].from);
+  console.log("  moc doi khoa", tNew, "khoang dau from =", tOld);
+  await sv("find_owner_by_key-khoa-moi-sau-doi", KH("find_owner_by_key"), [hex(k1.pub)]);
+  await sv("find_owner_by_key-khoa-cu-sau-doi", KH("find_owner_by_key"), [hex(k0.pub)]);
+  await sv("check_key_at-khoa-moi-tai-luc-doi", KH("check_key_at"), [a, hex(k1.pub), String(tNew)]);
+  await sv("check_key_at-khoa-cu-truoc-luc-doi", KH("check_key_at"), [a, hex(k0.pub), String(tNew - 1)]);
+  await sv("check_key_at-khoa-cu-tai-luc-doi-bien-dong", KH("check_key_at"), [a, hex(k0.pub), String(tNew)]);
+  await sv("check_key_at-khoa-cu-sau-luc-doi", KH("check_key_at"), [a, hex(k0.pub), String(tNew + 1000)]);
+  await sv("check_key_at-khoa-moi-truoc-luc-doi", KH("check_key_at"), [a, hex(k1.pub), String(tNew - 1)]);
+  await sv("check_key_at-khoa-la-sau-doi", KH("check_key_at"), [a, hex(newKey().pub), String(tNew)]);
+  await sv("get_current_key-sau-doi", KH("get_current_key"), [a]);
+}
+
 // ======================================================= GAS VIEW
 async function views() {
   const root = rootKey();
@@ -268,4 +436,4 @@ async function fixtures() {
   });
 }
 
-await ({ gas, views, fixtures }[cmd] ?? (() => { throw new Error("Lenh la: " + cmd); }))();
+await ({ gas, gas2, views, fixtures, keys }[cmd] ?? (() => { throw new Error("Lenh la: " + cmd); }))();

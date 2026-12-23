@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,22 +36,62 @@ type env struct {
 	h     http.Handler
 	st    *services.Store
 	token map[string]string
+	// keyed: dia chi da ghi danh bang e.entity (khoa cong khai gia, khong suy ra dia chi). Chuoi gia tra
+	// auth_key = dia chi suy tu khoa gia do, nhu chuoi that cua tai khoan chua doi khoa (tuyen GHI nay so khoa phien
+	// voi auth_key hien hanh, 145.81). Tai khoan ghi danh bang khoa that (p4Env, rotEnv) khong qua e.entity nen giu nguyen.
+	keyed *sync.Map
+}
+
+// fakePub la khoa cong khai gia cua e.entity (xem entity).
+func fakePub(addr string) string {
+	return "0x" + hex.EncodeToString(append([]byte(addr), make([]byte, 32)...)[:32])
 }
 
 func newEnv(t *testing.T, pkg string, views map[string]viewFn) *env {
 	t.Helper()
 	st := testStore(t)
+	keyed := &sync.Map{}
+	if gi, ok := views["get_identity"]; ok {
+		wrapped := map[string]viewFn{}
+		for k, v := range views {
+			wrapped[k] = v
+		}
+		wrapped["get_identity"] = func(args []any) (int, any) {
+			code, body := gi(args)
+			a, _ := args[0].(string)
+			arr, isArr := body.([]any)
+			if _, k := keyed.Load(a); code != 200 || !isArr || len(arr) != 1 || !k {
+				return code, body
+			}
+			rec, ok := arr[0].(map[string]any)
+			if !ok || rec["has_did"] != true {
+				return code, body // dia chi la (khong DID): khong co auth_key de so
+			}
+			cp := map[string]any{}
+			for k2, v := range rec {
+				cp[k2] = v
+			}
+			cp["auth_key"] = auth.DeriveAddress(fakePub(a))
+			return code, []any{cp}
+		}
+		views = wrapped
+	}
 	f := newFakeFullnode(t, views)
 	cfg := &config.Config{ContractAddress: pkg, ChainFullnode: f.srv.URL, VerifyOnChain: true, ChainID: 250,
 		JWTSecret: strings.Repeat("s", 48), JWTExpiry: time.Hour, AuthRateLimit: 100000, RateLimitPerMin: 100000, DIDMethod: "did:vnu"}
 	a := &API{Cfg: cfg, Store: st, Chain: chain.New(cfg)}
-	return &env{t: t, a: a, f: f, h: a.Routes(), st: st, token: map[string]string{}}
+	return &env{t: t, a: a, f: f, h: a.Routes(), st: st, token: map[string]string{}, keyed: keyed}
 }
+
+func asString(v any) string { s, _ := v.(string); return s }
 
 // entity ghi mot tai khoan vao chi muc (khoa cong khai tuy y: phien dung dau van tay khoa, khong suy dia chi).
 func (e *env) entity(addr, role string) *db.Entity {
 	e.t.Helper()
-	pub := "0x" + hex.EncodeToString(append([]byte(addr), make([]byte, 32)...)[:32])
+	pub := fakePub(addr)
+	if e.keyed != nil { // offlineEnv va moi truong khac khong co fullnode gia
+		e.keyed.Store(addr, true)
+	}
 	en, err := e.st.RegisterEntity(ctx(), services.RegisterEntityInput{Address: addr, PublicKeyHex: pub,
 		DID: "did:vnu:" + addr, Role: role, Label: "thu-" + addr[2:8]})
 	if err != nil {

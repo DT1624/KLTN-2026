@@ -16,6 +16,7 @@ import { markSeen, seenOf } from "../src/lib/vpSeen";
 import { buildCredential, emptyRecipient, SALT_FIELD } from "../src/lib/vcBuild";
 import { presentationPayload, verifyPayload, newChallenge, statusOf, type ChainViews, type ClientReport, type CheckGroup } from "../src/lib/verify";
 import { legacyViews } from "./fake-views-v3";
+import { reasonLabel } from "../src/lib/constants";
 
 (globalThis as any).location ??= { origin: "https://vnu-trust.test" }; // buildCredential dung location.origin
 let pass = 0, fail = 0;
@@ -1023,4 +1024,15 @@ async function approvalVcSection() {
 }
 
 
-main().then(diSection).then(saltSection).then(audienceSection).then(approvalVcSection).then(finish).catch((e) => { console.log("LOI  ngoai le:", e?.message ?? e); fail++; finish(); });
+// Nhan ma ly do (P-06: chuoi chi ghi ma u8). Ma ngoai bang REASON_CODES (0..8) khong duoc ra chuoi rong: giao dien hien "Ma N".
+// Them o dot ra soat cuoi P4: dot bien bb9_reasonLabel_no_fallback (doi "Ma ${code}" thanh "") tung song.
+function reasonLabelSection() {
+  console.log("--- reasonLabel");
+  check("reasonLabel: ma trong bang -> nhan (0 'Khác', 7 'Quyết định quản trị', 8 'Lệnh pháp lý')", reasonLabel(0) === "Khác" && reasonLabel(7) === "Quyết định quản trị" && reasonLabel(8) === "Lệnh pháp lý", `${reasonLabel(0)}|${reasonLabel(7)}|${reasonLabel(8)}`);
+  const want = ["Khác", "Lộ khoá", "Sai dữ liệu", "Chủ văn bằng yêu cầu", "Gian lận", "Cấp lại", "Hết hạn", "Quyết định quản trị", "Lệnh pháp lý"];
+  check("reasonLabel: bang 9 ma 0..8 dung nhan hien thi (bb10: doi nhan 4 thanh khong dau phai do)", want.every((l, i) => reasonLabel(i) === l), want.map((_, i) => reasonLabel(i)).join("|"));
+  check("reasonLabel: ma ngoai bang (9, 255) -> 'Mã 9', 'Mã 255' (khong rong)", reasonLabel(9) === "Mã 9" && reasonLabel(255) === "Mã 255", `${reasonLabel(9)}|${reasonLabel(255)}`);
+}
+
+
+main().then(diSection).then(reasonLabelSection).then(saltSection).then(audienceSection).then(approvalVcSection).then(finish).catch((e) => { console.log("LOI  ngoai le:", e?.message ?? e); fail++; finish(); });

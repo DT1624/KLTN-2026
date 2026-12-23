@@ -49,15 +49,17 @@ func TestConfirmLoginKey(t *testing.T) {
 		{"khoá đã ghi danh là khoá hiện hành", func(t *testing.T) viewFn { return identityKeyView(t, auth.DeriveAddress(keyOld)) }, keyOld, 0, ""},
 		{"khoá cũ sau khi đổi, chỉ mục chưa cập nhật", func(t *testing.T) viewFn { return identityKeyView(t, auth.DeriveAddress(keyNew)) }, keyOld, 401, "đã được thay"},
 		{"khoá lạ", func(t *testing.T) viewFn { return identityKeyView(t, auth.DeriveAddress(keyOld)) }, keyNew, 401, "đã được thay"},
-		{"chuỗi im lặng, khoá đã ghi danh", func(*testing.T) viewFn { return boom }, keyOld, 0, ""},
+		// Doi ky vong (145.78 muc 5, dac ta moi): khong xac nhan duoc khoa voi chuoi => tu choi 502, KE CA khoa da ghi danh
+		// (ca cu cho vao, khoa hanh vi "mo phien khi chuoi im lang").
+		{"chuỗi im lặng, khoá đã ghi danh", func(*testing.T) viewFn { return boom }, keyOld, 502, "Không đọc được"},
 		// Doi ky vong: thong diep la thong diep cua get_identity khong doc duoc (nguon doc duy nhat), van 502.
 		{"chuỗi im lặng, khoá chưa xác nhận", func(*testing.T) viewFn { return boom }, keyNew, 502, "Không đọc được quyền trên chuỗi"},
 		// auth_key khong du 66 ky tu (fullnode tra "0x"): khong doan, 502 voi khoa chua xac nhan.
 		{"auth_key rỗng, khoá chưa xác nhận", func(t *testing.T) viewFn { return identityKeyView(t, "0x") }, keyNew, 502, "Không đọc được khoá của tài khoản"},
-		{"auth_key rỗng, khoá đã ghi danh", func(t *testing.T) viewFn { return identityKeyView(t, "0x") }, keyOld, 0, ""},
+		{"auth_key rỗng, khoá đã ghi danh", func(t *testing.T) viewFn { return identityKeyView(t, "0x") }, keyOld, 502, "Không đọc được khoá của tài khoản"}, // 145.78 muc 5
 		// Doi ky vong (THIET-KE-V3 muc 1): khong con duong roi ve khi thieu module (isFunctionMissing da go); fullnode
 		// bao thieu ham = loi doc => khoa da ghi danh van vao, khoa khac => 502 chu KHONG phai 401 "Chu ky khong hop le".
-		{"gói thiếu hàm, khoá đã ghi danh", func(*testing.T) viewFn { return missingModule() }, keyOld, 0, ""},
+		{"gói thiếu hàm, khoá đã ghi danh", func(*testing.T) viewFn { return missingModule() }, keyOld, 502, "Không đọc được quyền trên chuỗi"}, // 145.78 muc 5
 		{"gói thiếu hàm, khoá khác", func(*testing.T) viewFn { return missingModule() }, keyNew, 502, "Không đọc được quyền trên chuỗi"},
 	}
 	for _, c := range cases {

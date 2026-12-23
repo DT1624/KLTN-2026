@@ -96,7 +96,8 @@ module vnu::trust_window {
     /// "bay gio" (cua so ghi nhan from = now); from < now (lui ve qua khu) CHI root.
     /// Thu tu kiem: ma ly do (E_INVALID_REASON_CODE), quyen (E_NOT_ADMIN), issuer co
     /// vai tro (E_WINDOW_ISSUER_NO_ROLE), khoang (E_WINDOW_INVALID_RANGE: from <= now,
-    /// to = 0 hoac to > from), quyen lui qua khu (E_NOT_ROOT_ADMIN), gioi han 8 cua so
+    /// to = 0 hoac to > from), quyen (E_NOT_ROOT_ADMIN: khong phai root chi duoc from = now
+    /// va to = 0), gioi han 8 cua so
     /// (E_WINDOW_LIMIT_REACHED).
     public entry fun add_window(
         caller: &signer,
@@ -112,7 +113,12 @@ module vnu::trust_window {
         let now = timestamp::now_seconds();
         let from = if (from == 0) now else from;
         assert!(from <= now && (to == 0 || to > from), errors::window_invalid_range());
-        assert!(from == now || caller_addr == authority::get_root_admin(), errors::not_root_admin());
+        // Nguoi khong phai root chi mo cua so tu bay gio va KHONG han (to = 0); cua so co han
+        // la dong niem tin tu mot thoi diem, viec cua root.
+        assert!(
+            caller_addr == authority::get_root_admin() || (from == now && to == 0),
+            errors::not_root_admin(),
+        );
 
         let root_addr = authority::get_root_admin();
         let tw = borrow_global_mut<TrustWindows>(@vnu);
@@ -138,9 +144,10 @@ module vnu::trust_window {
         event::emit(TrustWindowAddedEvent { issuer, index, from, to, by: caller_addr, reason_code, at: now });
     }
 
-    /// Dong cua so dang mo tai `to`. CHI root. Thu tu kiem: quyen (E_NOT_ROOT_ADMIN),
-    /// cua so ton tai (E_WINDOW_NOT_FOUND), dang mo (E_WINDOW_NOT_OPEN), khoang
-    /// (E_WINDOW_INVALID_RANGE: to > from va to <= now).
+    /// Dong cua so dang mo tai `to`, hoac RUT NGAN cua so da dong (to moi < to cu). CHI root.
+    /// Thu tu kiem: quyen (E_NOT_ROOT_ADMIN), cua so ton tai (E_WINDOW_NOT_FOUND),
+    /// dang mo hoac to cu > to moi (E_WINDOW_NOT_OPEN), khoang (E_WINDOW_INVALID_RANGE:
+    /// to > from va to <= now).
     public entry fun close_window(caller: &signer, issuer: address, index: u64, to: u64) acquires TrustWindows {
         let caller_addr = signer::address_of(caller);
         assert!(caller_addr == authority::get_root_admin(), errors::not_root_admin());
@@ -149,7 +156,8 @@ module vnu::trust_window {
         let list = smart_table::borrow_mut(&mut tw.by_issuer, issuer);
         assert!(index < vector::length(list), errors::window_not_found());
         let w = vector::borrow_mut(list, index);
-        assert!(w.to == 0, errors::window_not_open());
+        // Cho rut ngan cua so da dong (to moi < to cu); khong bao gio keo dai.
+        assert!(w.to == 0 || w.to > to, errors::window_not_open());
         let now = timestamp::now_seconds();
         assert!(to > w.from && to <= now, errors::window_invalid_range());
         w.to = to;

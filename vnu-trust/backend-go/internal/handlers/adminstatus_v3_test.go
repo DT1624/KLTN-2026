@@ -123,8 +123,10 @@ func TestAdminStatusRoute(t *testing.T) {
 		tx["sender"] = fxAdminAddr
 		h := putTx(t, e.f, tx)
 		e.want(400, "Không thể tự đổi trạng thái quản trị viên của chính mình", "POST", adminURL(fxAdminAddr), fxAdminAddr, adminBody("suspended", 0, h))
-		if e.f.count("tx") != 0 {
-			t.Errorf("khong duoc doc giao dich: %d", e.f.count("tx"))
+		// Doi dac ta 145.78 muc 7: chi chan "tu doi" khi giao dich THUONG, nen nhanh hiem nay doc giao dich DUNG MOT lan
+		// (de biet co phai thuc thi multisig); moi yeu cau khac van khong doc o buoc nay.
+		if e.f.count("tx") != 1 {
+			t.Errorf("nhanh tu doi phai doc giao dich dung 1 lan: %d", e.f.count("tx"))
 		}
 	})
 	t.Run("active / revoked boi quan tri vien khong phai hoi dong => 403", func(t *testing.T) {

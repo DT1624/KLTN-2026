@@ -45,17 +45,17 @@ module vnu::p1_review_test {
     #[expected_failure(abort_code = 1036, location = vnu::trust_window)]
     fun v1_admin_third_window_for_same_issuer_aborts() {
         let (_root, admin) = world();
-        trust_window::add_window(&admin, t::issuer1_addr(), 0, t::now() + 10, 1);
-        trust_window::add_window(&admin, t::issuer1_addr(), 0, t::now() + 20, 1);
-        trust_window::add_window(&admin, t::issuer1_addr(), 0, t::now() + 30, 1);
+        trust_window::add_window(&admin, t::issuer1_addr(), 0, 0, 1);
+        trust_window::add_window(&admin, t::issuer1_addr(), 0, 0, 1);
+        trust_window::add_window(&admin, t::issuer1_addr(), 0, 0, 1);
     }
 
     #[test]
     fun v1_admin_limit_is_per_issuer_and_root_fills_up_to_8_after_admin_made_2() {
         let (root, admin) = world();
         let a = t::issuer1_addr();
-        trust_window::add_window(&admin, a, 0, t::now() + 10, 1);
-        trust_window::add_window(&admin, a, 0, t::now() + 20, 1);
+        trust_window::add_window(&admin, a, 0, 0, 1);
+        trust_window::add_window(&admin, a, 0, 0, 1);
         // Don vi khac: admin van tao duoc.
         trust_window::add_window(&admin, t::issuer2_addr(), 0, 0, 1);
         let k = 0;
@@ -73,8 +73,8 @@ module vnu::p1_review_test {
         let (root, admin) = world();
         let a = t::issuer1_addr();
         trust_window::add_window(&root, a, t::t0(), t::t0() + 5, 1);
-        trust_window::add_window(&admin, a, 0, t::now() + 10, 1);
-        trust_window::add_window(&admin, a, 0, t::now() + 20, 1);
+        trust_window::add_window(&admin, a, 0, 0, 1);
+        trust_window::add_window(&admin, a, 0, 0, 1);
         assert!(vector::length(&trust_window::get_windows(a)) == 3, 0);
     }
 
@@ -84,9 +84,9 @@ module vnu::p1_review_test {
         let (root, admin) = world();
         let a = t::issuer1_addr();
         trust_window::add_window(&root, a, t::t0(), t::t0() + 5, 1);
-        trust_window::add_window(&admin, a, 0, t::now() + 10, 1);
-        trust_window::add_window(&admin, a, 0, t::now() + 20, 1);
-        trust_window::add_window(&admin, a, 0, t::now() + 30, 1);
+        trust_window::add_window(&admin, a, 0, 0, 1);
+        trust_window::add_window(&admin, a, 0, 0, 1);
+        trust_window::add_window(&admin, a, 0, 0, 1);
     }
 
     // ===================== V2: roster_version =====================

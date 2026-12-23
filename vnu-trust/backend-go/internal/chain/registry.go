@@ -228,7 +228,7 @@ func (c *Client) boolView(ctx context.Context, fn, address string) (bool, error)
 	return json.Unmarshal(raw[0], &b) == nil && b, nil
 }
 
-// Các hàm kiểm quyền dưới đây (HasActiveDID, IsActiveAdmin, IsActiveIssuer, GetRootAdmin,
+// Các hàm kiểm quyền dưới đây (HasActiveDID, IsActiveIssuer, GetRootAdmin,
 // CanDelegate, PendingRoot, GetDelegator) trả lỗi 502 khi fullnode lỗi: chuỗi trả false khác
 // với không đọc được. Khớp backend/src/chain/registry.ts.
 func (c *Client) HasActiveDID(ctx context.Context, a string) (bool, error) {
@@ -236,12 +236,6 @@ func (c *Client) HasActiveDID(ctx context.Context, a string) (bool, error) {
 		return c.offline.hasActiveDID(ctx, a), nil
 	}
 	return c.boolView(ctx, c.Module("did_registry")+"::has_active_did", a)
-}
-func (c *Client) IsActiveAdmin(ctx context.Context, a string) (bool, error) {
-	if c.offline != nil {
-		return c.offline.isAdmin(ctx, a), nil
-	}
-	return c.boolView(ctx, c.Module("authority")+"::is_active_admin", a)
 }
 func (c *Client) IsActiveIssuer(ctx context.Context, a string) (bool, error) {
 	if c.offline != nil {
@@ -312,18 +306,9 @@ type OnChainRoot struct {
 	ReasonCode int
 }
 
-// GetRoot trả bản ghi của gốc (0x + 64 hex thường), hoặc nil nếu gốc chưa neo (hoặc view
-// lỗi — người gọi coi cả hai là "chưa có", không bao giờ coi là hợp lệ).
-func (c *Client) GetRoot(ctx context.Context, root string) *OnChainRoot {
-	if c.offline != nil {
-		return c.offline.root(ctx, root)
-	}
-	return parseRoot(c.ViewOrNil(ctx, c.Module("vc_anchor")+"::get_root", root))
-}
-
-// GetRootStrict như GetRoot nhưng PHÂN BIỆT "chưa neo" (nil, nil) với "không đọc được"
-// (lỗi 502): dùng khi quyết định ghi (V2) hoặc báo trạng thái lô, nơi nil không được hiểu là
-// "chưa thu hồi". Khớp backend/src/chain/registry.ts getRootStrict.
+// GetRootStrict trả bản ghi của gốc (0x + 64 hex thường), PHÂN BIỆT "chưa neo" (nil, nil) với
+// "không đọc được" (lỗi 502): dùng khi quyết định ghi (V2) hoặc báo trạng thái lô, nơi nil không
+// được hiểu là "chưa thu hồi".
 func (c *Client) GetRootStrict(ctx context.Context, root string) (*OnChainRoot, error) {
 	if c.offline != nil {
 		return c.offline.root(ctx, root), nil

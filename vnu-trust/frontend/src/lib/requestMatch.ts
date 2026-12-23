@@ -10,7 +10,7 @@ import { fieldLabel } from "./vcDisplay";
 import { statusOf, type ClientReport } from "./verify";
 import { ownChecksOf } from "./verifyView";
 import { conditionFields, describeCondition, offTypes, type Condition, type VpRequest } from "./vpRequest";
-import { FALLBACK_CLASSIFICATIONS, type Classification } from "./catalog";
+import { CLASSIFICATION_RANKS } from "./catalog";
 
 const FIELDS = {
   degree: ["vnu:fullName", "vnu:dateOfBirth", "vnu:studentId", "vnu:majorCode", "vnu:major", "vnu:faculty", "vnu:graduationYear", "vnu:classification"],
@@ -65,7 +65,7 @@ const addressIn = (did: unknown): string => (typeof did === "string" ? /0x[0-9a-
  * có thật sự đạt. Đơn vị cấp lấy từ `issuer` của văn bằng; với văn bằng đã qua phép kiểm của bộ xác minh thì địa chỉ này đã bị buộc
  * khớp khoá ký và gốc Merkle trên chuỗi. Giá trị ngoài danh mục (xếp loại lạ, năm không phải số) ⇒ không đạt, không đoán.
  */
-export function conditionHolds(c: Condition, vc: Record<string, unknown>, ranks: Classification[] = FALLBACK_CLASSIFICATIONS): { ok: boolean; why: string } {
+export function conditionHolds(c: Condition, vc: Record<string, unknown>): { ok: boolean; why: string } {
   if (c.field === "issuer") {
     const a = addressIn(vc.issuer);
     return c.value.some((d) => addressIn(d) === a && a !== "") ? { ok: true, why: "" } : { ok: false, why: "đơn vị cấp văn bằng không nằm trong danh sách" };
@@ -78,7 +78,7 @@ export function conditionHolds(c: Condition, vc: Record<string, unknown>, ranks:
   const got = String(raw);
   if (c.field === "majorCode") return c.value.includes(got) ? { ok: true, why: "" } : { ok: false, why: `mã ngành là ${got}` };
   if (c.field === "classification") {
-    const have = ranks.find((r) => r.value === got), need = ranks.find((r) => r.value === c.value);
+    const have = CLASSIFICATION_RANKS.find((r) => r.value === got), need = CLASSIFICATION_RANKS.find((r) => r.value === c.value);
     if (!have || !need) return { ok: false, why: `xếp loại "${!need ? c.value : got}" không có trong danh mục nên không so được` };
     return have.rank >= need.rank ? { ok: true, why: "" } : { ok: false, why: `xếp loại là ${got}` };
   }
@@ -88,10 +88,10 @@ export function conditionHolds(c: Condition, vc: Record<string, unknown>, ranks:
 }
 
 /** Đối chiếu mọi điều kiện trên một tập văn bằng: từng điều kiện có văn bằng nào đạt không, và có văn bằng nào đạt ĐỒNG THỜI mọi điều kiện không. */
-export function evalConditions(conds: Condition[], vcs: Record<string, unknown>[], ranks?: Classification[]): {
+export function evalConditions(conds: Condition[], vcs: Record<string, unknown>[]): {
   items: { cond: Condition; met: boolean; why: string }[]; together: boolean;
 } {
-  const per = vcs.map((vc) => conds.map((c) => conditionHolds(c, vc, ranks)));
+  const per = vcs.map((vc) => conds.map((c) => conditionHolds(c, vc)));
   const items = conds.map((cond, i) => ({
     cond, met: per.some((r) => r[i]!.ok),
     why: per.length === 0 ? "chưa có văn bằng hợp lệ nào" : (per.find((r) => !r[i]!.ok) ?? per[0]!)[i]!.why,
@@ -100,7 +100,7 @@ export function evalConditions(conds: Condition[], vcs: Record<string, unknown>[
 }
 
 export function matchRequest(
-  req: Pick<VpRequest, "types" | "fields" | "conditions">, report: ClientReport, vp: Record<string, unknown>, ranks?: Classification[],
+  req: Pick<VpRequest, "types" | "fields" | "conditions">, report: ClientReport, vp: Record<string, unknown>,
 ): RequestMatch {
   const core = report.checks.filter((c) => c.scope === "presentation" && !c.advisory);
   const answer = core.find((c) => c.name === "Bản trình bày đáp ứng đúng yêu cầu");
@@ -140,7 +140,7 @@ export function matchRequest(
   const fieldsIn = (s: FieldState) => fields.filter((f) => f.state === s).map((f) => f.name);
   const invalid = list.filter((x) => x.own === false).length;
   // Điều kiện chỉ xét trên văn bằng đã được tính và đúng loại; còn văn bằng chưa kiểm được thì chưa kết luận "không đạt".
-  const ev = evalConditions(req.conditions ?? [], received.map((x) => x.vc), ranks);
+  const ev = evalConditions(req.conditions ?? [], received.map((x) => x.vc));
   const conditions = ev.items.map((it) => {
     const text = describeCondition(it.cond);
     return it.met ? { text, state: "met" as const } : pending.length > 0 ? { text, state: "unknown" as const, why: it.why } : { text, state: "unmet" as const, why: it.why };
@@ -176,9 +176,9 @@ export function matchRequest(
 
 /** Phía người học, trước khi gửi: loại và thuộc tính bên hỏi nêu mà các bản sắp gửi chưa có. */
 export function answerGaps(
-  req: Pick<VpRequest, "types" | "fields" | "conditions">, items: { vcType: number; vc: Record<string, unknown> }[], ranks?: Classification[],
+  req: Pick<VpRequest, "types" | "fields" | "conditions">, items: { vcType: number; vc: Record<string, unknown> }[],
 ): { types: number[]; fields: string[]; conditions: string[] } {
-  const ev = evalConditions(req.conditions ?? [], items.map((x) => x.vc), ranks);
+  const ev = evalConditions(req.conditions ?? [], items.map((x) => x.vc));
   return {
     types: (req.types ?? []).filter((bit) => !items.some((x) => x.vcType === bit)),
     fields: requiredFields(req).filter((name) => !items.some((x) => hasField(x.vc, name))),

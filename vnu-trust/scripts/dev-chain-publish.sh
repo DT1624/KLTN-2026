@@ -87,5 +87,7 @@ NEW=$(cfg CONTRACT_ADDRESS)
 echo
 echo "Gói dev: $NEW  (đã ghi vào $DEV_CHAIN)"
 echo "Bước tiếp:"
+echo "  node scripts/council-setup.mjs ...   (dựng hội đồng 2/3 làm root; xem đầu tệp, ghi COUNCIL_ADDRESS vào $DEV_CHAIN)"
 echo "  make dev-chain-seed GO=1     (dữ liệu thử)"
+echo "  cd frontend && CHAIN_ENV=$DEV_CHAIN LIVE_HOME=\$HOME/.vnu-trust-dev ../tests/node_modules/.bin/tsx ../eval/live/dev-flow.mjs --go"
 echo "  make down && make sync-env && make up"

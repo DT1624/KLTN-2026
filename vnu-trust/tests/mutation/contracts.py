@@ -35,6 +35,7 @@ DR = "sources/did_registry.move"
 RC = "reason_code_test"
 RHT = "root_hold_test"
 TWT = "trust_window_test"
+TWALL = "trust_window"  # gom ca module trust_window_test va trust_window_p4_test (145.80)
 VT = "verifier_view_test"
 KHT = "key_history_test"
 ADT = "admin_suspend_test"
@@ -147,7 +148,12 @@ MUTATIONS = [
     ("TW-close-root-only", W, "        assert!(caller_addr == authority::get_root_admin(), errors::not_root_admin());\n", "", TWT),
     ("TW-close-root-or-admin", W, "assert!(caller_addr == authority::get_root_admin(), errors::not_root_admin());",
      "assert!(caller_addr == authority::get_root_admin() || authority::is_active_admin(caller_addr), errors::not_root_admin());", TWT),
-    ("TW-close-open-check", W, "assert!(w.to == 0, errors::window_not_open());", "", TWT),
+    # Doi 145.80: dong cua so cho phep ca RUT NGAN cua so da dong (to moi < to cu), khong bao gio keo dai.
+    ("TW-close-open-check", W, "assert!(w.to == 0 || w.to > to, errors::window_not_open());", "", TWALL),
+    ("TW-close-narrow-removed", W, "assert!(w.to == 0 || w.to > to, errors::window_not_open());",
+     "assert!(w.to == 0, errors::window_not_open());", TWALL),
+    ("TW-close-extend-allowed", W, "assert!(w.to == 0 || w.to > to, errors::window_not_open());",
+     "assert!(true, errors::window_not_open());", TWALL),
     ("TW-close-to-le-now", W, "to > w.from && to <= now", "to > w.from", TWT),
     ("TW-close-to-lt-now", W, "to > w.from && to <= now", "to > w.from && to < now", TWT),
     ("TW-close-to-gt-from", W, "to > w.from && to <= now", "to >= w.from && to <= now", TWT),
@@ -394,7 +400,14 @@ MUTATIONS = [
      "            admin_suspended: admin_revoked,\n            admin_revoked: admin_suspended,\n            issuer_active,", VT),
     ("VV-overview-batch-count", VV, "batch_count: vc_anchor::root_count(),", "batch_count: 0,", VT),
     # --- trust_window (V1, N1) ---
-    ("TW-add-non-root-from", W, "assert!(from == now || caller_addr == authority::get_root_admin(), errors::not_root_admin());\n", "", TWT),
+    # Doi 145.80: nguoi khong phai root chi mo cua so tu bay gio VA khong han (to = 0).
+    ("TW-add-non-root-from", W,
+     "        assert!(\n            caller_addr == authority::get_root_admin() || (from == now && to == 0),\n            errors::not_root_admin(),\n        );\n",
+     "", TWALL),
+    ("TW-add-admin-to-zero", W, "caller_addr == authority::get_root_admin() || (from == now && to == 0),",
+     "caller_addr == authority::get_root_admin() || from == now,", TWALL),
+    ("TW-add-admin-from-now", W, "caller_addr == authority::get_root_admin() || (from == now && to == 0),",
+     "caller_addr == authority::get_root_admin() || to == 0,", TWALL),
     ("TW-add-from-zero-now", W, "let from = if (from == 0) now else from;", "", TWT),
     ("TW-add-admin-limit", W, "assert!(made < MAX_NON_ROOT_WINDOWS, errors::window_admin_limit());", "", TWT),
     ("TW-add-admin-limit-3", W, "const MAX_NON_ROOT_WINDOWS: u64 = 2;", "const MAX_NON_ROOT_WINDOWS: u64 = 3;", TWT),

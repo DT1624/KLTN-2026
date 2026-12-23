@@ -70,7 +70,9 @@ export function statusOfMeta(m: VaultMeta, batches: Map<string, BatchStatus | nu
   if (!m.merkleRoot || m.statusIndex == null) return "unknown";
   const b = batches.get(rootKey(m.merkleRoot) ?? "");
   if (!b) return "unknown";
-  if (!b.exists || b.revoked) return "revoked";
+  // Lô không có trên chuỗi là chưa biết (không phải thu hồi): không gán nhãn "thu hồi" khi chuỗi không xác nhận.
+  if (!b.exists) return "unknown";
+  if (b.revoked) return "revoked";
   if (!inBatch(b, m.statusIndex)) return "unknown";
   const bit = bitsAt(b, m.statusIndex);
   if (!bit) return "unknown";

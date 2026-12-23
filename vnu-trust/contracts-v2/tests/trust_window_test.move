@@ -322,12 +322,13 @@ module vnu::trust_window_test {
         trust_window::close_window(&root, t::issuer1_addr(), 0, t::t0() + 300);
     }
 
+    // Dac ta moi (145.79 muc 1): root RUT NGAN duoc cua so da dong co w.to > to; 1033 chi khi w.to <= to
+    // (khong rut ngan). Ca cu (to = 1 -> 1033) khoa hanh vi cu; nay to = 1 <= from la khoang sai (1030).
     #[test]
-    #[expected_failure(abort_code = errors::E_WINDOW_NOT_OPEN, location = vnu::trust_window)]
-    fun closing_window_added_closed_aborts_1033_before_range_check() {
+    #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
+    fun closing_window_added_closed_with_to_not_after_from_aborts_1030() {
         let (root, admin) = world();
         trust_window::add_window(&root, t::issuer1_addr(), t::t0() + 100, t::t0() + 200, 1);
-        // to = 1 vua <= from vua sai khoang: 1033 phai den truoc 1030.
         trust_window::close_window(&root, t::issuer1_addr(), 0, 1);
     }
 
@@ -465,9 +466,10 @@ module vnu::trust_window_test {
     fun admin_add_window_from_equal_now_is_allowed() {
         let (_root, admin) = world();
         let now = t::now();
-        trust_window::add_window(&admin, t::issuer1_addr(), now, now + 50, 1);
+        // Dac ta moi (145.79 muc 1): nguoi khong phai root chi duoc to == 0 (mo), nen dung to = 0.
+        trust_window::add_window(&admin, t::issuer1_addr(), now, 0, 1);
         assert!(std::bcs::to_bytes(&trust_window::get_windows(t::issuer1_addr()))
-            == window_bytes(now, now + 50, t::admin1_addr(), now, 1), 0);
+            == window_bytes(now, 0, t::admin1_addr(), now, 1), 0);
     }
 
     #[test]
@@ -567,5 +569,92 @@ module vnu::trust_window_test {
         let (v_inside, _) = trust_window::issuer_valid_at(t::issuer1_addr(), end - 1);
         let (v_end, _) = trust_window::issuer_valid_at(t::issuer1_addr(), end);
         assert!(!v_inside && v_end, 0);
+    }
+}
+
+// ===== 145.79 muc 1: nguoi khong phai root chi duoc to == 0; root rut ngan cua so co to xa =====
+#[test_only]
+module vnu::trust_window_p4_test {
+    use std::vector;
+    use vnu::errors;
+    use vnu::trust_window;
+    use vnu::test_utils as t;
+
+    fun world(): (signer, signer) {
+        let root = t::setup_all();
+        let admin = t::admin(&root, t::admin1_addr());
+        t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        t::advance(1000);
+        (root, admin)
+    }
+
+    /// admin dat to xa -> khong ai dong duoc -> phai bi chan (E_NOT_ROOT_ADMIN 1001).
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = vnu::trust_window)]
+    fun p4_admin_add_window_with_far_to_aborts_1001() {
+        let (_root, admin) = world();
+        trust_window::add_window(&admin, t::issuer1_addr(), 0, 4000000000, 1);
+    }
+
+    /// admin dat to = now + 1 cung bi chan (moi to != 0).
+    #[test]
+    #[expected_failure(abort_code = errors::E_NOT_ROOT_ADMIN, location = vnu::trust_window)]
+    fun p4_admin_add_window_with_any_nonzero_to_aborts_1001() {
+        let (_root, admin) = world();
+        trust_window::add_window(&admin, t::issuer1_addr(), 0, t::now() + 1, 1);
+    }
+
+    /// admin to = 0 van duoc.
+    #[test]
+    fun p4_admin_add_window_open_ended_still_allowed() {
+        let (_root, admin) = world();
+        trust_window::add_window(&admin, t::issuer1_addr(), 0, 0, 1);
+        assert!(vector::length(&trust_window::get_windows(t::issuer1_addr())) == 1, 0);
+    }
+
+    /// root tao cua so [t0+100, to xa) (from qua khu), roi root rut ngan ve now: duoc, issuer_valid_at sau now = hop le.
+    #[test]
+    fun p4_root_shortens_far_window_to_now() {
+        let (root, _admin) = world();
+        let a = t::issuer1_addr();
+        trust_window::add_window(&root, a, t::t0() + 100, 4000000000, 1);
+        let now = t::now();
+        trust_window::close_window(&root, a, 0, now);
+        let ws = trust_window::get_windows(a);
+        assert!(vector::length(&ws) == 1, 0);
+        let (v_in, i_in) = trust_window::issuer_valid_at(a, now - 1);
+        assert!(!v_in && i_in == 0, 1);
+        let (v_after, _) = trust_window::issuer_valid_at(a, now);
+        assert!(v_after, 2);
+    }
+
+    /// Rut ngan khong duoc keo dai: w.to = t0+200 <= to = t0+300 -> 1033.
+    #[test]
+    #[expected_failure(abort_code = errors::E_WINDOW_NOT_OPEN, location = vnu::trust_window)]
+    fun p4_root_cannot_extend_closed_window() {
+        let (root, _admin) = world();
+        let a = t::issuer1_addr();
+        trust_window::add_window(&root, a, t::t0() + 100, t::t0() + 200, 1);
+        trust_window::close_window(&root, a, 0, t::t0() + 300);
+    }
+
+    /// Rut ngan van phai to > from (1030).
+    #[test]
+    #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
+    fun p4_shorten_to_not_after_from_aborts_1030() {
+        let (root, _admin) = world();
+        let a = t::issuer1_addr();
+        trust_window::add_window(&root, a, t::t0() + 100, 4000000000, 1);
+        trust_window::close_window(&root, a, 0, t::t0() + 100);
+    }
+
+    /// Rut ngan van phai to <= now (1030).
+    #[test]
+    #[expected_failure(abort_code = errors::E_WINDOW_INVALID_RANGE, location = vnu::trust_window)]
+    fun p4_shorten_to_in_future_aborts_1030() {
+        let (root, _admin) = world();
+        let a = t::issuer1_addr();
+        trust_window::add_window(&root, a, t::t0() + 100, 4000000000, 1);
+        trust_window::close_window(&root, a, 0, t::now() + 1);
     }
 }

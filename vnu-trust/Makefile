@@ -99,10 +99,7 @@ dev-chain-publish: ## [dev] Gói riêng cho nhánh dev: mô phỏng publish rồ
 	@LOCAL_DIR=$(LOCAL_DIR) DEV_CHAIN=$(DEV_CHAIN) CONFIRM=$(CONFIRM) bash $(SH)/dev-chain-publish.sh
 
 dev-chain-seed: ## [dev] Dữ liệu thử trên gói dev: mặc định chỉ in kế hoạch + mô phỏng; thêm GO=1 để gửi thật
-	@cd frontend && CONTRACT_ADDRESS=$$(grep -E '^CONTRACT_ADDRESS=' $(DEV_CHAIN) | cut -d= -f2-) \
-	  CHAIN_FULLNODE=$$(grep -E '^CHAIN_FULLNODE=' $(DEV_CHAIN) | cut -d= -f2-) \
-	  CHAIN_FAUCET=$$(grep -E '^CHAIN_FAUCET=' $(DEV_CHAIN) | cut -d= -f2-) \
-	  ROOT_ADDRESS=$(LOCAL_ADDR) LIVE_HOME=$(HOME)/.vnu-trust-dev ROOT_KEY_FILE=$(LOCAL_DIR)/key.hex \
+	@cd frontend && CHAIN_ENV=$(DEV_CHAIN) LIVE_HOME=$(HOME)/.vnu-trust-dev ROOT_KEY_FILE=$(LOCAL_DIR)/key.hex \
 	  ../tests/node_modules/.bin/tsx ../scripts/dev-chain-seed.mjs $(if $(GO),--go,)
 
 local-account: ## [local] Địa chỉ, số dư ví local và địa chỉ gói local

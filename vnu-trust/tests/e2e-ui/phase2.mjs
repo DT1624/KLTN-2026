@@ -738,10 +738,10 @@ try {
     await H.relogin(A.AD); await spaGo(A.AD.page, "/admin?tab=cap-bang"); await sleep(1500);
     await A.AD.page.getByRole("button", { name: "Đổi trạng thái của P2 Issuer B" }).click(); await sleep(500);
     await pickReason(A.AD.page, /^Lý do \(ghi mã/, "Quyết định quản trị"); // v3: them o 'Ly do' cua khoi cua so bat tin nhiem
-    // v3: goi CO module trust_window; admin chi mo cua so tu BAY GIO (from=0), toi da 2; dong/ghi de ke nhiem la viec cua hoi dong (CouncilNote).
+    // v3: goi CO module trust_window; admin chi mo cua so tu BAY GIO (from=0), toi da 2. Cau huong dan doi (dac ta TrustWindows.tsx:144: them 'va khong co han', 'hoac dat ngay ket thuc'); test cu giu cau cu nen do; dong/ghi de ke nhiem la viec cua hoi dong (CouncilNote).
     const twForm = await visible(A.AD.page.getByRole("button", { name: "Ký và thêm cửa sổ" }), 15000);
     const twMissing = await A.AD.page.getByText("Gói hợp đồng hiện tại chưa hỗ trợ cửa sổ bất tín nhiệm.").count();
-    const twNote = await A.AD.page.getByText("Cửa sổ bắt đầu từ bây giờ. Muốn lùi về quá khứ thì phải qua Hội đồng.").count();
+    const twNote = await A.AD.page.getByText("Cửa sổ bắt đầu từ bây giờ và không có hạn. Muốn lùi về quá khứ hoặc đặt ngày kết thúc thì phải qua Hội đồng.").count();
     rec("S7.1w", "IssuersTab v3: co khoi 'Cua so bat tin nhiem' (nut 'Ky va them cua so'), khong con dong 'chua ho tro', noi ro cua so chi bat dau tu bay gio, lui ve qua khu la viec cua hoi dong",
       "nut 'Ký và thêm cửa sổ' hien; 0 dong 'chưa hỗ trợ'; cau 'phai qua Hoi dong'", `nut=${twForm}; chuaHoTro=${twMissing}; cauHoiDong=${twNote}`, twForm && twMissing === 0 && twNote >= 1);
     await A.AD.page.getByRole("button", { name: "Ký và tạm ngưng" }).click();

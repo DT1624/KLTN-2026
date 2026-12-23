@@ -80,7 +80,8 @@ const extBad = [...feExt].filter((n) => !MULTISIG_ALLOWED.has(n));
 check("Hàm framework giao diện gọi chỉ thuộc 0x1::multisig_account và nằm trong bảng ngoại lệ", extBad.length === 0,
   extBad.length ? `NGOÀI BẢNG: ${extBad.join(", ")}` : [...feExt].map((n) => n.split("::")[2]).join(", "));
 check("Go không gọi hàm framework qua c.Module (không lẫn 0x1 vào gói)", [...goNames].every((n) => !n.startsWith("0x1")));
-for (const fn of ["owners", "num_signatures_required", "get_pending_transactions", "get_transaction", "can_be_executed"]) {
+// Doi 145.82: giao dien khong con doc get_transaction (khong co ham do trong chain.ts); chi con 4 ham duoi day.
+for (const fn of ["owners", "num_signatures_required", "get_pending_transactions", "can_be_executed"]) {
   check(`giao diện đọc hội đồng qua 0x1::multisig_account::${fn}`, feExt.has(`0x1::multisig_account::${fn}`));
 }
 
@@ -111,11 +112,14 @@ for (const fn of MUST_ENTRY) check(`entry ${fn}: Move + giao diện${CHAIN_ONLY.
   entry.has(fn) && feNames.has(fn) && (CHAIN_ONLY.has(fn) || goNames.has(fn)),
   `Move=${entry.has(fn)} FE=${feNames.has(fn)} Go=${goNames.has(fn)}`);
 const MUST_VIEW = ["verifier_view::get_verify_bundle_multi", "verifier_view::get_batch_status", "verifier_view::get_identity",
-  "verifier_view::get_recipients", "verifier_view::get_roles", "verifier_view::get_issuer_dashboard", "verifier_view::get_overview",
-  "root_hold::is_root_suspended", "trust_window::issuer_valid_at", "trust_window::get_windows", "trust_window::get_successor",
-  "key_history::get_key_history", "key_history::find_owner_by_key", "status_list::get_list_meta", "status_list::next_index",
-  "vc_anchor::get_root", "authority::get_pending_root"];
+  "verifier_view::get_recipients", "root_hold::is_root_suspended", "trust_window::get_windows", "trust_window::get_successor",
+  "key_history::get_key_history", "key_history::find_owner_by_key", "status_list::next_index"];
 for (const fn of MUST_VIEW) check(`view ${fn}: Move + giao diện`, view.has(fn) && feNames.has(fn), `Move=${view.has(fn)} FE=${feNames.has(fn)}`);
+// Doi 145.82 (ma chet gui di): giao dien da go cac loi goi view duoi day khoi chain.ts (khong ai goi); hop dong VAN co
+// (Go hoac cong cu doc van dung), nen chi khang dinh Move co va giao dien KHONG con khai bao.
+const MOVE_ONLY_VIEW = ["verifier_view::get_roles", "verifier_view::get_issuer_dashboard", "verifier_view::get_overview",
+  "trust_window::issuer_valid_at", "status_list::get_list_meta", "vc_anchor::get_root", "authority::get_pending_root"];
+for (const fn of MOVE_ONLY_VIEW) check(`view ${fn}: Move có, giao diện đã bỏ khai báo`, view.has(fn) && !feNames.has(fn), `Move=${view.has(fn)} FE=${feNames.has(fn)}`);
 for (const fn of ["verifier_view::get_identity", "verifier_view::get_roles", "verifier_view::get_batch_status"]) {
   check(`view ${fn}: Go cũng gọi`, goNames.has(fn));
 }

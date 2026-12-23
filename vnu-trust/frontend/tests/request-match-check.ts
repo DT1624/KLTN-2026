@@ -281,7 +281,13 @@ console.log("== Điều kiện giá trị (vp-request/v2)");
   const cl = (c: string, need: string, ranks?: any) => hold({ field: "classification", op: "gte", value: need }, vcOf({ classification: c }, ALL), ranks);
   check("gte theo rank: Xuất sắc ≥ Giỏi, Giỏi ≥ Giỏi đạt; Khá ≥ Giỏi, Trung bình ≥ Khá không đạt", cl("Xuất sắc", "Giỏi").ok && cl("Giỏi", "Giỏi").ok && !cl("Khá", "Giỏi").ok && !cl("Trung bình", "Khá").ok && cl("Khá", "Giỏi").why === "xếp loại là Khá");
   const custom = [{ value: "A", rank: 9 }, { value: "B", rank: 5 }, { value: "Giỏi", rank: 1 }];
-  check("gte dùng danh mục (ranks) truyền vào: A ≥ B ⇒ đạt; 'Giỏi' rank 1 < B ⇒ không; xếp loại không có trong danh mục ⇒ không đạt, không đoán", cl("A", "B", custom).ok && !cl("Giỏi", "B", custom).ok && /không có trong danh mục nên không so được/.test(cl("Siêu", "Giỏi").why) && /"Siêu" không có trong danh mục/.test(cl("Giỏi", "Siêu").why) && !cl("Khá", "Giỏi", []).ok);
+  // 145.78 mục 4 (đặc tả mới): thứ bậc = hằng cố định ở giao diện; danh mục máy chủ chỉ gợi ý, giá trị khác hằng bị bỏ qua.
+  // Ca cũ kỳ vọng "A ≥ B đạt theo ranks máy chủ" khoá hành vi cũ nên đổi thành: A, B không thuộc hằng ⇒ không đạt.
+  check("gte: ranks máy chủ có giá trị ngoài hằng (A, B) ⇒ bị bỏ qua, không so được ⇒ không đạt; xếp loại không có trong danh mục ⇒ không đạt, không đoán", !cl("A", "B", custom).ok && !cl("Giỏi", "B", custom).ok && /không có trong danh mục nên không so được/.test(cl("Siêu", "Giỏi").why) && /"Siêu" không có trong danh mục/.test(cl("Giỏi", "Siêu").why) && !cl("Khá", "Giỏi", []).ok);
+  // 145.79 mục 4: ranks máy chủ bị đảo (Trung bình cao nhất) vẫn phải theo hằng
+  const flipped = [{ value: "Xuất sắc", rank: 1 }, { value: "Giỏi", rank: 2 }, { value: "Khá", rank: 3 }, { value: "Trung bình", rank: 4 }];
+  check("ranks máy chủ đảo thứ bậc: 'Trung bình' KHÔNG thoả '≥ Giỏi'", !cl("Trung bình", "Giỏi", flipped).ok, JSON.stringify(cl("Trung bình", "Giỏi", flipped)));
+  check("ranks máy chủ đảo thứ bậc: 'Xuất sắc' vẫn thoả '≥ Giỏi'; 'Khá' không thoả '≥ Giỏi'", cl("Xuất sắc", "Giỏi", flipped).ok && !cl("Khá", "Giỏi", flipped).ok, JSON.stringify([cl("Xuất sắc", "Giỏi", flipped), cl("Khá", "Giỏi", flipped)]));
   // 4. không lộ ⇒ trượt
   const hidden = vcOf({}, ["vnu:fullName"]);
   const hh = hold({ field: "majorCode", op: "in", value: ["7480201"] }, hidden);

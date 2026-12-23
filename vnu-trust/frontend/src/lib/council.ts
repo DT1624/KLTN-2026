@@ -9,6 +9,8 @@
  */
 import { decodeMultisigPayload, normalizeAddress } from "./bcs";
 import { maskLabel, reasonLabel } from "./constants";
+import { approvalNameOf } from "./approvalVc";
+import { sha3_256Hex } from "./wallet";
 
 export class FormError extends Error {}
 
@@ -130,7 +132,7 @@ export function serviceFor(short: string, args: unknown[], hint: ServiceHint = {
 
 // ---------- Hiển thị đối số ----------
 
-const hexText = (hex: string): string => {
+export const hexText = (hex: string): string => {
   try {
     const c = hex.replace(/^0x/i, "");
     const b = new Uint8Array(c.length / 2);
@@ -263,7 +265,8 @@ export function votingOf(item: QueueItem, threshold: number, me: string | null, 
     yes: item.yes.length, no: item.no.length,
     missing: Math.max(0, threshold - item.yes.length),
     myVote, isHead, readyForMe,
-    canApprove: me !== null && myVote !== true,
+    // Đề xuất không nhận diện được thì không bỏ thuận (chỉ được chống).
+    canApprove: me !== null && myVote !== true && item.rec.ok,
     canReject: me !== null && myVote !== false,
     canExecute: me !== null && isHead && item.rec.ok && readyForMe,
     rejected: item.no.length >= threshold,
@@ -272,6 +275,36 @@ export function votingOf(item: QueueItem, threshold: number, me: string | null, 
 }
 
 export const missingText = (missing: number): string => (missing === 0 ? "đủ phiếu" : `thiếu ${missing} phiếu`);
+
+/**
+ * Đối chiếu chứng thư uỷ quyền (tải từ CID) với đối số đề xuất `approve_issuer` [địa chỉ, mặt nạ, CID, băm, hết hạn]:
+ * thành viên bỏ phiếu theo ĐỐI SỐ, nên chứng thư hiển thị cho họ phải đúng là thứ chuỗi sẽ neo (băm) và nói đúng cùng đơn vị,
+ * loại văn bằng, hạn. Lệch bất kỳ điều nào ⇒ không cho thuận/thực thi.
+ */
+export function checkApprovalProposal(
+  doc: unknown, args: unknown[],
+): { ok: true; name?: string; code?: string } | { ok: false; why: string } {
+  if (typeof doc !== "object" || doc === null || Array.isArray(doc)) return { ok: false, why: "Không có chứng thư uỷ quyền hợp lệ để đối chiếu" };
+  const d = doc as Record<string, unknown>;
+  let hash = "";
+  try { hash = sha3_256Hex(d).toLowerCase(); } catch { return { ok: false, why: "Không băm được chứng thư uỷ quyền" }; }
+  if (hash !== String(args[3] ?? "").toLowerCase()) return { ok: false, why: "Băm chứng thư không khớp băm trong đề xuất" };
+  const cs = d.credentialSubject;
+  if (typeof cs !== "object" || cs === null || Array.isArray(cs)) return { ok: false, why: "Chứng thư không có thông tin đơn vị (credentialSubject)" };
+  const s = cs as Record<string, unknown>;
+  let same = false;
+  try { same = normalizeAddress(s.address) === normalizeAddress(args[0]); } catch { same = false; }
+  if (!same) return { ok: false, why: "Địa chỉ đơn vị trong chứng thư khác địa chỉ trong đề xuất" };
+  const num = (v: unknown): bigint | null => {
+    if (typeof v === "number") return Number.isInteger(v) && v >= 0 ? BigInt(v) : null;
+    return typeof v === "string" && /^\d{1,20}$/.test(v) ? BigInt(v) : null;
+  };
+  const mask = num(s.vcTypeMask);
+  if (mask === null || mask !== num(args[1])) return { ok: false, why: "Loại văn bằng trong chứng thư khác đề xuất" };
+  const exp = num(s.expiresAt);
+  if (exp === null || exp !== num(args[4])) return { ok: false, why: "Hạn trong chứng thư khác đề xuất" };
+  return { ok: true, ...approvalNameOf(d) };
+}
 
 // ---------- Mẫu đề xuất (biểu mẫu → lời gọi) ----------
 

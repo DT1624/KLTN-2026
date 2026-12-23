@@ -260,5 +260,48 @@ console.log("H. Chứng thư uỷ quyền hội đồng / ví đơn");
   check("H5 CouncilForm chỉ truyền issuerAddress khi có multisig (ví đơn không truyền)", /\.\.\.\(multisig \? \{ issuerAddress: multisig \} : \{\}\)/.test(form));
 }
 
+// ===== I. 145.79 (rà soát 145.78 mục 2): đề xuất không nhận diện được KHÔNG được bỏ phiếu thuận; approve_issuer kiểm chứng thư =====
+// Chữ ký hàm mong đợi (council.ts), để fixer cài:
+//   export function checkApprovalProposal(doc: unknown, args: unknown[]): { ok: true; name?: string; code?: string } | { ok: false; why: string }
+//   doc = chứng thư tải từ /approvals/{cid} (null/không phải object ⇒ ok:false); args = đối số ĐÃ GIẢI của approve_issuer
+//   [địa chỉ đơn vị, mặt nạ (u64 chuỗi/số), CID (hex), băm chứng thư (0x + 64 hex), hết hạn (u64 chuỗi/số)].
+//   ok:true khi: sha3_256Hex(doc) == args[3] (không phân biệt hoa/thường) VÀ credentialSubject.address == args[0] (chuẩn hoá)
+//   VÀ credentialSubject.vcTypeMask == args[1] VÀ credentialSubject.expiresAt == args[4]; ok:true kèm name/code từ approvalNameOf.
+console.log("I. Hội đồng: đề xuất không nhận diện + kiểm chứng thư uỷ quyền");
+{
+  let v = votingOf(item({ rec: badRec }), 2, M[1]!, true, NOW);
+  check("I1 đề xuất không nhận diện được (!rec.ok) ⇒ canApprove = false (không bỏ phiếu thuận cho thứ không đọc được)", v.canApprove === false, JSON.stringify(v));
+  check("I1b đề xuất nhận diện được vẫn canApprove = true (đối chứng)", votingOf(item(), 2, M[1]!, true, NOW).canApprove === true);
+  check("I1c !rec.ok: canReject vẫn được (từ chối thứ không hiểu là an toàn)", v.canReject === true, JSON.stringify(v));
+
+  const C = (await import("../src/lib/council")) as Record<string, any>;
+  const priv = ed25519.utils.randomPrivateKey(); const pub = "0x" + Buffer.from(ed25519.getPublicKey(priv)).toString("hex"); const a = addressFromPublicKeyHex(pub);
+  const W = { address: a, publicKeyHex: pub, did: `did:vnu:${a}`, role: "admin", label: "m", keyPair: { privateKey: priv, publicKeyHex: pub, address: a } } as UnlockedWallet;
+  const mk = (o: Record<string, unknown> = {}) => buildApprovalVc({ wallet: W, subjectAddress: A2, subjectDid: `did:vnu:${A2}`, vcTypeMask: 63, expiresAt: 1900000000, name: "Truong A", code: "TA", approvedAt: "2026-12-01T00:00:00.000Z", ...o } as any);
+  const good = mk();
+  const cidHex = "0x" + Buffer.from("bafkreiabcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrs").toString("hex");
+  const args = (o: { addr?: string; mask?: number | string; hash?: string; exp?: number | string } = {}) =>
+    [o.addr ?? A2, String(o.mask ?? 63), cidHex, o.hash ?? good.hash, String(o.exp ?? 1900000000)];
+  check("I2 hàm checkApprovalProposal có trong council.ts", typeof C.checkApprovalProposal === "function", typeof C.checkApprovalProposal);
+  if (typeof C.checkApprovalProposal === "function") {
+    const f = C.checkApprovalProposal as (d: unknown, a: unknown[]) => { ok: boolean; why?: string; name?: string; code?: string };
+    const r0 = f(good.doc, args());
+    check("I3 chứng thư khớp băm/địa chỉ/mặt nạ/hạn ⇒ ok, kèm tên 'Truong A' và mã 'TA'", r0.ok === true && r0.name === "Truong A" && r0.code === "TA", JSON.stringify(r0));
+    check("I3b băm viết HOA vẫn khớp", f(good.doc, args({ hash: "0x" + good.hash.slice(2).toUpperCase() })).ok === true);
+    const bad = (name: string, d: unknown, a: unknown[]) => { const r = f(d, a); check(name, r.ok === false && typeof r.why === "string" && r.why.length > 0, JSON.stringify(r)); };
+    bad("I4 băm đối số lệch băm chứng thư (sha3) ⇒ chặn", good.doc, args({ hash: "0x" + "00".repeat(32) }));
+    const tampered = JSON.parse(JSON.stringify(good.doc)); tampered.credentialSubject.name = "Truong B";
+    bad("I4b chứng thư bị sửa sau khi neo băm (nội dung đổi, băm đối số giữ) ⇒ chặn", tampered, args());
+    bad("I5 địa chỉ đơn vị đối số ≠ địa chỉ trong chứng thư ⇒ chặn", good.doc, args({ addr: A3 }));
+    bad("I6 mặt nạ đối số ≠ mặt nạ trong chứng thư (chứng thư 63, đề xuất 7; băm khớp vì băm lấy theo chứng thư) ⇒ chặn", good.doc, args({ mask: 7 }));
+    bad("I7 hạn đối số ≠ hạn trong chứng thư ⇒ chặn", good.doc, args({ exp: 0 }));
+    bad("I8 không tải được chứng thư (null) ⇒ chặn", null, args());
+    // đề xuất đối số theo chứng thư KHÁC (kẻ đề xuất ghim chứng thư mặt nạ 1 nhưng đề xuất mặt nạ 63, băm của chứng thư đó)
+    const low = mk({ vcTypeMask: 1 });
+    bad("I9 chứng thư mặt nạ 1 + băm khớp nhưng đối số mặt nạ 63 ⇒ chặn", low.doc, args({ hash: low.hash, mask: 63 }));
+    check("I10 đối chứng: chứng thư mặt nạ 1 + đối số mặt nạ 1 + băm của nó ⇒ ok", f(low.doc, args({ hash: low.hash, mask: 1 })).ok === true);
+  }
+}
+
 console.log(`\n${fail === 0 ? "TAT CA DAT" : "CO LOI"}: ${pass}/${pass + fail}`);
 process.exit(fail === 0 ? 0 : 1);

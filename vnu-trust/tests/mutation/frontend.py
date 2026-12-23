@@ -208,7 +208,9 @@ M = [
  ("rm_u_no_content_without_vc", "requestMatch.ts", "request-match-check", [("list.length > 0 && allHidden", "allHidden")]),
  ("rm_t_no_content_any", "requestMatch.ts", "request-match-check", [("const allHidden = list.every(", "const allHidden = list.some(")]),
  ("rm_n_pending_not_unknown", "requestMatch.ts", "request-match-check", [(': pending.length > 0 ? "unknown" as const', ': pending.some((x) => hasField(x.vc, name)) ? "unknown" as const')]),
- ("rm_o_blank_as_withheld", "requestMatch.ts", "request-match-check", [("checkDisclosures(vc).hidden > 0 && !Object.hasOwn(disclosedSubject(vc), name);", "checkDisclosures(vc).hidden > 0;")]),
+ # rm_o_blank_as_withheld BO KHOI DANH SACH (P4 ra soat cuoi): TUONG DUONG. Mut: couldHide = hidden>0 (bo `&& !hasOwn(disclosedSubject, name)`). Nhanh chi quan trong khi VC vua co muc bi giau (hidden>0)
+ # VUA co thuoc tinh trong nhung DA dua (hasOwn). Moi duong tao VC deu khong sinh ra tinh huong do: buildCredential/buildAttributes khong ghi truong rong (T2), VC dang phang cu (legacy) khong co muc giau (hidden=0).
+ # Mot dieu kien phong ve thua, khong quan sat duoc qua dau vao hop le.
  ("rm_l_default_selects_all", "vpAnswer.ts", "request-match-check", [("attributeNames(vc).filter((n) => fields?.includes(n))", "attributeNames(vc)")]),
  ("rm_m_gap_types_ignored", "requestMatch.ts", "request-match-check", [("types: (req.types ?? []).filter((bit) => !items.some((x) => x.vcType === bit)),", "types: req.types ?? [],")]),
  # 126 (muoi van bang, 06/12): bo dong sinh muoi trong buildCredential -> vc-salt phai do (khong muoi, do duoc la anh em).
@@ -263,18 +265,21 @@ M = [
  ("z8_didkey_ab_accepted", "dataIntegrity.ts", "data-integrity-check", [("if (!m || m[1] !== m[2]) return null;", "if (!m) return null;")]),
  # 138.18 (goi nang cap: anh chup verifier_view, cua so trust_window, tam giu root_hold, ke nhiem, ma ly do). Moi rao mot dot bien.
  # aa*: verify.ts (verify-check muc "Anh chup..." S1-S8 va verify-bitstring-check muc F); bb*: chain.ts/bcs.ts/constants.ts; cc*: useChain.ts; dd*: statusPick.ts.
- ("aa2_window_null_is_ok", "verify.ts", "verify-check", [('add("issuer", "Đơn vị cấp không nằm trong cửa sổ bất tín nhiệm khi neo", w,', 'add("issuer", "Đơn vị cấp không nằm trong cửa sổ bất tín nhiệm khi neo", w === null ? true : w,')]),
+ # aa2_window_null_is_ok BO KHOI DANH SACH (P4 ra soat cuoi): TUONG DUONG. `rb.validAtAnchor` co kieu boolean (VerifyBundle, verify.ts:143), `rb !== null` da duoc kiem o dieu kien ben ngoai
+ # (chuoi khong tra loi => rb = null, khong vao nhanh) nen `w === null` khong the xay ra: nhanh bi doi la ma chet theo kieu.
  # aa6a (chi issuerActive: null -> true) BO KHOI DANH SACH: TUONG DUONG. didActive va active cung suy ra tu MOT snapshot nen cung null; mergeParts cho null thang true,
  # nen 'Don vi cap con duoc tin cay' van null. Chi bat duoc khi ca hai doi cung luc (aa6).
- ("aa12_held_null_is_ok", "verify.ts", "verify-check", [('add("validity", "Gốc Merkle không bị tạm ngưng", null, "Không đọc được chuỗi để kiểm tạm ngưng gốc Merkle.", exB);', 'add("validity", "Gốc Merkle không bị tạm ngưng", true, "Không đọc được chuỗi để kiểm tạm ngưng gốc Merkle.", exB);')]),
- ("aa15_status_no_root_held_branch", "verify.ts", "verify-check", [('  c = pick((x) => x.passed === false && x.code === "root-held");\n  if (c) return res("suspended", "Lô đang tạm ngưng", c);\n', "")]),
- ("aa16_status_no_window_label", "verify.ts", "verify-check", [('c.code === "issuer-untrusted-window" ? "Đơn vị cấp không được tin cậy khi cấp" : "Không do đơn vị có quyền cấp"', '"Không do đơn vị có quyền cấp"')]),
- ("aa17_succ_no_step_limit", "verify.ts", "verify-check", [("for (let i = 0; i < 5; i++) {", "for (let i = 0; i < 50; i++) {")]),
+ # P4 ra soat cuoi: aa12/aa16 tung SONG vi nham bo test (ca bat nam o verify-view-check "goi gon null" / verify-v3-check D1), khong phai thieu ca.
+ ("aa12_held_null_is_ok", "verify.ts", "verify-view-check", [('add("validity", "Gốc Merkle không bị tạm ngưng", null, "Không đọc được chuỗi để kiểm tạm ngưng gốc Merkle.", exB);', 'add("validity", "Gốc Merkle không bị tạm ngưng", true, "Không đọc được chuỗi để kiểm tạm ngưng gốc Merkle.", exB);')]),
+ ("aa15_status_no_root_held_branch", "verify.ts", "verify-v3-check", [('  c = pick((x) => x.passed === false && x.code === "root-held");\n  if (c) return res("suspended", "Lô đang tạm ngưng", c);\n', "")]),
+ ("aa16_status_no_window_label", "verify.ts", "verify-v3-check", [('c.code === "issuer-untrusted-window" ? "Đơn vị cấp không được tin cậy khi cấp" : "Không do đơn vị có quyền cấp"', '"Không do đơn vị có quyền cấp"')]),
+ # aa17_succ_no_step_limit BO KHOI DANH SACH (P4 ra soat cuoi): TUONG DUONG. Doi tran vong lap 5 -> 50 khong doi hanh vi: trong vong da co `if (i === 4 || !views.getSuccessor) break;`
+ # nen tran thuc la 5 buoc o BAT KY gia tri nao >= 5 cua dieu kien vong (verify.ts:505).
  # aa19 (loi o buoc dau tra [] thay vi null) BO KHOI DANH SACH: TUONG DUONG. Noi goi chi dung `succ && succ.length > 0` nen null va [] cho cung ket qua (khong fact); khong quan sat duoc.
  ("bb7_abort_msg_3030_missing", "chain.ts", "vmstatus-check", [('  3030: "Gốc Merkle này đã bị tạm ngưng",\n', "")]),
  ("bb8_abort_msg_1035_wrong", "chain.ts", "vmstatus-check", [('1035: "Đơn vị kế nhiệm không hợp lệ: trùng chính nó hoặc tạo vòng"', '1035: "Đơn vị kế nhiệm không hợp lệ"')]),
  ("bb9_reasonLabel_no_fallback", "constants.ts", "verify-check", [("?? `Mã ${code}`;", '?? "";')]),
- ("bb10_reason4_label_changed", "constants.ts", "verify-bitstring-check", [('{ code: 4, label: "Gian lận" }', '{ code: 4, label: "Gian lan" }')]),
+ ("bb10_reason4_label_changed", "constants.ts", "verify-check", [('{ code: 4, label: "Gian lận" }', '{ code: 4, label: "Gian lan" }')]),
  ("bb11_bcs_u8_no_range", "bcs.ts", "bcs-check", [("if (!Number.isInteger(n) || n < 0 || n > 255) throw", "if (!Number.isInteger(n)) throw")]),
  ("bb12_bcs_u8_no_upper", "bcs.ts", "bcs-check", [("|| n < 0 || n > 255) throw", "|| n < 0) throw")]),
  ("bb13_bcs_u8_no_lower", "bcs.ts", "bcs-check", [("|| n < 0 || n > 255) throw", "|| n > 255) throw")]),
@@ -283,7 +288,7 @@ M = [
  ("bb16_params_add_window_missing_arg", "bcs.ts", "bcs-check", [('"trust_window::add_window": ["address", "u64", "u64", "u8"],', '"trust_window::add_window": ["address", "u64", "u8"],')]),
  ("bb17_params_suspend_root_dropped", "bcs.ts", "bcs-check", [('  "root_hold::suspend_root": ["bytes", "u8"],\n', "")]),
  # ee7 (bo rao exists/anchoredAt luc nap dem validAt) da go: dot bien TUONG DUONG, cho doc (phep cua so) tu kiem cung dieu kien (vong 139).
- ("ee8_statusof_held_before_revoked", "verify.ts", "verify-check", [("  c = pick((x) => x.passed === false && (x.name === \"Văn bằng chưa bị thu hồi\" || x.name === \"Gốc Merkle chưa bị thu hồi\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n", ""), ("  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n", "  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n  c = pick((x) => x.passed === false && (x.name === \"Văn bằng chưa bị thu hồi\" || x.name === \"Gốc Merkle chưa bị thu hồi\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n")]),
+ ("ee8_statusof_held_before_revoked", "verify.ts", "verify-v3-check", [("  c = pick((x) => x.passed === false && (x.name === \"Văn bằng chưa bị thu hồi\" || x.name === \"Gốc Merkle chưa bị thu hồi\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n", ""), ("  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n", "  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n  c = pick((x) => x.passed === false && (x.name === \"Văn bằng chưa bị thu hồi\" || x.name === \"Gốc Merkle chưa bị thu hồi\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n")]),
  # 143.7 (F7 recoverIssued): a: 404 (phong bi da het han giu) bi tinh la loi thay vi "missing"; b: bo qua kiem "da co trong ket" (goi API cho ca van bang da co).
  ("v143_a_recover_404_is_failed", "recoverIssued.ts", "recover-issued", [("if (e instanceof ApiError && e.status === 404) out.missing.push(c.vc_id);", "if (false as boolean) out.missing.push(c.vc_id);")]),
  ("v143_b_recover_no_skip_held", "recoverIssued.ts", "recover-issued", [('if (await vault.get("issuer", c.vc_id)) continue;', "")]),
@@ -495,6 +500,15 @@ M = [
  ("p3_vault_identity_key_retired_ignored", "vault.ts", "vault-key-check", [("${wallet.retiredKeys?.length ?? 0}`", "0}`")]),
  ("p3_vault_identity_key_pub_ignored", "vault.ts", "vault-key-check", [("`${wallet.address}:${wallet.publicKeyHex}:", "`${wallet.address}:")]),
  ("p3_issuable_types_unfiltered", "constants.ts", "issue-form-check", [("const types = ISSUABLE_VC_TYPES.filter((t) => (mask & t.bit) !== 0);", "const types = ISSUABLE_VC_TYPES.filter(() => true);")]),   # thay ui v144a (dot bien ui lam ngat doan tien quyet, khong toi ca g1)
+ # --- 145.82 (ra soat doc lap): rao moi cua council.ts / catalog.ts / Holder.tsx. ---
+ ("rv_council_canapprove_unrecognized", "council.ts", "council-check", [("canApprove: me !== null && myVote !== true && item.rec.ok,", "canApprove: me !== null && myVote !== true,")]),
+ ("rv_approval_no_hash_eq", "council.ts", "council-check", [('if (hash !== String(args[3] ?? "").toLowerCase()) return', "if (false) return")]),
+ ("rv_approval_no_addr_eq", "council.ts", "council-check", [('if (!same) return { ok: false, why: "Địa chỉ đơn vị trong chứng thư khác địa chỉ trong đề xuất" };', "void same;")]),
+ ("rv_approval_no_mask_eq", "council.ts", "council-check", [("if (mask === null || mask !== num(args[1])) return", "if (mask === null) return")]),
+ ("rv_approval_no_exp_eq", "council.ts", "council-check", [("if (exp === null || exp !== num(args[4])) return", "if (exp === null) return")]),
+ ("rv_ranks_flipped", "catalog.ts", "request-match-check", [('{ value: "Xuất sắc", rank: 4 }, { value: "Giỏi", rank: 3 }, { value: "Khá", rank: 2 }, { value: "Trung bình", rank: 1 }', '{ value: "Xuất sắc", rank: 1 }, { value: "Giỏi", rank: 2 }, { value: "Khá", rank: 3 }, { value: "Trung bình", rank: 4 }')]),
+ ("rv_ranks_cmp_strict", "requestMatch.ts", "request-match-check", [("return have.rank >= need.rank ?", "return have.rank > need.rank ?")]),
+ ("rv_status_missing_batch_revoked", "../pages/Holder.tsx", "verify-v3-check", [('if (!b.exists) return "unknown";', 'if (!b.exists) return "revoked";')]),
 ]
 
 # Dau hieu ca TRUOT that, lay tu ma nguon cac bo frontend/tests/*.ts: dong (sau strip) bat dau "FAIL " (vault, inbox, vc-crypto, did-profile,

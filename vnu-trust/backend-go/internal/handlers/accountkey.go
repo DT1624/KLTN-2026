@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"log/slog"
 	"slices"
 	"strings"
 
@@ -16,8 +15,7 @@ import (
 //   - chuỗi trả lời: CHỈ khoá hiện hành được vào, kể cả khi chỉ mục còn ghi khoá cũ; khoá mới thì
 //     cập nhật chỉ mục (nhờ vậy mọi phiên mở bằng khoá cũ hết hiệu lực, xem middleware.RequireAuth).
 //     Khoá hiện hành lấy từ get_identity đọc tươi, kết quả ghi vào đệm cho resolveRole và /auth/me dùng lại;
-//   - không đọc được chuỗi: khoá đã ghi danh (đã được xác nhận ở lần trước) vẫn vào được như trước,
-//     khoá khác thì từ chối vì chưa xác nhận được;
+//   - không đọc được chuỗi (429/5xx/auth_key rỗng): 502, không mở phiên dù khoá khớp chỉ mục;
 //   - chế độ không nối chuỗi (VERIFY_ONCHAIN=false): chỉ khoá đã ghi danh.
 func (a *API) confirmLoginKey(ctx context.Context, e *db.Entity, pub string) error {
 	known := strings.EqualFold(pub, e.PublicKeyHex)
@@ -33,11 +31,7 @@ func (a *API) confirmLoginKey(ctx context.Context, e *db.Entity, pub string) err
 		err = httpx.Upstream("Không đọc được khoá của tài khoản trên chuỗi, thử lại sau")
 	}
 	if err != nil {
-		if known {
-			slog.Warn("đăng nhập: không đọc được khoá hiện hành, dùng khoá đã ghi danh", "err", err)
-			return nil
-		}
-		return err
+		return err // không xác nhận được khoá với chuỗi thì không mở phiên, kể cả khi khoá khớp chỉ mục
 	}
 	if auth.DeriveAddress(pub) != strings.ToLower(id.AuthKey) {
 		return httpx.Unauthorized("Khoá này đã được thay: hãy mở ví bằng khoá mới")

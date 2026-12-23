@@ -3,9 +3,17 @@
 //   V2_PACKAGE=0x... node frontend/tools/view-probe.mjs
 // Mac dinh tro goi thu 0x1fce... (so do khoa luan); goc/issuer lay tu luong do tren goi thu (DECISION_LOG vong 49);
 // ghi de bang V2_ROOT / V2_ISSUER. Khong tim thay thi cac phep "that" bao FAIL (khong am tham bo qua).
-const FULLNODE = process.env.CHAIN_FULLNODE || "https://testnet.movementnetwork.xyz/v1";
-const PKG = process.env.V2_PACKAGE || "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c";
-const REAL_ROOT = process.env.V2_ROOT || "0x7a5ab1299b40ebf4c2d28aa3a81214d71038a7ffac93e1bb625f43c27b38c8a1";
+// CHAIN_ENV=<tep chain env> (vd chain.dev.env, .run/localnet/chain.env): doc dia chi goi/nut/goc tu tep do;
+// bien V2_PACKAGE / CHAIN_FULLNODE / V2_ROOT van thang.
+import { readFileSync } from "node:fs";
+const ENVF = process.env.CHAIN_ENV
+  ? Object.fromEntries(readFileSync(process.env.CHAIN_ENV, "utf8").split("\n")
+    .filter((l) => l.includes("=") && !l.trimStart().startsWith("#"))
+    .map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1).trim()]))
+  : {};
+const FULLNODE = process.env.CHAIN_FULLNODE || ENVF.CHAIN_FULLNODE || "https://testnet.movementnetwork.xyz/v1";
+const PKG = process.env.V2_PACKAGE || ENVF.CONTRACT_ADDRESS || "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c";
+const REAL_ROOT = process.env.V2_ROOT || ENVF.ROOT_ADMIN_ADDRESS ||"0x7a5ab1299b40ebf4c2d28aa3a81214d71038a7ffac93e1bb625f43c27b38c8a1";
 const ISSUER = process.env.V2_ISSUER || "0xa0d78a9b4d5d885d21e1a2f069fdf463de5e7069b0df4686031a9d4b100374e7";
 const NO_DID = "0x" + "0".repeat(61) + "abc";
 

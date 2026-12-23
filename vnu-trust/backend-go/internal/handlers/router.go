@@ -38,9 +38,9 @@ func (a *API) Routes() http.Handler {
 		}
 		return e.PublicKeyHex, nil
 	}
-	authed := func(h httpx.Handler) httpx.Handler { return middleware.RequireAuth(secret, keyOf, h) }
+	authed := func(h httpx.Handler) httpx.Handler { return middleware.RequireAuthOnChain(secret, keyOf, a.Chain, h) }
 	role := func(h httpx.Handler, roles ...string) httpx.Handler {
-		return middleware.RequireAuth(secret, keyOf, middleware.RequireRole(roleOf, h, roles...))
+		return middleware.RequireAuthOnChain(secret, keyOf, a.Chain, middleware.RequireRole(roleOf, h, roles...))
 	}
 	// onchain kiểm quyền THẬT trên chuỗi; có roles thì còn đòi vai trò chỉ mục (tuyến issuer). Tuyến của
 	// quản trị viên/hội đồng KHÔNG đòi vai trò chỉ mục: thành viên hội đồng không có hàng nào mang vai trò root.
@@ -49,7 +49,7 @@ func (a *API) Routes() http.Handler {
 		if len(roles) > 0 {
 			inner = middleware.RequireRole(roleOf, inner, roles...)
 		}
-		return middleware.RequireAuth(secret, keyOf, inner)
+		return middleware.RequireAuthOnChain(secret, keyOf, a.Chain, inner)
 	}
 	// staff: quản trị viên đang hoạt động hoặc thành viên hội đồng; council: chỉ thành viên hội đồng (việc của root).
 	staff := func(h httpx.Handler) httpx.Handler { return onchain(h, middleware.KindStaff) }

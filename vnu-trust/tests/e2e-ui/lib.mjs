@@ -159,6 +159,13 @@ export function createHarness(phase) {
     });
     page.on("response", (r) => {
       const s = r.status(); if (s < 400) return;
+      if (s === 401) { // 145.87: chan doan X2.3 - ghi Authorization (12 ky tu dau), than phan hoi, URL trang
+        (async () => { try {
+          const h = await r.request().allHeaders(); const au = h["authorization"];
+          const body = (await r.text().catch(() => "?")).slice(0, 160);
+          console.log(`[DIAG401] t=${new Date().toISOString()} who=${who} ${r.request().method()} ${r.url().replace(/0x[0-9a-f]{64}/g, "0x<addr>")} auth=${au ? "co:" + au.replace(/^Bearer /, "").slice(0, 12) : "KHONG"} page=${page.url()} body=${body}`);
+        } catch (e) { console.log("[DIAG401] loi " + e.message); } })();
+      }
       const key = `${r.request().method()} ${r.url().split("?")[0]}`;
       const norm = key.replace(/0x[0-9a-f]{64}/g, "0x<addr>");
       const viewFn = /^POST .*\/v1\/view$/.test(key) ? (() => { try { return " " + (JSON.parse(r.request().postData() ?? "{}").function ?? "").split("::").slice(-2).join("::"); } catch { return ""; } })() : ""; // chan doan: ten view bi tu choi

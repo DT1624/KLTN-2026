@@ -345,9 +345,23 @@ MUTATIONS = [
     ('V3-admin-status-mode', 'unit-Go+mock-Go', 'backend-go/internal/handlers/authority.go',
      '\tvar expectedFn, action, newRole string\n\tmode := txCouncil',
      '\tvar expectedFn, action, newRole string\n\tmode := txStaff'),
+    # Doi 145.81 (muc 7): chi chan "tu doi" khi giao dich THUONG; thuc thi multisig nham chinh nguoi thuc thi thi khong.
     ('V3-admin-self', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/authority.go',
-     '\tif address == self {\n\t\treturn httpx.BadRequest("Không thể tự đổi trạng thái quản trị viên của chính mình")',
-     '\tif false && address == self {\n\t\treturn httpx.BadRequest("Không thể tự đổi trạng thái quản trị viên của chính mình")'),
+     '\tif address == self {\n\t\t// Chỉ chặn giao dịch THƯỜNG',
+     '\tif false && address == self {\n\t\t// Chỉ chặn giao dịch THƯỜNG'),
+    ('V3-admin-self-multisig', 'unit-Go', 'backend-go/internal/handlers/authority.go',
+     '\t\tif !multisig {\n\t\t\treturn httpx.BadRequest("Không thể tự đổi trạng thái quản trị viên của chính mình")',
+     '\t\tif !multisig || true {\n\t\t\treturn httpx.BadRequest("Không thể tự đổi trạng thái quản trị viên của chính mình")'),
+    # 145.81 (muc 5b): tuyen GHI so khoa phien voi auth_key hien hanh tren chuoi.
+    ('P4-write-key-compare', 'unit-Go', 'backend-go/internal/middleware/middleware.go',
+     'if auth.DeriveAddress(pub) != strings.ToLower(id.AuthKey) {', 'if false {'),
+    # 145.81 (muc 5a): khong xac nhan duoc khoa voi chuoi thi khong mo phien, ke ca khi khoa khop chi muc.
+    ('P4-login-down-known-ok', 'unit-Go', 'backend-go/internal/handlers/accountkey.go',
+     'return err // không xác nhận được khoá với chuỗi thì không mở phiên, kể cả khi khoá khớp chỉ mục',
+     'if known {\n\t\t\treturn nil\n\t\t}\n\t\treturn err'),
+    # 145.81 (muc 6): RegisterEntity so khoa dang ky voi auth_key hien hanh cua DID hoat dong.
+    ('P4-register-current-key', 'unit-Go', 'backend-go/internal/handlers/auth.go',
+     'if auth.DeriveAddress(pub) != strings.ToLower(id.AuthKey) {', 'if false {'),
     ('V3-expectrole', 'unit-Go+mock-Go', 'backend-go/internal/handlers/authority.go',
      '\t\tif !rb.Exists || rb.IsAdmin != admin || rb.Status != status || (mask >= 0 && rb.VCTypeMask != mask) {',
      '\t\tif false {'),

@@ -23,6 +23,8 @@ import { vcIdHash } from "../../frontend/src/lib/vcid";
 import { createProof, stripProof } from "../../frontend/src/lib/dataIntegrity";
 import { presentationPayload } from "../../frontend/src/lib/verify";
 import { buildDidDocument } from "../../frontend/src/lib/didProfile";
+import { buildApprovalVc } from "../../frontend/src/lib/approvalVc";
+import { loadErrorTable, entryPayload } from "../../scripts/lib/chain-tx.mjs";
 
 // @noble nam trong node_modules cua frontend: nap qua createRequire de khong phai chep tep (xem scripts/lib.sh).
 const req = createRequire(new URL("../../frontend/package.json", import.meta.url));
@@ -245,21 +247,26 @@ async function capGas(w, want) {
  * ms = tu luc bat dau (lay so thu tu, ma hoa, ky) toi khi xac nhan; msPost = tu luc POST /transactions.
  * Giao dich that bai tren chuoi KHONG nem loi (ok=false, vm). Cho toi da 90 s.
  * o.seq: so thu tu dung san (gui lien tiep nhieu giao dich cua mot vi); khong co thi hoi fullnode.
- * accept_root KHONG BAO GIO duoc gui that tu bo do nay (chi mo phong).
+ * accept_root KHONG BAO GIO duoc gui that tu bo do nay (chi mo phong), ke ca qua `via`.
+ * v3: o.typeArgs = type_arguments (mac dinh []); o.via = dia chi multisig: gui giao dich THUC THI cua hoi dong,
+ * payload multisig_payload LUON kem transaction_payload tuong minh (giong scripts/lib/chain-tx.mjs). Giao dich ngoai cua
+ * multisig co the `success` trong khi giao dich ben trong hong => chi tinh ok khi co su kien TransactionExecutionSucceeded
+ * va khong co TransactionExecutionFailed (R3); loi ben trong duoc dich ra vm de abortCodeOf() doc duoc.
  */
 export async function submit(w, fn, args, o = {}) {
   if (/::accept_root$/.test(fn)) throw new Error("tu choi: bo do khong bao gio gui accept_root that");
   const maxGas = await capGas(w, o.maxGas ?? 50_000);
   const t0 = now();
+  const inner = entryPayload(fn, args, o.typeArgs ?? []);
   const tx = {
     sender: w.address, sequence_number: o.seq != null ? String(o.seq) : await seq(w.address), max_gas_amount: String(maxGas),
     gas_unit_price: await price(), expiration_timestamp_secs: String(Math.floor(Date.now() / 1000) + 120),
-    payload: { type: "entry_function_payload", function: fn, type_arguments: [], arguments: args },
+    payload: o.via ? { type: "multisig_payload", multisig_address: o.via, transaction_payload: inner } : inner,
   };
   const message = await node("/transactions/encode_submission", jpost(tx), { retry: true });
   // W-01: tu dung lai thong diep ky, so voi fullnode. Lech chi ghi co (khong chan do dac).
   let selfCheck;
-  if (!o.skipSelfCheck) {
+  if (!o.skipSelfCheck && !o.via) {
     try { selfCheck = hex(signingMessage(tx, CFG.CHAIN_ID)) === hex(hexToBytes(message)); } catch { selfCheck = null; }
   }
   const sig = ed25519.sign(hexToBytes(message), w.priv);
@@ -270,7 +277,19 @@ export async function submit(w, fn, args, o = {}) {
     try { t = await node(`/transactions/by_hash/${pend.hash}`, undefined, { retry: false }); } catch { /* 404 khi chua len so cai */ }
     if (t && t.type !== "pending_transaction") {
       const t1 = now();
-      return { ok: !!t.success, hash: pend.hash, vm: t.vm_status, gas: Number(t.gas_used ?? 0), events: t.events ?? [], version: t.version, ms: t1 - t0, msPost: t1 - tPost, selfCheck, maxGas };
+      let ok = !!t.success, vm = t.vm_status;
+      if (ok && o.via) {
+        const evs = t.events ?? [];
+        const failed = evs.find((e) => /TransactionExecutionFailed/.test(String(e.type)));
+        const good = evs.some((e) => /TransactionExecutionSucceeded/.test(String(e.type)));
+        if (!good || failed) {
+          ok = false;
+          const code = /"error_code":\s*"?(\d+)/.exec(JSON.stringify(failed?.data ?? {}))?.[1];
+          vm = `multisig: giao dich ngoai thanh cong nhung ${failed ? "co TransactionExecutionFailed" : "khong co TransactionExecutionSucceeded"}`
+            + (code ? ` abort 0x${Number(code).toString(16)}` : "");
+        }
+      }
+      return { ok, hash: pend.hash, vm, gas: Number(t.gas_used ?? 0), events: t.events ?? [], version: t.version, ms: t1 - t0, msPost: t1 - tPost, selfCheck, maxGas };
     }
     if (now() - t0 > 90_000) throw new Error("giao dich chua xac nhan sau 90 s: " + pend.hash);
     await sleep(300);
@@ -279,33 +298,26 @@ export async function submit(w, fn, args, o = {}) {
 
 /** Mo phong (chu ky toan 0 + khoa cong khai that): do gas_used, khong ghi gi. */
 // Tran gas mo phong ha theo so du (vi thu it tien: fullnode tra INSUFFICIENT_BALANCE truoc khi chay toi abort).
-export async function simulate(w, fn, args, maxGas = 200_000) {
+export async function simulate(w, fn, args, maxGas = 200_000, o = {}) {
   const tx = {
     sender: w.address, sequence_number: await seq(w.address), max_gas_amount: String(await capGas(w, maxGas)),
     gas_unit_price: await price(), expiration_timestamp_secs: String(Math.floor(Date.now() / 1000) + 120),
-    payload: { type: "entry_function_payload", function: fn, type_arguments: [], arguments: args },
+    payload: entryPayload(fn, args, o.typeArgs ?? []),
   };
   const r = await node("/transactions/simulate", jpost({ ...tx, signature: { type: "ed25519_signature", public_key: w.publicKeyHex, signature: "0x" + "00".repeat(64) } }), { retry: false });
   return { ok: !!r[0].success, vm: r[0].vm_status, gas: Number(r[0].gas_used) };
 }
 
-/** Ma abort cua hop dong (errors.move) theo so hex; vm_status chi kem ma hex, khong kem ten. */
-export const ABORT = {
-  "0x3e9": "NOT_ROOT_ADMIN", "0x3ea": "NOT_ADMIN", "0x3eb": "ADMIN_ALREADY_EXISTS", "0x3ec": "ISSUER_ALREADY_EXISTS",
-  "0x3ed": "ISSUER_NOT_FOUND", "0x3ee": "ISSUER_NOT_ACTIVE", "0x3ef": "ISSUER_NOT_SUSPENDED", "0x3f0": "ISSUER_ALREADY_REVOKED",
-  "0x3f1": "ADMIN_ALREADY_REVOKED", "0x3f2": "ADMIN_NOT_ACTIVE", "0x3f3": "NOT_AUTHORIZED", "0x3f4": "ISSUER_CAP_EXPIRED",
-  "0x3f5": "UNAUTHORIZED_VC_TYPE", "0x3f6": "NO_PENDING_ROOT", "0x3f7": "NOT_PENDING_ROOT", "0x3f8": "ROLE_CONFLICT",
-  "0x3f9": "CANNOT_DELEGATE", "0x3fa": "PROTECTED_TARGET", "0x3fb": "DELEGATOR_NOT_ACTIVE", "0x3fc": "INVALID_VC_TYPE",
-  "0x3fd": "INVALID_ROOT_CANDIDATE",
-  "0x7d1": "DID_ALREADY_REGISTERED", "0x7d2": "DID_NOT_FOUND", "0x7d3": "DID_NOT_ACTIVE", "0x7d4": "DID_NOT_SUSPENDED",
-  "0x7d5": "DID_ALREADY_REVOKED", "0x7d6": "OWNER_NOT_EXISTS", "0x7d7": "OWNER_HAS_DID", "0x7d8": "INVALID_CID",
-  "0x7d9": "STABLE_DID_VERSION", "0x7da": "NOT_SELF_SUSPENDED", "0x7db": "DID_NOT_BOUND_TO_OWNER", "0x7dc": "OWNER_LOCKED",
-  "0x7dd": "DID_PERMANENTLY_REVOKED",
-  "0xbbc": "VC_ALREADY_REVOKED", "0xbc3": "INVALID_BATCH", "0xbc9": "ROOT_EXISTS", "0xbca": "ROOT_NOT_FOUND",
-  "0xbcb": "ROOT_ALREADY_REVOKED", "0xbcc": "INDEX_OUT_OF_RANGE", "0xbcd": "INDEX_USED", "0xbce": "LIST_NOT_FOUND",
-  "0xbcf": "INVALID_PURPOSE", "0xbd0": "REASON_TOO_LONG", "0xbd1": "NOT_STATUS_AUTHORITY", "0xbd2": "INDEX_NOT_USED",
-  "0xbd3": "VC_SUSPENDED", "0xfa1": "HASH_WRONG_LENGTH",
-};
+/**
+ * Ma abort cua hop dong theo so hex ("0x3e9" -> "NOT_ROOT_ADMIN"); vm_status chi kem ma hex, khong kem ten.
+ * v3: SINH LUC CHAY tu contracts-v2/sources/utils/errors.move (cung bang voi decodeAbort cua scripts/lib/chain-tx.mjs),
+ * khong chep tay de khong lech so hieu khi hop dong doi. Khong doc duoc tep => bang rong (expectAbort van so ma hex).
+ */
+export const ABORT = (() => {
+  try {
+    return Object.fromEntries(Object.entries(loadErrorTable()).map(([n, name]) => ["0x" + Number(n).toString(16), String(name).replace(/^E_/, "")]));
+  } catch { return {}; }
+})();
 /** Ma abort (hex nho nhat o cuoi chuoi) trong vm_status, hoac null. */
 export function abortCodeOf(vm) {
   const m = [...String(vm ?? "").matchAll(/0x[0-9a-f]{1,6}(?![0-9a-f])/gi)];
@@ -779,3 +791,75 @@ export async function waitBit(call, issuerAddr, purpose, idx, want, since, maxMs
 
 /** Do mot khoi, tra [ket qua, ms]. */
 export async function timed(fn) { const t0 = now(); const r = await fn(); return [r, now() - t0]; }
+
+// ---------------------------------------------------------------- v3: dich vu local + hoi dong goc + chung thu phe duyet
+/** Ghi danh thuc the o dich vu neu chua co (giong giao dien), roi dang nhap ky nonce (co nhip). Tra ket qua login(). */
+export async function ensureLogin(call, w, label) {
+  const have = (await call("GET", `/entities/by-address/${w.address}`, null, null, { name: "GET /entities/by-address/:hex" })).status === 200;
+  if (!have) {
+    const r = await call("POST", "/entities/register", { address: w.address, publicKeyHex: w.publicKeyHex, did: w.did, label }, null, { name: "POST /entities/register" });
+    if (r.status !== 201) throw new Error(`register ${w.name}: ${r.status} ${errText(r)}`);
+  }
+  return login(call, w);
+}
+
+/** Chung thu phe duyet don vi cap (VC 2.0 ky Data Integrity boi `approver`, did:key); tra {doc, hash} cua buildApprovalVc. */
+export function buildApproval(approver, subject, { name, code, mask = 1, expiresAt = 0 }) {
+  return buildApprovalVc({
+    // vi cua lib.mjs chi co keyPair.privateKey; createProof (vmDidKey) can them publicKeyHex
+    wallet: { ...approver, keyPair: { ...approver.keyPair, publicKeyHex: approver.publicKeyHex } },
+    subjectAddress: subject.address, subjectDid: subject.did, vcTypeMask: mask, expiresAt, name, code, approvedAt: new Date().toISOString(),
+  });
+}
+
+/**
+ * Ghim chung thu qua dich vu (approver da dang nhap: approver.token), doc lai GET /approvals/<cid> va doi chieu sha3 voi
+ * hash se neo. Lech => nem loi TRUOC khi neo. Chua doc lai duoc (Pinata cham) => {verified:false}, nguoi goi tu quyet.
+ */
+export async function pinApproval(call, approver, built, tag) {
+  const pin = await call("POST", "/ipfs/pin", { json: built.doc, name: `delegation-${tag}` }, approver.token, { name: "POST /ipfs/pin" });
+  if (pin.status !== 200 && pin.status !== 201) throw new Error(`POST /ipfs/pin: ${pin.status} ${errText(pin)}`);
+  const cid = pin.d?.cid;
+  if (typeof cid !== "string" || !cid) throw new Error("ghim chung thu: thieu cid");
+  let back = null;
+  for (let i = 0; i < 8 && !back; i++) {
+    const g = await call("GET", `/approvals/${cid}`, null, null, { name: "GET /approvals/:cid" });
+    if (g.status === 200 && g.d) back = g.d; else await sleep(3000);
+  }
+  if (!back) return { cid, verified: false };
+  if (sha3_256Hex(back) !== built.hash) throw new Error(`sha3 cua chung thu ghim (${cid}) khac hash neo ${built.hash}: dung, chua neo gi`);
+  return { cid, verified: true };
+}
+
+const MSIG = "0x1::multisig_account";
+/**
+ * Hoi dong chay MOT giao dich cua goi: c[0] tao (tu dong phe duyet), c[1..votes-1] phe duyet, `executor` (mac dinh c[1])
+ * THUC THI kem payload tuong minh (R3 kiem su kien trong submit). votes = so phieu thuan: 2 = nguong, 3 = du ca ba.
+ * `chain` la ket noi cua scripts/lib/chain-tx.mjs (BCS hoa payload bang chinh fullnode). inner = {fn, args, typeArgs?}.
+ * Tra {seq, txs: [{fn, label, by, hash, ok, gas, ms, vm, via}], exec}. Giao dich nao hong => nem Error co .txs (bang chung).
+ * `pause` (ms): nghi sau moi giao dich de khong don nut cong khai (bai hoc 23).
+ */
+export async function councilExec(chain, { ms, c, inner, votes = 2, executor, label, maxGas = 200_000, pause = 0 }) {
+  const txs = [];
+  const run = async (w, fn, args, what, extra = {}) => {
+    const r = await submit(w, fn, args, { maxGas, skipSelfCheck: true, ...extra });
+    txs.push({ fn: fn.split("::").slice(-2).join("::"), label: what, by: w.name, hash: r.hash, ok: r.ok, gas: r.gas, ms: Math.round(r.ms), vm: r.vm, via: !!extra.via });
+    if (!r.ok) throw Object.assign(new Error(`${what} that bai tren chuoi: ${r.vm}`), { txs, tx: r });
+    if (pause > 0) await sleep(pause);
+    return r;
+  };
+  const exec = executor ?? c[1];
+  const bytes = await chain.multisigPayloadBytes(entryPayload(inner.fn, inner.args, inner.typeArgs ?? []));
+  const seq = Number((await view(`${MSIG}::next_sequence_number`, [ms]))[0]);
+  await run(c[0], `${MSIG}::create_transaction`, [ms, hex(bytes)], `${label}: ${c[0].name} tao #${seq}`);
+  // Nguoi thuc thi tu duoc tinh 1 phieu (do tren localnet, nhu scripts/council-setup.mjs): khong phe duyet thua cho `exec`,
+  // moi giao dich thua ton gas. Du phieu = nguoi tao + cac nguoi phe duyet + (exec chua phe duyet ? 1 : 0).
+  // Chi bo phieu tuong minh cua exec khi votes <= nguong; votes > nguong (A8a "du 3 phieu") thi giu du phieu tuong minh.
+  const need = Number((await view(`${MSIG}::num_signatures_required`, [ms]))[0]);
+  const voters = c.slice(1, votes).filter((w) => votes > need || w.name !== exec.name);
+  for (const w of voters) await run(w, `${MSIG}::approve_transaction`, [ms, String(seq)], `${label}: ${w.name} phe duyet #${seq}`);
+  const have = 1 + voters.length + (c[0].name === exec.name || voters.some((w) => w.name === exec.name) ? 0 : 1);
+  if (have < need) throw new Error(`${label}: #${seq} chua du phe duyet de thuc thi (${have}/${need})`);
+  const r = await run(exec, inner.fn, inner.args, `${label}: ${exec.name} thuc thi #${seq}`, { via: ms, typeArgs: inner.typeArgs });
+  return { seq, txs, exec: r };
+}

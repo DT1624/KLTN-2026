@@ -313,6 +313,24 @@ func (a *API) RegisterEntity(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Conflict("DID này đã được đăng ký")
 	}
 
+	// Địa chỉ đã có DID hoạt động trên chuỗi thì khoá ghi danh phải là khoá HIỆN HÀNH (auth_key): chủ ví đã đổi
+	// khoá thì khoá cũ (kể cả của kẻ lấy được nó) không được ghi danh lại làm khoá của chỉ mục. Đọc sau các
+	// kiểm tra CSDL rẻ; không đọc được chuỗi ⇒ 502, không coi là hợp lệ.
+	if !a.Chain.Offline() {
+		id, err := a.Chain.GetIdentity(r.Context(), address)
+		if err != nil {
+			return err
+		}
+		if id.HasDID && id.DIDActive {
+			if len(id.AuthKey) != 66 {
+				return httpx.Upstream("Không đọc được khoá của tài khoản trên chuỗi, thử lại sau")
+			}
+			if auth.DeriveAddress(pub) != strings.ToLower(id.AuthKey) {
+				return httpx.BadRequest("Khoá công khai không phải khoá hiện hành của địa chỉ này trên chuỗi: hãy đăng ký bằng khoá mới")
+			}
+		}
+	}
+
 	// Vai trò luôn là holder; vai trò thật do chuỗi quyết định lúc đăng nhập (resolveRole).
 	e, err := a.Store.RegisterEntity(r.Context(), services.RegisterEntityInput{
 		Address: address, PublicKeyHex: pub, DID: did, Role: "holder", Label: label, Email: body.Email,

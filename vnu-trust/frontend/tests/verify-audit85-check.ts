@@ -107,7 +107,8 @@ async function partC1A3() {
 const sockets = new Set<Socket>();
 const sv = { msg429: "rate limited", inflight: 0, maxInflight: 0, rootCalls: 0, total: 0, got429: 0, mode: "none" as "none" | "overload" | "first2" | "always429" | "slow429", failFirst: 0, fnCalls: new Map<string, number>() };
 const reset = (mode: typeof sv.mode, failFirst = 0) => Object.assign(sv, { inflight: 0, maxInflight: 0, rootCalls: 0, total: 0, got429: 0, mode, failFirst, fnCalls: new Map() });
-const PORT = 4095;
+// Cong ngau nhien (listen(0)): cong co dinh 4095 lam luot moc cua hai phan dot bien song song va cham nhau (EADDRINUSE).
+let PORT = 0;
 // The gioi gia cua fullnode: 4 goc (bon lo cua mot don vi), moi lo 3 chi so; goc khac => chua neo.
 const chainWorld = newWorld();
 const ISS = "0x" + "ab".repeat(32);
@@ -138,8 +139,9 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
 server.on("connection", (s) => { sockets.add(s); s.on("close", () => sockets.delete(s)); });
 
 async function part429() {
+  await new Promise<void>((ok, bad) => server.once("error", bad).listen(0, "127.0.0.1", ok));
+  PORT = (server.address() as { port: number }).port;
   console.log("--- 429 (chainViews, fullnode gia :" + PORT + ")");
-  await new Promise<void>((ok, bad) => server.once("error", bad).listen(PORT, "127.0.0.1", ok));
   const base = `http://127.0.0.1:${PORT}/v1`;
   const bundled = buildSync({
     entryPoints: [resolve(here, "../src/lib/verify.ts")], bundle: true, format: "esm", platform: "node", write: false,

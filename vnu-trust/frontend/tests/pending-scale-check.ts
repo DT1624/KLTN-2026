@@ -162,6 +162,29 @@ const fnSet = () => [...new Set(calls.map((c) => c.fn))].sort().join();
   check("B2 gói gọn lỗi 1 lần: lần 1 KHÔNG đạt (không phải true), lần 2 THỬ LẠI nút => đạt; tới nút đúng 2 lần (null không bị đệm)", r1.overallValid !== true && r2.overallValid === true && cnt(BUNDLE) === 2, `r1=${r1.overallValid} r2=${r2.overallValid} calls=${cnt(BUNDLE)}`);
 }
 
+// B3. hasActiveDid: kết quả null (nút lỗi) KHÔNG được nhớ, lần sau hỏi lại nút; kết quả thật được nhớ (lần 3 không tới nút).
+// Thêm ở đợt rà cuối P4: đột biến p120_f_cache_null_did (bỏ xoá null khỏi didMemo) từng sống vì không ca nào gọi hasActiveDid trực tiếp.
+{
+  reset();
+  const w = mkWallet(); regDid(w);
+  const views = V.chainViews();
+  failNext.set("has_active_did", 1);
+  const a = await views.hasActiveDid(w.address), b = await views.hasActiveDid(w.address), c = await views.hasActiveDid(w.address);
+  check("B3 hasActiveDid: lần 1 nút lỗi => null; lần 2 hỏi lại => true (null không bị đệm); lần 3 dùng đệm: tới nút đúng 2 lần",
+    a === null && b === true && c === true && cnt("has_active_did") === 2, `a=${a} b=${b} c=${c} toiNut=${cnt("has_active_did")}`);
+}
+
+// B4. getStatusList: như B3 cho danh sách trạng thái (đột biến p120_g_cache_null_list tương tự p120_f).
+{
+  reset();
+  const w = mkWallet();
+  const views = V.chainViews();
+  failNext.set("get_status_list", 1);
+  const a = await views.getStatusList(w.address, 1), b = await views.getStatusList(w.address, 1), c = await views.getStatusList(w.address, 1);
+  check("B4 getStatusList: lần 1 nút lỗi => null; lần 2 hỏi lại => 16384 byte (null không bị đệm); lần 3 dùng đệm: tới nút đúng 2 lần",
+    a === null && b instanceof Uint8Array && b.length === 16384 && c === b && cnt("get_status_list") === 2, `a=${a} b=${b?.length} c=${c === b} toiNut=${cnt("get_status_list")}`);
+}
+
 // ---------- C. xác minh từng văn bằng độc lập ----------
 {
   const { items } = setupMany(3);

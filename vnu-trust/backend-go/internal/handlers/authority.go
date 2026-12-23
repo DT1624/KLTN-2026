@@ -442,7 +442,16 @@ func (a *API) AuthorityAdminStatus(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	if address == self {
-		return httpx.BadRequest("Không thể tự đổi trạng thái quản trị viên của chính mình")
+		// Chỉ chặn giao dịch THƯỜNG tự nhắm vào mình. Thực thi multisig của hội đồng thì người thực thi chỉ là
+		// một chủ sở hữu bấm gửi, đối tượng bị đổi là quyết định của cả hội đồng nên không phải "tự đổi".
+		// Chỉ đọc giao dịch ở nhánh hiếm này (rẻ trước, đắt sau vẫn giữ cho mọi yêu cầu khác).
+		_, multisig, err := a.readRoutedTx(ctx, txHash)
+		if err != nil {
+			return err
+		}
+		if !multisig {
+			return httpx.BadRequest("Không thể tự đổi trạng thái quản trị viên của chính mình")
+		}
 	}
 	if a.Chain.Offline() {
 		if e, _ := a.Store.EntityByAddress(ctx, address); e != nil && e.Role == "root" {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { describeCall, missingText, serviceFor, votingOf, type QueueItem } from "../lib/council";
+import { checkApprovalProposal, describeCall, hexText, missingText, serviceFor, votingOf, type QueueItem } from "../lib/council";
 import { MS_ENTRY, type CouncilQueue as QueueData } from "../lib/councilChain";
 import { useChainTx } from "../hooks/useChain";
 import { Alert, Badge, Empty, Mono, Row } from "./ui";
@@ -33,6 +33,28 @@ export default function CouncilQueue({ multisig, threshold, me, data, onResult }
   // Lượt thực thi đang chờ kết quả; `reported` = đã báo (thành công hoặc lỗi chỉ mục), để effect lỗi không báo đè.
   const exec = useRef<{ label: string; reported: boolean } | null>(null);
   const now = Math.floor(Date.now() / 1000);
+
+  // Đề xuất approve_issuer: tải chứng thư từ CID trong đề xuất và đối chiếu với đối số. Chưa có kết quả = đang tải (khoá nút).
+  const [approvals, setApprovals] = useState<Record<number, ReturnType<typeof checkApprovalProposal>>>({});
+  useEffect(() => {
+    let alive = true;
+    for (const it of data.items) {
+      if (!it.rec.ok || it.rec.short !== "authority::approve_issuer") continue;
+      const args = it.rec.args;
+      const seq = it.seq;
+      void (async () => {
+        let r: ReturnType<typeof checkApprovalProposal>;
+        try {
+          const doc = await api.getAnonymous<unknown>(`/approvals/${encodeURIComponent(hexText(String(args[2])))}`);
+          r = checkApprovalProposal(doc, args);
+        } catch (e) {
+          r = { ok: false, why: `Không tải được chứng thư uỷ quyền: ${(e as Error).message}` };
+        }
+        if (alive) setApprovals((s) => ({ ...s, [seq]: r }));
+      })();
+    }
+    return () => { alive = false; };
+  }, [data.items]);
 
   // Giao dịch thực thi bị chuỗi từ chối (vd. TransactionExecutionFailed): ChainError chỉ tới được `tx.error`, nên báo ở đây.
   useEffect(() => {
@@ -111,7 +133,11 @@ export default function CouncilQueue({ multisig, threshold, me, data, onResult }
   return (
     <div className="space-y-4">
       {data.items.map((it, i) => {
-        const v = votingOf(it, threshold, me, i === 0, now);
+        const v0 = votingOf(it, threshold, me, i === 0, now);
+        const ap = it.rec.ok && it.rec.short === "authority::approve_issuer" ? (approvals[it.seq] ?? "loading") : null;
+        // Chứng thư chưa tải/không khớp đề xuất ⇒ khoá thuận và thực thi (chống vẫn được).
+        const apBad = ap !== null && (ap === "loading" || !ap.ok);
+        const v = apBad ? { ...v0, canApprove: false, canExecute: false } : v0;
         const d = it.rec.ok ? describeCall(it.rec.short, it.rec.args) : null;
         const needsIds = it.rec.ok && it.rec.short.startsWith("status_list::");
         return (
@@ -134,6 +160,18 @@ export default function CouncilQueue({ multisig, threshold, me, data, onResult }
                 {it.rec.ok ? "" : it.rec.why}. Giao diện không cho thực thi đề xuất không nhận diện được; bạn chỉ nên bỏ phiếu chống.
               </Alert>
             )}
+
+            {ap === "loading" && <p className="text-sm text-muted">Đang tải chứng thư uỷ quyền để đối chiếu…</p>}
+            {ap && ap !== "loading" && (ap.ok ? (
+              <dl className="grid gap-y-2">
+                <Row label="Tên đơn vị trong chứng thư">{ap.name ?? "(không ghi)"}</Row>
+                <Row label="Mã đơn vị trong chứng thư">{ap.code ?? "(không ghi)"}</Row>
+              </dl>
+            ) : (
+              <Alert tone="bad" title="Chứng thư không khớp đề xuất">
+                {ap.why}. Không thể bỏ phiếu thuận hay thực thi đề xuất này.
+              </Alert>
+            ))}
 
             <dl className="grid gap-y-2">
               <Row label="Người tạo"><Mono value={it.creator} /></Row>

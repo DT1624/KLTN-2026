@@ -469,9 +469,11 @@ try {
     await sendBtn(A.K.page).click();
     const sent = await visible(A.K.page.getByText("Đã gửi trả lời"), 20000);
     await visible(A.V.page.locator("h2").first(), 60000); await sleep(2500); await openPassed(A.V.page);
+    // Cho bao cao ve toi noi (mac mo hinh doi 2,5 s co dinh tung do khi may tai nang: luot moc ui.py 23/12 do Y31 mot lan, 4 lan khac xanh).
+    await visible(A.V.page.getByText(/Không đáp ứng điều kiện/).first(), 30000);
     const t = await body(A.V.page);
     rec("Y31", "nguoi hoc xep loai 'Kha' voi dieu kien >= Gioi: canh bao 'Khong dap ung dieu kien' nhung VAN gui duoc; ben hoi thay 'khong dap ung' (khong co 'Dap ung du yeu cau')",
-      "canh bao hien; nut gui bat; gui duoc; bao cao co 'Không đáp ứng điều kiện', khong 'Đáp ứng đủ yêu cầu'", `canhBao=${gap}; nutGui=${canSend}; gui=${sent}; ${t.replace(/\s+/g, " ").slice(0, 200)}`,
+      "canh bao hien; nut gui bat; gui duoc; bao cao co 'Không đáp ứng điều kiện', khong 'Đáp ứng đủ yêu cầu'", `canhBao=${gap}; nutGui=${canSend}; gui=${sent}; coKhongDapUng=${/Không đáp ứng điều kiện/.test(t)}; coDapUngDu=${/Đáp ứng đủ yêu cầu/.test(t)}`,
       gap && canSend && sent && /Không đáp ứng điều kiện/.test(t) && !/Đáp ứng đủ yêu cầu/.test(t));
     await H.inspect(A.V, "yc-v2-ben-hoi-khong-dap-ung");
   });

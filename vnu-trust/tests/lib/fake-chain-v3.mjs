@@ -818,7 +818,9 @@ export async function startFakeChain(opts = {}) {
       const [add, thr] = a; const owners = name === "create_with_owners" ? [...add, S] : [...add];
       need(thr >= 1 && thr <= owners.length, "multisig_account", 11);
       const n = w.msNonce.get(S) ?? 0; w.msNonce.set(S, n + 1); const addr = msAddrFor(S, n);
-      w.ms.set(addr, { address: addr, owners, threshold: thr, txs: new Map(), next: 1, last: 0 }); return events;
+      w.ms.set(addr, { address: addr, owners, threshold: thr, txs: new Map(), next: 1, last: 0 });
+      // JSON THAT (P4, view-get_current_key-dia-chi-multisig): tai khoan multisig co khoa xac thuc = 0x00..00 (khong co khoa) => state 2 (DRIFTED), khong phai 0 (NATIVE)
+      w.chainAuth.set(addr, "0x" + "00".repeat(32)); return events;
     }
     const m = w.ms.get(a[0]); if (!m) throw new FakeUnsupported("multisig chua co");
     if (!m.owners.includes(S)) { const e = new Abort("0x1", 0); e.raw = moveAbortMs; throw e; }
@@ -968,7 +970,8 @@ export async function startFakeChain(opts = {}) {
     tx, submit, bcsEntry: (fn, args) => bcsEntry(contract, fn, args),
     createMultisig({ owners, threshold, address }) {
       const addr = address ? norm(address) : msAddrFor(norm(owners[0]), W().msNonce.get(norm(owners[0])) ?? 0);
-      W().ms.set(addr, { address: addr, owners: owners.map(norm), threshold, txs: new Map(), next: 1, last: 0 }); return addr;
+      W().ms.set(addr, { address: addr, owners: owners.map(norm), threshold, txs: new Map(), next: 1, last: 0 });
+      W().chainAuth.set(addr, "0x" + "00".repeat(32)); return addr; // khoa xac thuc 0x0 nhu chuoi that (xem runMs)
     },
     advance(sec) { W().now += sec; }, setNow(sec) { W().now = sec; },
     resetCalls() { state.calls.clear(); state.stamps.length = 0; state.maxInflight = 0; },
