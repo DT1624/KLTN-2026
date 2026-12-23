@@ -1,6 +1,6 @@
 // PHA "yc": yeu cau xac minh tren trinh duyet that (docs/KE-HOACH-2026-12-12.md muc 2.A). Tu gieo tien de; chay rieng:
 //   PHASES=yc ./tests/e2e-ui/run.sh      -> out/report-phaseyc.json
-import { chromium, createHarness, findChrome, UI, sleep, acceptPending, openPassed, PASS } from "./lib.mjs";
+import { fillRecipientRow, chromium, createHarness, findChrome, UI, sleep, acceptPending, openPassed, PASS } from "./lib.mjs";
 import { DB, ROOT_MNEMONIC } from "./config.mjs";
 import { randomBytes } from "node:crypto";
 import { sqlTest } from "../lib/seed.mjs";
@@ -30,8 +30,12 @@ const watchWire = async (a) => {
 };
 const linkOf = async (p) => { const l = p.getByLabel("Liên kết yêu cầu xác minh"); await l.waitFor({ timeout: 20000 }); return l.inputValue(); };
 const pendingKeys = (p) => p.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("vnu-vp-request:")).length);
-const createReq = async (a, { types = [], fields = [], note, ttl } = {}) => {
+const createReq = async (a, { types = [], fields = [], note, ttl, minClass } = {}) => {
   await spaGo(a.page, "/verifier");
+  if (minClass) { // v2: dieu kien "xep loai tu <muc> tro len" (Them dieu kien -> Truong = xep loai -> Muc toi thieu)
+    await a.page.getByRole("button", { name: "Thêm điều kiện" }).click();
+    await a.page.locator("#vpr-c-a0").selectOption({ label: minClass });
+  }
   for (const t of types) await a.page.getByLabel(t, { exact: true }).check();
   if (fields.length) await a.page.locator("summary", { hasText: "Thuộc tính muốn xem" }).click();
   for (const f of fields) await a.page.getByLabel(f, { exact: true }).check();
@@ -49,7 +53,13 @@ try {
   await seg("Y0-tien-de", async () => {
     for (const k of ["B", "H", "V"]) { A[k] = await H.newActor(browser, k); await H.createWallet(A[k], `YC ${k}`); ADDR[k] = await H.myAddress(A[k].page); await watchWire(A[k]); }
     for (const k of ["B", "H"]) if (!(await H.registerDid(A[k]))) throw new Error(`DID ${k}`);
+    // v3: goc la hoi dong 2/3 => thanh vien 0 de xuat grant_admin (thanh vien 1 bo phieu qua fake) cho quan tri vien AD; AD phe duyet B (mask khong co bit uy quyen)
     A.R = await H.newActor(browser, "R"); await H.restoreWallet(A.R, ROOT_MNEMONIC.split(" "));
+    A.AD = await H.newActor(browser, "AD"); await H.createWallet(A.AD, "YC Admin"); ADDR.AD = await H.myAddress(A.AD.page);
+    if (!(await H.registerDid(A.AD))) throw new Error("DID AD");
+    const gr = await H.council.do(A.R.page, "grant_admin", [ADDR.AD]); if (!gr.executed) throw new Error("hoi dong khong cap duoc admin: " + JSON.stringify(gr));
+    await H.relogin(A.AD);
+    A.R = A.AD; // doan sau dung A.R de ky phe duyet: nay la admin AD
     await spaGo(A.R.page, "/admin?tab=cap-bang&muc=phe-duyet");
     await A.R.page.getByLabel(/Địa chỉ ví đơn vị/).fill(ADDR.B); await A.R.page.getByLabel(/Bảng điểm/).check();
     await A.R.page.getByLabel("Tên đơn vị").fill(B_NAME); await A.R.page.getByRole("button", { name: "Ký và phê duyệt" }).click();
@@ -58,10 +68,7 @@ try {
     for (const [bit, kind] of [[1, "degree"], [8, "transcript"]]) {
       await spaGo(A.B.page, "/issuer"); await A.B.page.getByRole("tab", { name: /Cấp văn bằng mới/ }).click(); await sleep(500);
       await A.B.page.locator("#vt").selectOption(String(bit));
-      const f = (l, v) => A.B.page.locator("fieldset", { hasText: "Người nhận 1" }).getByLabel(l).first().fill(v);
-      await f("Địa chỉ ví người nhận", ADDR.H); await f("DID người nhận", did(ADDR.H)); await f("Họ và tên", "Nguyễn Văn Yêu Cầu"); await f("Mã sinh viên", "21020123");
-      if (kind === "degree") { await f("Ngày sinh", "2000-01-31"); await f("Ngành", "Công nghệ thông tin"); await f("Khoa hoặc trường", "Trường Đại học Công nghệ"); await f("Năm tốt nghiệp", "2024"); await f("Xếp loại", "Giỏi"); }
-      else { await f("Điểm trung bình", "3.42"); await f("Tổng số tín chỉ", "136"); }
+      await fillRecipientRow(A.B.page, 0, kind, ADDR.H, "Nguyễn Văn Yêu Cầu");
       await A.B.page.getByRole("button", { name: /^Ký và cấp \d+ văn bằng$/ }).click();
       if (!(await visible(A.B.page.getByText(/^Đã cấp \d+ văn bằng$/), 60000))) throw new Error("khong cap duoc " + kind);
       await sleep(500);
@@ -77,7 +84,7 @@ try {
     link = await createReq(A.V, { types: ["Bằng cử nhân"], fields: ["Họ và tên", "Xếp loại"], note: NOTE });
     const t = await body(A.V.page);
     rec("Y1", "V tao yeu cau: lien ket /request#r=, ma QR, dem nguoc, DID cua V", "du bon thu", link.slice(0, 60),
-      link.startsWith(`${UI}/request#r=1.`) && (await visible(A.V.page.getByAltText("Mã QR của yêu cầu xác minh"))) && /Còn \d+:\d\d/.test(t) && t.includes(did(ADDR.V)));
+      link.startsWith(`${UI}/request#r=2.`) && (await visible(A.V.page.getByAltText("Mã QR của yêu cầu xác minh"))) && /Còn \d+:\d\d/.test(t) && t.includes(did(ADDR.V)));
     await H.inspect(A.V, "cho-tra-loi");
     await A.V.page.reload(); const again = await linkOf(A.V.page);
     rec("Y1b", "V tai lai trang (F5): van cho dung yeu cau cu", "cung lien ket", again === link, again === link);
@@ -106,8 +113,9 @@ try {
     await cb.check();
     const preview = p.getByRole("group", { name: /^Bên nhận sẽ thấy/ }); await preview.waitFor({ timeout: 20000 });
     const pv = (await preview.innerText()).replace(/\s+/g, " ");
-    rec("Y3a", "tich san DUNG phan duoc hoi (ho ten, xep loai); xem truoc khong co ma SV, nganh", "co 'Nguyễn Văn Yêu Cầu', 'Giỏi'; '5 thuộc tính không được tiết lộ'; khong '21020123'", pv.slice(0, 200),
-      /Nguyễn Văn Yêu Cầu/.test(pv) && /Giỏi/.test(pv) && /5 thuộc tính không được tiết lộ/.test(pv) && !/21020123|Công nghệ thông tin/.test(pv));
+    // Doi ky vong 5 -> 6 (dac ta doi): bang cu nhan v3 co them thuoc tinh "Ma nganh" (vnu:majorCode) => 8 thuoc tinh, hoi 2 => 6 khong duoc tiet lo.
+    rec("Y3a", "tich san DUNG phan duoc hoi (ho ten, xep loai); xem truoc khong co ma SV, nganh", "co 'Nguyễn Văn Yêu Cầu', 'Giỏi'; '6 thuộc tính không được tiết lộ'; khong '21020123'", pv.slice(0, 200),
+      /Nguyễn Văn Yêu Cầu/.test(pv) && /Giỏi/.test(pv) && /6 thuộc tính không được tiết lộ/.test(pv) && !/21020123|Công nghệ thông tin/.test(pv));
     const locked = await sendBtn(p).isDisabled();
     await p.getByLabel("Tôi đã đối chiếu DID ở trên với bên đang hỏi tôi.").check();
     rec("Y3", "chi hien dung loai duoc hoi; chua xac nhan DID thi chua gui duoc", "1 muc 'Bằng cử nhân'; nut tat roi bat", `${items.length} muc; tat=${locked}; bat=${await sendBtn(p).isEnabled()}`,
@@ -144,7 +152,7 @@ try {
     await spaGo(p, "/holder"); await spaGo(p, parts.join(".").replace(UI, ""));
     const seen = await visible(p.getByText(/Chữ ký của yêu cầu không đúng/), 10000);
     rec("Y6", "sua mot ky tu cua ma mot lan trong lien ket: khong cho tra loi", "bao chu ky sai, khong co nut gui", `${seen}; nut=${await sendBtn(p).count()}`, seen && (await sendBtn(p).count()) === 0);
-    await spaGo(p, "/request#r=1.hong"); rec("Y6b", "ma hong: bao khong doc duoc", "thong bao tieng Viet", "", await visible(p.getByText(/không phải yêu cầu xác minh hợp lệ/), 10000));
+    await spaGo(p, "/request#r=2.hong"); rec("Y6b", "ma hong (dang v2): bao khong doc duoc", "thong bao tieng Viet", "", await visible(p.getByText(/không phải yêu cầu xác minh hợp lệ/), 10000));
   });
 
   await seg("Y7-quet-QR-don-vi-co-ten", async () => {
@@ -292,8 +300,8 @@ try {
   });
 
   await seg("Y17-khong-tra-duoc-khoa-don-vi-cap", async () => {
-    const p = A.H.page, pat = "**/api/entities/by-address/*";
-    H.allow.push({ re: /http500 .*\/entities\/by-address\//, why: "Y17 dich vu loi khi tra khoa don vi cap" });
+    const p = A.H.page, pat = "**/api/entities/by-address";
+    H.allow.push({ re: /http500 .*\/entities\/by-address(\/|\s|$)/, why: "Y17 dich vu loi khi tra khoa don vi cap" });
     const l = await createReq(A.B, { types: ["Bằng cử nhân"] });
     await spaGo(p, "/holder"); await sleep(1000);
     await p.reload(); await visible(p.getByText(/văn bằng trong két/), 20000); // bo dem truy van cu con khoa
@@ -413,6 +421,68 @@ try {
       JSON.stringify(Object.keys(JSON.parse(create[0].body))), !all.includes("did:vnu") && !all.includes(ADDR.H.slice(2)) && !all.includes(ADDR.V.slice(2)) && !all.includes(NOTE) && !all.includes(nonce)
       && create.every((w) => Object.keys(JSON.parse(w.body)).sort().join() === "id,readHash,ttlSeconds"));
   });
+  // ===== e (v3): yeu cau xac minh v2 co DIEU KIEN. Dat SAU cac ca phu thuoc trang thai chung (dem, chon dong dau).
+  const okReport = async (p) => { const ok = await visible(p.locator("h2").filter({ hasText: /^Văn bằng thật$/ }), 60000); await openPassed(p); return { ok, t: await body(p) }; };
+  let linkOk = "", linkNo = "";
+  await seg("Y30-dieu-kien-nguoi-hoc-Gioi", async () => {
+    // H da co bang cu nhan xep loai 'Giỏi' (gieo Y0). Ben hoi V dat dieu kien xep loai >= Giỏi va xin xem Xep loai.
+    linkOk = await createReq(A.V, { types: ["Bằng cử nhân"], fields: ["Họ và tên", "Xếp loại"], minClass: "Giỏi" });
+    const tq = await body(A.V.page);
+    await openReq(A.H, linkOk);
+    const pt = await body(A.H.page);
+    const cb = A.H.page.locator("li", { hasText: "Bằng cử nhân" }).getByRole("checkbox");
+    await cb.waitFor({ timeout: 20000 }); for (let i = 0; i < 60 && !(await cb.isEnabled()); i++) await sleep(500);
+    await cb.check();
+    const pv = A.H.page.getByRole("group", { name: /^Bên nhận sẽ thấy/ }); await pv.waitFor({ timeout: 20000 });
+    const shown = (await pv.innerText()).replace(/\s+/g, " ");
+    const gapTxt = await A.H.page.getByText(/Không đáp ứng điều kiện/).count();
+    await A.H.page.getByLabel("Tôi đã đối chiếu DID ở trên với bên đang hỏi tôi.").check();
+    await sendBtn(A.H.page).click();
+    const sent = await visible(A.H.page.getByText("Đã gửi trả lời"), 20000);
+    const r = await okReport(A.V.page);
+    rec("Y30", "yeu cau v2 co dieu kien 'xep loai >= Gioi': nguoi hoc Gioi tiet lo Xep loai gui tra loi => ben hoi thay 'Dap ung du yeu cau', ten + xep loai Gioi; nguoi hoc KHONG thay canh bao khong dap ung",
+      "form ben hoi co dieu kien; nguoi hoc thay dieu kien; 0 canh bao; gui duoc; bao cao 'Văn bằng thật' + 'Đáp ứng đủ yêu cầu' + 'Giỏi'",
+      `dieuKienBenHoi=${/Xếp loại|Giỏi/.test(tq)}; nguoiHocThayDK=${/Giỏi/.test(pt)}; xemTruoc=${/Giỏi/.test(shown)}; canhBao=${gapTxt}; gui=${sent}; ${r.t.replace(/\s+/g, " ").slice(0, 160)}`,
+      /Giỏi/.test(pt) && /Giỏi/.test(shown) && gapTxt === 0 && sent && r.ok && /Đáp ứng đủ yêu cầu/.test(r.t) && /Giỏi/.test(r.t) && !/Không đáp ứng điều kiện/.test(r.t));
+    await H.inspect(A.V, "yc-v2-dap-ung");
+  });
+  await seg("Y31-dieu-kien-nguoi-hoc-Kha", async () => {
+    // K: bang cu nhan xep loai 'Khá' do B cap. Cung dieu kien >= Giỏi: giao dien noi ro khong dap ung nhung VAN cho gui; ben hoi thay 'khong dap ung'.
+    A.K = await H.newActor(browser, "K"); await H.createWallet(A.K, "YC K"); ADDR.K = await H.myAddress(A.K.page); await watchWire(A.K);
+    if (!(await H.registerDid(A.K))) throw new Error("DID K");
+    await H.relogin(A.B); await spaGo(A.B.page, "/issuer"); await A.B.page.getByRole("tab", { name: /Cấp văn bằng mới/ }).click(); await sleep(500);
+    await A.B.page.locator("#vt").selectOption("1");
+    await fillRecipientRow(A.B.page, 0, "degree", ADDR.K, "Trần Thị Khá", { classification: "Khá" });
+    await A.B.page.getByRole("button", { name: /^Ký và cấp \d+ văn bằng$/ }).click();
+    if (!(await visible(A.B.page.getByText(/^Đã cấp \d+ văn bằng$/), 60000))) throw new Error("khong cap duoc bang Kha");
+    await spaGo(A.K.page, "/holder"); await sleep(1500);
+    await visible(A.K.page.getByText(/^Văn bằng chờ nhận \(1\)/), 30000); await acceptPending(A.K.page); await sleep(1000);
+    linkNo = await createReq(A.V, { types: ["Bằng cử nhân"], fields: ["Họ và tên", "Xếp loại"], minClass: "Giỏi" });
+    await openReq(A.K, linkNo);
+    const cb = A.K.page.locator("li", { hasText: "Bằng cử nhân" }).getByRole("checkbox");
+    await cb.waitFor({ timeout: 20000 }); for (let i = 0; i < 60 && !(await cb.isEnabled()); i++) await sleep(500);
+    await cb.check(); await sleep(800);
+    const gap = await visible(A.K.page.getByText(/Không đáp ứng điều kiện/), 10000);
+    await A.K.page.getByLabel("Tôi đã đối chiếu DID ở trên với bên đang hỏi tôi.").check();
+    const canSend = await sendBtn(A.K.page).isEnabled();
+    await H.inspect(A.K, "yc-v2-khong-dap-ung");
+    await sendBtn(A.K.page).click();
+    const sent = await visible(A.K.page.getByText("Đã gửi trả lời"), 20000);
+    await visible(A.V.page.locator("h2").first(), 60000); await sleep(2500); await openPassed(A.V.page);
+    const t = await body(A.V.page);
+    rec("Y31", "nguoi hoc xep loai 'Kha' voi dieu kien >= Gioi: canh bao 'Khong dap ung dieu kien' nhung VAN gui duoc; ben hoi thay 'khong dap ung' (khong co 'Dap ung du yeu cau')",
+      "canh bao hien; nut gui bat; gui duoc; bao cao co 'Không đáp ứng điều kiện', khong 'Đáp ứng đủ yêu cầu'", `canhBao=${gap}; nutGui=${canSend}; gui=${sent}; ${t.replace(/\s+/g, " ").slice(0, 200)}`,
+      gap && canSend && sent && /Không đáp ứng điều kiện/.test(t) && !/Đáp ứng đủ yêu cầu/.test(t));
+    await H.inspect(A.V, "yc-v2-ben-hoi-khong-dap-ung");
+  });
+  await seg("Y32-lien-ket-v1", async () => {
+    // Lien ket phien ban 1 (nhan ky cu) khong con duoc nhan: bao ro 'phien ban cu' de nguoi hoc xin yeu cau moi.
+    await spaGo(A.H.page, "/holder"); await spaGo(A.H.page, "/request#r=1.abc.def.ghi.9999999999.did.pk.sig");
+    const old = await visible(A.H.page.getByText(/phiên bản cũ/), 10000);
+    const hasSend = await sendBtn(A.H.page).count();
+    rec("Y32", "lien ket yeu cau phien ban 1 ('r=1.…'): bao 'phien ban cu', khong co nut gui", "thay 'phiên bản cũ'; 0 nut gui", `thongBao=${old}; nutGui=${hasSend}`, old && hasSend === 0);
+  });
+
 } catch (e) { rec("FATAL", "pha yc bi ngat", "chay het", String(e.message).split("\n")[0], false); console.error(e); }
 finally {
   H.step = "tong-hop";

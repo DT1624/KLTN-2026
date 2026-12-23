@@ -4,19 +4,20 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type EffectiveStatus } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
+import { useClassifications } from "../hooks/useCatalog";
 import { openPlains, usePickedPlains } from "../hooks/usePickedPlains";
 import { openVault } from "../lib/vault";
 import { openRecord } from "../lib/vcStore";
-import { chainViews, statusReader, type IssuerKeys } from "../lib/verify";
+import { chainViews, type IssuerKeys } from "../lib/verify";
 import { selectDisclosures } from "../lib/selectiveDisclosure";
-import { answerGaps } from "../lib/requestMatch";
+import { answerGaps, requiredFields } from "../lib/requestMatch";
 import { buildAnswer, lookupAsker, requestedNames, type AskerInfo } from "../lib/vpAnswer";
-import { decodeRequest, parseRequestLink, REQUEST_PATH, requestProblem, sealAnswer, type SignedRequest } from "../lib/vpRequest";
+import { decodeRequest, describeCondition, parseRequestLink, REQUEST_PATH, requestProblem, sealAnswer, type SignedRequest } from "../lib/vpRequest";
 import { maskLabel } from "../lib/constants";
 import { fieldLabel, vaultTitle } from "../lib/vcDisplay";
 import type { UnlockedWallet } from "../lib/wallet";
 import { PAGE_SIZE } from "../lib/pageSize";
-import { issuerKeysOf, MAX_SHARE_VCS, statusOfMeta } from "./Holder";
+import { issuerKeysOf, MAX_SHARE_VCS, statusesOfRecords } from "./Holder";
 import { Alert, Empty, Mono, Row, Section, Spinner, StatusBadge } from "../components/ui";
 import Pager from "../components/Pager";
 import DisclosurePicker from "../components/DisclosurePicker";
@@ -80,6 +81,7 @@ function OpenRequest() {
 function RequestView({ signed, returnTo }: { signed: SignedRequest; returnTo: string }) {
   const { wallet } = useWallet();
   const { req } = signed;
+  const want = requiredFields(req);
   // Mốc giờ lấy một lần lúc mở: hết hạn giữa chừng không được đè lên thông báo "đã gửi"; buildAnswer vẫn kiểm lại trước khi ký.
   const [openedAt] = useState(() => Date.now());
   // DID, tên và khoá hiện hành chỉ tra khi chữ ký đúng: yêu cầu giả thì DID trong đó không có nghĩa.
@@ -118,7 +120,16 @@ function RequestView({ signed, returnTo }: { signed: SignedRequest; returnTo: st
             {req.types ? maskLabel(req.types.reduce((m, b) => m | b, 0)) : "Loại nào cũng được"}
             {(req.types?.length ?? 0) > 1 && <span className="block text-sm text-muted">Cần đủ mỗi loại ít nhất một văn bằng.</span>}
           </Row>
-          <Row label="Thuộc tính">{req.fields ? req.fields.map(fieldLabel).join(", ") : "Bên hỏi không nêu thuộc tính nào."}</Row>
+          <Row label="Thuộc tính">{want.length > 0 ? want.map(fieldLabel).join(", ") : "Bên hỏi không nêu thuộc tính nào."}</Row>
+          {req.conditions && (
+            <Row label="Điều kiện">
+              <ul className="list-disc pl-5">{req.conditions.map((c) => <li key={c.field + JSON.stringify(c.value)}>{describeCondition(c)}</li>)}</ul>
+              <span className="block text-sm text-muted">
+                Mọi điều kiện phải đạt trên cùng một văn bằng. Bạn phải tiết lộ giá trị thật của thuộc tính liên quan thì bên hỏi mới kiểm được;
+                giấu đi hoặc không đạt thì họ thấy "chưa đáp ứng". Bạn vẫn gửi được.
+              </span>
+            </Row>
+          )}
           {req.note && <Row label="Lời nhắn của bên hỏi"><span className="break-words">{req.note}</span></Row>}
           <Row label="Hạn trả lời">{new Date(req.exp * 1000).toLocaleString("vi-VN")}</Row>
         </dl>
@@ -164,6 +175,8 @@ function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
   // Thuộc tính người học tự đổi, theo văn bằng; chưa đổi thì là đúng phần được hỏi (requestedNames).
   const [disclose, setDisclose] = useState<Record<string, string[]>>({});
   const [page, setPage] = useState(0);
+  // Xếp hạng từ danh mục máy chủ (chưa tải được ⇒ undefined ⇒ answerGaps dùng bản dự phòng).
+  const ranks = useClassifications().data;
   const local = useQuery({ queryKey: ["vault", "holder", wallet.address], queryFn: () => vault.list("holder"), retry: false });
   const matching = (local.data ?? []).filter((r) => !req.types || req.types.includes(r.meta.vcType));
   const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
@@ -190,21 +203,20 @@ function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
   });
   const statuses = useQuery({
     queryKey: ["vp-answer", "status", ids],
-    queryFn: async () => {
-      const views = chainViews(), read = statusReader(views);
-      return new Map(await Promise.all(shown.map(async (r) =>
-        [r.vcId, await statusOfMeta(r.meta, views, read).catch((): EffectiveStatus => "unknown")] as const)));
-    },
+    queryFn: () => statusesOfRecords(shown, chainViews())
+      .catch(() => new Map<string, EffectiveStatus>(shown.map((r) => [r.vcId, "unknown"] as const))),
     enabled: shown.length > 0, staleTime: 30_000,
   });
 
   const recs = matching.filter((r) => picked.includes(r.vcId));
   const pickedPlains = usePickedPlains(recs, wallet, MAX_SHARE_VCS);
-  const namesOf = (id: string, vc: Record<string, unknown>) => disclose[id] ?? requestedNames(vc, req.fields);
+  // Thuộc tính điều kiện cần lộ được chọn sẵn; người học vẫn bỏ chọn được (khi đó bên hỏi thấy "không đạt").
+  const wanted = requiredFields(req);
+  const namesOf = (id: string, vc: Record<string, unknown>) => disclose[id] ?? requestedNames(vc, wanted);
   const gaps = answerGaps(req, recs.flatMap((r) => {
     const vc = pickedPlains.plains?.get(r.vcId);
     return vc ? [{ vcType: r.meta.vcType, vc: selectDisclosures(vc, namesOf(r.vcId, vc)) }] : [];
-  }));
+  }), ranks);
 
   const send = useMutation({
     mutationFn: async () => {
@@ -274,15 +286,16 @@ function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
         {recs.map((r) => {
           const vc = pickedPlains.plains?.get(r.vcId);
           return vc && (
-            <DisclosurePicker key={r.vcId} vc={vc} title={vaultTitle(vc, r.meta.vcType)} requested={req.fields} selected={namesOf(r.vcId, vc)}
+            <DisclosurePicker key={r.vcId} vc={vc} title={vaultTitle(vc, r.meta.vcType)} requested={wanted.length > 0 ? wanted : undefined} selected={namesOf(r.vcId, vc)}
               onChange={(names) => setDisclose((d) => ({ ...d, [r.vcId]: names }))} />
           );
         })}
         {pickedPlains.error && <Alert tone="bad">{pickedPlains.error}</Alert>}
-        {picked.length > 0 && pickedPlains.ready && (gaps.types.length > 0 || gaps.fields.length > 0) && (
+        {picked.length > 0 && pickedPlains.ready && (gaps.types.length > 0 || gaps.fields.length > 0 || gaps.conditions.length > 0) && (
           <Alert tone="warn" title="Trả lời còn thiếu so với yêu cầu">
             {gaps.types.length > 0 && <p>Chưa có loại văn bằng: {gaps.types.map(maskLabel).join(", ")}.</p>}
             {gaps.fields.length > 0 && <p>Chưa đưa thuộc tính: {gaps.fields.map(fieldLabel).join(", ")}.</p>}
+            {gaps.conditions.map((t) => <p key={t}>Không đáp ứng điều kiện: {t}.</p>)}
             <p>Bạn vẫn gửi được; bên hỏi sẽ thấy phần còn thiếu.</p>
           </Alert>
         )}

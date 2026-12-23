@@ -1,7 +1,7 @@
 /**
  * YÊU CẦU XÁC MINH: bên xác minh phát yêu cầu có mã một lần, người học ký bản trình bày cho ĐÚNG yêu cầu đó.
  *
- *   yêu cầu  = {v, id, aud, nonce, epk, types?, fields?, note?, exp} + chữ ký Ed25519 của ví bên xác minh
+ *   yêu cầu  = {v, id, aud, nonce, epk, types?, fields?, conditions?, note?, exp} + chữ ký Ed25519 của ví bên xác minh
  *              → nằm trọn trong phần # của liên kết / mã QR, máy chủ không thấy.
  *   trả lời  = bản trình bày (domain = aud, challenge = nonce) mã hoá cho khoá tạm `epk`:
  *              X25519(khoá tạm người gửi, epk) → HKDF-SHA256(salt = epk gửi ‖ epk nhận, info = nhãn + băm yêu cầu)
@@ -22,11 +22,33 @@ import { b64, concat, fromB64url, gcm, hexToBytes, toB64url, unb64, VC_ALG, type
 import { ISSUABLE_VC_TYPES } from "./constants";
 
 /** Nhãn phân tách miền: chữ ký yêu cầu không dùng lại được cho đăng nhập, văn bằng hay bản trình bày. */
-export const REQUEST_LABEL = "vnu-trust/vp-request/v1";
+export const REQUEST_LABEL = "vnu-trust/vp-request/v2";
 const ANSWER_LABEL = "vnu-trust/vp-answer/v1";
 
+/** Trường được đặt điều kiện, và phép so cố định theo trường (không cho chọn tuỳ ý để bên nhận không phải đoán nghĩa). */
+export type ConditionField = "issuer" | "majorCode" | "classification" | "graduationYear";
+export type ConditionOp = "in" | "gte" | "between";
+export type Condition =
+  | { field: "issuer"; op: "in"; value: string[] }
+  | { field: "majorCode"; op: "in"; value: string[] }
+  | { field: "classification"; op: "gte"; value: string }
+  | { field: "graduationYear"; op: "between"; value: [number, number] };
+
+export const CONDITION_FIELDS: readonly ConditionField[] = ["issuer", "majorCode", "classification", "graduationYear"];
+export const CONDITION_OP: Record<ConditionField, ConditionOp> = { issuer: "in", majorCode: "in", classification: "gte", graduationYear: "between" };
+/** Giới hạn để mã QR gọn: mỗi điều kiện `in` có tối đa chừng này giá trị, và cả yêu cầu có tối đa chừng này điều kiện. */
+export const MAX_CONDITIONS = 6;
+export const MAX_ISSUERS = 5;
+export const MAX_MAJOR_CODES = 10;
+const MAX_CLASSIFICATION_LEN = 40;
+export const MIN_GRAD_YEAR = 1950;
+/** Thuộc tính người học phải tiết lộ để bên hỏi kiểm điều kiện; đơn vị cấp lấy từ văn bằng đã ký nên không cần. */
+const CONDITION_NEEDS: Record<ConditionField, string | null> = {
+  issuer: null, majorCode: "vnu:majorCode", classification: "vnu:classification", graduationYear: "vnu:graduationYear",
+};
+
 export interface VpRequest {
-  v: 1;
+  v: 2;
   /** Mã hộp trả lời trên máy chủ (16 byte ngẫu nhiên, base64url). */
   id: string;
   /** DID bên xác minh. */
@@ -39,6 +61,8 @@ export interface VpRequest {
   types?: number[];
   /** Thuộc tính muốn xem (khoá `vnu:…` của credentialSubject); vắng = không nêu riêng. */
   fields?: string[];
+  /** Điều kiện giá trị (cần ĐỒNG THỜI thoả trên cùng một văn bằng); vắng = chỉ hỏi loại và thuộc tính như phiên bản trước. */
+  conditions?: Condition[];
   note?: string;
   /** Hạn, giây Unix. */
   exp: number;
@@ -69,11 +93,13 @@ export const MAX_NOTE_LEN = 140;
 export const REQUEST_TTLS = [300, 900, 3600] as const;
 /** Thuộc tính bên xác minh chọn được, đúng khoá của vcBuild.ts. */
 export const REQUESTABLE_FIELDS = [
-  "vnu:fullName", "vnu:dateOfBirth", "vnu:studentId", "vnu:major", "vnu:faculty", "vnu:graduationYear", "vnu:classification",
+  "vnu:fullName", "vnu:dateOfBirth", "vnu:studentId", "vnu:majorCode", "vnu:major", "vnu:faculty", "vnu:graduationYear", "vnu:classification",
   "vnu:gpa", "vnu:totalCredits", "vnu:courses", "vnu:certificateName", "vnu:result",
 ] as const;
 
 const BAD = "Liên kết hoặc mã QR này không phải yêu cầu xác minh hợp lệ của VNU-Trust.";
+const BAD_OLD = "Liên kết hoặc mã QR này không phải yêu cầu xác minh hợp lệ của VNU-Trust (phiên bản cũ). Hãy xin bên hỏi tạo yêu cầu mới.";
+const MAJOR_RE = /^\d{7}$/;
 const ID_RE = /^[A-Za-z0-9_-]{22}$/;
 const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 const AUD_RE = /^did:vnu:(?:[a-z]+:)?(0x[0-9a-f]{64})$/;
@@ -90,14 +116,50 @@ export function addressOfAud(aud: string): string {
   return m[1]!;
 }
 
+const distinct = (xs: unknown[]) => new Set(xs).size === xs.length;
+/** Một điều kiện đúng hình dạng: trường nào phép nấy, giá trị đúng kiểu và giới hạn; trường lạ ⇒ không hợp lệ. */
+export function conditionOk(c: unknown): c is Condition {
+  if (typeof c !== "object" || c === null || Array.isArray(c)) return false;
+  const x = c as Record<string, unknown>;
+  const keys = Object.keys(x);
+  if (keys.length !== 3 || !["field", "op", "value"].every((k) => keys.includes(k))) return false;
+  const f = x.field as ConditionField;
+  if (!CONDITION_FIELDS.includes(f) || x.op !== CONDITION_OP[f]) return false;
+  const v = x.value;
+  switch (f) {
+    case "issuer": return Array.isArray(v) && v.length >= 1 && v.length <= MAX_ISSUERS && v.every((d) => typeof d === "string" && AUD_RE.test(d)) && distinct(v);
+    case "majorCode": return Array.isArray(v) && v.length >= 1 && v.length <= MAX_MAJOR_CODES && v.every((m) => typeof m === "string" && MAJOR_RE.test(m)) && distinct(v);
+    case "classification": return typeof v === "string" && v.length >= 1 && v.length <= MAX_CLASSIFICATION_LEN && !NOTE_BAD_RE.test(v) && v === v.trim();
+    case "graduationYear": {
+      const max = new Date().getFullYear() + 1;
+      return Array.isArray(v) && v.length === 2 && v.every((y) => Number.isInteger(y) && y >= MIN_GRAD_YEAR && y <= max) && (v[0] as number) <= (v[1] as number);
+    }
+  }
+}
+
+/** Thuộc tính người học phải tiết lộ để kiểm các điều kiện này (không trùng, theo thứ tự điều kiện). */
+export const conditionFields = (conds: Condition[] | undefined): string[] =>
+  [...new Set((conds ?? []).flatMap((c) => { const n = CONDITION_NEEDS[c.field]; return n ? [n] : []; }))];
+
+/** Điều kiện bằng chữ dễ hiểu cho người đọc; `didName` cho phép thay DID đơn vị bằng tên nếu biết. */
+export function describeCondition(c: Condition, didName: (did: string) => string = (d) => d): string {
+  switch (c.field) {
+    case "issuer": return `Đơn vị cấp là một trong: ${c.value.map(didName).join(", ")}`;
+    case "majorCode": return `Mã ngành là một trong: ${c.value.join(", ")}`;
+    case "classification": return `Xếp loại từ ${c.value} trở lên`;
+    case "graduationYear": return c.value[0] === c.value[1] ? `Tốt nghiệp năm ${c.value[0]}` : `Tốt nghiệp từ năm ${c.value[0]} đến năm ${c.value[1]}`;
+  }
+}
+
 /** Kiểm hình dạng yêu cầu (đúng trường, đúng giới hạn); sai thì ném lỗi. */
 function assertRequest(r: VpRequest): void {
   const allBits = ISSUABLE_VC_TYPES.map((t) => t.bit);
-  const ok = r.v === 1 && ID_RE.test(r.id) && ID_RE.test(r.nonce) && KEY_RE.test(r.epk) && AUD_RE.test(r.aud)
+  const ok = r.v === 2 && ID_RE.test(r.id) && ID_RE.test(r.nonce) && KEY_RE.test(r.epk) && AUD_RE.test(r.aud)
     && Number.isSafeInteger(r.exp) && r.exp > 0
     && (r.types === undefined || (r.types.length > 0 && r.types.every((t, i) => allBits.includes(t) && (i === 0 || t > r.types![i - 1]!))))
     && (r.fields === undefined || (r.fields.length > 0 && r.fields.length <= 20 && r.fields.every((f) => FIELD_RE.test(f))
       && new Set(r.fields).size === r.fields.length))
+    && (r.conditions === undefined || (Array.isArray(r.conditions) && r.conditions.length > 0 && r.conditions.length <= MAX_CONDITIONS && r.conditions.every(conditionOk)))
     && (r.note === undefined || (r.note.length > 0 && r.note.length <= MAX_NOTE_LEN && !NOTE_BAD_RE.test(r.note)));
   if (!ok) throw new Error(BAD);
 }
@@ -112,13 +174,16 @@ export function signRequest(wallet: UnlockedWallet, req: VpRequest): SignedReque
 // ---------- Mã hoá gọn cho QR ----------
 
 /**
- * `1.id.nonce.epk.exp.aud.pk.sig[.phụ]`: các đoạn vốn đã an toàn cho URL nên không bọc base64 lần nữa. Phần phụ (chỉ khi có)
- * là base64url của JSON {t: mặt nạ loại, f: thuộc tính bỏ tiền tố vnu:, n: lời nhắn}.
+ * `2.id.nonce.epk.exp.aud.pk.sig[.phụ]`: các đoạn vốn đã an toàn cho URL nên không bọc base64 lần nữa. Phần phụ (chỉ khi có)
+ * là base64url của JSON {t: mặt nạ loại, f: thuộc tính bỏ tiền tố vnu:, c: điều kiện [[mã trường, giá trị]…], n: lời nhắn}.
+ * Phép so không ghi trong `c`: nó cố định theo trường (CONDITION_OP) nên bỏ đi cho gọn và không có chỗ để bên gửi đổi.
  */
+const COND_CODE: Record<ConditionField, string> = { issuer: "i", majorCode: "m", classification: "c", graduationYear: "y" };
 export function encodeRequest({ req, pk, sig }: SignedRequest): string {
   const extra = {
     ...(req.types ? { t: req.types.reduce((m, b) => m | b, 0) } : {}),
     ...(req.fields ? { f: req.fields.map((f) => f.slice("vnu:".length)) } : {}),
+    ...(req.conditions ? { c: req.conditions.map((c) => [COND_CODE[c.field], c.value]) } : {}),
     ...(req.note ? { n: req.note } : {}),
   };
   const parts = [String(req.v), req.id, req.nonce, req.epk, String(req.exp), req.aud, toB64url(hexToBytes(pk)), toB64url(hexToBytes(sig))];
@@ -129,18 +194,29 @@ export function encodeRequest({ req, pk, sig }: SignedRequest): string {
 /** Đọc lại yêu cầu từ dạng gọn; chỉ kiểm hình dạng, chưa kiểm chữ ký (xem `requestProblem`). */
 export function decodeRequest(code: string): SignedRequest {
   const p = code.split(".");
-  if (p.length < 8 || p.length > 9 || p[0] !== "1" || !/^[1-9][0-9]{0,15}$/.test(p[4]!)) throw new Error(BAD);
+  // Phiên bản 1 (nhãn ký cũ) không còn được nhận: báo rõ để người học biết xin yêu cầu mới thay vì tưởng liên kết hỏng.
+  if (p[0] === "1") throw new Error(BAD_OLD);
+  if (p.length < 8 || p.length > 9 || p[0] !== "2" || !/^[1-9][0-9]{0,15}$/.test(p[4]!)) throw new Error(BAD);
   try {
     const pk = fromB64url(p[6]!), sig = fromB64url(p[7]!);
     if (pk.length !== 32 || sig.length !== 64) throw new Error(BAD);
-    const req: VpRequest = { v: 1, id: p[1]!, nonce: p[2]!, epk: p[3]!, exp: Number(p[4]), aud: p[5]! };
+    const req: VpRequest = { v: 2, id: p[1]!, nonce: p[2]!, epk: p[3]!, exp: Number(p[4]), aud: p[5]! };
     if (p[8] !== undefined) {
-      const x = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(fromB64url(p[8]))) as { t?: unknown; f?: unknown; n?: unknown };
+      const x = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(fromB64url(p[8]))) as { t?: unknown; f?: unknown; c?: unknown; n?: unknown };
       const names = typeof x === "object" && x !== null && !Array.isArray(x) ? Object.keys(x) : [];
-      if (names.length === 0 || names.some((k) => !["t", "f", "n"].includes(k))) throw new Error(BAD);
+      if (names.length === 0 || names.some((k) => !["t", "f", "c", "n"].includes(k))) throw new Error(BAD);
       // Kiểm KIỂU trước khi dùng: giá trị lạ (vd. lời nhắn là {length:5}) qua được phép kiểm độ dài rồi làm hỏng màn hình.
       if ((x.t !== undefined && typeof x.t !== "number") || (x.n !== undefined && typeof x.n !== "string")
-        || (x.f !== undefined && !(Array.isArray(x.f) && x.f.every((f) => typeof f === "string")))) throw new Error(BAD);
+        || (x.f !== undefined && !(Array.isArray(x.f) && x.f.every((f) => typeof f === "string")))
+        || (x.c !== undefined && !(Array.isArray(x.c) && x.c.every((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === "string")))) throw new Error(BAD);
+      if (x.c !== undefined) {
+        const fieldOf = (k: string) => CONDITION_FIELDS.find((f) => COND_CODE[f] === k);
+        req.conditions = (x.c as [string, unknown][]).map(([k, value]) => {
+          const field = fieldOf(k);
+          if (!field) throw new Error(BAD);
+          return { field, op: CONDITION_OP[field], value } as Condition;
+        });
+      }
       if (x.t !== undefined) {
         const bits = ISSUABLE_VC_TYPES.map((v) => v.bit).filter((b) => (Number(x.t) & b) !== 0);
         if (bits.reduce((m, b) => m | b, 0) !== x.t) throw new Error(BAD);
@@ -202,7 +278,7 @@ export function requestReturnPath(state: unknown): string | null {
 
 // ---------- Phía bên xác minh ----------
 
-export interface RequestOptions { types?: number[]; fields?: string[]; note?: string; ttlSeconds: number }
+export interface RequestOptions { types?: number[]; fields?: string[]; conditions?: Condition[]; note?: string; ttlSeconds: number }
 
 /** Khoá X25519 tạm (base64url) và bí mật đọc (0x + hex) của một yêu cầu, dẫn từ khoá ví cùng `seed` riêng của yêu cầu. */
 export function requestKeys(wallet: UnlockedWallet, seed: string): { epkPriv: string; readSecret: string } {
@@ -228,9 +304,10 @@ export async function createRequest(
   const { epkPriv, readSecret } = requestKeys(wallet, seed);
   const note = opts.note?.trim();
   const draft: VpRequest = {
-    v: 1, id: toB64url(randomBytes(16)), aud: wallet.did, nonce: toB64url(randomBytes(16)), epk: toB64url(x25519.getPublicKey(fromB64url(epkPriv))),
+    v: 2, id: toB64url(randomBytes(16)), aud: wallet.did, nonce: toB64url(randomBytes(16)), epk: toB64url(x25519.getPublicKey(fromB64url(epkPriv))),
     ...(opts.types?.length ? { types: [...opts.types].sort((a, b) => a - b) } : {}),
     ...(opts.fields?.length ? { fields: opts.fields } : {}),
+    ...(opts.conditions?.length ? { conditions: opts.conditions } : {}),
     ...(note ? { note } : {}),
     exp: Math.floor(Date.now() / 1000) + opts.ttlSeconds,
   };

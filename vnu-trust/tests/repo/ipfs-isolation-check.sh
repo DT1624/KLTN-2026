@@ -66,7 +66,7 @@ if [ ! -f "$py" ]; then bad "tests/mutation/backend.py: khong thay tep"; else
   x=$(grep -nE '^[[:space:]]+if extra:' "$py" | head -1 | cut -d: -f1)
   if [ -n "$a" ] && [ -n "$b" ] && [ -n "$x" ] && [ "$a" -lt "$x" ] && [ "$b" -lt "$x" ]; then ok "backend.py:$a,$b start() ep mock + JWT rong truoc 'if extra:' ($x)"
   else bad "backend.py start() phai ep env[\"IPFS_PROVIDER\"]=\"mock\" va env[\"PINATA_JWT\"]=\"\" TRUOC 'if extra:'"; fi
-  if grep -qE 'fake = "http://127\.0\.0\.1:[0-9]+"' "$py" && grep -qE '"PINATA_JWT": "fake-jwt-test"' "$py" \
+  if grep -qE 'fake = f?"http://127\.0\.0\.1:([0-9]+|\{[^}]+\})"' "$py" && grep -qE '"PINATA_JWT": "fake-jwt-test"' "$py" \
      && grep -qE '"PINATA_API_URL": fake' "$py" && grep -qE '"IPFS_GATEWAY": fake' "$py"; then ok "backend.py: nhanh pin chi dung Pinata gia 127.0.0.1"
   else bad "backend.py: nhanh pin phai dung fake=http://127.0.0.1:<cong>, JWT gia, PINATA_API_URL va IPFS_GATEWAY tro fake"; fi
   if grep -qE '"PINATA_JWT": "[^"]+"' "$py" && grep -E '"PINATA_JWT": "[^"]+"' "$py" | grep -qv 'fake-jwt-test'; then bad "backend.py: co PINATA_JWT khac gia"; else ok "backend.py: khong co PINATA_JWT that"; fi

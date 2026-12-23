@@ -1,7 +1,6 @@
-// Khung chung cho cac bai kiem doi khoa: MA THAT cua giao dien (src/lib, gom ca chain.ts) noi vao fullnode gia CO TRANG THAI
-// (tests/e2e-ui/fake-chain.mjs), dich vu gia trong bo nho, IndexedDB gia. Moi lan openTab() nap lai ma tu dau nhu mo mot the moi.
+// Khung chung cho cac bai kiem doi khoa: MA THAT cua giao dien (src/lib, gom ca chain.ts) noi vao fullnode gia CO TRANG THAI v3
+// (tests/e2e-ui/fake-chain-v3-http.mjs, chay trong cung tien trinh; goc = vi ROOT_MNEMONIC, khong co hoi dong), dich vu gia trong bo nho, IndexedDB gia. Moi lan openTab() nap lai ma tu dau nhu mo mot the moi.
 import { buildSync } from "esbuild";
-import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import "./fake-idb";
@@ -9,6 +8,12 @@ import "./fake-idb";
 export const here = dirname(fileURLToPath(import.meta.url));
 // Cong rieng cho moi tien trinh, de hai bai chay canh nhau khong dung nhau.
 const PORT = 20000 + (process.pid % 20000);
+// @ts-ignore: .mjs khong co kieu
+import { startFakeChainV3Http } from "../../tests/e2e-ui/fake-chain-v3-http.mjs";
+import { ROOT_MNEMONIC } from "../../tests/e2e-ui/config.mjs";
+import { privateKeyFromMnemonic } from "../src/lib/mnemonic";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { sha3_256 } from "@noble/hashes/sha3.js";
 export const NODE = `http://127.0.0.1:${PORT}/v1`, SERVICE = "http://service.test/api";
 const CONTRACT = "0x" + "c0".repeat(32);
 export const PASS = "Vnu-Trust!2026-xyz9", PASS2 = "Mat-khau-khac!2027";
@@ -54,9 +59,18 @@ const reply = (status: number, data: unknown) => new Response(JSON.stringify(sta
 const NONCE = "00000000-0000-4000-8000-000000000000." + "ab".repeat(16);
 /** Tuyen GET khac cua dich vu: duong -> du lieu. */
 export const routes = new Map<string, unknown>();
-async function service(path: string, body: Record<string, string>): Promise<Response> {
+async function service(path: string, body: Record<string, any>): Promise<Response> {
   if (net.serviceDown) return reply(503, "dịch vụ tạm dừng");
   if (path.startsWith("/entities/by-address/")) { const e = entities.get(path.split("/").pop()!); return e ? reply(200, { address: path.split("/").pop(), role: "holder", ...e }) : reply(404, "không có"); }
+  // Tra gop (backend Go EntitiesByAddressPublic): {addresses} -> {items:[{address, public_key_hex|null, ...}]}, khong co => null (khong phai 404).
+  if (path === "/entities/by-address") {
+    const norm = (a: string) => "0x" + a.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+    const items = [...new Set((body as unknown as { addresses: string[] }).addresses.map(norm))].map((a) => {
+      const e = entities.get(a);
+      return e ? { address: a, public_key_hex: e.public_key_hex, did: e.did, role: "holder" } : { address: a, public_key_hex: null, did: null, role: null };
+    });
+    return reply(200, { items });
+  }
   if (routes.has(path)) return reply(200, routes.get(path));
   if (path === "/entities/register") { entities.set(body.address!, { public_key_hex: body.publicKeyHex!, did: body.did! }); return reply(201, {}); }
   const e = entities.get(body.address!);
@@ -84,11 +98,10 @@ export const ctl = (o: object) => node("/__ctl", o);
 export const authKey = async (a: string) => (await node(`/accounts/${a}`)).authentication_key as string;
 export const rotations = async (a: string) => (await node("/__txs")).log.filter((l: any) => l.entry === "key_history::rotate_key" && l.sender === a);
 
-const chainProc = spawn(resolve(here, "../../tests/node_modules/.bin/tsx"), [resolve(here, "../../tests/e2e-ui/fake-chain.mjs")],
-  { env: { ...process.env, PORT: String(PORT), CONTRACT_ADDRESS: CONTRACT }, stdio: ["ignore", "ignore", "inherit"] });
-process.on("exit", () => { chainProc.kill(); });
-for (let i = 0; ; i++) { if (await node("/").then(() => true, () => false)) break; if (i > 100) { console.log("  FAIL  fullnode gia khong chay"); process.exit(1); } await sleep(100); }
-await ctl({ keyHistory: true });
+const rootPub = ed25519.getPublicKey(privateKeyFromMnemonic(ROOT_MNEMONIC));
+const rootAddr = "0x" + Buffer.from(sha3_256(new Uint8Array([...rootPub, 0]))).toString("hex");
+const fake = await startFakeChainV3Http({ port: PORT, contract: CONTRACT, council: false, root: rootAddr });
+process.on("exit", () => { fake.close(); });
 
 const app = await openTab(); // ban rieng cua khung: dich vu gia dung no de kiem chu ky
 

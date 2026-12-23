@@ -6,8 +6,13 @@ giao diện (và bộ kiểm thử trình duyệt `tests/e2e-ui/` bấm đúng c
 - **Bản thật (production):** giao diện <https://vnu-trust.vercel.app>, dịch vụ <https://vnu-trust-go.onrender.com>,
   gói hợp đồng `0x9ef94ab3…bb630` trên Movement testnet.
 - **Lưu ý phiên bản:** các tính năng mới (dành cho, mốc hộp thư, chứng thư uỷ quyền có chữ ký, thời hạn hiệu lực ở máy
-  chủ, chọn chỉ số theo khối, …) hiện **chỉ có trên nhánh `dev` / bản local**; bản thật (`main`) chưa có cho tới khi
+  chủ, chỉ số cấp theo dải liên tục, …) hiện **chỉ có trên nhánh `dev` / bản local**; bản thật (`main`) chưa có cho tới khi
   merge. Bước nào dùng tính năng này thì chỉ luyện/làm ở local.
+- **Phiên bản v3 (nhánh `f/v3-*`, chưa lên production):** gói hợp đồng mới trên Movement testnet; quyền gốc là **Hội đồng**
+  (tài khoản đa chữ ký `0x1::multisig_account`, trang `/council`, `/root` chuyển hướng sang đó), lô tối đa **1024** văn bằng
+  với chỉ số cấp **tuần tự theo dải liên tục**, lý do thu hồi luôn là **mã 0..8**. Một số tên nút dưới đây (nhất là các bước của quyền
+  gốc và cấp lô) khác ở v3: đối chiếu `docs/THIET-KE-V3.md` và `docs/API.md`. Địa chỉ gói v3 testnet / production sẽ cập nhật sau
+  khi publish (P4/P5); quy trình publish và biến môi trường: `.run/145/p5-env-va-hotfix-main.md`.
 - **Bản luyện tập (local):** `make up` → <http://localhost:5173>, gói local `0x4dea68fe…06231`, ví gốc local.
   Luyện ở local trước cho quen: thao tác giống hệt, sai không ảnh hưởng bản thật.
 
@@ -192,7 +197,7 @@ qua hộp thư. Trong demo, cấp thêm một văn bằng mới cho người h�
 3. Cấp **theo lô**: **Thêm người nhận** → điền người nhận 2 (người học mới + người học cũ). Nút đổi thành
    **Ký và cấp 2 văn bằng**.
 4. Bấm → **Đã cấp 2 văn bằng**, có liên kết giao dịch `anchor_batch`. Nói: *một giao dịch neo một gốc Merkle cho cả lô*;
-   mở explorer cho thấy giao dịch chỉ có gốc 32 byte và chỉ số bit, **không có tên, không có nội dung**.
+   mở explorer cho thấy giao dịch chỉ có gốc 32 byte và dải chỉ số (`start`, `count`; v3: tối đa 1024 văn bằng một lô), **không có tên, không có nội dung**.
 
 Ca âm nên diễn (30 giây): bỏ trống **Ngành** → nút ký tắt và ghi *"Còn trường bắt buộc chưa điền"*; dán DID không khớp địa
 chỉ → *"DID người nhận phải kết thúc bằng địa chỉ…"*. Giao diện chặn **trước khi ký**, không tốn gas.
@@ -276,8 +281,9 @@ chỉ → *"DID người nhận phải kết thúc bằng địa chỉ…"*. Gia
 ### Quản trị viên xử lý sự cố (cửa sổ A, tuỳ thời gian)
 
 - Tab **Văn bằng** → **Mã văn bằng** → **Tra văn bằng** → xem *Gốc Merkle*, *Giao dịch neo gốc*, *Chỉ số trạng thái*;
-  thu hồi với lý do bắt buộc (**Ký và thu hồi**).
-- Cả lô: admin thường chỉ có **tạm ngưng cả lô**; **thu hồi cả lô** chỉ quản trị gốc, phải **gõ lại 8 ký tự đầu của gốc** →
+  thu hồi với lý do bắt buộc (**Ký và thu hồi**; v3: chọn mã lý do 0..8; quản trị viên chỉ tạm ngưng / kích hoạt lại văn bằng của đơn vị
+  khác, thu hồi là việc của đơn vị cấp, cấp trên hoặc Hội đồng).
+- Cả lô: admin thường chỉ có **tạm ngưng cả lô**; **thu hồi cả lô** chỉ quản trị gốc (v3: Hội đồng, giao dịch thực thi multisig), phải **gõ lại 8 ký tự đầu của gốc** →
   **Ký và thu hồi cả lô** (một giao dịch duy nhất).
 - Tab **Danh tính** → **Kiểm duyệt DID** → **Tra DID** → **Ký và khoá DID** / **Ký và thu hồi DID** (thu hồi là vĩnh viễn).
 - Tab **Nhật ký và truy vết**: nhật ký chuỗi băm — mỗi hàng băm cả hàng trước, sửa một hàng là lộ.
@@ -298,7 +304,7 @@ chỉ → *"DID người nhận phải kết thúc bằng địa chỉ…"*. Gia
 
 ## 11. KHÔNG làm trên bản thật
 
-- **Chuyển quyền quản trị gốc** (trang `/root`, đề cử → người được đề cử **Ký nhận quyền quản trị gốc** ở trang Tài khoản):
+- **Chuyển quyền quản trị gốc** (trang `/root`; v3: trang `/council`, đề cử bằng đề xuất multisig → người được đề cử **Ký nhận quyền quản trị gốc** ở trang Tài khoản):
   chỉ luyện trên **bản local**. Trên production làm nhầm là mất quyền gốc.
 - **Thu hồi DID** của các ví trong bảng 0.5 (vĩnh viễn, mất tài khoản demo).
 - **Thu hồi cả lô** trên các lô của đợt đo ngày 04/12 (số liệu khoá luận lấy từ đó).

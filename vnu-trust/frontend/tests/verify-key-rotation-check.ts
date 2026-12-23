@@ -44,13 +44,15 @@ async function approve(by: UnlockedWallet, to: UnlockedWallet, name: string, sig
 }
 const form = (h: UnlockedWallet) => ({ ...app.emptyRecipient(), holderAddress: h.address, holderDid: h.did, fullName: "Nguyen Van A",
   dateOfBirth: "2004-01-01", studentId: "22028334", major: "CNTT", faculty: "CNTT", year: "2026", classification: "Gioi" });
-let index = 0;
+// v3: lo la mot DAI (start,count) va start phai bang next_index cua danh sach cua nguoi gui giao dich neo (3033 neu lech).
+const nextIdx = new Map<string, number>();
 type Issued = { vcId: string; plain: Record<string, unknown>; meta: any };
 /** Cap mot van bang (lo mot la). `signer`: vi ky noi dung; `anchor`: vi gui giao dich neo. */
 async function issue(signer: UnlockedWallet, holder: UnlockedWallet, anchor = signer): Promise<Issued> {
-  const i = ++index, b = app.buildCredential(signer, 1, form(holder), i, null, null);
+  const i = nextIdx.get(anchor.address) ?? 0; nextIdx.set(anchor.address, i + 1);
+  const b = app.buildCredential(signer, 1, form(holder), i, null, null);
   const { root: r, proofs } = app.buildTree([app.leafOf(b.contentHash)]);
-  await app.submitEntry(anchor, app.ENTRY.anchorBatch, [app.hashArg(r), app.u64Arg(1), [app.u64Arg(i)]]);
+  await app.submitEntry(anchor, app.ENTRY.anchorBatch, [app.hashArg(r), app.u64Arg(1), app.u64Arg(i), app.u64Arg(1)]);
   return { vcId: b.vcId, plain: b.vc, meta: { issuerAddress: signer.address, issuerDid: signer.did, holderDid: holder.did, holderAddress: holder.address, vcType: 1,
     issuedAt: b.issuedAt, expiresAt: b.expiresIso, statusIndex: i, merkleRoot: r, merkleProof: proofs[0]!, contentHash: b.contentHash, proofValue: b.proofValue, anchorTxHash: null } };
 }
@@ -77,7 +79,7 @@ try {
     const p = await present(H, [vc1]);
     const r = await verify(p);
     check("A1 van bang hop le, ten don vi duoc phe duyet", r.overallValid === true && of(r, NAME)?.passed === true, bad(r));
-    check("A2 mot loi goi gop cho ca khoa don vi lan khoa nguoi trinh bay, khong hoi lich su khoa", views().join() === "get_verify_bundle_with_keys", views().join());
+    check("A2 mot loi goi gop cho ca khoa don vi lan khoa nguoi trinh bay, khong hoi lich su khoa", views().join() === "get_verify_bundle_multi", views().join()); // v3: verifier_view tra khoa don vi luc neo trong goi gop (1 loi goi / <=16 lo)
     calls.length = 0; await present(H, [vc1]);
     check("A3 dung ban trinh bay: don vi chua doi khoa thi khong goi chuoi", calls.length === 0, calls.join());
   }
@@ -94,7 +96,7 @@ try {
     check("B2 moi van bang kem dung khoa da ky no, hoi lich su khoa dung mot lan", p.evidence[0]!.issuerPublicKeyHex === I0.publicKeyHex && p.evidence[1]!.issuerPublicKeyHex === I.publicKeyHex && views().join() === "get_key_history", views().join());
     const r2 = await verify(p);
     check("B3 van bang truoc va sau khi doi cung hop le trong mot ban trinh bay", r2.overallValid === true, bad(r2));
-    check("B4 so loi goi van la mot moi lo", views().filter((v) => v === "get_verify_bundle_with_keys").length === 2 && !views().includes("get_key_history") && !views().includes("has_active_did"), views().join());
+    check("B4 so loi goi: mot goi gop cho hai lo (<=16 lo/lan)", views().filter((v) => v === "get_verify_bundle_multi").length === 1 && !views().includes("get_key_history") && !views().includes("has_active_did"), views().join());
     const wrong = structuredClone(p); wrong.evidence[1]!.issuerPublicKeyHex = I0.publicKeyHex;
     check("B5 khai khoa cu cho van bang ky bang khoa moi: khong dat", (await verify(wrong)).overallValid === false);
   }
@@ -130,7 +132,7 @@ try {
     // Goc viet 0X…: phep Merkle nhan, goi gop thi khong hoi duoc. Khong duoc roi ve quy tac cu (khoa goc suy ra dia chi).
     const upper = (p: SharePayload): SharePayload => { const q = structuredClone(p); for (const e of q.evidence) e.merkleRoot = "0X" + e.merkleRoot!.slice(2); return q; };
     const ru = await verify(upper(leaked));
-    check("C1c khong hoi duoc goi nao: khoa cu khong duoc tinh la dat", of(ru, HOLDER)?.passed === null && ru.overallValid !== true, `${of(ru, HOLDER)?.passed} ${bad(ru)}`);
+    check("C1c goc viet 0X (goi gop khong tra du lieu cho goc nay): khoa cu van KHONG duoc tinh la dat (v3: khoa nguoi trinh bay doc rieng nen bi tu choi han, khong chi 'chua kiem')", of(ru, HOLDER)?.passed !== true && ru.overallValid !== true, `${of(ru, HOLDER)?.passed} ${bad(ru)}`);
     const badDid = structuredClone(leaked); (badDid.vp as any).holder = "did:vnu:0x12";
     check("C1d DID nguoi trinh bay hong: khong dat, khong phai 'chua kiem duoc'", of(await verify(badDid), HOLDER)?.passed === false);
     const r2 = await verify(await present(H, [vc1, vc2]));
@@ -159,14 +161,18 @@ try {
     const after = await issue(J, H);
     const r = await verify(app.presentationPayload(H, [before], new Map([[J.address, entities.get(J.address)!.public_key_hex]])));
     check("D1 khong chac khoa luc neo: dat kem canh bao tham khao", r.overallValid === true && of(r, DRIFT)?.passed === false && of(r, DRIFT)?.advisory === true, bad(r));
-    check("D2 khoa dang dung tren chuoi ma lich su chua biet: dat kem canh bao", (await (async () => { const x = await verify(app.presentationPayload(H, [after], new Map([[J.address, J.publicKeyHex]]))); return x.overallValid === true && !!of(x, DRIFT); })()));
+    const d2 = await verify(app.presentationPayload(H, [after], new Map([[J.address, J.publicKeyHex]])));
+    // CHUA DAT (lỗi sản phẩm/đặc tả, báo 145.56): verify.ts ~735 (nhánh !issuerKeyHasHistory) chỉ nhận khoá suy ra địa chỉ; get_key_at của
+    // đơn vị đổi khoá ngoài module trả (false, 2, []) nên khoá ĐANG DÙNG trên chuỗi bị coi là "không khớp địa chỉ" (v2: đạt + cảnh báo).
+    check("D2 khoa dang dung tren chuoi ma lich su chua biet: dat kem canh bao", d2.overallValid === true && !!of(d2, DRIFT), `${d2.overallValid} ${bad(d2)}`);
     const stranger = await account("La");
     const f = await issue({ ...stranger, did: J.did, address: J.address }, H, J);
     const rf = await verify(app.presentationPayload(H, [f], new Map([[J.address, stranger.publicKeyHex]])));
     check("D3 trang thai khong chac KHONG nhan khoa la", of(rf, ISSUER)?.passed === false && !of(rf, DRIFT) && of(rf, "Văn bằng khớp gốc Merkle")?.passed === true, bad(rf));
-    const K = await account("Hoc vien doi ngoai") as UnlockedWallet; const own = await issue(J, K);
-    const oldP = app.presentationPayload(K, [own], new Map([[J.address, J.publicKeyHex]])); const K1 = await rotateOutside(K);
-    check("D4 nguoi trinh bay doi ngoai he thong: khoa cu bi tu choi, khoa moi dat", of(await verify(oldP), HOLDER)?.passed === false && (await verify(app.presentationPayload(K1, [own], new Map([[J.address, J.publicKeyHex]])))).overallValid === true);
+    const K = await account("Hoc vien doi ngoai") as UnlockedWallet; const own = await issue(I, K); // don vi khong doi ngoai he thong: D4 chi kiem NGUOI TRINH BAY (D2 kiem don vi doi ngoai)
+    const oldP = app.presentationPayload(K, [own], new Map([[I.address, I.publicKeyHex]])); const K1 = await rotateOutside(K);
+    const d4a = await verify(oldP), d4b = await verify(app.presentationPayload(K1, [own], new Map([[I.address, I.publicKeyHex]])));
+    check("D4 nguoi trinh bay doi ngoai he thong: khoa cu bi tu choi, khoa moi dat", of(d4a, HOLDER)?.passed === false && d4b.overallValid === true, `${of(d4a, HOLDER)?.passed} ${bad(d4b)}`);
   }
 
   console.log("E. Nguoi phe duyet doi khoa");
@@ -206,18 +212,17 @@ try {
     check("E7 chung thu bi sua: khong ten", (await nameOf({ doc: { ...now.doc, validFrom: "2020-01-01T00:00:00Z" }, hash: now.hash }, async () => null)) === "khong ten");
   }
 
-  console.log("F. Goi chua co doi khoa");
+  console.log("F. Don vi chua tung doi khoa (v3: goi luon co key_history; khong con che do thieu module)");
   {
     const U = await account("Don vi U") as UnlockedWallet, V = await account("Nguoi hoc V") as UnlockedWallet;
     await approve(app.openWallet ? await app.openWallet(root.address, PASS) : root, U, "Don vi U");
     const v = await issue(U, V);
-    await ctl({ keyHistory: false });
-    const r = await verify(await present(V, [v]));
-    check("F1 quy tac cu: dia chi suy tu khoa, van dat", r.overallValid === true && !of(r, DRIFT), bad(r));
-    check("F2 thieu ca module: khong hoi them ham gop ban truoc", views().filter((x) => /^get_verify_bundle/.test(x)).join() === "get_verify_bundle_with_keys", views().join());
+    const pv = await present(V, [v]);
+    const r = await verify(pv);
+    check("F1 don vi chua doi khoa: dia chi suy tu khoa, van dat, khong canh bao khoa", r.overallValid === true && !of(r, DRIFT), bad(r));
+    check("F2 don vi chua doi khoa: dung mot goi gop, khong hoi lich su khoa cua don vi (get_key_history con lai la cua nguoi phe duyet: root da doi khoa o muc E)", views().filter((x) => /^get_verify_bundle/.test(x)).join() === "get_verify_bundle_multi" && views().filter((x) => x === "get_key_history").length === 1, views().join());
     const w = structuredClone(await present(V, [v])); w.evidence[0]!.issuerPublicKeyHex = V.publicKeyHex;
     check("F3 khoa khac van khong dat", (await verify(w)).overallValid === false);
-    await ctl({ keyHistory: true });
   }
 
   console.log("G. Niem phong cho nguoi nhan");
@@ -239,8 +244,8 @@ try {
   {
     await app.login(I); withSession.length = 0; calls.length = 0;
     const x = await issue(I, H); await seal(x, I, H); await app.directoryKey(I.address);
-    check("G6 tra khoa nguoi nhan va khoa don vi cap KHONG kem phien: may chu khong ghep duoc ai cap cho ai, ai nhan cua ai",
-      calls.filter((c) => c.includes("/entities/by-address/")).length === 2 && !withSession.some((p) => p.includes("by-address")), withSession.join());
+    check("G6 (145.63: tuyen gop POST /entities/by-address, moi lan 1 dia chi) tra khoa nguoi nhan va khoa don vi cap KHONG kem phien: may chu khong ghep duoc ai cap cho ai, ai nhan cua ai",
+      calls.filter((c) => c === "service POST /entities/by-address").length === 2 && !calls.some((c) => c.includes("/entities/by-address/")) && !withSession.some((p) => p.includes("by-address")), withSession.join() + " | " + calls.join());
   }
 
   console.log("G'. Kiem nguoi nhan truoc khi cap: so loi goi va nut ban");
@@ -249,36 +254,33 @@ try {
     const people = []; for (let i = 0; i < 12; i++) people.push(await account(`Lop ${i}`) as UnlockedWallet);
     const nodeCalls = () => calls.filter((c) => !c.startsWith("service ")).length;
     const lot = (n: number) => Promise.all(people.slice(0, n).map((w) => app.checkRecipient({ holderAddress: w.address, holderDid: w.did }, true)));
-    for (const keyHistory of [true, false]) {
-      await ctl({ keyHistory });
+    // v3: mot loi goi verifier_view::get_recipients moi lan checkRecipient (cac nguoi nhan hoi RIENG, khong gop); lo gop dem o issue-batch-check.
+    {
       const seen: string[] = []; let right = true;
       for (const n of [1, 4, 12]) { calls.length = 0; const r = await lot(n); seen.push(`${n}:${nodeCalls()}`); right &&= r.every((x, i) => x.problem === null && x.authKey === people[i]!.address); }
-      check(`G7 goi ${keyHistory ? "co" : "chua co"} doi khoa: khong qua 2 loi goi moi nguoi nhan, ke ca lo mot nguoi`, right && seen.join() === "1:2,4:8,12:24", `${seen} dung=${right}`);
+      check("G7 v3: dung mot loi goi get_recipients moi nguoi nhan, ke ca lo mot nguoi", right && seen.join() === "1:1,4:4,12:12" && calls.every((c) => c === "view verifier_view::get_recipients"), `${seen} dung=${right} ${[...new Set(calls)]}`);
     }
-    await ctl({ keyHistory: true });
     // Moi DUONG bi 429 dung mot lan.
     const busy = new Set<string>(), hit: string[] = [];
     net.gate = (c) => { if (c.startsWith("service ") || busy.has(c)) return undefined; busy.add(c); hit.push(c); return Promise.resolve(new Response('{"message":"rate limited"}', { status: 429 })); };
     const r = await lot(3).catch((e: Error) => [{ problem: e.message }]); net.gate = null;
-    check("G8 nut ban (429) mot lan o moi loai loi goi: van kiem xong ca lo", r.length === 3 && r.every((x) => x.problem === null) && hit.length >= 2, `${hit} ${JSON.stringify(r)}`);
+    check("G8 nut ban (429) mot lan: thu lai, van kiem xong ca lo", r.length === 3 && r.every((x) => x.problem === null) && hit.length === 1 && hit[0] === "view verifier_view::get_recipients", `${hit} ${JSON.stringify(r)}`);
     net.gate = (c) => (c.startsWith("service ") ? undefined : Promise.resolve(new Response("{}", { status: 500 })));
     const dead = await app.checkRecipient({ holderAddress: people[0]!.address, holderDid: people[0]!.did }, true).catch((e: Error) => ({ problem: `nem: ${e.message}` })); net.gate = null;
     check("G9 chuoi khong tra loi: 'khong kiem duoc', khong phai loi cua nguoi nhan", dead.problem === app.NO_CHAIN_CHECK, String(dead.problem));
+    // v3: khoa xac thuc nam ngay trong get_recipients, KHONG con doc /accounts: loi tren duong do khong anh huong.
     net.gate = (c) => (c.startsWith("GET /accounts/") ? Promise.resolve(new Response("{}", { status: 500 })) : undefined);
+    calls.length = 0;
     const half = await app.checkRecipient({ holderAddress: people[0]!.address, holderDid: people[0]!.did }, true).catch((e: Error) => ({ problem: `nem: ${e.message}` })); net.gate = null;
-    check("G10 chi khong doc duoc khoa: cung 'khong kiem duoc'", half.problem === app.NO_CHAIN_CHECK, String(half.problem));
+    check("G10 khoa xac thuc lay tu get_recipients: khong goi /accounts, van kiem duoc", half.problem === null && !calls.some((c) => c.includes("/accounts/")), `${half.problem} ${calls}`);
     const bare = await app.buildWallet({ passphrase: PASS, label: "chua co DID" }), NO_DID = "Người nhận chưa có DID đang hoạt động trên chuỗi";
     check("G11 vi chua dang ky DID: noi dung ly do", (await app.checkRecipient({ holderAddress: bare.address, holderDid: "did:vnu:" + bare.address }, true)).problem === NO_DID);
-    // Chuoi loi THAT cua testnet khi get_did_by_owner abort (doc 13/12/2026), khac chuoi cua fullnode gia.
-    const real = `{"message":"Failed to execute function: VMError { major_status: ABORTED, sub_status: Some(2006), message: Some(\\"0x9ef9::did_registry::record_of at offset 17\\"), exec_state: None }","error_code":"invalid_input","vm_error_code":null}`;
-    net.gate = (c) => (c === "view did_registry::get_did_by_owner" ? Promise.resolve(new Response(real, { status: 400 })) : undefined);
-    const r11 = await app.checkRecipient({ holderAddress: bare.address, holderDid: "did:vnu:" + bare.address }, true); net.gate = null;
-    check("G11b dung chuoi loi that cua fullnode: van noi dung ly do", r11.problem === NO_DID, String(r11.problem));
+    // v3: DID chua dang ky KHONG abort (get_recipients tra did_active=false), nen khong con chuoi loi 2006 de gia lap.
     const odd = `{"message":"Failed to execute function: VMError { major_status: OUT_OF_GAS, sub_status: None, message: Some(\\"0x2006::x\\") }","error_code":"invalid_input"}`;
-    net.gate = (c) => (c === "view did_registry::get_did_by_owner" ? Promise.resolve(new Response(odd, { status: 400 })) : undefined);
+    net.gate = (c) => (c === "view verifier_view::get_recipients" ? Promise.resolve(new Response(odd, { status: 400 })) : undefined);
     const r12 = await app.checkRecipient({ holderAddress: people[0]!.address, holderDid: people[0]!.did }, true); net.gate = null;
     check("G11c loi 400 khac: 'khong kiem duoc', khong do cho nguoi nhan", r12.problem === app.NO_CHAIN_CHECK, String(r12.problem));
-    const stop = people[1]!; await app.submitEntry(await app.openWallet(root.address, PASS), app.ENTRY.adminSuspendDid, [stop.address, app.bytesArg("thu")]);
+    const stop = people[1]!; await app.submitEntry(await app.openWallet(root.address, PASS), app.ENTRY.suspendDid, [stop.address, 1]);
     check("G12 DID dang tam ngung: chan", (await app.checkRecipient({ holderAddress: stop.address, holderDid: stop.did }, true)).problem === NO_DID);
     check("G13 DID khai khac DID dang ky: chan", /không khớp DID đã đăng ký/.test((await app.checkRecipient({ holderAddress: people[0]!.address, holderDid: "did:vnu:x:" + people[0]!.address }, true)).problem ?? ""));
     const turned = await rotate(people[2]!.address), t = await app.checkRecipient({ holderAddress: turned.address, holderDid: turned.did }, true);
@@ -426,7 +428,7 @@ try {
     const ask = async (w: UnlockedWallet) => app.decodeRequest((await app.createRequest(w, { ttlSeconds: 900 }, box)).code);
     const s0 = await ask(Q0);
     calls.length = 0; const a0 = await app.lookupAsker(Q0.did, app.chainViews());
-    check("I1 ben hoi chua doi khoa: hop le, co ten, tra khoa gop trong MOT loi goi (truoc la ba; them lich su khoa cua nguoi phe duyet da doi khoa o muc E)", app.requestProblem(s0, undefined, a0.authKey) === null && a0.name === "Cong ty Q" && views().join() === "get_verify_bundle_with_keys,get_key_history", `${a0.name} ${views()}`);
+    check("I1 ben hoi chua doi khoa: hop le, co ten, v3: get_identity + get_role + lich su khoa cua nguoi phe duyet da doi khoa o muc E", app.requestProblem(s0, undefined, a0.authKey) === null && a0.name === "Cong ty Q" && views().join() === "get_identity,get_role,get_key_history", `${a0.name} ${views()}`);
     const Q1 = await rotate(Q0.address), a1 = await app.lookupAsker(Q0.did, app.chainViews());
     check("I2 yeu cau ky bang khoa cu: chan, noi ro khoa da bi thay", /không ký bằng khoá hiện hành/.test(app.requestProblem(s0, undefined, a1.authKey)?.text ?? ""));
     const s1 = await ask(Q1);
@@ -446,9 +448,6 @@ try {
     check("I6 nguoi khac ky thay: chan du ben hoi da doi khoa", app.requestProblem(app.signRequest(eve, s1.req), undefined, a1.authKey)?.code === "owner");
     const p0 = await app.createRequest(Q0, { ttlSeconds: 900 }, box);
     check("I7 yeu cau dang cho tao truoc khi doi khoa: nhan ra la khong con mo duoc", app.keysOfPending(Q1, { pending: p0, req: app.decodeRequest(p0.code).req }) === null);
-    await ctl({ keyHistory: false });
-    const a3 = await app.lookupAsker(I.did, app.chainViews()); await ctl({ keyHistory: true });
-    check("I8 goi chua co doi khoa: quy tac cu (dia chi suy tu khoa)", a3.authKey === undefined && a3.didActive === true && app.requestProblem(s1, undefined, undefined)?.code === "owner");
   }
   check("Z khoa tren chuoi dung nhu kich ban", (await authKey(H.address)) === app.addressFromPublicKeyHex(H.publicKeyHex) && H0.publicKeyHex !== H.publicKeyHex);
 } catch (e) {

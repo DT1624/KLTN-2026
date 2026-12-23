@@ -7,7 +7,7 @@
  * riêng đang mở trong ví, rồi TỰ KIỂM với gốc Merkle đã neo — thay cho phép kiểm máy chủ
  * không còn làm được.
  */
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { vcIdHash } from "./vcid";
 import { addressFromPublicKeyHex } from "./wallet";
 import { leafOf, verifyProof } from "./merkle";
@@ -43,8 +43,33 @@ export async function openRecord(rec: VaultRecord, wallet: WalletLike): Promise<
  * Khoá công khai theo danh bạ của một địa chỉ. KHÔNG kèm phiên đăng nhập: kèm phiên thì máy chủ ghép được ai vừa nhận văn bằng của
  * đơn vị nào, hoặc đơn vị đang cấp cho ai.
  */
-export const directoryKey = async (address: string): Promise<string> =>
-  (await api.getAnonymous<{ public_key_hex: string }>(`/entities/by-address/${address}`)).public_key_hex;
+export const directoryKey = async (address: string): Promise<string> => {
+  const key = (await lookupDirectory([address])).get(dirAddr(address));
+  if (!key) throw new ApiError(404, "Người nhận chưa ghi danh trong danh bạ công khai");
+  return key;
+};
+
+/** Khoá danh bạ theo địa chỉ chuẩn hoá; null = chưa ghi danh (như 404 của tuyến đơn cũ). */
+export type DirectoryKeys = Map<string, string | null>;
+
+const dirAddr = (a: string) => "0x" + a.trim().replace(/^0x/i, "").toLowerCase().padStart(64, "0");
+/** Số địa chỉ tối đa mỗi yêu cầu tra gộp (khớp dịch vụ). */
+const LOOKUP_CHUNK = 128;
+
+/**
+ * Tra khoá công khai của nhiều địa chỉ bằng `POST /entities/by-address` (ẩn danh, ≤128 địa chỉ mỗi lời gọi, tuần tự, bỏ trùng):
+ * lô 1024 người nhận tốn 8 lời gọi thay vì 1024. Lỗi mạng/5xx ném ra nguyên — KHÔNG coi là "chưa ghi danh", để nơi gọi dừng cấp.
+ */
+export async function lookupDirectory(addresses: string[]): Promise<DirectoryKeys> {
+  const uniq = [...new Set(addresses.map(dirAddr))];
+  const out: DirectoryKeys = new Map();
+  for (let i = 0; i < uniq.length; i += LOOKUP_CHUNK) {
+    const r = await api.postAnonymous<{ items: { address: string; public_key_hex: string | null }[] }>(
+      "/entities/by-address", { addresses: uniq.slice(i, i + LOOKUP_CHUNK) });
+    for (const it of r.items) out.set(dirAddr(it.address), it.public_key_hex ?? null);
+  }
+  return out;
+}
 
 /**
  * Issuer niêm phong nội dung cho holder và chính mình; trả về PHONG BÌ (đối tượng) để
@@ -57,8 +82,12 @@ export const directoryKey = async (address: string): Promise<string> =>
 export async function sealCredential(
   vc: Record<string, unknown>, vcIdHash: string, holderAddress: string, wallet: WalletLike,
   authKey: string | null,
+  /** Bảng khoá đã tra gộp trước (issueBatch); thiếu địa chỉ trong bảng thì tra riêng 1 địa chỉ. */
+  keys?: DirectoryKeys,
 ): Promise<SealedForInbox> {
-  const holderKey = await directoryKey(holderAddress);
+  const known = keys?.get(dirAddr(holderAddress));
+  if (known === null) throw new ApiError(404, "Người nhận chưa ghi danh trong danh bạ công khai");
+  const holderKey = known ?? await directoryKey(holderAddress);
   // L-4: không tin khoá công khai do máy chủ trả — nó phải dẫn ra đúng địa chỉ người nhận,
   // nếu không văn bằng sẽ được mã hoá cho một khoá lạ.
   let derived: string;

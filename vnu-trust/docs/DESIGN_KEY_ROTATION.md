@@ -3,6 +3,10 @@
 Chặng C1 (đợt 12/12/2026, nhánh `f/c-doi-khoa`): khả thi, hợp đồng, test Move. Chặng C2 (dịch vụ, ví, bộ xác minh, màn hình): mục 8 tới 10.
 Hợp đồng: `contracts-v2/sources/key_history.move`, `verifier_view::get_verify_bundle_with_keys`, `did_registry::has_did`.
 
+> **Ghi chú v3 (23/12/2026):** gói v3 thay `get_verify_bundle`/`get_verify_bundle_with_keys` bằng `verifier_view::get_verify_bundle_multi(holder, roots)`
+> (≤ 16 gốc, mang cả khoá lúc neo của đơn vị) và đọc khoá hiện hành qua `get_identity`; không còn đường "thiếu hàm thì về hàm/quy tắc cũ"
+> (`isFunctionMissing`) mà các mục dưới nhắc tới. Phần thân là thiết kế gốc của chặng C1/C2.
+
 ## 1. Khả thi
 
 Kết luận: làm được. `0x1::account::rotate_authentication_key` là `public entry` nên module khác gọi được; địa chỉ không đổi nên DID, vai trò,

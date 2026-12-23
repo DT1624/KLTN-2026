@@ -10,10 +10,11 @@ import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type U
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { createProof } from "../src/lib/dataIntegrity";
 import { buildApprovalVc } from "../src/lib/approvalVc";
+import { fakeViews, newBatch, newIssuer, newWorld, rootKeyOf } from "./fake-views-v3";
 import { presentationPayload, verifyPayload, type ChainViews, type ClientReport, type PresentItem, type SharePayload } from "../src/lib/verify";
 import {
   addressOfAud, buildRequestLink, checkAnswer, clearPending, createRequest, decodeRequest, encodeRequest, keysOfPending, loadPending, MAX_NOTE_LEN, offTypes,
-  openAnswer, parseRequestLink, pollDelay, REQUEST_LABEL, requestKeys, requestProblem, requestReturnPath, savePending, sealAnswer, serverNow, signRequest, storeAnswer,
+  openAnswer, parseRequestLink, pollDelay, REQUEST_LABEL, requestKeys, requestProblem, MAX_CONDITIONS, conditionOk, conditionFields, describeCondition, type Condition, requestReturnPath, savePending, sealAnswer, serverNow, signRequest, storeAnswer,
   type RequestOptions, type SignedRequest, type VpRequest,
 } from "../src/lib/vpRequest";
 import { buildAnswer, lookupAsker } from "../src/lib/vpAnswer";
@@ -54,9 +55,11 @@ check("A1 nonce va id: 22 ky tu base64url, khac nhau", /^[A-Za-z0-9_-]{22}$/.tes
 check("A1 epk la khoa cong khai X25519 cua khoa tam dan tu vi + seed",
   Buffer.from(x25519.getPublicKey(Buffer.from(K.epkPriv, "base64url"))).toString("base64url") === S.req.epk);
 check("A1 yeu cau con han va dung chu ky => khong co van de", requestProblem(S) === null, JSON.stringify(requestProblem(S)));
-check("A2 chu ky phu nhan mien + ban tuan tu hoa tat dinh (kiem doc lap bang ed25519)",
-  REQUEST_LABEL === "vnu-trust/vp-request/v1" && ed25519.verify(S.sig, new TextEncoder().encode("vnu-trust/vp-request/v1\n" + canonicalize(S.req)), S.pk));
+// v2 (T3): nhan doi tu v1 sang v2 vi chu ky nay phu them `conditions` (docs/API.md muc yeu cau xac minh). Ban v1 khong con duoc nhan (xem B5).
+check("A2 chu ky phu nhan mien v2 + ban tuan tu hoa tat dinh (kiem doc lap bang ed25519)",
+  REQUEST_LABEL === "vnu-trust/vp-request/v2" && S.req.v === 2 && ed25519.verify(S.sig, new TextEncoder().encode("vnu-trust/vp-request/v2\n" + canonicalize(S.req)), S.pk));
 check("A2 chu ky KHONG dung cho ban khong nhan", !ed25519.verify(S.sig, new TextEncoder().encode(canonicalize(S.req)), S.pk));
+check("A2 chu ky v2 KHONG khop nhan v1 cu (chu ky cu khong dung lai duoc)", !ed25519.verify(S.sig, new TextEncoder().encode("vnu-trust/vp-request/v1\n" + canonicalize(S.req)), S.pk));
 check("A3 ma hoa gon roi doc lai: y nguyen", canonicalize(decodeRequest(encodeRequest(S))) === canonicalize(S));
 const bare = await make();
 const B = decodeRequest(bare.code);
@@ -116,11 +119,13 @@ const parts = full.code.split(".");
 const withPart = (i: number, v: string) => parts.map((p, k) => (k === i ? v : p)).join(".");
 const tail = (o: unknown) => withPart(8, Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url"));
 for (const [n, c] of [
-  ["rong", ""], ["thieu doan", parts.slice(0, 7).join(".")], ["thua doan", full.code + ".x"], ["phien ban 2", withPart(0, "2")],
+  ["rong", ""], ["thieu doan", parts.slice(0, 7).join(".")], ["thua doan", full.code + ".x"], ["phien ban 3", withPart(0, "3")], ["phien ban 0", withPart(0, "0")],
   ["id ngan", withPart(1, "abc")], ["exp khong phai so", withPart(4, "1e9")], ["aud khong phai did:vnu", withPart(5, "did:web:a")],
   ["khoa 31 byte", withPart(6, Buffer.alloc(31).toString("base64url"))], ["phan phu khong phai JSON", tail("xx")],
   ["phan phu co truong la", tail({ z: 1 })], ["mat na loai co bit la", tail({ t: 64 })], ["mat na loai = 0", tail({ t: 0 })], ["fields rong", tail({ f: [] })],
 ] as Array<[string, string]>) check(`B5 ma ${n} => tu choi`, BAD.test(errOf(() => decodeRequest(c))), errOf(() => decodeRequest(c)));
+check("B5 ma phien ban 1 => tu choi, cau noi ro 'phien ban cu' (xin yeu cau moi), khac cau chung", /\(phiên bản cũ\)\. Hãy xin bên hỏi tạo yêu cầu mới\./.test(errOf(() => decodeRequest(withPart(0, "1")))), errOf(() => decodeRequest(withPart(0, "1"))));
+check("B5 phien ban 3 / 0 dung cau chung (khong nhan nham la 'phien ban cu')", [3, 0].every((v) => !/phiên bản cũ/.test(errOf(() => decodeRequest(withPart(0, String(v)))))));
 
 for (const [n, o] of [
   ["note la doi tuong {length:5}", { n: { length: 5 } }], ["note la mang", { n: ["a"] }], ["note la so", { n: 5 }], ["note null", { n: null }], ["note rong", { n: "" }],
@@ -225,12 +230,11 @@ const vcs = [vcOf(0), vcOf(1)];
 const tree = buildTree(vcs.map((v) => leafOf(sha3_256Hex(v))));
 const items: PresentItem[] = vcs.map((v, i) => ({ vcId: v.id, plain: v, meta: { issuerAddress: issuer.address, vcType: 1, statusIndex: 5 + i, merkleRoot: tree.root, merkleProof: tree.proofs[i]!, proofValue: signMessage(issuer, canonicalize(v)) } }));
 const keys = new Map([[issuer.address, issuer.publicKeyHex]]);
-const views: ChainViews = {
-  getRoot: async (r) => ({ exists: r === tree.root, issuer: issuer.address, vcType: 1, revoked: false }),
-  getRootIndices: async () => [5, 6],
-  getStatusList: async (_i, purpose) => { const b = new Uint8Array(16384); if (purpose === 2) b[0] = 0x80 >> 5 | 0x80 >> 6; return b; },
-  hasActiveDid: async () => true, isActiveIssuer: async () => true,
-};
+// v3: chuoi gia co trang thai (tests/fake-views-v3.ts): mot lo [5, 6] cua don vi, khong thu hoi/tam ngung; nguoi giu va don vi hoat dong.
+const fw = newWorld();
+fw.batches.set(rootKeyOf(tree.root), newBatch({ issuer: issuer.address, vcType: 1, start: 5, count: 2 }));
+fw.issuers.set(issuer.address, newIssuer());
+const views: ChainViews = fakeViews(fw);
 const row = (r: ClientReport) => r.checks.filter((c) => c.name === NAME);
 const good = buildAnswer(H, items, keys, S);
 const rGood = await verifyPayload(good, views, undefined, { request: S.req });
@@ -298,18 +302,57 @@ check("G2 khong chon van bang => khong ky", /Chưa chọn/.test(errOf(() => buil
   const root = mkWallet("root");
   const ap = buildApprovalVc({ wallet: root, subjectAddress: V.address, subjectDid: V.did, vcTypeMask: 1, expiresAt: 0, name: "Trường Đại học Công nghệ", code: "UET", approvedAt: new Date().toISOString() });
   const info = { approvedBy: root.address, vcTypeMask: 1, cid: "bcid", hash: ap.hash, expiresAt: 0, status: 1 };
-  const av = (o: Partial<ChainViews> = {}): ChainViews => ({ ...views, getIssuerInfo: async () => info, getApprovalDoc: async () => ({ doc: ap.doc }), ...o });
+  const idOf = (didActive: boolean | null, issuerActive: boolean) => async () => (didActive === null ? null : { didActive, issuerActive, authKey: "0x" + "ab".repeat(32) });
+  const av = (o: Partial<ChainViews> = {}): ChainViews => ({ ...views, getIdentity: idOf(true, true), getIssuerInfo: async () => info, getApprovalDoc: async () => ({ doc: ap.doc }), ...o });
   const a = await lookupAsker(V.did, av());
   check("G5 don vi dang hoat dong, chung thu khop chuoi => co ten", a.name === "Trường Đại học Công nghệ" && a.code === "UET" && a.didActive === true && a.address === addressOfAud(V.did), JSON.stringify(a));
   const noName = async (n: string, o: Partial<ChainViews>) => { const x = await lookupAsker(V.did, av(o)); check(`G6 ${n} => khong hien ten`, x.name === undefined && x.code === undefined, JSON.stringify(x)); return x; };
-  await noName("khong phai don vi dang hoat dong", { isActiveIssuer: async () => false });
-  await noName("chuoi khong tra loi", { isActiveIssuer: async () => null });
+  await noName("khong phai don vi dang hoat dong", { getIdentity: idOf(true, false) });
+  await noName("chuoi khong tra loi", { getIdentity: idOf(null, true) });
   await noName("chung thu bi sua ten", { getApprovalDoc: async () => ({ doc: { ...ap.doc, credentialSubject: { ...(ap.doc.credentialSubject as object), name: "Ngân hàng X" } } }) });
   await noName("chung thu cua dia chi khac", { getIssuerInfo: async () => ({ ...info, hash: sha3_256Hex(ap.doc) }), getApprovalDoc: async () => ({ doc: buildApprovalVc({ wallet: root, subjectAddress: V2.address, subjectDid: V2.did, vcTypeMask: 1, expiresAt: 0, name: "Y", approvedAt: new Date().toISOString() }).doc }) });
   await noName("khong tai duoc chung thu", { getApprovalDoc: async () => ({ missing: true }) });
-  check("G7 view nem loi => didActive null (khong phai true/false)", (await noName("view nem loi", { hasActiveDid: async () => { throw new Error("429"); }, isActiveIssuer: async () => { throw new Error("429"); } })).didActive === null);
+  check("G7 view nem loi => didActive null (khong phai true/false)", (await noName("view nem loi", { getIdentity: async () => { throw new Error("429"); } })).didActive === null);
 }
 check("G8 giao dien nop/doc qua duong KHONG kem phien dang nhap", /postAnonymous[^\n]*\/answer/.test(readFileSync("src/pages/AnswerRequest.tsx", "utf8")) && /postAnonymous[^\n]*\/read/.test(readFileSync("src/components/VerifyRequestPanel.tsx", "utf8")));
+
+
+// ---------- H. Dieu kien gia tri (v2) ----------
+console.log("\n=== H. Dieu kien gia tri ===");
+{
+  const baseReq = () => ({ v: 2, id: "A".repeat(22), aud: V.did, nonce: "B".repeat(22), epk: "C".repeat(43), exp: Math.floor(Date.now() / 1000) + 300 }) as VpRequest;
+  const issuerDid = (n: number) => "did:vnu:0x" + n.toString(16).padStart(64, "0");
+  const YEAR = new Date().getFullYear();
+  const ok = (c: unknown) => conditionOk(c);
+  check("H1 hinh dang hop le moi truong: issuer/in, majorCode/in, classification/gte, graduationYear/between",
+    ok({ field: "issuer", op: "in", value: [issuerDid(1)] }) && ok({ field: "majorCode", op: "in", value: ["7480201"] }) && ok({ field: "classification", op: "gte", value: "Giỏi" }) && ok({ field: "graduationYear", op: "between", value: [2020, 2026] }));
+  check("H2 phep so SAI truong => khong hop le (op co dinh theo truong: majorCode+gte, classification+in, year+in, issuer+between)",
+    !ok({ field: "majorCode", op: "gte", value: "7480201" }) && !ok({ field: "classification", op: "in", value: ["Giỏi"] }) && !ok({ field: "graduationYear", op: "in", value: [2026, 2026] }) && !ok({ field: "issuer", op: "between", value: [1, 2] }));
+  check("H3 truong la / thieu khoa / thua khoa / khong phai doi tuong => khong hop le", !ok({ field: "gpa", op: "gte", value: "3" }) && !ok({ field: "issuer", op: "in" }) && !ok({ field: "issuer", op: "in", value: [issuerDid(1)], x: 1 }) && !ok(null) && !ok([]) && !ok("x"));
+  check("H4 issuer: 1..5 DID, khong trung, dung dang did:vnu:0x+64hex; 0 hoac 6 hoac trung hoac sai dang => khong", ok({ field: "issuer", op: "in", value: [1, 2, 3, 4, 5].map(issuerDid) }) && !ok({ field: "issuer", op: "in", value: [] }) && !ok({ field: "issuer", op: "in", value: [1, 2, 3, 4, 5, 6].map(issuerDid) }) && !ok({ field: "issuer", op: "in", value: [issuerDid(1), issuerDid(1)] }) && !ok({ field: "issuer", op: "in", value: ["did:web:x"] }) && !ok({ field: "issuer", op: "in", value: [5] }));
+  check("H5 majorCode: 1..10 ma, moi ma dung 7 chu so, khong trung", ok({ field: "majorCode", op: "in", value: Array.from({ length: 10 }, (_, i) => String(7480201 + i)) }) && !ok({ field: "majorCode", op: "in", value: Array.from({ length: 11 }, (_, i) => String(7480201 + i)) }) && !ok({ field: "majorCode", op: "in", value: ["748020"] }) && !ok({ field: "majorCode", op: "in", value: ["7480201", "7480201"] }) && !ok({ field: "majorCode", op: "in", value: [7480201] }) && !ok({ field: "majorCode", op: "in", value: [] }));
+  check("H6 classification: 1..40 ky tu, da cat khoang trang, khong ky tu dieu khien/vo hinh; rong, ' Giỏi', 41 ky tu, so => khong", ok({ field: "classification", op: "gte", value: "x".repeat(40) }) && !ok({ field: "classification", op: "gte", value: "x".repeat(41) }) && !ok({ field: "classification", op: "gte", value: "" }) && !ok({ field: "classification", op: "gte", value: " Giỏi" }) && !ok({ field: "classification", op: "gte", value: "Giỏi\u200b" }) && !ok({ field: "classification", op: "gte", value: "Gi\nỏi" }) && !ok({ field: "classification", op: "gte", value: 3 }));
+  check("H7 graduationYear: [lo,hi] nguyen, 1950 <= lo <= hi <= nam sau; dao nguoc, 1949, nam+2, thap phan, 3 phan tu => khong; lo = hi duoc",
+    ok({ field: "graduationYear", op: "between", value: [1950, YEAR + 1] }) && ok({ field: "graduationYear", op: "between", value: [2026, 2026] }) && !ok({ field: "graduationYear", op: "between", value: [2026, 2025] }) && !ok({ field: "graduationYear", op: "between", value: [1949, 2026] }) && !ok({ field: "graduationYear", op: "between", value: [2020, YEAR + 2] }) && !ok({ field: "graduationYear", op: "between", value: [2020.5, 2026] }) && !ok({ field: "graduationYear", op: "between", value: [2020, 2021, 2022] }) && !ok({ field: "graduationYear", op: "between", value: ["2020", "2026"] }));
+  check("H8 toi da 6 dieu kien moi yeu cau: 6 ky duoc, 7 bi tu choi truoc khi ky; rong => tu choi", MAX_CONDITIONS === 6 && !!signRequest(V, { ...baseReq(), conditions: Array.from({ length: 6 }, (_, i) => ({ field: "majorCode", op: "in", value: [String(7480201 + i)] })) } as VpRequest) && /không phải yêu cầu xác minh hợp lệ/.test(errOf(() => signRequest(V, { ...baseReq(), conditions: Array.from({ length: 7 }, (_, i) => ({ field: "majorCode", op: "in", value: [String(7480201 + i)] })) } as VpRequest))) && BAD.test(errOf(() => signRequest(V, { ...baseReq(), conditions: [] } as VpRequest))));
+  // khứ hồi mã gọn
+  const conds = [{ field: "issuer", op: "in", value: [issuerDid(9), issuerDid(10)] }, { field: "majorCode", op: "in", value: ["7480201"] }, { field: "classification", op: "gte", value: "Giỏi" }, { field: "graduationYear", op: "between", value: [2024, 2026] }] as Condition[];
+  const pc = await make(V, { types: [1], fields: ["vnu:fullName"], conditions: conds, note: "điều kiện" });
+  const dc = decodeRequest(pc.code);
+  check("H9 khu hoi ma gon: dieu kien, loai, thuoc tinh, loi nhan giu nguyen; chu ky van dung; phep so duoc dung lai theo truong", JSON.stringify(dc.req.conditions) === JSON.stringify(conds) && requestProblem(dc) === null && encodeRequest(dc) === pc.code && JSON.stringify(dc.req.types) === "[1]", canonicalize(dc.req));
+  check("H10 conditionFields: chi cac truong can lo (majorCode, classification, graduationYear); issuer khong can; khong trung", JSON.stringify(conditionFields(conds)) === '["vnu:majorCode","vnu:classification","vnu:graduationYear"]' && conditionFields(undefined).length === 0 && conditionFields([conds[1]!, conds[1]!]).length === 1);
+  check("H11 describeCondition: cau chu de hieu cho tung truong; between cung nam => 'Tot nghiep nam'", describeCondition(conds[0]!) === `Đơn vị cấp là một trong: ${issuerDid(9)}, ${issuerDid(10)}` && describeCondition(conds[0]!, (d) => "Don vi " + d.slice(-2)) === "Đơn vị cấp là một trong: Don vi 09, Don vi 0a" && describeCondition(conds[1]!) === "Mã ngành là một trong: 7480201" && describeCondition(conds[2]!) === "Xếp loại từ Giỏi trở lên" && describeCondition(conds[3]!) === "Tốt nghiệp từ năm 2024 đến năm 2026" && describeCondition({ field: "graduationYear", op: "between", value: [2026, 2026] }) === "Tốt nghiệp năm 2026");
+  // ma gon: sua phan phu de doi dieu kien => chu ky hong; dieu kien la => tu choi
+  const parts9 = pc.code.split(".");
+  const rewriteExtra = (f: (x: any) => void) => { const x = JSON.parse(Buffer.from(parts9[8]!, "base64url").toString()); f(x); return [...parts9.slice(0, 8), Buffer.from(canonicalize(x)).toString("base64url")].join("."); };
+  const swapped = decodeRequest(rewriteExtra((x) => { x.c[1] = ["m", ["7480299"]]; }));
+  check("H12 sua gia tri dieu kien trong ma gon ma giu nguyen chu ky => 'signature' (chu ky phu conditions)", requestProblem(swapped)?.code === "signature");
+  check("H13 ma dieu kien la ('z') / phan tu sai dang / dieu kien sai gioi han => tu choi", [(x: any) => { x.c[0] = ["z", ["a"]]; }, (x: any) => { x.c = [["m"]]; }, (x: any) => { x.c = [["m", ["12"]]]; }, (x: any) => { x.c = [["y", [2026, 2020]]]; }, (x: any) => { x.c = []; }, (x: any) => { x.c = "abc"; }].every((f) => BAD.test(errOf(() => decodeRequest(rewriteExtra(f))))));
+  check("H14 phan phu khong chua phep so: chi co ma truong + gia tri ('i','m','c','y')", (() => { const x = JSON.parse(Buffer.from(parts9[8]!, "base64url").toString()); return x.c.map((e: unknown[]) => e[0]).join() === "i,m,c,y" && !JSON.stringify(x).includes("between"); })());
+  const noCond = await make(V, { types: [1] });
+  check("H15 yeu cau khong dieu kien van la v2, ma khong co phan 'c'", decodeRequest(noCond.code).req.conditions === undefined && decodeRequest(noCond.code).req.v === 2 && (noCond.code.split(".")[8] === undefined || !JSON.parse(Buffer.from(noCond.code.split(".")[8]!, "base64url").toString()).c));
+  check("H16 tao yeu cau co dieu kien sai (7 dieu kien) => dung truoc khi goi mang (khong mo hop)", await (async () => { const n = boxes.length; const e = await errOfA(() => make(V, { conditions: Array.from({ length: 7 }, (_, i) => ({ field: "majorCode", op: "in", value: [String(7480201 + i)] })) as Condition[] })); return BAD.test(e) && boxes.length === n; })());
+}
 
 console.log(`\n${pass}/${pass + fail} ${fail === 0 ? "DAT" : "LOI"}`);
 process.exit(fail === 0 ? 0 : 1);

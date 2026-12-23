@@ -298,19 +298,35 @@ func parseRegisterBatchBody(r *http.Request) (txHash, root string, vcType, start
 	if txHash, root, vcType, err = parseHead(body.TxHash, body.Root, body.VCType); err != nil {
 		return
 	}
-	if body.Count == nil || *body.Count < 1 || *body.Count > chain.MaxBatchSize {
-		err = httpx.BadRequest("count: phải là số nguyên trong khoảng 1..%d", chain.MaxBatchSize)
-		return
-	}
-	if body.Start == nil || *body.Start < 0 {
-		err = httpx.BadRequest("start: phải là số nguyên không âm")
-		return
-	}
-	start, count = *body.Start, *body.Count
-	if start+count > chain.StatusListSize {
-		err = httpx.BadRequest("start + count không được vượt quá %d", chain.StatusListSize)
-	}
+	start, count, err = parseBatchRange(body.Start, body.Count)
 	return
+}
+
+// parseBatchRange kiểm dải [start, start+count) của lô — dùng chung cho đăng ký lô và kiểm khô tiền neo.
+func parseBatchRange(startP, countP *int) (start, count int, err error) {
+	if countP == nil || *countP < 1 || *countP > chain.MaxBatchSize {
+		return 0, 0, httpx.BadRequest("count: phải là số nguyên trong khoảng 1..%d", chain.MaxBatchSize)
+	}
+	if startP == nil || *startP < 0 {
+		return 0, 0, httpx.BadRequest("start: phải là số nguyên không âm")
+	}
+	start, count = *startP, *countP
+	if start+count > chain.StatusListSize {
+		return 0, 0, httpx.BadRequest("start + count không được vượt quá %d", chain.StatusListSize)
+	}
+	return start, count, nil
+}
+
+// assertStartIsNext: lô phải bắt đầu đúng chỉ số kế tiếp của đơn vị (cùng nguồn với GET /issuer/status-list/next).
+func (a *API) assertStartIsNext(ctx context.Context, issuerAddr string, start int) error {
+	next, err := a.Chain.GetNextIndex(ctx, issuerAddr)
+	if err != nil {
+		return err
+	}
+	if int64(start) != next {
+		return httpx.Conflict("Lô phải bắt đầu đúng chỉ số kế tiếp của đơn vị: kế tiếp là %d, không phải %d", next, start)
+	}
+	return nil
 }
 
 // RegisterBatch: đăng ký lô (vc_anchor::anchor_batch). Thứ tự (rẻ trước, đắt sau): thân → gốc chưa đăng ký
@@ -354,12 +370,8 @@ func (a *API) RegisterBatch(w http.ResponseWriter, r *http.Request) error {
 	// Online: chuỗi tự từ chối start != next_index (abort 0xbd9) trước khi tới dịch vụ. Offline không có chuỗi
 	// nên chỉ mục phải tự giữ đúng luật đó, cùng nguồn với GET /issuer/status-list/next.
 	if a.Chain.Offline() {
-		next, err := a.Chain.GetNextIndex(ctx, issuer.Address)
-		if err != nil {
+		if err := a.assertStartIsNext(ctx, issuer.Address, start); err != nil {
 			return err
-		}
-		if int64(start) != next {
-			return httpx.Conflict("Lô phải bắt đầu đúng chỉ số kế tiếp của đơn vị: kế tiếp là %d, không phải %d", next, start)
 		}
 	}
 	batch := &db.VCBatch{
@@ -567,6 +579,74 @@ func (a *API) CheckBatchItems(w http.ResponseWriter, r *http.Request) error {
 	httpx.OK(w, http.StatusOK, map[string]any{
 		"ok": len(problems) == 0, "problems": problems, "new": len(plan.fresh), "unchanged": plan.unchanged,
 	})
+	return nil
+}
+
+// checkBatchBody là thân POST /issuer/batches/check: dải của lô + các mục như tuyến tải.
+type checkBatchBody struct {
+	Root   string          `json:"root"`
+	VCType int             `json:"vcType"`
+	Start  *int            `json:"start"`
+	Count  *int            `json:"count"`
+	Items  []issueItemBody `json:"items"`
+}
+
+// CheckBatch: kiểm khô TIỀN NEO — chạy trước khi đơn vị tốn gas neo gốc. Không ghi CSDL, không gửi gì lên
+// chuỗi. Thứ tự (rẻ trước, đắt sau): thân và dải (400) → hình dạng items (400) → vcType ∈ mặt nạ của đơn vị
+// (403; chỉ khi có chuỗi, offline không biết mặt nạ) → start = chỉ số kế tiếp (409) → gốc chưa ghi nhận
+// (409) → từng mục bằng đúng planItems của tuyến tải (lô tổng hợp, bỏ điều kiện "lô đã đăng ký").
+// 200 {ok, problems: [{index, vcId, message}]}.
+func (a *API) CheckBatch(w http.ResponseWriter, r *http.Request) error {
+	var body checkBatchBody
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		return err
+	}
+	root, vcType, err := parseRootType(body.Root, body.VCType)
+	if err != nil {
+		return err
+	}
+	start, count, err := parseBatchRange(body.Start, body.Count)
+	if err != nil {
+		return err
+	}
+	items, err := parseItems(body.Items)
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	issuer, err := a.Store.RequireEntity(ctx, middleware.ClaimsFrom(ctx).Address)
+	if err != nil {
+		return err
+	}
+	if !a.Chain.Offline() {
+		id, err := a.Chain.GetIdentity(ctx, issuer.Address)
+		if err != nil {
+			return err
+		}
+		if id.VCTypeMask&vcType == 0 {
+			return httpx.Forbidden("Đơn vị không được cấp loại văn bằng này (vcType %d nằm ngoài mặt nạ %d)", vcType, id.VCTypeMask)
+		}
+	}
+	if err := a.assertStartIsNext(ctx, issuer.Address, start); err != nil {
+		return err
+	}
+	if existing, err := a.Store.BatchByRoot(ctx, root); err != nil {
+		return err
+	} else if existing != nil {
+		return httpx.Conflict("Gốc Merkle này đã được ghi nhận")
+	}
+	// Lô tổng hợp chỉ để planItems đọc dải, gốc và đơn vị; không bao giờ được ghi.
+	plan, err := a.planItems(ctx, &db.VCBatch{MerkleRoot: root, IssuerAddress: issuer.Address, VCType: vcType,
+		Start: start, Count: count}, items)
+	if err != nil {
+		return err
+	}
+	problems := make([]issueProblem, len(plan.problems))
+	for i, p := range plan.problems {
+		idx, id := p.index, p.vcID
+		problems[i] = issueProblem{Index: &idx, VCID: &id, Message: p.err.Error()}
+	}
+	httpx.OK(w, http.StatusOK, map[string]any{"ok": len(problems) == 0, "problems": problems})
 	return nil
 }
 

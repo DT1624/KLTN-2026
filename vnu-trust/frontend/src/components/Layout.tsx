@@ -46,8 +46,8 @@ export default function Layout() {
   }, [loc.pathname, loc.hash]);
 
   // Vai trò trong ví chỉ quyết định menu; quyền thật vẫn do hợp đồng nói. Riêng
-  // mục quản trị gốc bám theo `callerIsRoot` đọc từ chuỗi, vì root có thể vừa
-  // được chuyển sang một ví mà ví đó vẫn đang khai vai trò cũ.
+  // mục Hội đồng bám theo `isOwner` (thành viên hội đồng) hoặc `callerIsRoot` (root còn là ví đơn) đọc từ chuỗi,
+  // vì ví trong hội đồng không khai vai trò root.
   const links: Item[] = [
     { to: "/", label: "Tra cứu", end: true },
     { to: "/verify", label: "Xác minh văn bằng", end: false },
@@ -59,7 +59,7 @@ export default function Layout() {
           ...(wallet.role === "admin" || wallet.role === "root"
             ? [{ to: "/admin", label: "Quản trị", end: false }]
             : []),
-          ...(root.data?.callerIsRoot ? [{ to: "/root", label: "Quản trị gốc", end: false }] : []),
+          ...(root.data?.isOwner || root.data?.callerIsRoot ? [{ to: "/council", label: "Hội đồng", end: false }] : []),
           { to: "/account", label: "Tài khoản", end: false },
         ]
       : []),
@@ -70,7 +70,7 @@ export default function Layout() {
   const groups: { name: string; items: Item[] }[] = [
     { name: "Chung", items: byTo(["/", "/verify"]) },
     { name: "Của tôi", items: byTo(["/holder", "/verifier", "/account"]) },
-    { name: "Nhà trường", items: byTo(["/issuer", "/admin", "/root"]) },
+    { name: "Nhà trường", items: byTo(["/issuer", "/admin", "/council"]) },
   ].filter((g) => g.items.length > 0);
 
   // Đóng menu khi đổi trang.

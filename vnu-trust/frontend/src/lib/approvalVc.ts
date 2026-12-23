@@ -18,6 +18,11 @@ export interface ApprovalVcInput {
   code?: string;
   /** Thời điểm phê duyệt, ISO 8601 (dùng cho validFrom và proof.created). */
   approvedAt: string;
+  /**
+   * Địa chỉ người phê duyệt trên chuỗi khi KHÁC ví ký (hội đồng: địa chỉ multisig). Có ⇒ issuer = `did:vnu:<địa chỉ>` để
+   * khớp `approvedBy` mà bộ xác minh đòi; proof vẫn ký bằng khoá ví thành viên (did:key trong verificationMethod).
+   */
+  issuerAddress?: string;
 }
 
 /** VC đã ký và băm của chính bản đủ proof (băm này được neo trên chuỗi). */
@@ -26,7 +31,7 @@ export function buildApprovalVc(inp: ApprovalVcInput): { doc: Record<string, unk
   const unsigned: Record<string, unknown> = {
     "@context": ["https://www.w3.org/ns/credentials/v2"],
     type: ["VerifiableCredential", "VNUDelegationCredential"],
-    issuer: inp.wallet.did,
+    issuer: inp.issuerAddress ? `did:vnu:${inp.issuerAddress}` : inp.wallet.did,
     validFrom: inp.approvedAt,
     credentialSubject: {
       id: inp.subjectDid,

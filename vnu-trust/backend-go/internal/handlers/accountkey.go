@@ -15,7 +15,7 @@ import (
 // confirmLoginKey quyết định khoá `pub` (đã ký đúng challenge) có được đăng nhập vào e không:
 //   - chuỗi trả lời: CHỈ khoá hiện hành được vào, kể cả khi chỉ mục còn ghi khoá cũ; khoá mới thì
 //     cập nhật chỉ mục (nhờ vậy mọi phiên mở bằng khoá cũ hết hiệu lực, xem middleware.RequireAuth).
-//     Khoá hiện hành lấy từ get_identity (cùng đệm với resolveRole và /auth/me, không thêm lời gọi);
+//     Khoá hiện hành lấy từ get_identity đọc tươi, kết quả ghi vào đệm cho resolveRole và /auth/me dùng lại;
 //   - không đọc được chuỗi: khoá đã ghi danh (đã được xác nhận ở lần trước) vẫn vào được như trước,
 //     khoá khác thì từ chối vì chưa xác nhận được;
 //   - chế độ không nối chuỗi (VERIFY_ONCHAIN=false): chỉ khoá đã ghi danh.
@@ -27,7 +27,8 @@ func (a *API) confirmLoginKey(ctx context.Context, e *db.Entity, pub string) err
 		}
 		return httpx.Unauthorized("Chữ ký không hợp lệ")
 	}
-	id, err := a.Chain.GetIdentity(ctx, e.Address)
+	// Đọc TƯƠI (bỏ đệm, ghi lại vào đệm): đổi khoá gửi thẳng fullnode không xoá đệm, đọc cũ là lỗ hổng.
+	id, err := a.Chain.GetIdentityFresh(ctx, e.Address)
 	if err == nil && len(id.AuthKey) != 66 {
 		err = httpx.Upstream("Không đọc được khoá của tài khoản trên chuỗi, thử lại sau")
 	}

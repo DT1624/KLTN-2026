@@ -47,6 +47,25 @@ func (s *Store) EntityByAddress(ctx context.Context, address string) (*db.Entity
 		`SELECT `+entityCols+` FROM entities WHERE address = $1`, address))
 }
 
+// EntitiesByAddresses tra nhiều địa chỉ (đã chuẩn hoá) bằng MỘT truy vấn; địa chỉ không có thì vắng trong map.
+func (s *Store) EntitiesByAddresses(ctx context.Context, addrs []string) (map[string]*db.Entity, error) {
+	rows, err := s.DB.Pool.Query(ctx,
+		`SELECT `+entityCols+` FROM entities WHERE address = ANY($1)`, addrs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]*db.Entity, len(addrs))
+	for rows.Next() {
+		e, err := scanEntity(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[e.Address] = e
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) EntityByDID(ctx context.Context, did string) (*db.Entity, error) {
 	return scanEntity(s.DB.Pool.QueryRow(ctx,
 		`SELECT `+entityCols+` FROM entities WHERE did = $1`, did))

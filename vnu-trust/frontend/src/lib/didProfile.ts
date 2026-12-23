@@ -2,7 +2,7 @@
  * HỒ SƠ DID — dựng tài liệu DID (có khối "vnu:profile") và đối chiếu hồ sơ với chuỗi.
  *
  * Chủ DID tự khai tên/mã; các trường quyền (role, grantedBy, grantedAt, roleVersion,
- * approvalCid) CHỈ lấy từ chuỗi (get_role + is_active_* + get_delegator) nên người đọc
+ * approvalCid) CHỈ lấy từ chuỗi (get_role + get_identity) nên người đọc
  * phải tự đối chiếu lại: chuỗi không trả lời ⇒ "unknown", không bao giờ "match".
  *
  * Không dùng `import.meta.env` ở cấp tệp: `chain.ts` chỉ được nạp động trong hàm,
@@ -35,9 +35,20 @@ export interface RoleRecord {
   version: number;
   vcTypeMask: number;
   delegationCid?: string;
+  /** Băm chứng thư uỷ quyền (`delegation_vc_hash`, hex thường 0x…), có sẵn trong RoleRecord nên không cần gọi get_role lần hai. */
+  delegationHash?: string;
   expiresAt: number;
   /** 1 = active, 2 = revoked, 3 = suspended (authority.move). */
   status: number;
+}
+
+/** Phần dùng được của `verifier_view::get_identity` (MỘT lời gọi thay is_active_admin, is_active_issuer, get_delegator). */
+export interface IdentityBrief {
+  isRoot: boolean;
+  adminActive: boolean;
+  issuerActive: boolean;
+  /** Đơn vị cấp đã uỷ quyền cho địa chỉ này; null nếu cấp trực tiếp (0x0). */
+  parent: string | null;
 }
 
 export type ChainFacts = Pick<DidProfile, "role" | "grantedBy" | "grantedAt" | "roleVersion">;
@@ -190,18 +201,33 @@ export async function readRoleRecord(address: string, viewFn?: ViewFn): Promise<
     version: toNum(s.version),
     vcTypeMask: toNum(s.vc_type_mask),
     delegationCid: hexToUtf8(s.delegation_vc_cid) || undefined,
+    delegationHash: typeof s.delegation_vc_hash === "string" ? s.delegation_vc_hash.toLowerCase() : undefined,
     expiresAt: toNum(s.expires_at),
     status: toNum(s.status),
   };
 }
 
-/** get_delegator: địa chỉ người uỷ quyền; 0x0 (cấp trực tiếp) ⇒ null. */
-export async function readDelegator(address: string, viewFn?: ViewFn): Promise<string | null> {
+/**
+ * get_identity: quyền hiện hành của một địa chỉ bằng MỘT lời gọi (thay is_active_admin + is_active_issuer + get_delegator).
+ * Dữ liệu sai dạng ⇒ ném (không đoán quyền); mạng/treo cũng ném.
+ */
+export async function readIdentity(address: string, viewFn?: ViewFn): Promise<IdentityBrief> {
   const view = viewFn ?? (await defaultView());
-  const fn = viewFn ? "get_delegator" : (await import("./chain")).VIEW.getDelegator;
+  const fn = viewFn ? "get_identity" : (await import("./chain")).VIEW.getIdentity;
   const r = await view(fn, [normAddress(address)]);
-  const a = normAddress(r?.[0]);
-  return a === ZERO_ADDR ? null : a;
+  const o = Array.isArray(r) ? r[0] : null;
+  if (typeof o !== "object" || o === null) throw new Error("get_identity trả dữ liệu không đúng dạng");
+  const s = o as Record<string, unknown>;
+  if (typeof s.admin_active !== "boolean" || typeof s.issuer_active !== "boolean" || typeof s.is_root !== "boolean") {
+    throw new Error("get_identity trả dữ liệu không đúng dạng");
+  }
+  const parent = normAddress(s.parent);
+  return {
+    isRoot: s.is_root,
+    adminActive: s.admin_active,
+    issuerActive: s.issuer_active,
+    parent: s.parent === undefined || parent === ZERO_ADDR ? null : parent,
+  };
 }
 
 // ---------- Suy ra hồ sơ từ chuỗi ----------
@@ -276,6 +302,12 @@ export function approvalDocProblem(
   approverKeyHex?: string,
   /** Các khoá người phê duyệt từng dùng (`approverPastKeys`), khi khoá ký không suy ra địa chỉ của họ. */
   pastKeys: readonly string[] = [],
+  /**
+   * Người phê duyệt là hội đồng (tài khoản multisig): thành viên hiện tại (đã chuẩn hoá). Có tham số này thì khoá ký không cần
+   * suy ra địa chỉ `approvedBy` (multisig không có khoá); chữ ký vẫn phải đúng theo did:key. Người ký ngoài danh sách vẫn đạt
+   * (cảnh báo do `approvalCheckWithCouncil` báo), vì chứng thư ký lúc người đó còn trong hội đồng.
+   */
+  council?: readonly string[],
 ): string | null {
   let docHash = "";
   try {
@@ -284,7 +316,7 @@ export function approvalDocProblem(
     docHash = "";
   }
   if (docHash === "" || docHash !== info.hash.toLowerCase()) return "Chứng thư phê duyệt không khớp bản băm trên chuỗi (đã bị sửa).";
-  if (Array.isArray(doc.type)) return approvalVcProblem(doc, addr, info, approverKeyHex, pastKeys);
+  if (Array.isArray(doc.type)) return approvalVcProblem(doc, addr, info, approverKeyHex, pastKeys, council);
   if (doc.type !== "VNUDelegationCredential" || normAddress(doc.subject) !== normAddress(addr)) return "Chứng thư phê duyệt không dành cho đơn vị cấp này.";
   if (normAddress(doc.issuerAddress) !== normAddress(info.approvedBy)) return "Người ký chứng thư khác người phê duyệt ghi trên chuỗi.";
   if (typeof doc.name !== "string" || doc.name.trim() === "") return "Chứng thư phê duyệt không ghi tên đơn vị.";
@@ -298,6 +330,7 @@ function approvalVcProblem(
   info: { approvedBy: string },
   approverKeyHex: string | undefined,
   pastKeys: readonly string[],
+  council?: readonly string[],
 ): string | null {
   const types = doc.type as unknown[];
   if (!types.includes("VerifiableCredential") || !types.includes("VNUDelegationCredential")) {
@@ -328,11 +361,40 @@ function approvalVcProblem(
   // dùng theo chuỗi. Không cần xét thời điểm: băm của chứng thư do chính địa chỉ đó neo nên chuỗi đã kiểm khoá lúc phê duyệt.
   const past = pastKeys.map((k) => cleanHex(k).toLowerCase());
   const signer = cleanHex(keyHex).toLowerCase();
-  if (!keyDerives(keyHex, info.approvedBy) && !past.includes(signer)) return "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.";
+  if (!keyDerives(keyHex, info.approvedBy) && !past.includes(signer) && council === undefined) return SIGNER_NOT_APPROVER;
   // Chứng thư #key-1 không nói khoá nào đã ký: tài liệu DID của người phê duyệt nay ghi khoá mới, nên thử cả khoá cũ.
   const tries = vm !== null ? [signer] : [signer, ...past.filter((k) => k !== signer)];
   const rs = tries.map((k) => verifyProof(doc, k, { purpose: "assertionMethod", controllerDid: issuer as string }));
   return rs.some((r) => r.ok) ? null : `Chữ ký chứng thư phê duyệt không hợp lệ (${rs[0]!.reason ?? "không rõ"}).`;
+}
+
+/** Câu báo lỗi khi khoá ký không thuộc `approvedBy`: là dấu hiệu để thử tiếp cách "approvedBy là hội đồng". */
+export const SIGNER_NOT_APPROVER = "Khoá ký chứng thư không thuộc người phê duyệt ghi trên chuỗi.";
+
+/**
+ * `approvalDocProblem` có xét trường hợp người phê duyệt là hội đồng (multisig). Chỉ hỏi chuỗi khi khoá ký KHÔNG thuộc `approvedBy`
+ * (ví đơn bình thường không tốn thêm lời gọi): đọc thành viên hiện tại qua `getMultisigOwners`.
+ *  - "single" (chuỗi trả đúng lỗi "không phải multisig") ⇒ ví đơn, giữ nguyên kết quả cũ (không đạt).
+ *  - đọc được thành viên ⇒ đạt khi băm khớp chuỗi + chữ ký đúng theo did:key; người ký không còn trong hội đồng ⇒ vẫn đạt, `formerSigner`.
+ *  - không đọc được ⇒ `unread` (bên gọi trả "chưa kiểm được"), không bao giờ đạt.
+ */
+export async function approvalCheckWithCouncil(
+  doc: Record<string, unknown>, addr: string, info: { hash: string; approvedBy: string },
+  approverKeyHex: string | undefined, pastKeys: readonly string[],
+  views: { getMultisigOwners?(address: string): Promise<string[] | "single" | null> },
+): Promise<{ problem: string | null; unread: boolean; formerSigner: boolean }> {
+  const problem = approvalDocProblem(doc, addr, info, approverKeyHex, pastKeys);
+  if (problem !== SIGNER_NOT_APPROVER || !views.getMultisigOwners) return { problem, unread: false, formerSigner: false };
+  const owners = await views.getMultisigOwners(info.approvedBy).catch(() => null);
+  if (owners === null) return { problem, unread: true, formerSigner: false };
+  if (owners === "single") return { problem, unread: false, formerSigner: false };
+  const members = owners.map((o) => normAddress(o));
+  const p2 = approvalDocProblem(doc, addr, info, approverKeyHex, pastKeys, members);
+  const vm = didKeyOfProof(doc);
+  const key = vm !== null ? keyFromDidKey(vm) : approverKeyHex;
+  let signer = "";
+  try { signer = key ? normAddress(addressFromPublicKeyHex(key)) : ""; } catch { signer = ""; }
+  return { problem: p2, unread: false, formerSigner: p2 === null && !members.includes(signer) };
 }
 
 /** Khoá có suy ra đúng địa chỉ này không (tài khoản chưa đổi khoá). */
@@ -367,13 +429,16 @@ export async function approverPastKeys(
 export async function approvedName(
   doc: Record<string, unknown>, addr: string, info: { hash: string; approvedBy: string },
   didKeyOf: (address: string) => Promise<string | null>,
-  views: Parameters<typeof approverPastKeys>[3],
+  views: Parameters<typeof approverPastKeys>[3] & Parameters<typeof approvalCheckWithCouncil>[5],
 ): Promise<ReturnType<typeof approvalNameOf> | null> {
   // Chứng thư ký bằng did:key tự mang khoá: tài liệu DID của người phê duyệt có thể đã ghi khoá mới, hoặc họ không có DID.
   const needsDid = Array.isArray(doc.type) && didKeyOfProof(doc) === null;
   const key = needsDid ? (await didKeyOf(info.approvedBy)) ?? undefined : undefined;
   const past = await approverPastKeys(doc, info.approvedBy, key, views);
-  return info.hash && past && approvalDocProblem(doc, addr, info, key, past) === null ? approvalNameOf(doc) : null;
+  if (!info.hash || !past) return null;
+  // Hội đồng ký: người ký đã rời hội đồng vẫn có tên (cảnh báo chỉ hiện ở bộ xác minh); không đọc được thành viên ⇒ không có tên.
+  const r = await approvalCheckWithCouncil(doc, addr, info, key, past, views);
+  return r.problem === null ? approvalNameOf(doc) : null;
 }
 
 /** Khoá (hex thường, không 0x) ở phần tử đầu của tài liệu DID, là khoá ví; không đọc được ⇒ null. */
@@ -420,18 +485,14 @@ export async function checkProfileAgainstChain(
 ): Promise<ProfileCheck> {
   const unknown: ProfileCheck = { role: "unknown", grantedBy: "unknown", grantedAt: "unknown", roleVersion: "unknown" };
   try {
-    const view = viewFn ?? (await defaultView());
-    const names = viewFn
-      ? { admin: "is_active_admin", issuer: "is_active_issuer" }
-      : await import("./chain").then((c) => ({ admin: c.VIEW.isActiveAdmin, issuer: c.VIEW.isActiveIssuer }));
     const addr = normAddress(address);
     const record = await readRoleRecord(addr, viewFn);
     if (!record) return { role: "mismatch", grantedBy: "mismatch", grantedAt: "mismatch", roleVersion: "mismatch" };
     const eq = (ok: boolean): CheckState => (ok ? "match" : "mismatch");
     let role: CheckState = "unknown";
     if (profile.role === "admin" || profile.role === "issuer") {
-      const act = await view(profile.role === "admin" ? names.admin : names.issuer, [addr]);
-      role = eq(act?.[0] === true);
+      const id = await readIdentity(addr, viewFn);
+      role = eq(profile.role === "admin" ? id.adminActive : id.issuerActive);
     } else {
       role = "mismatch";
     }

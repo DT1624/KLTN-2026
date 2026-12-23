@@ -2,7 +2,7 @@
 //   ../tests/node_modules/.bin/tsx tests/vc-display-check.ts
 // Gia tri ky vong viet tay tu bieu mau cap (Issuer.tsx) va tu cac cong cu tao VC trong repo (eval/live/lib.mjs buildVc:
 // vnu:birthDate, vnu:degree; tests/api/full-flow.mjs: vnu:degreeName), khong lay tu vcDisplay.ts.
-import { credentialDescription, credentialNaming, credentialTitle, vaultTitle, subjectName, subjectView } from "../src/lib/vcDisplay";
+import { fieldLabel, credentialDescription, credentialNaming, credentialTitle, vaultTitle, subjectName, subjectView } from "../src/lib/vcDisplay";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, d = "") => { if (ok) pass++; else fail++; console.log(`${ok ? "DAT " : "LOI "} ${name}${!ok && d ? "  -> " + d : ""}`); };
@@ -72,6 +72,18 @@ for (const [bit, label] of [[1, "Bằng cử nhân"], [8, "Bảng điểm"], [16
   check(`naming: bit ${bit} chi nhan loai, khong nhan du lieu bieu mau`,
     n.name === label && n.description === `${label}. Người học chọn từng thuộc tính để tiết lộ.` && credentialNaming.length === 1, JSON.stringify(n));
 }
+
+// v3 (T3): "Mã ngành" (vnu:majorCode) nằm giữa "Mã sinh viên" và "Ngành" (thứ tự biểu mẫu cấp: ... Mã sinh viên, Mã ngành, Tên ngành, Khoa ...)
+const deg2 = subjectView({ credentialSubject: {
+  id: "did:vnu:0xabc", "vnu:fullName": "Nguyễn Văn A", "vnu:dateOfBirth": "2004-03-12", "vnu:studentId": "22028334", "vnu:majorCode": "7480201",
+  "vnu:major": "Công nghệ thông tin", "vnu:faculty": "Trường ĐH Công nghệ", "vnu:graduationYear": "2026", "vnu:classification": "Giỏi",
+} });
+check("van bang v3: 8 dong, 'Mã ngành' ngay truoc 'Ngành'", deg2.rows.map((r) => r.label).join("|") === "Họ và tên|Ngày sinh|Mã sinh viên|Mã ngành|Ngành|Khoa hoặc trường|Năm tốt nghiệp|Xếp loại", deg2.rows.map((r) => r.label).join("|"));
+check("ma nganh hien nguyen van (chuoi so khong bi doi sang so, giu so 0 dau neu co)", row(deg2, "Mã ngành") === "7480201" && row(subjectView({ credentialSubject: { "vnu:majorCode": "0480201" } }), "Mã ngành") === "0480201");
+check("ma nganh dang so (7480201) cung hien thanh chuoi", row(subjectView({ credentialSubject: { "vnu:majorCode": 7480201 } }), "Mã ngành") === "7480201");
+check("fieldLabel: majorCode -> 'Mã ngành'; hoc phan; truong la tra nguyen ten", fieldLabel("vnu:majorCode") === "Mã ngành" && fieldLabel("vnu:courses") === "Danh sách học phần" && fieldLabel("vnu:xyz") === "vnu:xyz" && fieldLabel("vnu:classification") === "Xếp loại");
+check("khong co majorCode (van bang cu) => khong co dong 'Mã ngành', khong nem", !subjectView({ credentialSubject: { "vnu:fullName": "A", "vnu:major": "CNTT" } }).rows.some((r) => r.label === "Mã ngành"));
+check("hotfix 144: nam tot nghiep dang so hay chuoi deu hien 4 chu so; khong bi them dau cach/phay", row(subjectView({ credentialSubject: { "vnu:graduationYear": 2026 } }), "Năm tốt nghiệp") === "2026" && row(subjectView({ credentialSubject: { "vnu:graduationYear": "2026" } }), "Năm tốt nghiệp") === "2026");
 
 console.log(`\n${pass}/${pass + fail} ${fail === 0 ? "DAT" : "LOI"}`);
 process.exit(fail === 0 ? 0 : 1);

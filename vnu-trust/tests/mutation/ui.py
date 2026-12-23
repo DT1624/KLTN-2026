@@ -17,30 +17,14 @@ MUT = {
     # 07/12/2026: old cua u2 doi thut le 10 -> 6 khoang trang (CredentialsTab doi sang ma ly do, doan tam ngung lo lui mot cap); noi dung khong doi.
     # 92.8: u1/u2 cu (lap trang CSDL, chan khi lech count) da loi thoi: thu hoi lo nay la MOT giao dich va khong dung CSDL (spec F2).
     # Thay bang cac rao cua dac ta 92 moi: F1 (nut thu hoi lo chi root), tam ngung lo lay chi so tu CHUOI.
-    "u1": dict(file=FE + "admin/CredentialsTab.tsx", segs="P7", expect=r"HONG P7\.1",
-               old="                      {callerIsRoot && (\n                        <>\n                          {rootUnknown && (",
-               new="                      {(callerIsRoot || true) && ( // MUTATION u1: admin thuong cung thay nut thu hoi lo\n                        <>\n                          {rootUnknown && (",
-               why="admin thuong thay nut 'Ky va thu hoi ca lo' (F1)"),
-    "u2": dict(file=FE + "admin/CredentialsTab.tsx", segs="P7", expect=r"HONG P7\.1",
-               old="      const out = await view<unknown[]>(VIEW.getRootIndices, [hashArg(root)]);",
-               new="      // MUTATION u2: chi so lay tu CSDL thay vi get_root_indices tren chuoi\n"
-                   "      const dbLimit = 12; // dac ta 101: khong phu thuoc kich thuoc trang cu (100)\n"
-                   "      const dbPage = await api.get<{ items: Array<{ merkle_root?: string; status_index?: number | null }> }>(`/admin/issuers/${encodeURIComponent(issuerAddr)}/credentials?limit=${dbLimit}&offset=0`);\n"
-                   "      const out: unknown[] = [(dbPage.items ?? []).filter((x) => x.merkle_root === root && x.status_index != null).map((x) => String(x.status_index))];",
-               why="tam ngung lo lay chi so tu CSDL (F1: khong phu thuoc CSDL)"),
+    "u1": dict(file=FE + "admin/CredentialsTab.tsx", phase="v3", segs="", expect=r"HONG c1 ",
+               old="                {callerIsRoot && (\n                  <button className=\"btn-danger\" type=\"button\"",
+               new="                {(callerIsRoot || true) && ( // MUTATION u1: admin thuong cung thay nut thu hoi\n                  <button className=\"btn-danger\" type=\"button\"",
+               why="admin thuong thay nut 'Ky va thu hoi' (thu hoi chi root, F1)"),
     # Phase 2 (S7.10): nut 'Ky va thu hoi DID' chi cho root. Khong co doan P3_SEGS nen chay ca pha 2 (lau hon).
     # 143.17: r1/r2/r3 (P10) va w2 (Verify) bi trung khoa voi r1..r3 (R141) va w2 (RosterView) o phan sau => Python giu muc SAU, muc nay am tham mat. Doi ten: r1p10 r2p10 r3p10 w2v.
     # 07/12/2026 (TASK 138.21): fullnode gia tra DUNG thong diep that khi goi chua co module/ham (400 invalid_input). r1: bo hai nhanh regex moi cua
     # isFunctionMissing (dang truoc fixer) => root_hold bi coi la loi chuoi, *_coded khong ve duoc ham cu => P10.1/P10.3 do. r2: bo ve ham cu. r3: TrustWindows khong nhan ra "thieu".
-    "r1p10": dict(file="frontend/src/lib/chain.ts", segs="P10", expect=r"HONG (P10\.(1|3)|SEG-S0-root .*khoi phuc vi bi chan: \S)",
-               old=r"|ModuleId \{[\s\S]{0,300}?\} can't be found|could not find (?:entry |view )?function by/i.test(raw);", new="/i.test(raw);",
-               why="isFunctionMissing khong nhan thong diep that (1)(2)(3) cua fullnode Movement"),
-    "r2p10": dict(file="frontend/src/hooks/useChain.ts", segs="P10", expect=r"HONG P10\.3",
-               old="    if (!r.missing) return r;\n    codedMissing = true;", new="    return r; // MUTATION r2: khong ve ham cu khi thieu *_coded\n    codedMissing = true;",
-               why="runWithReason khong ve ham cu khi goi chua co *_coded"),
-    "r3p10": dict(file="frontend/src/components/TrustWindows.tsx", phase="2", segs="S7-admin-tam-ngung-issuer", expect=r"HONG S7\.1w",
-               old='        if (isFunctionMissing(e)) return "missing" as const;', new='        if (false) return "missing" as const; // MUTATION r3',
-               why="TrustWindows coi module thieu la loi chuoi (khong hien 'chua ho tro')"),
     "u5": dict(file=FE + "admin/IdentitiesTab.tsx", phase="2", segs="S7-admin-khong-co-nut-thu-hoi-DID", expect=r"HONG S7\.10",
                old="              {callerIsRoot && (", new="              {(callerIsRoot || true) && ( // MUTATION u5: admin thuong thay nut thu hoi DID",
                why="admin thuong thay nut 'Ky va thu hoi DID' (F1)"),
@@ -94,10 +78,6 @@ MUT = {
     # 113 (05/12/2026). v1: cap lo chi danh dau dong loi DAU TIEN (S2.7 phai do); v2: cong "chi hien noi dung khi xac thuc"
     # de lot truong hop chua kiem xong (ho ten lo ra trang khi chuoi hong: S5.1c phai do). (Ban v2 cu "dung san noi dung
     # trong <details> dong" la dot bien TUONG DUONG: <details> dong thi noi dung van khong hien, nen da bo.)
-    "v1": dict(file=FE + "Issuer.tsx", phase="2", segs="S2-cap-lo", expect=r"HONG S2\.7",
-               old="          bad.push(i);\n          return null;",
-               new="          if (bad.length === 0) bad.push(i); else delete byRow[i]; // MUTATION v1\n          return null;",
-               why="cap lo chi danh dau dong loi dau tien"),
     "v2": dict(file=FE + "Verify.tsx", phase="2", segs="S5-chuoi", expect=r"HONG S5\.1c",
                old="  if (note !== \"ok\") {\n    return (\n      <div className=\"mt-3\">",
                new="  if (note === \"notAuthentic\" || note === \"vpOnly\") { // MUTATION v2: chua kiem xong (unknownIssuer) van hien noi dung\n    return (\n      <div className=\"mt-3\">",
@@ -187,7 +167,7 @@ MUT = {
                 why="khung xac nhan luu: tieu de khong theo trang thai xac thuc"),
     # Tiet lo chon loc. sd1: Holder.tsx bo buoc chon => ban chia se mang du muc (S4.41 do); sd2: xem truoc khong theo lua chon (S4.40 do).
     "sd1": dict(file="frontend/src/pages/Holder.tsx", phase="2", segs="S4-chon-thuoc-tinh", expect=r"HONG S4\.41",
-                old="plain: selectDisclosures(plains.get(r.vcId)!, disclose[r.vcId] ?? [])", new="plain: plains.get(r.vcId)! /* MUTATION sd1 */",
+                old="vcId: r.vcId, plain: selectDisclosures(plains.get(r.vcId)!, disclose[r.vcId] ?? []), meta: r.meta", new="vcId: r.vcId, plain: plains.get(r.vcId)!, meta: r.meta /* MUTATION sd1 */",
                 why="ban chia se gui ca thuoc tinh nguoi hoc khong chon"),
     "sd2": dict(file="frontend/src/components/DisclosurePicker.tsx", phase="2", segs="S4-chon-thuoc-tinh", expect=r"HONG S4\.40",
                 old="vc={selectDisclosures(vc, selected)}", new="vc={vc} /* MUTATION sd2 */",
@@ -247,10 +227,6 @@ MUT = {
                new='      if (false as boolean) await vault.put("issuer", c.vc_id, r.envelope, { // MUTATION q1: khong cat vao ket',
                why="recoverIssued khong goi vault.put: o nguoi nhan van 'chua co tren thiet bi'"),
     # q2 (B6): tam ngung ca lo khong ghi chi muc => cot status trong CSDL lech chuoi (R143.6 do).
-    "q2": dict(file=FE + "admin/CredentialsTab.tsx", segs="R143e", expect=r"HONG R143\.6",
-               old='            await api.post("/admin/credentials/batch", { action: "suspend", vcIds: ids, ...reasonBody(code, coded), txHash: out.hash });',
-               new='            if (false as boolean) await api.post("/admin/credentials/batch", { action: "suspend", vcIds: ids, ...reasonBody(code, coded), txHash: out.hash }); // MUTATION q2',
-               why="tam ngung ca lo khong POST ghi chi muc (B6)"),
     # q3 (F6): nut kich hoat lai bo dieu kien "moi muc chon dang tam ngung" (chi con can co muc chon) => chon lan van bam duoc (R143.5d do).
     "q3": dict(file="frontend/src/components/ReviewPanel.tsx", segs="R143e", expect=r"HONG R143\.5d",
                old="disabled={!allSuspended || tooMany || mixed || !!reasonErr || tx.busy}",
@@ -258,8 +234,8 @@ MUT = {
                why="nut kich hoat lai mo khi chon lan (khong chi van bang tam ngung)"),
     # q4 (F1): cum so lieu quay lai tab mac dinh 'Cap van bang moi' (R143.1a do).
     "q4": dict(file=FE + "Issuer.tsx", segs="R143a", expect=r"HONG R143\.1a",
-               old='        <TabPanel id="cap">\n          <IssueCard />',
-               new='        <TabPanel id="cap">\n          {stats.data && <IssuerStatsBlock stats={stats.data} />} {/* MUTATION q4: thong ke quay lai tab Cap van bang */}\n          <IssueCard />',
+               old='        <TabPanel id="cap">\n          <IssueBatch />',
+               new='        <TabPanel id="cap">\n          {stats.data && <IssuerStatsBlock stats={stats.data} />} {/* MUTATION q4: thong ke quay lai tab Cap van bang */}\n          <IssueBatch />',
                why="thong ke issuer hien lai o tab 'Cap van bang moi'"),
     # q5 (F2): Ledger 5 muc bo lop 5 cot => 5 the khong cung hang o 1280 (R143.1b do).
     "q5": dict(file="frontend/src/components/ui.tsx", segs="R143a", expect=r"HONG R143\.1b",
@@ -272,10 +248,6 @@ MUT = {
                new="onMouseEnter={() => setHover(i)} onClick={() => setHover(i)} /* MUTATION q6: bo onFocus */",
                why="cot bieu do thang khong theo focus ban phim"),
     # q7 (F6): nut 'Ky va kich hoat lai' ky ham tam ngung thay vi kich hoat lai (R143.5c do).
-    "q7": dict(file="frontend/src/components/ReviewPanel.tsx", segs="R143e", expect=r"HONG R143\.5c",
-               old='action === "reinstate" ? ENTRY.statusReinstateCoded : ENTRY.statusSuspendCoded',
-               new='ENTRY.statusSuspendCoded /* MUTATION q7: kich hoat lai ky nham ham tam ngung (coded) */',
-               why="kich hoat lai ky status_list::suspend_coded (143.17: sau khi ghep, duong coded la duong chay that; old cu o nhanh legacyFn khong con duoc chay)"),
     # 143.17 (ban ghep main vao dev). q8: nhanh legacy (goi chua co *_coded) cua kich hoat lai ky nham suspend: duong nay KHONG co ca e2e
     # (P10.3 chi kiem suspend); ghi lai o day la dot bien SONG co chu y neu chay (xem bao cao 143.17) - khong dang ky de tranh bao "bi bat" sai.
     # q9: RootHoldNote khong bao gio hien (lo bi tam giu van trong nhu binh thuong) => R143.8a/8b do.
@@ -294,10 +266,6 @@ MUT = {
                 new="  if (!q.data) return null; // MUTATION q11: bo kiem held",
                 why="lo khong bi tam giu van hien 'Lo dang bi tam giu'"),
     # 144 (gop y video demo; tren main ten w1/w2): v144a: o loai van bang bo loc theo mat na (S1.4 do); v144b: nut ky khong xet loi nam (S2.2b do: nam 8 so van ky duoc).
-    "v144a": dict(file=FE + "Issuer.tsx", phase="2", segs="S1-loai-theo-quyen", expect=r"HONG S1\.4",
-               old="{allowed.types.map((t) => <option key={t.bit} value={t.bit}>{t.label}</option>)}",
-               new="{ISSUABLE_VC_TYPES.map((t) => <option key={t.bit} value={t.bit}>{t.label}</option>)} {/* MUTATION w1 */}",
-               why="o loai van bang lai du 5 loai"),
     "v144b": dict(file="frontend/src/lib/vcBuild.ts", phase="2", segs="S2-ca-am", expect=r"HONG S2\.2b",
                old='if (kind === "degree") {\n    const y = r.year.trim();',
                new='if (false) { // MUTATION w2\n    const y = r.year.trim();',
@@ -315,7 +283,7 @@ MUT = {
                 old="await api.postAnonymous(`/vp-requests/${req.id}/answer`", new="await api.post(`/vp-requests/${req.id}/answer`",
                 why="nop tra loi kem phien dang nhap cua nguoi hoc"),
     "yc4": dict(file="frontend/src/lib/vcStore.ts", phase="yc", segs="", expect=r"HONG Y8c ",
-                old="await api.getAnonymous<{ public_key_hex: string }>", new="await api.get<{ public_key_hex: string }>",
+                old="await api.postAnonymous<{ items: { address: string; public_key_hex: string | null }[] }>", new="await api.post<{ items: { address: string; public_key_hex: string | null }[] }>",
                 why="lay khoa don vi cap kem phien dang nhap ngay trang tra loi"),
     "yc5": dict(file="frontend/src/components/Layout.tsx", phase="yc", segs="", expect=r"HONG Y8c ",
                 old=' && loc.pathname !== "/wallet");', new=");",
@@ -334,7 +302,7 @@ MUT = {
                 old="setAnswered((cur) => (cur === answered ? r : cur))", new="setAnswered(r)",
                 why="kiem lai ve tre de len yeu cau moi"),
     "yc10": dict(file="frontend/src/components/VerifyRequestPanel.tsx", phase="yc", segs="", expect=r"HONG Y20 ",
-                 old="{fields.length === 0 && (", new="{false && (",
+                 old="{fields.length === 0 && cond.conds.length === 0 && (", new="{false && (",
                  why="bieu mau khong canh bao khi khong chon thuoc tinh"),
     "yc11": dict(file=FE + "AnswerRequest.tsx", phase="yc", segs="", expect=r"HONG Y20b ",
                  old='"Bên hỏi không nêu thuộc tính nào."', new='""',
@@ -360,6 +328,17 @@ MUT = {
     "dk3": dict(file="frontend/src/hooks/useWallet.tsx", phase="dk", segs="", expect=r"HONG (K5|SEG-K5)",
                 old="const w = await openWallet(address, passphrase);", new="const { unlockWallet } = await import(\"../lib/wallet\"); const w = await unlockWallet(address, passphrase); void openWallet;",
                 why="mo vi khong hoi chuoi khi con khoa moi do: mo bang khoa da bi thay, khong vao duoc"),
+    # P3 (giao dien v3; v3a/v3b chay o pha v3 = tests/e2e-ui/v3.mjs, v3c o pha 1 ca 3.1c): b3b lo da neo ma ngat o phan 2 thi form phai trong NGAY (onAnchored);
+    # c1b admin khong thu hoi duoc van bang don vi khac nen phai thay CouncilNote; a-roster: roster/admins chi goi khi la thanh vien hoi dong/root.
+    "v3a": dict(file="frontend/src/components/IssueBatch.tsx", phase="v3", segs="", expect=r"HONG b3b ",
+                old="              onAnchored: () => {\n                setRows([emptyRecipient()]);\n", new="              onAnchored: () => {\n",
+                why="lo da neo, ngat o phan sau: form van giu cac dong da cap (de bam cap lai se trung)"),
+    "v3b": dict(file="frontend/src/pages/admin/CredentialsTab.tsx", phase="v3", segs="", expect=r"HONG c1 ",
+                old="              {!callerIsRoot && (\n                <CouncilNote>", new="              {false && (\n                <CouncilNote>",
+                why="admin khong thay giai thich vi sao khong co nut thu hoi (CouncilNote)"),
+    "v3c": dict(file="frontend/src/pages/Council.tsx", phase="1", segs="", expect=r"HONG (3\.1c|X\.3) ",
+                old='useRoster<RosterRole>("admins", status, page, undefined, !!root.data?.isOwner || !!root.data?.callerIsRoot);', new='useRoster<RosterRole>("admins", status, page, undefined, true);',
+                why="Council goi roster/admins ca khi khong phai thanh vien hoi dong (403 o nguoi ngoai)"),
 }
 
 def sha(p):

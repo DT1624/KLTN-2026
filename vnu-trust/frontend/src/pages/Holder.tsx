@@ -8,11 +8,11 @@ import { useTitle } from "../hooks/useTitle";
 import { openPlains, usePickedPlains } from "../hooks/usePickedPlains";
 import { sha3_256Hex } from "../lib/wallet";
 import { directoryKey, openRecord, sealPresentation, type OpenedCredential } from "../lib/vcStore";
-import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
+import { openVault, vaultIdentityKey, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
 import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
 import { downloadVaultBackup } from "../lib/backup";
 import { MAX_DOMAIN_LEN } from "../lib/dataIntegrity";
-import { chainViews, issuerKeyCandidates, newChallenge, presentationPayload, statusReader, statusRetryDelay, STATUS_RETRY_MS, type ChainViews, type IssuerKeys, type SharePayload } from "../lib/verify";
+import { bitsAt, chainViews, inBatch, issuerKeyCandidates, newChallenge, presentationPayload, readBatchStatuses, resetChainBreaker, rootKey, statusRetryDelay, STATUS_RETRY_MS, type BatchStatus, type ChainViews, type IssuerKeys, type SharePayload } from "../lib/verify";
 import { vaultTitle } from "../lib/vcDisplay";
 import { isSelective, selectDisclosures } from "../lib/selectiveDisclosure";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
@@ -23,6 +23,7 @@ import { SplitPane } from "../components/Tabs";
 import Rosette from "../components/Rosette";
 import Pager from "../components/Pager";
 import PendingCredentials from "../components/PendingCredentials";
+import { setPrintJob, type PrintItem } from "./PrintCredential";
 import DisclosurePicker from "../components/DisclosurePicker";
 import { PAGE_SIZE } from "../lib/pageSize";
 
@@ -61,20 +62,33 @@ function credentialOfRecord(r: VaultRecord, st: EffectiveStatus): Credential {
 }
 
 /**
- * Trạng thái hiệu lực của một văn bằng trong két, hỏi thẳng chuỗi (getRoot + dải bit trạng thái).
- * Đọc cả dải bit (không đọc theo chỉ số) nên fullnode không biết văn bằng nào đang được kiểm;
- * `readStatus` dùng chung cho cả két trong một lần làm mới (đệm theo đơn vị cấp).
- * Chuỗi không trả lời (null) ⇒ "unknown", không bao giờ coi là còn hiệu lực.
+ * Trạng thái hiệu lực của một văn bằng trong két từ trạng thái lô đã đọc (`batches`, khoá = `rootKey`): thu hồi / tạm ngưng
+ * là bit (chỉ số - start) trong lát của CHÍNH lô, lô bị tạm giữ ⇒ tạm ngưng. Chuỗi không trả lời (không có lô, lát sai
+ * độ dài) hoặc chỉ số ngoài dải lô ⇒ "unknown", không bao giờ coi là còn hiệu lực.
  */
-export async function statusOfMeta(m: VaultMeta, views: ChainViews, readStatus: ReturnType<typeof statusReader>): Promise<EffectiveStatus> {
+export function statusOfMeta(m: VaultMeta, batches: Map<string, BatchStatus | null>): EffectiveStatus {
   if (!m.merkleRoot || m.statusIndex == null) return "unknown";
-  const [root, bit] = await Promise.all([views.getRoot(m.merkleRoot), readStatus(m.issuerAddress, m.statusIndex)]);
-  if (!root || !bit) return "unknown";
-  if (!root.exists || root.revoked || bit.revoked) return "revoked";
-  if (!bit.used) return "unknown";
-  if (bit.suspended) return "suspended";
+  const b = batches.get(rootKey(m.merkleRoot) ?? "");
+  if (!b) return "unknown";
+  if (!b.exists || b.revoked) return "revoked";
+  if (!inBatch(b, m.statusIndex)) return "unknown";
+  const bit = bitsAt(b, m.statusIndex);
+  if (!bit) return "unknown";
+  if (bit.revoked) return "revoked";
+  if (b.held || bit.suspended) return "suspended";
   if (m.expiresAt && new Date(m.expiresAt).getTime() <= Date.now()) return "expired";
   return "active";
+}
+
+/**
+ * Trạng thái cả một danh sách văn bằng bằng ⌈m/64⌉ lời gọi get_batch_status cho m lô khác nhau (không theo từng văn bằng,
+ * không đọc cả dải bit 16 KB của đơn vị cấp; fullnode chỉ thấy các gốc, không biết chỉ số nào được hỏi).
+ */
+export async function statusesOfRecords(
+  rs: ReadonlyArray<{ vcId: string; meta: VaultMeta }>, views: Pick<ChainViews, "getBatchStatus">,
+): Promise<Map<string, EffectiveStatus>> {
+  const batches = await readBatchStatuses(views, rs.flatMap((r) => (r.meta.merkleRoot ? [r.meta.merkleRoot] : [])));
+  return new Map(rs.map((r) => [r.vcId, statusOfMeta(r.meta, batches)] as const));
 }
 
 export default function Holder() {
@@ -100,7 +114,13 @@ export default function Holder() {
 
   // GĐ4: danh sách văn bằng CHỈ đến từ két trên thiết bị. Máy chủ không biết văn bằng nào của ai;
   // văn bằng mới về qua hộp thư mù (syncInbox) rồi mới vào két.
-  const vault = useMemo(() => (wallet ? openVault(wallet) : null), [wallet]);
+  // Phụ thuộc theo khoá định danh, không theo tham chiếu ví: /auth/me đổi role/did làm ví đổi tham chiếu
+  // và hộp thư bị quét lại. Ví mới nhất qua ref để đổi khoá vẫn mở két bằng khoá hiện hành.
+  const walletRef = useRef(wallet);
+  walletRef.current = wallet;
+  const vaultKey = vaultIdentityKey(wallet);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const vault = useMemo(() => (walletRef.current ? openVault(walletRef.current) : null), [vaultKey]);
   const local = useQuery({
     queryKey: ["vault", "holder", wallet?.address],
     queryFn: () => vault!.list("holder"),
@@ -137,14 +157,8 @@ export default function Holder() {
   const statuses = useQuery({
     queryKey: ["holder", "status", curPage, ids],
     queryFn: async () => {
-      const views = chainViews();
-      const readStatus = statusReader(views);
-      const out = new Map<string, EffectiveStatus>();
-      await Promise.all(pageRecords.map(async (r) => {
-        try { out.set(r.vcId, await statusOfMeta(r.meta, views, readStatus)); }
-        catch { out.set(r.vcId, "unknown"); }
-      }));
-      return out;
+      try { return await statusesOfRecords(pageRecords, chainViews()); }
+      catch { return new Map<string, EffectiveStatus>(pageRecords.map((r) => [r.vcId, "unknown"] as const)); }
     },
     enabled: pageRecords.length > 0, staleTime: 30_000,
     // Chuỗi không trả lời (429, treo) hay chỉ số chưa ghi nhận ⇒ tự hỏi lại vài lần, giãn cách; không coi là còn hiệu lực.
@@ -206,7 +220,7 @@ export default function Holder() {
     document.addEventListener("visibilitychange", onVisible);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vault]);
+  }, [vaultKey]);
 
   const toggleEscrow = async (on: boolean) => {
     if (!wallet || !vault) return;
@@ -345,7 +359,13 @@ export default function Holder() {
           ttlSeconds: ttl,
         },
       );
-      return { ...res, key };
+      // Phần đưa ra bản in = đúng phần đã chọn tiết lộ trong liên kết, không lộ thêm.
+      const items: PrintItem[] = selected.map((r) => ({
+        title: vaultTitle(plains.get(r.vcId)!, r.meta.vcType),
+        plain: selectDisclosures(plains.get(r.vcId)!, disclose[r.vcId] ?? []) as Record<string, unknown>,
+        status: statusOf(r.vcId),
+      }));
+      return { ...res, key, items };
     },
     onSuccess: async (res) => {
       // Trình duyệt KHÔNG gửi phần sau dấu # lên máy chủ — khoá giải mã chỉ đi theo liên kết.
@@ -354,6 +374,7 @@ export default function Holder() {
         url: await QRCode.toDataURL(link, { width: 320, margin: 1 }), link,
         expiresAt: res.share.expiresAt, token: res.share.token,
       });
+      setPrintJob({ link, expiresAt: res.share.expiresAt, items: res.items });
       setCopyMsg("");
       setPicked([]);
       setDisclose({});
@@ -471,6 +492,7 @@ export default function Holder() {
               Sao chép liên kết
             </button>
             <a className="btn-secondary" href={qr.url} download={shareQrFileName(qr.token)}>Tải mã QR</a>
+            <Link className="btn-secondary" to="/holder/print">In văn bằng</Link>
           </div>
           <p aria-live="polite" className="text-sm text-muted">{copyMsg}</p>
         </div>
@@ -556,7 +578,7 @@ export default function Holder() {
                                   ? `Nút chuỗi chưa trả lời (không phải là còn hiệu lực). Tự hỏi lại sau ít giây (tối đa ${STATUS_RETRY_MS.length} lần).`
                                   : "Nút chuỗi không trả lời lúc này (không phải là còn hiệu lực)."}
                           {!statuses.isFetching && c.merkle_root && c.status_index != null && (
-                            <> <button type="button" className="link" onClick={() => void statuses.refetch()}>Kiểm lại trạng thái</button></>
+                            <> <button type="button" className="link" onClick={() => { resetChainBreaker(); void statuses.refetch(); }}>Kiểm lại trạng thái</button></>
                           )}
                         </p>
                       )}

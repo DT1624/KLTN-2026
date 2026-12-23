@@ -99,8 +99,10 @@ func TestIsKeyOfAddress(t *testing.T) {
 	}
 }
 
-// Đăng nhập = MOT get_identity (khoa hien hanh + vai tro, dem 5 s dung chung): 10 lan dang nhap cua cung mot dia chi
-// khong tang so loi goi, va khong con hoi get_current_key / get_root_admin / is_active_*.
+// Dac ta doi (145.65, bao mat): moi lan dang nhap doc get_identity TUOI (bo dem khi doc) vi rotate_key gui thang
+// fullnode khong xoa dem 5 s; doc qua dem thi khoa cu van vao duoc, khoa moi bi tu choi. Ket qua ghi lai vao dem
+// nen resolveRole (va /auth/me) ngay sau KHONG ton them. => moi lan dang nhap dung 1 get_identity, khong hon
+// (truoc day: 10 lan dang nhap = 1 loi goi). Van khong con hoi get_current_key / get_root_admin / is_active_*.
 func TestLoginChainCallsDoNotGrow(t *testing.T) {
 	run := func(identityRel, role string) *fakeFullnode {
 		a, f := newChainAPI(t, map[string]viewFn{"get_identity": func(args []any) (int, any) {
@@ -114,17 +116,24 @@ func TestLoginChainCallsDoNotGrow(t *testing.T) {
 		}})
 		for range 10 {
 			e := &db.Entity{Address: addrOld, PublicKeyHex: keyOld, Role: role}
+			before := f.count("get_identity")
 			if err := a.confirmLoginKey(ctx(), e, keyOld); err != nil {
 				t.Fatal(err)
 			}
+			if d := f.count("get_identity") - before; d != 1 {
+				t.Fatalf("confirmLoginKey: %d get_identity, mong dung 1 (doc tuoi)", d)
+			}
 			a.resolveRole(ctx(), e)
+			if d := f.count("get_identity") - before; d != 1 {
+				t.Fatalf("resolveRole sau dang nhap phai dung lai dem (0 them): tong %d", d)
+			}
 		}
 		return f
 	}
 	for role, rel := range map[string]string{"holder": "v3-chain/view-get_identity-nguoi-hoc.json", "admin": "v3-chain/view-get_identity-admin-active.json"} {
 		f := run(rel, role)
-		if f.count("get_identity") != 1 {
-			t.Errorf("10 lần đăng nhập (%s): %v, mong đúng 1 get_identity", role, f.calls)
+		if f.count("get_identity") != 10 {
+			t.Errorf("10 lần đăng nhập (%s): %v, mong đúng 10 get_identity (mỗi lần 1, đọc tươi)", role, f.calls)
 		}
 		for _, old := range []string{"get_current_key", "get_root_admin", "is_active_admin", "is_active_issuer", "get_role", "get_info"} {
 			if f.count(old) != 0 {

@@ -2,10 +2,10 @@
  * Khôi phục ví từ 12 từ hay khoá riêng: khoá này thuộc tài khoản nào. Đổi khoá giữ nguyên địa chỉ, nên phải hỏi chuỗi
  * (module key_history, rồi bảng của framework) thay vì suy địa chỉ từ khoá.
  *
- * Gói chưa có module (production hiện nay): quy tắc cũ, địa chỉ = SHA3-256(khoá ‖ 0x00). Chỉ quay về khi fullnode báo thiếu
- * hàm; mọi lỗi khác được ném ra.
+ * v3: gói luôn có key_history; không còn đường rơi về quy tắc cũ "địa chỉ = SHA3-256(khoá ‖ 0x00)" khi thiếu hàm
+ * (suy địa chỉ từ khoá không đủ khi khoá đã đổi). Mọi lỗi của chuỗi được ném ra.
  */
-import { CHAIN, VIEW, chainConfigured, isFunctionMissing, view } from "./chain";
+import { CHAIN, VIEW, chainConfigured, view } from "./chain";
 import { lookupEntity } from "./auth";
 import { settleRotation } from "./keyRotation";
 import { REPLACED_KEY, addressFromPublicKeyHex, listKeystores } from "./wallet";
@@ -14,44 +14,29 @@ type ViewFn = (fn: string, args: unknown[]) => Promise<unknown[]>;
 const chainView: ViewFn = (fn, args) => view<unknown[]>(fn, args);
 const norm = (a: string) => "0x" + a.replace(/^0x/i, "").toLowerCase().padStart(64, "0");
 
-/** `isCurrent`: chuỗi (hoặc gói cũ) xác nhận khoá đang điều khiển tài khoản; false: khoá đã bị thay. */
+/** `isCurrent`: chuỗi xác nhận khoá đang điều khiển tài khoản; false: khoá đã bị thay. */
 export interface KeyAccount { address: string; isCurrent: boolean }
 
 /** Chuỗi trả lời khoá công khai này thuộc địa chỉ nào. Khoá chưa có trong lịch sử thì hỏi thêm framework: có thể đã đổi ngoài hệ thống. */
 export async function accountOfKey(publicKeyHex: string, viewFn: ViewFn = chainView): Promise<KeyAccount> {
   const native = norm(addressFromPublicKeyHex(publicKeyHex));
-  let r: unknown[];
-  try {
-    r = await viewFn(VIEW.findOwnerByKey, [publicKeyHex]);
-  } catch (e) {
-    if (isFunctionMissing(e)) return { address: native, isCurrent: true };
-    throw e;
-  }
+  const r = await viewFn(VIEW.findOwnerByKey, [publicKeyHex]);
   const [inHistory, owner, isCurrent] = r ?? [];
   if (typeof inHistory !== "boolean" || typeof owner !== "string" || typeof isCurrent !== "boolean") {
     throw new Error("Không đọc được tài khoản của khoá này trên chuỗi");
   }
   if (inHistory) return { address: norm(owner), isCurrent };
-  try {
-    const o = (await viewFn("0x1::account::originating_address", [native]))?.[0] as { vec?: unknown[] } | undefined;
-    const origin = o?.vec?.[0];
-    if (typeof origin === "string") return { address: norm(origin), isCurrent: true };
-  } catch (e) {
-    if (!isFunctionMissing(e)) throw e;
-  }
+  const o = (await viewFn("0x1::account::originating_address", [native]))?.[0] as { vec?: unknown[] } | undefined;
+  const origin = o?.vec?.[0];
+  if (typeof origin === "string") return { address: norm(origin), isCurrent: true };
   return { address: native, isCurrent };
 }
 
-/** Gói trên chuỗi có chức năng đổi khoá không. Chỉ "thiếu hàm" mới là không; lỗi khác được ném ra. */
+/** Đổi khoá có dùng được không: v3 luôn có key_history, nên chỉ cần đã cấu hình chuỗi và hỏi được; lỗi của chuỗi được ném ra. */
 export async function rotationSupported(publicKeyHex: string, viewFn: ViewFn = chainView): Promise<boolean> {
   if (!chainConfigured()) return false;
-  try {
-    await viewFn(VIEW.findOwnerByKey, [publicKeyHex]);
-    return true;
-  } catch (e) {
-    if (isFunctionMissing(e)) return false;
-    throw e;
-  }
+  await viewFn(VIEW.findOwnerByKey, [publicKeyHex]);
+  return true;
 }
 
 /**

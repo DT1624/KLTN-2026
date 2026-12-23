@@ -14,6 +14,8 @@ import (
 // Dang nhap day du (challenge -> verify -> /auth/me) qua router + CSDL: chuoi chi bi hoi bang get_identity, MOT lan
 // (dem 5 s dung chung: khoa hien hanh + vai tro), khong con get_current_key / get_root_admin / is_active_* / get_role.
 // Dac ta: THIET-KE-V3 muc 3.4 (get_identity thay 9 loi goi) va 4.3.
+// Doi (145.65, bao mat): dang nhap doc get_identity TUOI (khong tin dem, vi doi khoa khong xoa dem) va ghi lai dem,
+// nen /auth/me ngay sau dung dem: tong = dung 1 get_identity cho dang nhap, 0 them cho 3 lan /auth/me.
 func TestLoginAndMeUseOnlyGetIdentity(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	pubHex := "0x" + hex.EncodeToString(pub)
@@ -41,6 +43,9 @@ func TestLoginAndMeUseOnlyGetIdentity(t *testing.T) {
 		t.Fatalf("khong co token: %s", d)
 	}
 	e.token[addr] = login.Token
+	if n := e.f.count("get_identity"); n != 1 {
+		t.Errorf("sau dang nhap: get_identity %d lan, mong dung 1 (doc tuoi)", n)
+	}
 	for i := 0; i < 3; i++ {
 		d = e.want(200, "", "GET", "/api/auth/me", addr, "")
 	}

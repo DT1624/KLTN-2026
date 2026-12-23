@@ -214,8 +214,8 @@ MUTATIONS = [
      '\tcase vc.Status == "revoked":\n\t\treturn false\n\tcase target == "revoked":',
      '\tcase target == "revoked":'),
     ('G-gd5-e1-first-only', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
-     'problems := make([]issueProblem, len(plan.problems))\n\tfor i, p := range plan.problems {',
-     'problems := make([]issueProblem, min(len(plan.problems), 1))\n\tfor i, p := range plan.problems[:min(len(plan.problems), 1)] {'),  # E1 v3: kiem kho tai lo gom MOI loi (CheckBatchItems)
+     'plan, err := a.planItems(ctx, b, items)\n\tif err != nil {\n\t\treturn err\n\t}\n\tproblems := make([]issueProblem, len(plan.problems))\n\tfor i, p := range plan.problems {',
+     'plan, err := a.planItems(ctx, b, items)\n\tif err != nil {\n\t\treturn err\n\t}\n\tproblems := make([]issueProblem, min(len(plan.problems), 1))\n\tfor i, p := range plan.problems[:min(len(plan.problems), 1)] {'),  # E1 v3: kiem kho tai lo gom MOI loi (CheckBatchItems)
     ('G-role-no-root', 'unit-Go+mock-Go+contract-Go', 'backend-go/internal/handlers/role.go',
      '\tcase id.IsRoot:\n\t\twant = "root"\n',
      ''),  # v3: vai tro root suy tu get_identity.is_root
@@ -412,14 +412,14 @@ MUTATIONS = [
      '\t\t\tif row.IssuerAddress != issuerAddr {',
      '\t\t\tif false && row.IssuerAddress != issuerAddr {'),
     ('V3-reg-count-max', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
-     '*body.Count < 1 || *body.Count > chain.MaxBatchSize',
-     '*body.Count < 1 || *body.Count > chain.MaxBatchSize+1'),
+     '*countP < 1 || *countP > chain.MaxBatchSize',
+     '*countP < 1 || *countP > chain.MaxBatchSize+1'),
     ('V3-reg-end-bound', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
      '\tif start+count > chain.StatusListSize {',
      '\tif start+count > chain.StatusListSize+1 {'),
     ('V3-reg-dup', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
-     '\t} else if existing != nil {\n\t\treturn httpx.Conflict("Gốc Merkle này đã được ghi nhận")',
-     '\t} else if existing != nil && false {\n\t\treturn httpx.Conflict("Gốc Merkle này đã được ghi nhận")'),
+     '\t} else if existing != nil {\n\t\treturn httpx.Conflict("Gốc Merkle này đã được ghi nhận")\n\t}\n\ttx, err := a.Chain.VerifyTransactionArgs(',
+     '\t} else if existing != nil && false {\n\t\treturn httpx.Conflict("Gốc Merkle này đã được ghi nhận")\n\t}\n\ttx, err := a.Chain.VerifyTransactionArgs('),
     ('V3-reg-event-range', 'unit-Go+mock-Go', 'backend-go/internal/chain/events.go',
      'e.Start != start || e.Count != count {',
      'e.Count != count {'),
@@ -436,8 +436,8 @@ MUTATIONS = [
      '\tcase r.Revoked:\n\t\treturn time.Time{}, httpx.Conflict("Gốc Merkle này đã bị thu hồi',
      '\tcase false:\n\t\treturn time.Time{}, httpx.Conflict("Gốc Merkle này đã bị thu hồi'),
     ('V3-reg-offline-next', 'unit-Go+contract-Go', 'backend-go/internal/handlers/batch.go',
-     '\t\tif int64(start) != next {',
-     '\t\tif false && int64(start) != next {'),
+     '\tif int64(start) != next {',
+     '\tif false && int64(start) != next {'),
     ('V3-up-count-max', 'unit-Go+contract-Go+mock-Go', 'backend-go/internal/handlers/batch.go',
      'len(bodies) < 1 || len(bodies) > chain.MaxItemsPerUpload',
      'len(bodies) < 1 || len(bodies) > chain.MaxItemsPerUpload+1'),
@@ -532,6 +532,33 @@ MUTATIONS = [
     #   G-reissue-event: VCReissuedEvent phat luon khop tham so da doi chieu (khong dung duoc lech voi fullnode gia co trang thai)
     #   V3-root-batch-404: thu tu 404 truoc giao dich: chuoi tu choi giao dich cho goc khong ton tai; chua co ca phan biet thong diep
     #   G-m3-signature: chu ky VC trong bao cao /verify cua may chu chi de tham khao (quyet dinh #5: xac minh that o trinh duyet); tamper-Go/tx-binding khong con ca doc lap
+    # 145.61 P3o: kiem kho TIEN NEO (POST /issuer/batches/check) va tra gop (POST /entities/by-address).
+    # Ca bat: contract.mjs muc "v3. POST /issuer/batches/check" / "v3. POST /entities/by-address" + batch_check_p3o_test.go.
+    ("P3o-check-no-start", "unit-Go+contract-Go", "backend-go/internal/handlers/batch.go",
+     "\tif err := a.assertStartIsNext(ctx, issuer.Address, start); err != nil {\n\t\treturn err\n\t}\n\tif existing, err := a.Store.BatchByRoot(ctx, root); err != nil {",
+     "\tif err := a.assertStartIsNext(ctx, issuer.Address, start); false && err != nil {\n\t\treturn err\n\t}\n\tif existing, err := a.Store.BatchByRoot(ctx, root); err != nil {"),
+    ("P3o-check-no-mask", "unit-Go", "backend-go/internal/handlers/batch.go",
+     "\t\tif id.VCTypeMask&vcType == 0 {\n\t\t\treturn httpx.Forbidden(\"Đơn vị không được cấp loại văn bằng này (vcType %d nằm ngoài mặt nạ %d)\", vcType, id.VCTypeMask)\n\t\t}\n\t}\n\tif err := a.assertStartIsNext(ctx, issuer.Address, start); err != nil {\n\t\treturn err\n\t}\n\tif existing",
+     "\t\tif id.VCTypeMask&vcType == 0 && false {\n\t\t\treturn httpx.Forbidden(\"Đơn vị không được cấp loại văn bằng này (vcType %d nằm ngoài mặt nạ %d)\", vcType, id.VCTypeMask)\n\t\t}\n\t}\n\tif err := a.assertStartIsNext(ctx, issuer.Address, start); err != nil {\n\t\treturn err\n\t}\n\tif existing"),
+    ("P3o-check-writes-db", "unit-Go+contract-Go", "backend-go/internal/handlers/batch.go",
+     "\t// Lô tổng hợp chỉ để planItems đọc dải, gốc và đơn vị; không bao giờ được ghi.\n",
+     "\tif err := a.Store.InsertBatch(ctx, &db.VCBatch{MerkleRoot: root, IssuerAddress: issuer.Address, IssuerDID: issuer.DID, VCType: vcType,\n\t\tStart: start, Count: count, AnchorTxHash: \"0x\" + strings.Repeat(\"00\", 32), AnchoredAt: time.Now()}); err != nil {\n\t\treturn err\n\t}\n"),
+    ("P3o-ba-no-dedupe", "unit-Go+contract-Go", "backend-go/internal/handlers/auth.go",
+     "\t\tif !seen[addr] {\n", "\t\tif true || !seen[addr] {\n"),
+    ("P3o-ba-per-address-query", "unit-Go", "backend-go/internal/handlers/auth.go",
+     "\tfound, err := a.Store.EntitiesByAddresses(r.Context(), addrs)\n\tif err != nil {\n\t\treturn err\n\t}\n",
+     "\tfound := map[string]*db.Entity{}\n\tfor _, one := range addrs {\n\t\tm, err := a.Store.EntitiesByAddresses(r.Context(), []string{one})\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tfor k, v := range m {\n\t\t\tfound[k] = v\n\t\t}\n\t}\n"),
+    ("P3o-ba-cap-129", "unit-Go+contract-Go", "backend-go/internal/handlers/auth.go",
+     "const maxEntityLookup = 128\n", "const maxEntityLookup = 129\n"),
+    # 145.66 (xac nhan 145.64/145.65): dang nhap doc get_identity TUOI; Fresh ghi lai dem.
+    ("V3-login-cached-read", "unit-Go+rotate-Go", "backend-go/internal/handlers/accountkey.go",
+     "a.Chain.GetIdentityFresh(ctx, e.Address)", "a.Chain.GetIdentity(ctx, e.Address)"),
+    ("V3-identity-fresh-uses-cache", "unit-Go+rotate-Go", "backend-go/internal/chain/views.go",
+     "\tif c.offline != nil {\n\t\treturn c.offline.identity(ctx, addr), nil\n\t}\n\treturn c.fetchIdentity(ctx, addr)\n}\n\n// fetchIdentity",
+     "\tif c.offline != nil {\n\t\treturn c.offline.identity(ctx, addr), nil\n\t}\n\tif v, ok := c.identities.get(addr); ok {\n\t\tcp := *v.(*Identity)\n\t\treturn &cp, nil\n\t}\n\treturn c.fetchIdentity(ctx, addr)\n}\n\n// fetchIdentity"),
+    ("V3-identity-fresh-no-cache-write", "unit-Go+rotate-Go", "backend-go/internal/chain/views.go",
+     "\treturn c.fetchIdentity(ctx, addr)\n}\n\n// fetchIdentity",
+     "\tid, err := c.fetchIdentity(ctx, addr)\n\tc.identities.clear()\n\treturn id, err\n}\n\n// fetchIdentity"),
 ]
 
 

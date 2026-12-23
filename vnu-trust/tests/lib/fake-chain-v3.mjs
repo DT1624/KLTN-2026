@@ -64,6 +64,7 @@ export const MS_ENTRY = {
   "multisig_account::create_transaction": ["address", "vector<u8>"],
   "multisig_account::approve_transaction": ["address", "u64"],
   "multisig_account::reject_transaction": ["address", "u64"],
+  "multisig_account::execute_rejected_transaction": ["address"],
 };
 const VIEW = {
   "did_registry::get_did": ["vector<u8>"], "did_registry::get_did_by_owner": ["address"], "did_registry::has_active_did": ["address"],
@@ -827,6 +828,13 @@ export async function startFakeChain(opts = {}) {
       events.push(msEv("CreateTransaction", { creator: out(S), multisig_account: out(m.address), sequence_number: String(seq), transaction: msTxJson(t) }));
       return events;
     }
+    if (name === "execute_rejected_transaction") { // go de xuat DAU HANG da bi tu choi du nguong (khong chay noi dung)
+      const hseq = m.last + 1; const ht = m.txs.get(hseq);
+      if (!ht || [...ht.votes.values()].filter((v) => v === false).length < m.threshold) throw new FakeUnsupported("multisig: execute_rejected_transaction khi chua du phieu chong (thong diep that chua co fixture)");
+      m.txs.delete(hseq); m.last = hseq;
+      events.push(msEv("ExecuteRejectedTransaction", { multisig_account: out(m.address), sequence_number: String(hseq), num_rejections: String([...ht.votes.values()].filter((v) => v === false).length), executor: out(S) }));
+      return events;
+    }
     const seq = a[1]; const t = m.txs.get(seq); if (!t || seq <= m.last) throw new FakeUnsupported("multisig: de xuat khong ton tai (thong diep that chua co fixture)");
     const approve = name === "approve_transaction"; t.votes.set(S, approve);
     events.push(msEv("Vote", { approved: approve, multisig_account: out(m.address), owner: out(S), sequence_number: String(seq) }));
@@ -955,6 +963,8 @@ export async function startFakeChain(opts = {}) {
   return {
     port, base: `http://127.0.0.1:${port}/v1`, url: `http://127.0.0.1:${port}`, contract, C, state, txs,
     get world() { return eng.w; },
+    // Gieo mot de xuat co payload tuy y (vd ham la khong co trong ABI): bo qua kiem payload cua create_transaction. Chi cho bo thu e2e.
+    seedProposal: (multisig, creator, payloadHex) => { const m = W().ms.get(norm(multisig)); const seq = m.next++; m.txs.set(seq, { creator: norm(creator), payload: payloadHex, creation_time: W().now, votes: new Map([[norm(creator), true]]) }); return seq; },
     tx, submit, bcsEntry: (fn, args) => bcsEntry(contract, fn, args),
     createMultisig({ owners, threshold, address }) {
       const addr = address ? norm(address) : msAddrFor(norm(owners[0]), W().msNonce.get(norm(owners[0])) ?? 0);

@@ -1,199 +1,144 @@
-// Đối chiếu TÊN HÀM giữa contract, backend Go và GIAO DIỆN.
+// Đối chiếu TÊN HÀM giữa hợp đồng Move (gói v3), backend Go và GIAO DIỆN.
 //
-// Vì sao cần: backend cũ từng gọi `vc_registry::issuer_vc` trong khi contract
-// tên là `issue_vc`. Lỗi đó không có bài kiểm thử nào bắt được cho tới khi
-// chạy thật với chuỗi thật — vì ở chế độ không nối chuỗi, việc xác minh giao
-// dịch bị bỏ qua nên tên hàm sai chẳng gây hậu quả gì.
+// Vì sao cần: backend cũ từng gọi `vc_registry::issuer_vc` trong khi hợp đồng tên `issue_vc`. Lỗi đó chỉ lộ khi chạy
+// với chuỗi thật (chế độ không nối chuỗi bỏ qua xác minh giao dịch). Từ khi giao diện tự ký, tự gửi giao dịch,
+// `frontend/src/lib/chain.ts` cũng là nơi gọi tên hàm và sai tên bị fullnode từ chối ngay.
 //
-// Kịch bản này đọc thẳng mã nguồn Move, rút ra tập hàm `public entry fun` và
-// `#[view] public fun`, rồi đối chiếu với tên mà backend Go đang dùng.
-// (Backend TS đã gỡ 05/12/2026; trước đó tệp này đối chiếu cả hai backend.)
+// Đọc thẳng mã Move (`public entry fun`, `#[view] public fun`), mã Go (`c.Module("x") + "::y"`) và chain.ts
+// (`${MODULE.x}::y`), rồi đối chiếu. Hàm của framework (0x1::multisig_account::*) KHÔNG thuộc gói: kiểm bằng bảng ngoại lệ.
 //
-// Từ khi giao diện TỰ KÝ VÀ TỰ GỬI giao dịch, `frontend/src/lib/chain.ts` cũng
-// là một nơi gọi tên hàm hợp đồng — và là nơi sai tên gây hậu quả sớm nhất, vì
-// giao dịch bị fullnode từ chối ngay. Nên nó cũng được đối chiếu ở đây.
+// Biến môi trường (để chứng minh ca đỏ trên bản sao, không sửa mã thật):
+//   ABI_ROOT      thư mục gốc vnu-trust thay thế (mặc định: gốc repo chứa tệp này)
+//   ABI_CHAIN_TS  đường dẫn chain.ts thay thế
 //
 //   node tests/repo/abi-check.mjs
 import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const root = process.env.ABI_ROOT || join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const rows = [];
 const check = (name, ok, detail = "") => {
   rows.push({ name, ok });
   console.log(`  ${ok ? "KHỚP" : "LỆCH"}  ${name}${detail ? `  → ${detail}` : ""}`);
 };
 
-// ---------- 1. Rút tên hàm từ mã nguồn Move ----------
+// ---------- 1. Move ----------
 const moveDir = join(root, "contracts-v2", "sources");
-const contract = { entry: new Map(), view: new Map() };
-
+const entry = new Set();
+const view = new Set();
 for (const file of readdirSync(moveDir).filter((f) => f.endsWith(".move"))) {
   const src = readFileSync(join(moveDir, file), "utf8");
   const module = /module\s+vnu::(\w+)/.exec(src)?.[1];
   if (!module) continue;
-
-  // `public entry fun ten(` — có thể xuống dòng giữa tên và dấu ngoặc
-  for (const m of src.matchAll(/public\s+entry\s+fun\s+(\w+)/g)) {
-    contract.entry.set(`${module}::${m[1]}`, true);
-  }
-  // `#[view]`, có thể kèm các dòng chú thích `///`, rồi tới `public fun ten(`.
-  // Trước đây cho tối đa 80 ký tự ở giữa nên chú thích dài làm mất hàm view.
-  for (const m of src.matchAll(/#\[view\](?:\s*\/\/[^\n]*)*\s*public\s+fun\s+(\w+)/g)) {
-    contract.view.set(`${module}::${m[1]}`, true);
-  }
+  for (const m of src.matchAll(/public\s+entry\s+fun\s+(\w+)/g)) entry.add(`${module}::${m[1]}`);
+  // `#[view]`, có thể kèm dòng chú thích `///`, rồi `public fun ten(`
+  for (const m of src.matchAll(/#\[view\](?:\s*\/\/[^\n]*)*\s*public\s+fun\s+(\w+)/g)) view.add(`${module}::${m[1]}`);
 }
+const allMove = new Set([...entry, ...view]);
+console.log(`\n=== Hợp đồng v3 khai báo ${entry.size} hàm entry, ${view.size} hàm view ===`);
+check("Đọc được mã nguồn Move", allMove.size > 0, `${allMove.size} hàm`);
 
-const allContract = new Set([...contract.entry.keys(), ...contract.view.keys()]);
-console.log(`\n=== Contract khai báo ${contract.entry.size} hàm entry, ${contract.view.size} hàm view ===`);
-check("Đọc được mã nguồn Move", allContract.size > 0, `${allContract.size} hàm`);
-
-// ---------- 3. Tên hàm mà backend Go dùng ----------
-// registry.go viết dạng `c.Module("did_registry") + "::register_did"`
-const goSrc = readdirSync(join(root, "backend-go", "internal", "chain"))
-  .filter((f) => f.endsWith(".go"))
-  .map((f) => readFileSync(join(root, "backend-go", "internal", "chain", f), "utf8"))
-  .join("\n");
-
+// ---------- 2. Go ----------
+const goDir = join(root, "backend-go", "internal", "chain");
+const goSrc = readdirSync(goDir).filter((f) => f.endsWith(".go") && !f.endsWith("_test.go"))
+  .map((f) => readFileSync(join(goDir, f), "utf8")).join("\n");
 const goNames = new Set();
-for (const m of goSrc.matchAll(/c\.Module\("(\w+)"\)\s*\+\s*"::(\w+)"/g)) {
-  goNames.add(`${m[1]}::${m[2]}`);
-}
+for (const m of goSrc.matchAll(/c\.Module\("(\w+)"\)\s*\+\s*"::(\w+)"/g)) goNames.add(`${m[1]}::${m[2]}`);
 check("Đọc được backend-go/internal/chain", goNames.size > 0, `${goNames.size} hàm`);
 
-// ---------- 3b. Tên hàm mà GIAO DIỆN dùng ----------
-// chain.ts viết dạng `${MODULE.didRegistry}::register_did`, với MODULE.x là
-// `${CHAIN.contract}::did_registry`.
-const chainTs = readFileSync(join(root, "frontend", "src", "lib", "chain.ts"), "utf8");
-const feModules = new Map();
-for (const m of chainTs.matchAll(/(\w+):\s*`\$\{CHAIN\.contract\}::(\w+)`/g)) {
-  feModules.set(m[1], m[2]);
-}
-const feNames = new Set();
+// ---------- 3. Giao diện ----------
+const chainTs = readFileSync(process.env.ABI_CHAIN_TS || join(root, "frontend", "src", "lib", "chain.ts"), "utf8");
+const feModules = new Map();   // khoá MODULE.x -> tên module của gói
+for (const m of chainTs.matchAll(/(\w+):\s*`\$\{CHAIN\.contract\}::(\w+)`/g)) feModules.set(m[1], m[2]);
+const feExternal = new Map();  // khoá MODULE.x -> "0x1::module" (framework)
+for (const m of chainTs.matchAll(/(\w+):\s*"(0x1::\w+)"/g)) feExternal.set(m[1], m[2]);
+const feNames = new Set();     // hàm thuộc gói
+const feExt = new Set();       // hàm framework
+const feUnknownModule = new Set();
 for (const m of chainTs.matchAll(/`\$\{MODULE\.(\w+)\}::(\w+)`/g)) {
-  const mod = feModules.get(m[1]);
-  if (mod) feNames.add(`${mod}::${m[2]}`);
+  if (feModules.has(m[1])) feNames.add(`${feModules.get(m[1])}::${m[2]}`);
+  else if (feExternal.has(m[1])) feExt.add(`${feExternal.get(m[1])}::${m[2]}`);
+  else feUnknownModule.add(m[1]);
 }
-check("Đọc được frontend/src/lib/chain.ts", feNames.size > 0, `${feNames.size} hàm`);
+check("Đọc được frontend/src/lib/chain.ts", feNames.size > 0, `${feNames.size} hàm của gói, ${feExt.size} hàm framework`);
+check("Mọi MODULE.x trong chain.ts đều khai báo (gói hoặc framework)", feUnknownModule.size === 0, [...feUnknownModule].join(", "));
 
-// ---------- 4. Mọi tên backend dùng đều phải tồn tại trong contract ----------
-console.log("\n=== Tên backend dùng có tồn tại trong contract không ===");
+// ---------- 4. Tên dùng phải tồn tại ----------
+console.log("\n=== Tên backend/giao diện dùng có tồn tại trong hợp đồng không ===");
 for (const [label, names] of [["Go", goNames], ["Giao diện", feNames]]) {
-  const missing = [...names].filter((n) => !allContract.has(n));
-  check(`${label}: mọi hàm được gọi đều có trong contract`, missing.length === 0,
+  const missing = [...names].filter((n) => !allMove.has(n));
+  check(`${label}: mọi hàm được gọi đều có trong hợp đồng`, missing.length === 0,
     missing.length ? `KHÔNG TỒN TẠI: ${missing.join(", ")}` : `${names.size} hàm đều khớp`);
 }
-
-// ---------- 5. Giao diện gửi giao dịch, backend xác minh giao dịch đó bằng tên hàm nó biết ----------
-// Giao diện gọi một hàm mà backend không có trong bảng của mình thì giao dịch lên chuỗi thành công nhưng
-// backend từ chối ghi chỉ mục — hỏng nửa chừng, kiểu hỏng khó chẩn đoán nhất.
-console.log("\n=== Giao diện ↔ backend Go ===");
-// root_hold / trust_window: giao dien gui, chi ghi chuoi (xem muc "Goi nang cap" o duoi: danh sach CHAIN_ONLY_FE).
-const CHAIN_ONLY_PRE = /^(root_hold|trust_window|key_history)::/;
-const feNotGo = [...feNames].filter((n) => contract.entry.has(n) && !goNames.has(n) && !CHAIN_ONLY_PRE.test(n));
-if (feNotGo.length) console.log(`       giao diện có mà Go thiếu: ${feNotGo.join(", ")}`);
-check("Mọi hàm entry giao diện gửi đều có trong bảng của backend Go", feNotGo.length === 0,
-  feNotGo.length ? feNotGo.join(", ") : "đủ");
-
-// ---------- 6. Hàm entry đã sửa trong đợt rà soát phải còn/đã mất đúng ----------
-console.log("\n=== Hệ quả của đợt sửa contract ===");
-check("transfer_root một bước đã bị bỏ khỏi contract",
-  !allContract.has("authority::transfer_root"),
-  "chuyển root nay là hai bước propose_root + accept_root");
-check("Backend Go và giao diện không còn gọi transfer_root",
-  !goNames.has("authority::transfer_root") && !feNames.has("authority::transfer_root"));
-for (const fn of ["authority::propose_root", "authority::accept_root",
-                  "authority::cancel_root_transfer", "authority::can_delegate",
-                  "authority::get_pending_root", "did_registry::reactivate_own_did",
-                  "did_registry::suspend_own_did",
-                  // Goi v2 (contracts-v2): neo goc Merkle + danh sach trang thai bitstring
-                  "vc_anchor::anchor_batch", "vc_anchor::reissue", "vc_anchor::admin_revoke_root",
-                  "vc_anchor::get_root", "vc_anchor::root_count",
-                  "status_list::revoke", "status_list::suspend", "status_list::reinstate",
-                  "status_list::get_status_list", "status_list::get_status", "status_list::get_list_meta"]) {
-  check(`contract có ${fn}`, allContract.has(fn));
+// Ngoại lệ có chủ đích: 0x1::multisig_account (hội đồng gốc). Chỉ đúng module này, đúng các hàm này.
+const MULTISIG_ALLOWED = new Set(["owners", "num_signatures_required", "get_pending_transactions", "get_transaction",
+  "can_be_executed", "next_sequence_number", "last_resolved_sequence_number",
+  "create_with_owners", "create_transaction", "create_transaction_with_hash", "approve_transaction",
+  "reject_transaction", "execute_rejected_transaction"].map((f) => `0x1::multisig_account::${f}`));
+const extBad = [...feExt].filter((n) => !MULTISIG_ALLOWED.has(n));
+check("Hàm framework giao diện gọi chỉ thuộc 0x1::multisig_account và nằm trong bảng ngoại lệ", extBad.length === 0,
+  extBad.length ? `NGOÀI BẢNG: ${extBad.join(", ")}` : [...feExt].map((n) => n.split("::")[2]).join(", "));
+check("Go không gọi hàm framework qua c.Module (không lẫn 0x1 vào gói)", [...goNames].every((n) => !n.startsWith("0x1")));
+for (const fn of ["owners", "num_signatures_required", "get_pending_transactions", "get_transaction", "can_be_executed"]) {
+  check(`giao diện đọc hội đồng qua 0x1::multisig_account::${fn}`, feExt.has(`0x1::multisig_account::${fn}`));
 }
 
-// 92.2 (dac ta 03/12/2026, goi publish). Moi muc la mot RAO: do khi hop dong/dich vu/giao dien lech nhau.
-console.log("\n=== Bo API 03/12/2026: get_root_indices, renew_issuer; bo index_in_root, get_dids, get_owners ===");
-check("contract co vc_anchor::get_root_indices (C1)", allContract.has("vc_anchor::get_root_indices"));
-check("contract co authority::renew_issuer (C5)", allContract.has("authority::renew_issuer"));
-check("contract da BO vc_anchor::index_in_root (C1: hoi tung chi so lam lo van bang cu the cho nut day du)",
-  !allContract.has("vc_anchor::index_in_root"));
-check("contract da BO did_registry::get_dids va get_owners (C6: khong phan trang, abort khi > 500)",
-  !allContract.has("did_registry::get_dids") && !allContract.has("did_registry::get_owners"),
-  `get_dids=${allContract.has("did_registry::get_dids")} get_owners=${allContract.has("did_registry::get_owners")}`);
-// (Dac ta C6 nhac ca get_owner nhung hop dong khong co ham do; chi doi chieu cac ham thuc su ton tai.)
-check("contract giu ban phan trang get_dids_paginated + get_did / get_did_by_owner (C6)",
-  ["did_registry::get_dids_paginated", "did_registry::get_did", "did_registry::get_did_by_owner"].every((f) => allContract.has(f)));
-// Giao dien doc get_root_indices de kiem phep "chi so thuoc dung lo da neo" (verify.ts); khong ai con goi index_in_root.
-for (const [label, names] of [["Go", goNames], ["Giao dien", feNames]]) {
-  check(`${label}: khong con goi vc_anchor::index_in_root / did_registry::get_dids / get_owners`,
-    !names.has("vc_anchor::index_in_root") && !names.has("did_registry::get_dids") && !names.has("did_registry::get_owners"));
-}
-check("vc_anchor::get_root_indices: giao dien goi (verify.ts, nhom hieu luc)", feNames.has("vc_anchor::get_root_indices"), `FE=${feNames.has("vc_anchor::get_root_indices")}`);
-// renew_issuer la entry: giao dien gui (trang don vi cap) => backend phai co trong bang de xac minh giao dich.
-check("authority::renew_issuer: Go + giao dien deu goi (giao dien gui, backend xac minh giao dich)",
-  goNames.has("authority::renew_issuer") && feNames.has("authority::renew_issuer"),
-  `Go=${goNames.has("authority::renew_issuer")} FE=${feNames.has("authority::renew_issuer")}`);
+// ---------- 5. Entry: Move == giao diện; Go == Move trừ hàm chỉ-ghi-chuỗi ----------
+console.log("\n=== Hàm entry: hợp đồng, giao diện, Go ===");
+// Giao diện gửi, chỉ ghi chuỗi, không có bảng chỉ mục ở Go. Thêm entry vào các module này mà không vào danh sách
+// thì phép dưới báo LỆCH để người sửa quyết định có/không cần Go.
+const CHAIN_ONLY = new Set(["root_hold::suspend_root", "root_hold::reinstate_root", "trust_window::add_window",
+  "trust_window::close_window", "trust_window::link_successor", "key_history::rotate_key"]);
+const moveNotFe = [...entry].filter((n) => !feNames.has(n));
+check("Mọi hàm entry của hợp đồng đều có trong giao diện (chain.ts ENTRY)", moveNotFe.length === 0, moveNotFe.join(", ") || `${entry.size} hàm`);
+const moveNotGo = [...entry].filter((n) => !goNames.has(n));
+check("Entry hợp đồng mà Go không gọi == danh sách chỉ-ghi-chuỗi đã khai báo",
+  moveNotGo.length === CHAIN_ONLY.size && moveNotGo.every((n) => CHAIN_ONLY.has(n)), moveNotGo.join(", "));
+for (const fn of CHAIN_ONLY) check(`${fn}: giao diện gọi, Go không gọi (chỉ ghi chuỗi)`, feNames.has(fn) && !goNames.has(fn), `FE=${feNames.has(fn)} Go=${goNames.has(fn)}`);
+const goEntryNotFe = [...goNames].filter((n) => entry.has(n) && !feNames.has(n));
+check("Mọi entry Go xác minh đều do giao diện gửi", goEntryNotFe.length === 0, goEntryNotFe.join(", ") || "đủ");
 
-for (const old of ["vc_registry::issue_vc", "vc_registry::revoke_vc", "vc_registry::reissue_vc",
-                   "vc_registry::admin_revoke_vcs", "vc_registry::get_live_counts"]) {
-  check(`goi v2 khong con ${old}; khong backend/giao dien nao goi no`,
-    !allContract.has(old) && !goNames.has(old) && !feNames.has(old));
+// ---------- 6. Khẳng định cứng của v3 ----------
+console.log("\n=== Khẳng định cứng gói v3 ===");
+const MUST_ENTRY = ["authority::suspend_admin", "status_list::revoke_one", "status_list::suspend_one", "status_list::reinstate_one",
+  "status_list::revoke_many", "status_list::suspend_many", "status_list::reinstate_many", "vc_anchor::anchor_batch",
+  "vc_anchor::reissue", "vc_anchor::revoke_root", "authority::propose_root", "authority::accept_root",
+  "authority::cancel_root_transfer", "authority::renew_issuer", "root_hold::suspend_root", "root_hold::reinstate_root",
+  "trust_window::add_window", "trust_window::close_window", "trust_window::link_successor", "key_history::rotate_key",
+  "did_registry::register_did", "did_registry::suspend_own_did", "did_registry::reactivate_own_did"];
+for (const fn of MUST_ENTRY) check(`entry ${fn}: Move + giao diện${CHAIN_ONLY.has(fn) ? "" : " + Go"}`,
+  entry.has(fn) && feNames.has(fn) && (CHAIN_ONLY.has(fn) || goNames.has(fn)),
+  `Move=${entry.has(fn)} FE=${feNames.has(fn)} Go=${goNames.has(fn)}`);
+const MUST_VIEW = ["verifier_view::get_verify_bundle_multi", "verifier_view::get_batch_status", "verifier_view::get_identity",
+  "verifier_view::get_recipients", "verifier_view::get_roles", "verifier_view::get_issuer_dashboard", "verifier_view::get_overview",
+  "root_hold::is_root_suspended", "trust_window::issuer_valid_at", "trust_window::get_windows", "trust_window::get_successor",
+  "key_history::get_key_history", "key_history::find_owner_by_key", "status_list::get_list_meta", "status_list::next_index",
+  "vc_anchor::get_root", "authority::get_pending_root"];
+for (const fn of MUST_VIEW) check(`view ${fn}: Move + giao diện`, view.has(fn) && feNames.has(fn), `Move=${view.has(fn)} FE=${feNames.has(fn)}`);
+for (const fn of ["verifier_view::get_identity", "verifier_view::get_roles", "verifier_view::get_batch_status"]) {
+  check(`view ${fn}: Go cũng gọi`, goNames.has(fn));
 }
-// Moi ham v2 backend/giao dien thuc dung phai co mat o ca hai noi (entry: Go + giao dien khi giao dien gui).
-for (const fn of ["vc_anchor::anchor_batch", "vc_anchor::reissue", "vc_anchor::admin_revoke_root", "status_list::revoke",
-                  "status_list::suspend", "status_list::reinstate"]) {
-  check(`${fn}: Go + giao dien deu goi`, goNames.has(fn) && feNames.has(fn),
-    `Go=${goNames.has(fn)} FE=${feNames.has(fn)}`);
+// Đã BỎ ở v3: *_coded (mã lý do là tham số của hàm thường), get_root_indices, đọc gộp v2, index_in_root, get_dids/get_owners, vc_registry
+const REMOVED = [
+  ["*_coded (mọi hàm)", (n) => /_coded$/.test(n)],
+  ["vc_anchor::get_root_indices", (n) => n === "vc_anchor::get_root_indices"],
+  ["verifier_view::get_issuer_snapshot", (n) => n === "verifier_view::get_issuer_snapshot"],
+  ["verifier_view::get_batch_snapshot", (n) => n === "verifier_view::get_batch_snapshot"],
+  ["verifier_view::get_verify_bundle (và _with_keys)", (n) => /^verifier_view::get_verify_bundle$|^verifier_view::get_verify_bundle_with_keys$/.test(n)],
+  ["vc_anchor::index_in_root", (n) => n === "vc_anchor::index_in_root"],
+  ["did_registry::get_dids / get_owners", (n) => /^did_registry::(get_dids|get_owners)$/.test(n)],
+  ["authority::transfer_root (một bước)", (n) => n === "authority::transfer_root"],
+  ["vc_registry::*", (n) => n.startsWith("vc_registry::")],
+  ["admin_revoke_root (tên v2)", (n) => /::admin_revoke_root$/.test(n)],
+];
+for (const [label, pred] of REMOVED) {
+  const where = [["Move", allMove], ["Go", goNames], ["giao diện", feNames]].filter(([, s]) => [...s].some(pred)).map(([k]) => k);
+  check(`đã bỏ ${label}`, where.length === 0, where.length ? `CÒN Ở: ${where.join(", ")}` : "sạch");
 }
-for (const fn of ["vc_anchor::get_root", "status_list::get_status_list", "status_list::get_status",
-                  "status_list::get_list_meta"]) {
-  check(`${fn}: Go goi`, goNames.has(fn), `Go=${goNames.has(fn)}`);
-}
-
-
-// ---------- Goi nang cap: ham *_coded (ma ly do u8), root_hold, trust_window, verifier_view ----------
-// Quy tac: moi entry *_coded cua Move phai co o CA Go (backend xac minh giao dich, ghi chi muc) VA giao dien (gui). Cac entry cua
-// root_hold / trust_window do giao dien gui va CHI ghi len chuoi (khong co bang chi muc o Go: Go khong goi). Danh sach nay la ngoai le
-// co chu dich: them entry moi vao hai module do ma khong vao danh sach thi phep (b) bao LECH, de nguoi sua phai quyet dinh co/khong can Go.
-console.log("\n=== Goi nang cap: *_coded, root_hold, trust_window, verifier_view ===");
-const CHAIN_ONLY_FE = new Set(["root_hold::suspend_root", "root_hold::reinstate_root", "trust_window::add_window",
-  "trust_window::close_window", "trust_window::link_successor"]);
-const codedMove = [...contract.entry.keys()].filter((k) => /_coded$/.test(k));
-check("contract co 11 ham entry *_coded", codedMove.length === 11, `${codedMove.length}: ${codedMove.join(", ")}`);
-for (const fn of codedMove) {
-  check(`${fn}: Move + Go + giao dien deu co`, goNames.has(fn) && feNames.has(fn), `Go=${goNames.has(fn)} FE=${feNames.has(fn)}`);
-}
-const goCodedNotMove = [...goNames].filter((n) => /_coded$/.test(n) && !contract.entry.has(n));
-check("Go khong goi ham *_coded nao ma contract khong co", goCodedNotMove.length === 0, goCodedNotMove.join(", ") || "sach");
-const newEntry = [...contract.entry.keys()].filter((k) => /^(root_hold|trust_window)::/.test(k));
-check("(a) entry root_hold/trust_window cua Move == danh sach chi-chuoi da khai bao",
-  newEntry.length === CHAIN_ONLY_FE.size && newEntry.every((k) => CHAIN_ONLY_FE.has(k)), newEntry.join(", "));
-for (const fn of CHAIN_ONLY_FE) {
-  check(`(b) ${fn}: giao dien goi, Go khong goi (chi ghi chuoi)`, feNames.has(fn) && !goNames.has(fn), `FE=${feNames.has(fn)} Go=${goNames.has(fn)}`);
-}
-for (const fn of ["root_hold::is_root_suspended", "trust_window::issuer_valid_at", "trust_window::get_windows", "trust_window::get_successor",
-                  "verifier_view::get_issuer_snapshot", "verifier_view::get_batch_snapshot", "verifier_view::get_verify_bundle"]) {
-  check(`view ${fn}: contract co va giao dien goi`, contract.view.has(fn) && feNames.has(fn), `Move=${contract.view.has(fn)} FE=${feNames.has(fn)}`);
-}
-
-// ---------- key_history: doi khoa giu nguyen dia chi ----------
-// Khoa tap ham cong khai. Giao dien gui rotate_key; dich vu chi DOC khoa hien hanh (chuoi la nguon su that, khong co bang chi muc).
-console.log("\n=== key_history ===");
-const KH_ENTRY = ["key_history::rotate_key"];
-const KH_VIEW = ["key_history::get_key_history", "key_history::get_current_key", "key_history::get_key_at", "key_history::check_key_at",
-  "key_history::find_owner_by_key", "verifier_view::get_verify_bundle_with_keys", "did_registry::has_did"];
-const khEntry = [...contract.entry.keys()].filter((k) => k.startsWith("key_history::"));
-check("entry cua key_history == {rotate_key}", khEntry.length === 1 && khEntry[0] === KH_ENTRY[0], khEntry.join(", "));
-for (const fn of KH_VIEW) check(`view ${fn}: contract co`, contract.view.has(fn));
-
-check("rotate_key: giao dien goi, Go khong goi", feNames.has(KH_ENTRY[0]) && !goNames.has(KH_ENTRY[0]));
-check("view find_owner_by_key: giao dien goi (khoi phuc vi)", feNames.has("key_history::find_owner_by_key"));
+check("giao diện không gọi did_registry::get_dids_paginated (danh sách DID chỉ ở dịch vụ)", !feNames.has("did_registry::get_dids_paginated"));
 
 const failed = rows.filter((r) => !r.ok);
 console.log(`\n${rows.length - failed.length}/${rows.length} KHỚP` +
-  (failed.length ? `  — ${failed.length} LỆCH:\n  ${failed.map((f) => f.name).join("\n  ")}` : "  — contract, backend Go và giao diện gọi cùng một tập hàm"));
+  (failed.length ? `  — ${failed.length} LỆCH:\n  ${failed.map((f) => f.name).join("\n  ")}` : "  — hợp đồng, backend Go và giao diện gọi cùng một tập hàm"));
 process.exit(failed.length ? 1 : 0);

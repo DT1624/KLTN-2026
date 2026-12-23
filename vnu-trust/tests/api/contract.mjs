@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { seedRole, sqlTest } from "../lib/seed.mjs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
-import { issueBatch, buildBatch, anchorBody, itemsBody, nextRange, plainVp, fakeTx, rnd, canonical, sha3 } from "../lib/v2.mjs";
+import { issueBatch, buildBatch, nextIndex, anchorBody, itemsBody, nextRange, plainVp, fakeTx, rnd, canonical, sha3 } from "../lib/v2.mjs";
 import { didDoc, profileOf, multibaseOf } from "../lib/did-doc.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
@@ -960,6 +960,111 @@ console.log("\n=== v3. Danh mục ngành và xếp loại (G4) ===");
   expect("GET địa chỉ sai dạng → 400", await call("GET", "/issuers/khong-phai/majors"), 400, /địa chỉ ví không hợp lệ|address/);
   check("audit issuer.majors.update chỉ ghi {count}, không lộ tên ngành",
     dbq3(`SELECT detail::text FROM audit_log WHERE action = 'issuer.majors.update' AND actor = '${I.address}' ORDER BY id DESC LIMIT 1`) === '{"count": 120}' && !/Nganh so|Cong nghe/.test(dbq3(`SELECT string_agg(detail::text, ' ') FROM audit_log WHERE action = 'issuer.majors.update' AND actor = '${I.address}'`)));
+}
+
+// ---- 145.61 P3o: kiểm khô TIỀN NEO (POST /issuer/batches/check) và tra gộp (POST /entities/by-address) ----
+console.log("\n=== v3. POST /issuer/batches/check (kiểm khô tiền neo) ===");
+{
+  const I = await actor("issuer", "Don vi kiem kho truoc neo"), I2 = await actor("issuer", "Don vi kiem kho khac"), H = await actor("holder", "Nguoi hoc kiem kho");
+  const N = 4;
+  const start0 = await nextIndex(call, I);
+  const b = buildBatch(API, I, H, Array.from({ length: N }, (_, i) => start0 + i));
+  const body = (mut) => { const x = { root: b.root, vcType: b.vcType, start: b.indices[0], count: N, items: structuredClone(b.items) }; if (mut) mut(x); return x; };
+  const CB = (x, tok = I.token) => call("POST", "/issuer/batches/check", x, tok);
+  // Đếm hàng của CHÍNH đơn vị này (CSDL dùng chung với kịch bản khác nên không đếm toàn bảng).
+  const snap = () => JSON.stringify([
+    dbq3(`SELECT count(*) FROM vc_batches WHERE issuer_address = '${I.address}'`),
+    dbq3(`SELECT count(*) FROM credentials WHERE issuer_address = '${I.address}'`),
+    dbq3(`SELECT count(*) FROM vc_envelopes WHERE vc_id IN (SELECT vc_id FROM credentials WHERE issuer_address = '${I.address}')`),
+    dbq3(`SELECT count(*) FROM audit_log WHERE actor = '${I.address}'`),
+    dbq3(`SELECT count(*) FROM vc_batches WHERE merkle_root = '${b.root}'`),
+  ]);
+  const before = snap();
+  const okR = await CB(body());
+  check("lô hợp lệ → 200 {ok:true, problems:[]}, đúng 2 khoá", okR.status === 200 && JSON.stringify(okR.data?.data) === '{"ok":true,"problems":[]}', JSON.stringify(okR.data));
+  expect("không đăng nhập → 401", await call("POST", "/issuer/batches/check", body()), 401);
+  expect("holder → 403 'Yêu cầu vai trò: issuer'", await CB(body(), H.token), 403, /^Yêu cầu vai trò: issuer$/);
+  expect("trường lạ ở cấp thân → 400", await CB(body((x) => { x.txHash = rnd(); })), 400, /^Thân yêu cầu không đọc được: json: unknown field "txHash"$/);
+  expect("129 mục → 400 'items: cần 1..128 văn bằng'", await CB(body((x) => { x.items = Array.from({ length: 129 }, () => b.items[0]); })), 400, /^items: cần 1\.\.128 văn bằng$/);
+  expect("items rỗng → 400 cùng thông điệp", await CB(body((x) => { x.items = []; })), 400, /^items: cần 1\.\.128 văn bằng$/);
+  expect("count 0 → 400 'count: phải là số nguyên trong khoảng 1..1024'", await CB(body((x) => { x.count = 0; })), 400, /^count: phải là số nguyên trong khoảng 1\.\.1024$/);
+  expect("count 1025 → 400 cùng thông điệp", await CB(body((x) => { x.count = 1025; })), 400, /^count: phải là số nguyên trong khoảng 1\.\.1024$/);
+  expect("thiếu count → 400 cùng thông điệp (không coi là 0)", await CB(body((x) => { delete x.count; })), 400, /^count: phải là số nguyên trong khoảng 1\.\.1024$/);
+  expect("start âm → 400 'start: phải là số nguyên không âm'", await CB(body((x) => { x.start = -1; })), 400, /^start: phải là số nguyên không âm$/);
+  expect("thiếu start → 400 cùng thông điệp", await CB(body((x) => { delete x.start; })), 400, /^start: phải là số nguyên không âm$/);
+  expect("start + count > 131072 → 400 'start + count không được vượt quá 131072'", await CB(body((x) => { x.start = 131072 - 3; x.count = 4; })), 400, /^start \+ count không được vượt quá 131072$/);
+  expect("gốc sai dạng → 400", await CB(body((x) => { x.root = "0x12"; })), 400, /^root: hash phải là 32 byte \(64 ký tự hex\)$/);
+  // Thứ tự rẻ trước đắt sau: dải (400) đứng trước items (400) đứng trước start lệch (409).
+  expect("count 0 + 129 mục → 400 count (dải kiểm trước items)", await CB(body((x) => { x.count = 0; x.items = Array.from({ length: 129 }, () => b.items[0]); })), 400, /^count: /);
+  expect("129 mục + start lệch → 400 items (hình dạng kiểm trước start lệch 409)", await CB(body((x) => { x.start = start0 + 7; x.items = Array.from({ length: 129 }, () => b.items[0]); })), 400, /^items: cần 1\.\.128 văn bằng$/);
+  const wrongStart = (s) => new RegExp(`^Lô phải bắt đầu đúng chỉ số kế tiếp của đơn vị: kế tiếp là ${start0}, không phải ${s}$`);
+  expect("start lệch (sau) → 409 'Lô phải bắt đầu đúng chỉ số kế tiếp của đơn vị: kế tiếp là N, không phải S'", await CB(body((x) => { x.start = start0 + 1; })), 409, wrongStart(start0 + 1));
+  if (start0 > 0) expect("start lệch (trước, chồng dải) → 409 cùng câu", await CB(body((x) => { x.start = start0 - 1; })), 409, wrongStart(start0 - 1));
+  expect("start lệch + mục hỏng → 409 (start kiểm trước từng mục)", await CB(body((x) => { x.start = start0 + 2; x.items[1].contentHash = rnd(); })), 409, wrongStart(start0 + 2));
+  // Mục lỗi: index khớp vị trí, vcId khớp, không ghi.
+  for (const k of [0, 2, N - 1]) {
+    const r = await CB(body((x) => { x.items[k].contentHash = rnd(); }));
+    const p = r.data?.data?.problems ?? [];
+    check(`mục ${k} hỏng (contentHash sai) → 200 ok:false, đúng 1 vấn đề, problems[0].index == ${k}, vcId khớp, thông điệp 'không dẫn tới gốc'`,
+      r.status === 200 && r.data.data.ok === false && p.length === 1 && p[0].index === k && p[0].vcId === b.vcIds[k] && new RegExp(`^items\\[${k}\\] \\(${b.vcIds[k]}\\): lá và bằng chứng Merkle không dẫn tới gốc ${b.root}$`).test(p[0].message), JSON.stringify(r.data?.data).slice(0, 260));
+  }
+  { const r = await CB(body((x) => { x.items[0].contentHash = rnd(); x.items[3].contentHash = rnd(); }));
+    check("hai mục hỏng → gom CẢ HAI: problems.index = [0,3]", JSON.stringify((r.data?.data?.problems ?? []).map((p) => p.index)) === "[0,3]", JSON.stringify(r.data?.data).slice(0, 200)); }
+  { const r = await CB(body((x) => { x.items[1].vcId = x.items[0].vcId; }));
+    check("vcId trùng → problem index 1 'vcId trùng lặp trong yêu cầu: <vcId>'", r.data?.data?.problems?.[0]?.index === 1 && r.data.data.problems[0].message === `items[1]: vcId trùng lặp trong yêu cầu: ${b.vcIds[0]}`, JSON.stringify(r.data?.data).slice(0, 220)); }
+  { const r = await CB(body((x) => { x.items[0].statusIndex = start0 + N; }));
+    check("statusIndex ngoài dải [start, start+count) → problem index 0 'nằm ngoài dải'", r.data?.data?.problems?.[0]?.index === 0 && new RegExp(`chỉ số trạng thái ${start0 + N} nằm ngoài dải \\[${start0}, ${start0 + N}\\) của lô$`).test(r.data.data.problems[0].message), JSON.stringify(r.data?.data).slice(0, 220)); }
+  expect("statusIndex ngoài 0..131071 → 400 (định dạng mục)", await CB(body((x) => { x.items[0].statusIndex = 131072; })), 400, /statusIndex: phải là số nguyên trong khoảng 0\.\.131071$/);
+  // vcId đã tải ở lô khác của đơn vị → problem (409 ở tuyến tải).
+  const other = await issueBatch(call, API, I, H, 2);
+  check("tiền đề: lô khác của đơn vị đã neo + tải", other.anchor.status === 201 && other.r.status === 201, `HTTP ${other.anchor.status}/${other.r.status}`);
+  const start1 = await nextIndex(call, I);
+  const c = buildBatch(API, I, H, [start1, start1 + 1], { tweakDoc: (i, d) => (i === 0 ? { ...d, id: other.b.vcIds[0] } : d) });
+  { const r = await CB({ root: c.root, vcType: 1, start: start1, count: 2, items: structuredClone(c.items) });
+    check("vcId đã tải ở lô khác → 200 ok:false, problems[0].index 0, 'VC này đã được ghi nhận: <vcId>' (cùng câu tuyến tải)", r.status === 200 && r.data?.data?.ok === false && r.data.data.problems?.[0]?.index === 0 && r.data.data.problems[0].message === `VC này đã được ghi nhận: ${other.b.vcIds[0]}`, JSON.stringify(r.data?.data).slice(0, 240)); }
+  // Gốc đã ghi nhận → 409 (start đã khớp chỉ số kế tiếp mới).
+  expect("gốc Merkle đã đăng ký → 409 'Gốc Merkle này đã được ghi nhận'", await CB({ root: other.b.root, vcType: 1, start: start1, count: 2, items: structuredClone(c.items) }), 409, /^Gốc Merkle này đã được ghi nhận$/);
+  expect("gốc đã đăng ký + start lệch → 409 câu start (start kiểm trước gốc)", await CB({ root: other.b.root, vcType: 1, start: start1 + 5, count: 2, items: structuredClone(c.items) }), 409, /^Lô phải bắt đầu đúng chỉ số kế tiếp/);
+  // KHÔNG GHI: sau toàn bộ yêu cầu trên, số hàng của đơn vị chỉ đổi do lô `other` (đã neo thật); đối chiếu bằng cách trừ phần của `other`.
+  const after = snap();
+  const [bB, cB, eB, aB, rB] = JSON.parse(before), [bA, cA, eA, aA, rA] = JSON.parse(after);
+  check("ĐẾM HÀNG: vc_batches/credentials/vc_envelopes/audit_log đổi đúng bằng phần lô `other` thật (+1 lô, +2 văn bằng, +2 phong bì, +1 audit); lô kiểm khô không có hàng",
+    +bA - +bB === 1 && +cA - +cB === 2 && +eA - +eB === 2 && +aA - +aB === 1 && rB === "0" && rA === "0", `trước ${before} sau ${after}`);
+  // Đối chiếu độc lập: kiểm khô thêm nhiều lần KHÔNG đổi số hàng nào nữa.
+  const mid = snap();
+  for (let i = 0; i < 3; i++) { await CB({ root: c.root, vcType: 1, start: start1, count: 2, items: structuredClone(c.items) }); await CB({ root: c.root, vcType: 1, start: start1, count: 2, items: [] }); }
+  check("ĐẾM HÀNG: 6 lần kiểm khô nữa không đổi hàng nào (trước = sau)", snap() === mid, `${mid} → ${snap()}`);
+  check("kiểm khô không tiêu chỉ số: nextIndex vẫn = start1", (await nextIndex(call, I)) === start1);
+  // Lô của đơn vị khác: kiểm theo chỉ số kế tiếp CỦA NGƯỜI GỌI.
+  expect("đơn vị khác dùng start của đơn vị này → 409 theo next của đơn vị khác (0)", await CB({ root: c.root, vcType: 1, start: start1, count: 2, items: structuredClone(c.items) }, I2.token), 409, new RegExp(`kế tiếp là 0, không phải ${start1}$`));
+}
+
+console.log("\n=== v3. POST /entities/by-address (tra gộp hồ sơ công khai) ===");
+{
+  const A = await actor("holder", "Tra gop A"), B = await actor("issuer", "Tra gop B"), C = await actor("holder", "Tra gop C");
+  const BA = (body, tok) => call("POST", "/entities/by-address", body, tok);
+  const upper = (a) => "0x" + a.slice(2).toUpperCase();
+  const ghost = "0x" + "0".repeat(60) + "beef";
+  expect("rỗng ({addresses: []}) → 400 'addresses: cần 1..128 địa chỉ'", await BA({ addresses: [] }), 400, /^addresses: cần 1\.\.128 địa chỉ$/);
+  expect("thiếu addresses → 400 cùng thông điệp", await BA({}), 400, /^addresses: cần 1\.\.128 địa chỉ$/);
+  expect("129 địa chỉ → 400 cùng thông điệp", await BA({ addresses: Array.from({ length: 129 }, (_, i) => "0x" + (i + 1).toString(16).padStart(64, "0")) }), 400, /^addresses: cần 1\.\.128 địa chỉ$/);
+  expect("trường lạ → 400", await BA({ addresses: [A.address], foo: 1 }), 400, /^Thân yêu cầu không đọc được: json: unknown field "foo"$/);
+  expect("sai dạng ở vị trí 2 → 400 kèm chỉ số 'addresses[2]: địa chỉ ví không hợp lệ'", await BA({ addresses: [A.address, B.address, "khong-phai"] }), 400, /^addresses\[2\]: địa chỉ ví không hợp lệ$/);
+  expect("sai dạng ở vị trí 0 → 400 'addresses[0]: …'", await BA({ addresses: ["0xZZ"] }), 400, /^addresses\[0\]: địa chỉ ví không hợp lệ$/);
+  { const r = await BA({ addresses: Array.from({ length: 128 }, (_, i) => i === 0 ? A.address : "0x" + (i + 1).toString(16).padStart(64, "0")) });
+    check("đúng 128 địa chỉ → 200, 128 mục", r.status === 200 && r.data?.data?.items?.length === 128, `HTTP ${r.status} n=${r.data?.data?.items?.length}`); }
+  const r = await BA({ addresses: [A.address, upper(A.address), B.address, ghost, "0xbeef", C.address, A.address] });
+  const it = r.data?.data?.items ?? [];
+  check("trùng (hoa/thường, độ dài hex, lặp) gộp: 7 địa chỉ vào → 4 mục theo thứ tự xuất hiện đầu [A, B, ghost, C]", r.status === 200 && JSON.stringify(it.map((x) => x.address)) === JSON.stringify([A.address, B.address, ghost, C.address]), JSON.stringify(it.map((x) => x.address)));
+  check("đúng 2 khoá ở thân: {items}", JSON.stringify(Object.keys(r.data?.data ?? {})) === '["items"]');
+  check("địa chỉ không có → mục có address chuẩn hoá 64 hex, mọi trường khác null",
+    JSON.stringify(it[2]) === JSON.stringify({ id: null, address: ghost, public_key_hex: null, did: null, role: null, label: null, email: null, created_at: null, updated_at: null }), JSON.stringify(it[2]));
+  for (const [tag, x, a] of [["A", it[0], A], ["B", it[1], B], ["C", it[3], C]]) {
+    const single = await call("GET", `/entities/by-address/${a.address}`);
+    check(`mục ${tag} khớp từng khoá với GET /entities/by-address/{address} (kể cả label null, email null, role)`, single.status === 200 && canonical(x) === canonical(single.data.data) && x.label === null && x.email === null && x.role === a.role && x.did === a.did, `gộp ${canonical(x)} | đơn ${canonical(single.data?.data)}`.slice(0, 600));
+  }
+  check("đối chiếu độc lập bằng SQL: role của B trong CSDL = issuer, khoá công khai khớp", dbq3(`SELECT role || ':' || public_key_hex FROM entities WHERE address = '${B.address}'`) === `issuer:${it[1].public_key_hex}`);
+  expect("không cần đăng nhập (như tuyến đơn), có token vẫn 200", await BA({ addresses: [A.address] }, A.token), 200);
 }
 
 // Đặt CUỐI bộ: lô 1024 làm đơn vị này đứng đầu top 5 (R143 B1 tính số cần cấp thêm theo đơn vị đứng đầu hiện có).

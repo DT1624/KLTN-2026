@@ -10,11 +10,14 @@ import { fieldLabel } from "../lib/vcDisplay";
 import {
   buildRequestLink, clearPending, createRequest, loadPending, MAX_NOTE_LEN, openAnswer, pollDelay, REQUEST_TTLS,
   REQUESTABLE_FIELDS, keysOfPending, requestKeys, savePending, serverNow, storeAnswer, ANSWER_GRACE_MS,
-  type PendingRequest, type ReceivedAnswer, type VpAnswerBlob, type VpRequest,
+  conditionOk, CONDITION_OP, describeCondition, MAX_CONDITIONS, MAX_ISSUERS, MAX_MAJOR_CODES, MIN_GRAD_YEAR,
+  type Condition, type ConditionField, type PendingRequest, type ReceivedAnswer, type VpAnswerBlob, type VpRequest,
 } from "../lib/vpRequest";
-import { EACH_TYPE_NOTE, fieldsOfType, matchRequest } from "../lib/requestMatch";
+import { fetchClassifications, FALLBACK_CLASSIFICATIONS, sortClassifications } from "../lib/catalog";
+import { EACH_TYPE_NOTE, fieldsOfType, matchRequest, requiredFields } from "../lib/requestMatch";
 import { ClientResult, type VerifyResult } from "../pages/Verify";
 import RequestMatch from "./RequestMatch";
+import { useClassifications } from "../hooks/useCatalog";
 import { Alert, Field, Mono, Row, Section, Spinner } from "./ui";
 
 interface Active { pending: PendingRequest; req: VpRequest }
@@ -26,6 +29,40 @@ const mmss = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); retu
 /** Dài hơn nhịp 1 giây của đồng hồ tự khoá ví (useWallet). */
 const SEEN_AFTER_MS = 1500;
 const toggle = <T,>(xs: T[], x: T, on: boolean) => (on ? [...xs, x] : xs.filter((y) => y !== x));
+
+/** Dòng điều kiện đang soạn: `a` là giá trị (hoặc năm bắt đầu), `b` là năm kết thúc. */
+interface CondDraft { field: ConditionField; a: string; b: string }
+const COND_LABEL: Record<ConditionField, string> = {
+  issuer: "Đơn vị cấp", majorCode: "Mã ngành", classification: "Xếp loại từ mức", graduationYear: "Năm tốt nghiệp",
+};
+const tokens = (s: string) => s.split(/[\s,;]+/).filter((x) => x !== "");
+
+/** Đổi các dòng đang soạn thành điều kiện; trả lỗi bằng tiếng Việt cho dòng đầu tiên sai. Dòng để trống hẳn bị bỏ qua. */
+function draftsToConditions(drafts: CondDraft[]): { conds: Condition[]; error: string | null } {
+  const conds: Condition[] = [];
+  for (const [i, d] of drafts.entries()) {
+    if (d.a.trim() === "" && d.b.trim() === "") continue;
+    const n = `Điều kiện ${i + 1} (${COND_LABEL[d.field]})`;
+    const c = ((): unknown => {
+      switch (d.field) {
+        case "issuer": return { field: d.field, op: CONDITION_OP.issuer, value: tokens(d.a) };
+        case "majorCode": return { field: d.field, op: CONDITION_OP.majorCode, value: tokens(d.a) };
+        case "classification": return { field: d.field, op: CONDITION_OP.classification, value: d.a.trim() };
+        case "graduationYear": return { field: d.field, op: CONDITION_OP.graduationYear, value: [Number(d.a), Number(d.b === "" ? d.a : d.b)] };
+      }
+    })();
+    if (!conditionOk(c)) {
+      return { conds: [], error: `${n} chưa hợp lệ. ${
+        d.field === "issuer" ? `Nhập 1 đến ${MAX_ISSUERS} DID đơn vị cấp, đúng dạng did:vnu:0x… (64 ký tự hex), cách nhau bằng dấu cách.`
+          : d.field === "majorCode" ? `Nhập 1 đến ${MAX_MAJOR_CODES} mã ngành, mỗi mã đúng 7 chữ số, không trùng.`
+            : d.field === "classification" ? "Chọn một mức xếp loại."
+              : `Nhập hai năm nguyên từ ${MIN_GRAD_YEAR} đến năm sau, năm đầu không lớn hơn năm cuối.`}` };
+    }
+    conds.push(c);
+  }
+  if (conds.length > MAX_CONDITIONS) return { conds: [], error: `Tối đa ${MAX_CONDITIONS} điều kiện.` };
+  return { conds, error: null };
+}
 
 /** Chạy bộ xác minh sẵn có, thêm ngữ cảnh yêu cầu: bản trình bày phải đáp ứng đúng yêu cầu này. */
 async function check(wallet: UnlockedWallet, req: VpRequest, payload: SharePayload, received: ReceivedAnswer): Promise<Answered> {
@@ -114,11 +151,19 @@ function RequestForm({ wallet, onCreated }: { wallet: UnlockedWallet; onCreated:
   const [fields, setFields] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [ttl, setTtl] = useState<number>(REQUEST_TTLS[1]);
-  const impossible = types.length > 0 ? fields.filter((f) => !types.some((t) => fieldsOfType(t).includes(f))) : [];
+  const [drafts, setDrafts] = useState<CondDraft[]>([]);
+  const cond = draftsToConditions(drafts);
+  // Xếp loại lấy từ máy chủ; không đọc được thì dùng bản dự phòng (cùng thứ bậc) để vẫn tạo được yêu cầu.
+  const cls = useQuery({ queryKey: ["catalog", "classifications"], queryFn: fetchClassifications, staleTime: 300_000, retry: false });
+  const ranks = sortClassifications(cls.data ?? FALLBACK_CLASSIFICATIONS);
+  const needed = requiredFields({ fields, conditions: cond.conds });
+  const impossible = types.length > 0 ? needed.filter((f) => !types.some((t) => fieldsOfType(t).includes(f))) : [];
+  const setDraft = (i: number, patch: Partial<CondDraft>) => setDrafts((p) => p.map((d, j) => (j === i ? { ...d, ...patch } : d)));
 
   const create = useMutation({
     mutationFn: async () => {
-      const pending = await createRequest(wallet, { types, fields, note, ttlSeconds: ttl },
+      if (cond.error) throw new Error(cond.error);
+      const pending = await createRequest(wallet, { types, fields, conditions: cond.conds, note, ttlSeconds: ttl },
         (body) => api.post<{ expiresAt: string }>("/vp-requests", body));
       savePending(sessionStorage, wallet.address, pending);
       const a = loadPending(sessionStorage, wallet.address);
@@ -155,9 +200,63 @@ function RequestForm({ wallet, onCreated }: { wallet: UnlockedWallet; onCreated:
             <p className="mt-3 text-sm text-son">Loại văn bằng đã chọn không có: {impossible.map(fieldLabel).join(", ")}. Yêu cầu này sẽ không thể được đáp ứng đủ.</p>
           )}
         </details>
-        {fields.length === 0 && (
+        {fields.length === 0 && cond.conds.length === 0 && (
           <p className="text-sm text-muted">Không chọn thuộc tính nào thì bạn chỉ biết loại văn bằng, đơn vị cấp và hiệu lực; không thấy họ tên.</p>
         )}
+        <fieldset>
+          <legend className="label">Điều kiện về giá trị (tuỳ chọn)</legend>
+          <p className="text-sm text-muted mb-3">
+            Ví dụ "xếp loại từ Giỏi trở lên". Mọi điều kiện phải đạt trên cùng một văn bằng. Người học phải tiết lộ giá trị thật của thuộc tính liên quan
+            (đơn vị cấp thì không cần).
+          </p>
+          <ul className="space-y-3">
+            {drafts.map((d, i) => (
+              <li key={i} className="flex flex-wrap items-end gap-3">
+                <div>
+                  <label className="label" htmlFor={`vpr-c-f${i}`}>Trường</label>
+                  <select id={`vpr-c-f${i}`} className="input" value={d.field}
+                    onChange={(e) => setDraft(i, { field: e.target.value as ConditionField, a: "", b: "" })}>
+                    {(Object.keys(COND_LABEL) as ConditionField[]).map((f) => <option key={f} value={f}>{COND_LABEL[f]}</option>)}
+                  </select>
+                </div>
+                {d.field === "classification" ? (
+                  <div>
+                    <label className="label" htmlFor={`vpr-c-a${i}`}>Mức tối thiểu</label>
+                    <select id={`vpr-c-a${i}`} className="input" value={d.a} onChange={(e) => setDraft(i, { a: e.target.value })}>
+                      <option value="">Chọn mức</option>
+                      {ranks.map((r) => <option key={r.value} value={r.value}>{r.value}</option>)}
+                    </select>
+                  </div>
+                ) : d.field === "graduationYear" ? (
+                  <>
+                    <div className="w-28">
+                      <label className="label" htmlFor={`vpr-c-a${i}`}>Từ năm</label>
+                      <input id={`vpr-c-a${i}`} className="input" inputMode="numeric" value={d.a} placeholder="2020" onChange={(e) => setDraft(i, { a: e.target.value })} />
+                    </div>
+                    <div className="w-28">
+                      <label className="label" htmlFor={`vpr-c-b${i}`}>Đến năm</label>
+                      <input id={`vpr-c-b${i}`} className="input" inputMode="numeric" value={d.b} placeholder="2025" onChange={(e) => setDraft(i, { b: e.target.value })} />
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex-1 min-w-[16rem]">
+                    <label className="label" htmlFor={`vpr-c-a${i}`}>
+                      {d.field === "issuer" ? `DID đơn vị cấp (tối đa ${MAX_ISSUERS}, cách nhau bằng dấu cách)` : `Mã ngành 7 chữ số (tối đa ${MAX_MAJOR_CODES}, cách nhau bằng dấu cách)`}
+                    </label>
+                    <input id={`vpr-c-a${i}`} className="input hex" value={d.a} placeholder={d.field === "issuer" ? "did:vnu:0x…" : "7480201 7480101"}
+                      onChange={(e) => setDraft(i, { a: e.target.value })} />
+                  </div>
+                )}
+                <button type="button" className="btn-quiet" onClick={() => setDrafts((p) => p.filter((_, j) => j !== i))}>Xoá dòng</button>
+              </li>
+            ))}
+          </ul>
+          {drafts.length < MAX_CONDITIONS && (
+            <button type="button" className="btn-secondary mt-3" onClick={() => setDrafts((p) => [...p, { field: "classification", a: "", b: "" }])}>Thêm điều kiện</button>
+          )}
+          {cond.error ? <p className="mt-3 text-sm text-son" role="status">{cond.error}</p>
+            : cond.conds.length > 0 && <p className="mt-3 text-sm text-muted">{cond.conds.map((c) => describeCondition(c)).join("; ")}.</p>}
+        </fieldset>
         <Field label={`Lời nhắn cho người học (tuỳ chọn, tối đa ${MAX_NOTE_LEN} ký tự)`} value={note}
           onChange={(v) => setNote(v.slice(0, MAX_NOTE_LEN))} placeholder="Ví dụ: hồ sơ tuyển dụng đợt 2" />
         <div className="max-w-xs">
@@ -166,7 +265,7 @@ function RequestForm({ wallet, onCreated }: { wallet: UnlockedWallet; onCreated:
             {REQUEST_TTLS.map((s) => <option key={s} value={s}>{s === 3600 ? "1 giờ" : `${s / 60} phút`}</option>)}
           </select>
         </div>
-        <button className="btn-primary" disabled={create.isPending}>{create.isPending ? "Đang tạo…" : "Tạo yêu cầu"}</button>
+        <button className="btn-primary" disabled={create.isPending || cond.error !== null}>{create.isPending ? "Đang tạo…" : "Tạo yêu cầu"}</button>
         {create.isError && <Alert tone="bad" title="Chưa tạo được yêu cầu">{(create.error as Error).message}</Alert>}
       </form>
     </Section>
@@ -274,6 +373,7 @@ function Waiting({ active, wallet, opening, onAnswer, onEnd }: {
             <Row label="DID của bạn (người học sẽ thấy)"><Mono value={req.aud} truncate={false} /></Row>
             <Row label="Loại văn bằng">{req.types ? maskLabel(req.types.reduce((m, b) => m | b, 0)) : "Loại nào cũng được"}</Row>
             {req.fields && <Row label="Thuộc tính muốn xem">{req.fields.map(fieldLabel).join(", ")}</Row>}
+            {req.conditions && <Row label="Điều kiện">{req.conditions.map((c) => describeCondition(c)).join("; ")}</Row>}
             {req.note && <Row label="Lời nhắn"><span className="break-words">{req.note}</span></Row>}
           </dl>
           <input ref={linkRef} readOnly className="input hex" value={link} aria-label="Liên kết yêu cầu xác minh"
@@ -300,10 +400,12 @@ function AnswerReport({ answered, verdictRef, onRecheck }: {
   const { req, result } = answered;
   const client = result.client!;
   const recheck = useMutation({ mutationFn: onRecheck });
+  // Xếp hạng lấy từ danh mục máy chủ; chưa tải được thì matchRequest dùng bản dự phòng.
+  const ranks = useClassifications().data;
   useEffect(() => { verdictRef.current?.focus(); }, [answered, verdictRef]);
   return (
     <div className="space-y-6" aria-live="polite">
-      <RequestMatch match={matchRequest(req, client, result.vp)} />
+      <RequestMatch match={matchRequest(req, client, result.vp, ranks)} />
       <ClientResult result={result} verdictRef={verdictRef} />
       {client.overallValid === null && (
         <button type="button" className="btn-secondary" disabled={recheck.isPending} onClick={() => recheck.mutate()}>

@@ -1,12 +1,12 @@
 // Kiem readableVmStatus (src/lib/chain.ts): nguoi dung cuoi khong duoc thay "Move abort in 0x...::authority: 0x3eb".
 //   ../tests/node_modules/.bin/tsx tests/vmstatus-check.ts
+// Gói v3: bỏ phần isFunctionMissing / runWithReason (đã xoá khỏi mã), thêm mã v3 (1024, 1036-1038, 3033, 3034, 4005), kiểm mã đã bỏ (3021, 3024, 4006).
 // Dac ta (e2e pha 1, ca 3.5): thong diep = <cau tieng Viet> (ma loi N); khong lo dia chi 64 hex; chuoi la -> "Giao dich that bai: <rut gon>".
 // Ky vong lay tu bang ABORT_MESSAGES (nguon: contracts-v2/sources/utils/errors.move) va tu dac ta, khong tu ket qua ham.
 // chain.ts doc import.meta.env o cap module: bien dich bang esbuild voi import.meta.env = {} (nhu pending-check.ts).
 import { buildSync } from "esbuild";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { moduleMissingBody, functionMissingBody, encodeMissingBody } from "./real-fullnode-errors";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bundled = buildSync({
@@ -14,7 +14,8 @@ const bundled = buildSync({
   bundle: true, format: "esm", platform: "node", write: false,
   define: { "import.meta.env": "{}" },
 }).outputFiles[0].text;
-const { readableVmStatus, ABORT_MESSAGES, isFunctionMissing, moveAbortCode, view } = (await import("data:text/javascript;base64," + Buffer.from(bundled).toString("base64"))) as typeof import("../src/lib/chain");
+const chainMod = (await import("data:text/javascript;base64," + Buffer.from(bundled).toString("base64"))) as typeof import("../src/lib/chain");
+const { readableVmStatus, ABORT_MESSAGES, moveAbortCode } = chainMod;
 
 const PKG = "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e";
 let pass = 0, total = 0;
@@ -85,6 +86,14 @@ console.log(`  (7. bat bien kiem tren ${inputs.length} dau vao)`);
     [3030, "E_ROOT_ALREADY_SUSPENDED", "root_hold", "Gốc Merkle này đã bị tạm ngưng"],
     [3031, "E_ROOT_NOT_SUSPENDED", "root_hold", "Gốc Merkle này đang không bị tạm ngưng"],
     [3032, "E_INVALID_REASON_CODE", "root_hold", "Mã lý do không hợp lệ (0 đến 8)"],
+    // Gói v3: ma moi (errors.move la nguon; cau chu viet tay tu dac ta v3).
+    [1024, "E_ADMIN_NOT_SUSPENDED", "authority", "Quản trị viên này đang không bị tạm ngưng"],
+    [1036, "E_WINDOW_ADMIN_LIMIT", "trust_window", "Quản trị viên chỉ mở được tối đa 2 cửa sổ bất tín nhiệm cho mỗi đơn vị — phần còn lại dành cho root"],
+    [1037, "E_SUCCESSOR_OLD_NO_ROLE", "trust_window", "Đơn vị cũ chưa từng có vai trò đơn vị cấp bằng"],
+    [1038, "E_SUCCESSOR_EXISTS", "trust_window", "Đơn vị cũ đã có đơn vị kế nhiệm — chỉ root mới ghi đè được"],
+    [3033, "E_START_MISMATCH", "vc_anchor", "Chỉ số bắt đầu của lô không khớp chỉ số kế tiếp của đơn vị (có lô khác vừa được neo) — tải lại rồi cấp lại"],
+    [3034, "E_VC_NOT_SUSPENDED", "status_list", "Văn bằng này đang không bị tạm ngưng"],
+    [4005, "E_RESULT_TOO_LARGE", "verifier_view", "Kết quả quá lớn — dùng bản phân trang"],
   ];
   for (const [code, name, mod, msg] of want) {
     const inMove = new RegExp(`${name}\\s*:\\s*u64\\s*=\\s*${code}\\b`).test(errs);
@@ -97,93 +106,43 @@ console.log(`  (7. bat bien kiem tren ${inputs.length} dau vao)`);
   run("9. module root_hold, ma ngoai bang (0x270f) -> ten module", `Move abort in ${PKG}::root_hold: 0x270f`, "Giao dịch bị chuỗi từ chối (root_hold, mã lỗi 9999)");
 }
 
-// 10. isFunctionMissing: CHI "goi chua co ham/module" (ChainError that, qua view() voi fetch gia) => true; abort Move, 429, loi mang, loi khac => false.
+// 10. Gói v3 BỎ: 3021 (E_INDEX_USED), 3024, 4006 và mọi đường "rơi về hàm cũ". Mã bỏ không được còn câu dịch cũ; hàm đã xoá không còn xuất.
 {
-  const realFetch = globalThis.fetch;
-  const reply = (status: number, body: unknown) => { globalThis.fetch = (async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status })) as typeof fetch; };
-  const errFor = async (): Promise<unknown> => { try { await view("0x1::m::f", []); } catch (e) { return e; } return null; };
-  const cases: [string, number, unknown, boolean][] = [
-    // Thong diep THAT do tren fullnode Movement (HTTP 400, error_code "invalid_input", vm_error_code null). Nguyen van, chi doi dia chi goi.
-    ["THAT (1) view toi module chua co", 400, moduleMissingBody("verifier_view"), true],
-    ["THAT (1) module trust_window", 400, moduleMissingBody("trust_window"), true],
-    ["THAT (2) view toi ham chua co", 400, functionMissingBody("status_list", "khong_co_ham"), true],
-    ["THAT (3) encode_submission + (1) root_hold", 400, encodeMissingBody(moduleMissingBody("root_hold")), true],
-    ["THAT (3) encode_submission + (2) status_list::revoke_coded", 400, encodeMissingBody(functionMissingBody("status_list", "revoke_coded")), true],
-    ["THAT: Account not found by Address(0x1) (KHONG phai thieu ham)", 404, { message: "Account not found by Address(0x1) and Ledger version(123)", error_code: "account_not_found", vm_error_code: null }, false],
-    ["THAT: Resource not found", 404, { message: "Resource not found by Address(0x1), Struct tag(0x1::coin::CoinStore) and Ledger version(1)", error_code: "resource_not_found", vm_error_code: null }, false],
-    ["THAT: abort Move cua ham co that (invalid_input)", 400, { message: `Move abort in ${PKG}::status_list: ECODE(0x3ea)`, error_code: "invalid_input", vm_error_code: 4016 }, false],
-    ["400 function_not_found", 400, { message: "Function not found: 0x1::verifier_view::get_issuer_snapshot", error_code: "function_not_found" }, true],
-    ["404 module_not_found", 404, { message: "Module not found", error_code: "module_not_found" }, true],
-    ["400 FUNCTION_RESOLUTION_FAILURE trong vm_status", 400, { message: "Simulation failed", vm_error_code: 1, vm_status: "FUNCTION_RESOLUTION_FAILURE" }, true],
-    ["400 LINKER_ERROR", 400, { message: "x", vm_status: "LINKER_ERROR" }, true],
-    ["400 'Failed to find function'", 400, { message: "Failed to find function get_x in module" }, true],
-    ["400 abort Move cua ham co that (E_NOT_ADMIN)", 400, { message: `Move abort in ${PKG}::authority: E_NOT_ADMIN(0x3ea)`, vm_status: `Move abort in ${PKG}::authority: 0x3ea` }, false],
-    ["400 abort Move 3030 root_hold", 400, { message: `Move abort in ${PKG}::root_hold: 0xbd6` }, false],
-    ["429 rate limit", 429, { message: "Too many requests" }, false],
-    ["500 loi may chu, kem chu module not found", 500, { message: "module not found upstream" }, false],
-    ["403 chan", 403, { message: "forbidden" }, false],
-  ];
-  for (const [name, st, body, want] of cases) {
-    reply(st, body);
-    const e = await errFor();
-    total++; const ok = isFunctionMissing(e) === want && (e as Error)?.name === "ChainError"; if (ok) pass++;
-    console.log(`  ${ok ? "PASS" : "FAIL"}  10. ${name} -> isFunctionMissing = ${want}${ok ? "" : "  (nhan " + isFunctionMissing(e) + ", " + (e as Error)?.name + ")"}`);
-  }
-  globalThis.fetch = (async () => { throw new TypeError("Failed to fetch"); }) as typeof fetch;
-  { const e = await errFor(); total++; const ok = isFunctionMissing(e) === false && e instanceof Error; if (ok) pass++; console.log(`  ${ok ? "PASS" : "FAIL"}  10. loi mang (khong ket noi duoc fullnode) -> false`); }
-  globalThis.fetch = realFetch;
-  const plain: [string, unknown][] = [["Error thuong chua chu 'module not found'", new Error("module not found")], ["TypeError", new TypeError("Failed to fetch")], ["chuoi", "function not found"], ["null", null], ["undefined", undefined], ["doi tuong gia", { name: "ChainError", message: "module_not_found", status: 404 }]];
-  for (const [name, e] of plain) { total++; const ok = isFunctionMissing(e) === false; if (ok) pass++; console.log(`  ${ok ? "PASS" : "FAIL"}  10. ${name} -> false (chi nhan ChainError that)`); }
-}
-
-// 11. runWithReason (hooks/useChain.ts): thu ham *_coded truoc; CHI khi "thieu ham" moi roi ve ham cu; abort Move cua ham co that => tra nguyen loi, KHONG goi ham cu.
-// Giao dich gia {runDetailed} ghi lai loi goi (khong React, khong mang). Moi ca nap ban bundle MOI vi co `codedMissing` nho trong module (sau lan dau thieu ham, cac lan sau di thang ham cu).
-{
-  const src = buildSync({
-    entryPoints: [resolve(here, "../src/hooks/useChain.ts")],
-    bundle: true, format: "esm", platform: "node", write: false,
-    define: { "import.meta.env": "{}" },
-  }).outputFiles[0].text;
-  let n = 0;
-  const fresh = async () => (await import(`data:text/javascript;base64,` + Buffer.from(src + `\n//${n++}`).toString("base64"))) as typeof import("../src/hooks/useChain");
-  type Res = { ok: boolean; abortCode?: number; vmStatus?: string; missing?: boolean; result?: unknown };
-  const mkTx = (script: Res[]) => {
-    const calls: Array<{ fn: string; args: unknown }> = [];
-    const tx = { runDetailed: async (o: { fn: string; args: unknown; index?: (out: unknown) => Promise<unknown> }) => {
-      calls.push({ fn: o.fn, args: o.args });
-      const r = script[Math.min(calls.length - 1, script.length - 1)]!;
-      if (r.ok && o.index) return { ok: true, result: await o.index({ hash: "0xabc" }) };
-      return r;
-    } };
-    return { tx: tx as never, calls };
-  };
-  const o = (index?: (out: unknown, coded: boolean) => Promise<unknown>) => ({ coded: { fn: "m::f_coded", args: ["a", 4] }, legacy: { fn: "m::f", args: ["a", "Gian lận"] }, index: index as never });
+  const { readFileSync } = await import("node:fs");
+  const errs = readFileSync(resolve(here, "../../contracts-v2/sources/utils/errors.move"), "utf8");
   const t = (name: string, ok: boolean, d = "") => { total++; if (ok) pass++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  -> " + d}`); };
-  let M = await fresh(); let m = mkTx([{ ok: true }]);
-  let r = await M.runWithReason(m.tx, o());
-  t("11a coded thanh cong => chi goi ham coded (1 loi goi), khong goi ham cu", r.ok === true && m.calls.length === 1 && m.calls[0]!.fn === "m::f_coded" && JSON.stringify(m.calls[0]!.args) === JSON.stringify(["a", 4]), JSON.stringify(m.calls));
-  M = await fresh(); m = mkTx([{ ok: false, missing: true }, { ok: true }]);
-  r = await M.runWithReason(m.tx, o());
-  t("11b coded thieu ham (missing) => goi ham cu voi doi so cu (ly do = nhan), ket qua cua lan 2", r.ok === true && m.calls.length === 2 && m.calls[1]!.fn === "m::f" && JSON.stringify(m.calls[1]!.args) === JSON.stringify(["a", "Gian lận"]), JSON.stringify(m.calls));
-  M = await fresh(); m = mkTx([{ ok: false, abortCode: 1003, vmStatus: "Move abort in 0x1::authority: 0x3eb" }]);
-  r = await M.runWithReason(m.tx, o());
-  t("11c coded abort Move (co ma, khong missing) => KHONG goi ham cu; tra nguyen abortCode 1003", r.ok === false && r.abortCode === 1003 && m.calls.length === 1, JSON.stringify([r, m.calls.length]));
-  M = await fresh(); m = mkTx([{ ok: false }]);
-  r = await M.runWithReason(m.tx, o());
-  t("11d coded loi khac (khong ma, khong missing: vi du mang) => KHONG goi ham cu", r.ok === false && m.calls.length === 1, JSON.stringify(m.calls));
-  M = await fresh(); m = mkTx([{ ok: false, missing: true }, { ok: false, abortCode: 1003 }]);
-  r = await M.runWithReason(m.tx, o());
-  t("11e coded thieu ham, ham cu abort => tra loi cua ham cu (abortCode 1003), dung 2 loi goi", r.ok === false && r.abortCode === 1003 && m.calls.length === 2, JSON.stringify([r, m.calls.length]));
-  M = await fresh(); m = mkTx([{ ok: false, missing: true }, { ok: true }, { ok: true }]);
-  await M.runWithReason(m.tx, o());
-  const m2 = mkTx([{ ok: true }]);
-  await M.runWithReason(m2.tx, o());
-  t("11f da gap thieu ham 1 lan: lan sau di thang ham cu (khong thu coded lai)", m2.calls.length === 1 && m2.calls[0]!.fn === "m::f", JSON.stringify(m2.calls));
-  M = await fresh(); const seen: boolean[] = []; m = mkTx([{ ok: true }]);
-  await M.runWithReason(m.tx, o(async (_out, coded) => { seen.push(coded); return 1; }));
-  M = await fresh(); m = mkTx([{ ok: false, missing: true }, { ok: true }]);
-  await M.runWithReason(m.tx, o(async (_out, coded) => { seen.push(coded); return 1; }));
-  t("11g index nhan co coded: true khi dung ham coded, false khi dung ham cu", JSON.stringify(seen) === JSON.stringify([true, false]), JSON.stringify(seen));
+  for (const [code, mod] of [[3021, "status_list"], [3024, "status_list"], [4006, "status_list"]] as const) {
+    t(`10. ${code} không còn trong errors.move (const ... u64 = ${code})`, !new RegExp(`u64\\s*=\\s*${code}\\b`).test(errs));
+    t(`10. ${code} không còn trong ABORT_MESSAGES`, !(code in ABORT_MESSAGES), String(ABORT_MESSAGES[code]));
+    const g = readableVmStatus(`Move abort in ${PKG}::${mod}: 0x${code.toString(16)}`);
+    t(`10. ${code} bị chuỗi từ chối ⇒ nói chung chung theo module, không dịch theo nghĩa cũ`, g === `Giao dịch bị chuỗi từ chối (${mod}, mã lỗi ${code})`, g);
+  }
+  t("10. chain.ts không còn xuất isFunctionMissing", !("isFunctionMissing" in chainMod), "còn xuất");
+  t("10. reasonBody(5) chỉ còn { reasonCode: 5 } (API nhận đúng một trong reason | reasonCode; v3 gửi mã)", JSON.stringify((chainMod as any).reasonBody(5)) === '{"reasonCode":5}', JSON.stringify((chainMod as any).reasonBody(5)));
+  const src = buildSync({ entryPoints: [resolve(here, "../src/hooks/useChain.ts")], bundle: true, format: "esm", platform: "node", write: false, define: { "import.meta.env": "{}" } }).outputFiles[0].text;
+  const hook = (await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"))) as Record<string, unknown>;
+  t("10. hooks/useChain.ts không còn runWithReason (không còn thử hàm *_coded rồi rơi về hàm cũ)", !("runWithReason" in hook), Object.keys(hook).join(","));
+  // Mọi mã trong errors.move: bảng dịch KHÔNG có mã thừa (đã bỏ khỏi Move) và mọi mã Move đều có câu dịch.
+  // Thêm mã mới ở errors.move mà quên dịch ⇒ đỏ ở đây. (1007 E_ISSUER_NOT_SUSPENDED và 4004 E_INVALID_PAGE từng thiếu câu dịch; 145.55 đã thêm.)
+  const moveCodes = new Map([...errs.matchAll(/const\s+(E_\w+)\s*:\s*u64\s*=\s*(\d+)/g)].map((m) => [Number(m[2]), m[1]!]));
+  const stale = Object.keys(ABORT_MESSAGES).map(Number).filter((k) => !moveCodes.has(k));
+  t(`10. mọi mã trong ABORT_MESSAGES (${Object.keys(ABORT_MESSAGES).length}) có trong errors.move`, stale.length === 0 && moveCodes.size >= 60, stale.join(","));
+  const untranslated = [...moveCodes.keys()].filter((k) => !(k in ABORT_MESSAGES)).sort((a, b) => a - b);
+  t("10. mọi mã errors.move đều có câu dịch (không còn mã nào chưa dịch)", untranslated.length === 0, JSON.stringify(untranslated.map((k) => `${k}:${moveCodes.get(k)}`)));
+  // 1007 / 4004: câu dịch phải nói đúng nghĩa của hằng (E_ISSUER_NOT_SUSPENDED: đơn vị không đang bị tạm ngưng; E_INVALID_PAGE: cỡ trang) và đi qua readableVmStatus.
+  const g1007 = readableVmStatus(`Move abort in ${PKG}::authority: 0x${(1007).toString(16)}`), g4004 = readableVmStatus(`Move abort in ${PKG}::did_registry: 0x${(4004).toString(16)}`);
+  t("10. 1007 có câu dịch riêng, nói 'không bị tạm ngưng', kèm (mã lỗi 1007), không rơi về câu chung theo module", /không bị tạm ngưng/.test(g1007) && g1007.endsWith("(mã lỗi 1007)") && !/bị chuỗi từ chối/.test(g1007), g1007);
+  t("10. 4004 có câu dịch riêng, nói về cỡ trang, kèm (mã lỗi 4004)", /Cỡ trang/.test(g4004) && g4004.endsWith("(mã lỗi 4004)") && !/bị chuỗi từ chối/.test(g4004), g4004);
+  // 4005 từ verifier_view (view get_recipients / get_verify_bundle_multi quá cỡ): mã hex 0xfa5 = 4005
+  t("10. verifier_view abort 0xfa5 ⇒ moveAbortCode = 4005 (chỉ nhận module của gói)", moveAbortCode(`Move abort in ${PKG}::verifier_view: 0xfa5`) === 4005 && (0xfa5 === 4005), String(moveAbortCode(`Move abort in ${PKG}::verifier_view: 0xfa5`)));
+  t("10. … và có tên lỗi ở giữa: 'E_RESULT_TOO_LARGE(0xfa5)' cũng ra 4005", moveAbortCode(`Move abort in ${PKG}::verifier_view: E_RESULT_TOO_LARGE(0xfa5): x`) === 4005);
+  t("10. … readableVmStatus dịch 4005 đúng câu, không 'Giao dịch bị chuỗi từ chối'", readableVmStatus(`Move abort in ${PKG}::verifier_view: 0xfa5`) === "Kết quả quá lớn — dùng bản phân trang (mã lỗi 4005)");
+  // Module lạ hoặc của framework (0x1) ⇒ KHÔNG dịch theo bảng của gói (mã trùng số với mã của framework không được dịch nhầm).
+  const ZERO1 = "0x0000000000000000000000000000000000000000000000000000000000000001";
+  t("10. module lạ (coin, multisig_account, unknown) ở 0x1 hoặc gói ⇒ moveAbortCode = null", [`Move abort in ${ZERO1}::coin: 0x3eb`, `Move abort in ${ZERO1}::multisig_account: 0x3eb`, `Move abort in ${PKG}::unknown_mod: 0x3eb`, `Move abort in 0x1::account: 0xfa5`].every((x) => moveAbortCode(x) === null), JSON.stringify([`${ZERO1}::coin`].map((x) => moveAbortCode(`Move abort in ${x}: 0x3eb`))));
+  t("10. … và readableVmStatus của chúng là 'Giao dịch thất bại: …' (không có câu của gói, không lộ địa chỉ dài)", [`Move abort in ${ZERO1}::coin: 0x3eb`, `Move abort in ${PKG}::unknown_mod: 0x3eb`].every((x) => { const g = readableVmStatus(x); return g.startsWith("Giao dịch thất bại: ") && !/Địa chỉ này đã là admin/.test(g) && !/0x[0-9a-f]{20,}/i.test(g); }));
+  const dup = Object.values(ABORT_MESSAGES).filter((m, i, a) => a.indexOf(m) !== i);
+  t("10. không hai mã dùng cùng một câu dịch", dup.length === 0, dup.join(" | "));
 }
 console.log(`${pass}/${total} PASS`);
 process.exit(pass === total ? 0 : 1);

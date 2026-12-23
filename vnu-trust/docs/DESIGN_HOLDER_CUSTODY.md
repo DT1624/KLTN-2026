@@ -3,6 +3,9 @@
 > **Ghi chú 05/12/2026:** backend TypeScript và `scripts/parity.mjs` nhắc trong tài liệu này đã gỡ; hệ thống chỉ còn backend Go
 > (`backend-go/`), các bộ kiểm ở `tests/api/`. Phần thân giữ nguyên làm đặc tả gốc.
 
+> **Ghi chú v3 (23/12/2026):** thiết kế hộp thư mù giữ nguyên ở v3. Chỗ khác: lô tối đa 1024 văn bằng (tải phong bì theo phần ≤ 128 qua
+> `POST /issuer/batches/{root}/items`), chỉ số cấp tuần tự theo dải liên tục, không còn nhắc `get_verify_bundle` (nay `get_verify_bundle_multi`). Hợp đồng API hiện hành: `API.md`.
+
 > **Trạng thái (26/11/2026):** **ĐÃ TRIỂN KHAI** GĐ1–GĐ5 (phụ lục B–E); tiết lộ chọn lọc (A5) làm sau, 12/12/2026. Bằng chứng: `./scripts/test.sh` TẤT CẢ
 > ĐẠT (parity 266/266, tx-binding 495/495), đột biến frontend + backend đều bị bắt. Nhật ký chi tiết: `DECISION_LOG.md` vòng 58–59.
 > **Chưa áp lược đồ mới lên CSDL dev/Neon** (DROP cột `holder_*` làm mất liên kết dữ liệu cũ — chờ người dùng quyết). Không đổi hợp đồng.

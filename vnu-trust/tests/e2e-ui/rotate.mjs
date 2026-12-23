@@ -81,7 +81,12 @@ try {
   await seg("K0-tien-de", async () => {
     for (const k of ["B", "H", "V"]) { A[k] = await H.newActor(browser, k); WORDS[k] = await H.createWallet(A[k], `DK ${k}`); ADDR[k] = await H.myAddress(A[k].page); }
     for (const k of ["B", "H", "V"]) if (!(await H.registerDid(A[k]))) throw new Error(`DID ${k}`);
+    // v3: hoi dong 2/3 cap admin AD; AD phe duyet B
     A.R = await H.newActor(browser, "R"); await H.restoreWallet(A.R, ROOT_MNEMONIC.split(" "));
+    A.AD = await H.newActor(browser, "AD"); await H.createWallet(A.AD, "DK Admin"); ADDR.AD = await H.myAddress(A.AD.page);
+    if (!(await H.registerDid(A.AD))) throw new Error("DID AD");
+    const gr = await H.council.do(A.R.page, "grant_admin", [ADDR.AD]); if (!gr.executed) throw new Error("hoi dong khong cap duoc admin: " + JSON.stringify(gr));
+    await H.relogin(A.AD); A.R = A.AD;
     await spaGo(A.R.page, "/admin?tab=cap-bang&muc=phe-duyet");
     await A.R.page.getByLabel(/Địa chỉ ví đơn vị/).fill(ADDR.B); await A.R.page.getByLabel(/Chứng chỉ/).first().check();
     await A.R.page.getByLabel("Tên đơn vị").fill(B_NAME); await A.R.page.getByRole("button", { name: "Ký và phê duyệt" }).click();
@@ -215,12 +220,8 @@ try {
     if (back) { await p.getByRole("button", { name: "Huỷ lần đổi khoá dở" }).click(); await visible(p.getByRole("button", { name: "Tạo khoá mới" }), 20000); }
   });
 
-  await seg("K8-goi-chua-co-doi-khoa", async () => {
-    await H.ctl({ keyHistory: false });
-    const a = await H.newActor(browser, "G"); await H.createWallet(a, "DK G"); await spaGo(a.page, "/account"); await sleep(3000);
-    const t = await body(a.page);
-    rec("K8", "goi chua co module: khong hien muc doi khoa, trang van chay", "khong co 'Đổi khoá ví'", /Đổi khoá ví/.test(t), !/Đổi khoá ví/.test(t) && /Sao lưu ví/.test(t));
-  });
+  // v3: BO K8 (goi chua co module key_history => khong hien muc doi khoa). Goi v3 luon co key_history, khong con duong "thieu ham" (isFunctionMissing da go,
+  // frontend/src/lib/accountKey.ts: "v3: goi luon co key_history"). Ly do: dac ta doi (DECISION_LOG 145.43).
 } catch (e) { rec("FATAL", "pha dk bi ngat", "chay het", String(e.message).split("\n")[0], false); console.error(e); }
 finally {
   await H.ctl({ keyHistory: false }).catch(() => {});

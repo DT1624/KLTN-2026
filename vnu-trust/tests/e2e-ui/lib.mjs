@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { PASS } from "./config.mjs";
+import { PASS, COUNCIL_MNEMONICS, COUNCIL_ADDRESS, COUNCIL_THRESHOLD } from "./config.mjs";
+export { COUNCIL_MNEMONICS, COUNCIL_ADDRESS, COUNCIL_THRESHOLD };
 
 export const UI = process.env.UI_BASE ?? "http://localhost:4180";
 export const CHAIN = process.env.CHAIN_BASE ?? "http://127.0.0.1:4189";
@@ -57,6 +58,71 @@ export async function acceptPending(page, ms = 60000) {
     await sleep(500);
   }
   return false;
+}
+
+
+// ---------------- Hoi dong qua GIAO DIEN (dung chung cho cac pha) ----------------
+// councilCreate: thanh vien (trang `page`) mo /council?action=&args= (lien ket sau), bam "Ky va tao de xuat"; tra {seq}.
+// councilExecute: thanh vien bam "Thuc thi" o de xuat #seq trong hang doi (thanh vien tu tinh 1 phieu theo THIET-KE-V3 muc 9).
+// councilDo = tao -> (thanh vien `by` bo phieu qua cong dieu khien cua fullnode gia) -> thuc thi tren giao dien. Chi mo trang bang SPA (khong goi lai)
+export const councilCall = async (o) => { const r = await fetch(CHAIN + "/v1/__council", { method: "POST", body: JSON.stringify(o) }); return { status: r.status, ...(await r.json()) }; };
+export async function councilCreate(page, action, args, { timeout = 40000 } = {}) {
+  const before = (await councilCall({ action: "info" })).next;
+  // Council.tsx doc ?action=&args= MOT LAN luc gan trang (useState): roi sang trang khac truoc de gan lai
+  await page.evaluate(() => { history.pushState({}, "", "/account"); window.dispatchEvent(new PopStateEvent("popstate")); });
+  await sleep(500);
+  await page.evaluate((x) => { history.pushState({}, "", x); window.dispatchEvent(new PopStateEvent("popstate")); },
+    `/council?action=${action}&args=${encodeURIComponent(JSON.stringify(args))}`);
+  const btn = page.getByRole("button", { name: "Ký và tạo đề xuất" });
+  await btn.waitFor({ timeout: 15000 });
+  await btn.click();
+  const ok = await page.getByText("Đã tạo đề xuất").first().waitFor({ timeout }).then(() => true, () => false);
+  const after = (await councilCall({ action: "info" })).next;
+  return { ok, seq: before, created: after === before + 1 };
+}
+export async function councilExecute(page, seq, { timeout = 40000, okText = "Đã thực thi", vcIds } = {}) {
+  await page.evaluate(() => { history.pushState({}, "", "/council?muc=cho"); window.dispatchEvent(new PopStateEvent("popstate")); });
+  const card = page.locator("section.sheet", { has: page.getByRole("heading", { name: new RegExp(`^#${seq} ·`) }) });
+  await card.waitFor({ timeout: 20000 });
+  const b = card.getByRole("button", { name: "Thực thi", exact: true });
+  for (let i = 0; i < 40 && !(await b.isEnabled().catch(() => false)); i++) await sleep(250);
+  if (vcIds?.length) { const ta = card.locator(`#ids-${seq}`); if (await ta.count()) await ta.fill(vcIds.join(" ")); }
+  await b.click();
+  // Sau khi thuc thi, hang doi duoc lam moi: the de xuat bien mat (va khung ket qua cung mat neu hang doi rong). Thanh cong = thay thong bao HOAC the bien mat
+  // trong khi KHONG co thong bao loi (role=alert). Chua co 'Da thuc thi' on dinh: ghi nhan san pham o bao cao.
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    if (await page.getByText(okText).first().isVisible().catch(() => false)) return true;
+    if ((await card.count()) === 0) { const al = (await page.locator("[role=alert]").allInnerTexts().catch(() => [])).join(" "); return !/Không|lỗi|bị từ chối/i.test(al); }
+    if (okText === "ZZZ-khong-co") { const al = (await page.locator("[role=alert]").allInnerTexts().catch(() => [])).join(" "); if (al.trim()) return false; }
+    await sleep(300);
+  }
+  return false;
+}
+export async function councilDo(page, action, args, opts = {}) {
+  const c = await councilCreate(page, action, args, opts);
+  if (!c.ok || !c.created) return { ...c, executed: false };
+  const ap = await councilCall({ action: "approve", sequence: c.seq, by: opts.by ?? 1 });
+  if (ap.status !== 200) return { ...c, executed: false, approve: ap };
+  const executed = await councilExecute(page, c.seq, opts);
+  return { ...c, executed };
+}
+
+
+// Dien MOT dong nguoi nhan trong form cap lo (<= 12 dong: moi dong la mot fieldset "Nguoi nhan N"). v3: ma nganh 7 chu so + ten nganh (don vi chua lap danh muc
+// => nhap tay), xep loai chon trong danh sach (select), nam tot nghiep KHONG dien san (hotfix 144).
+export async function fillRecipientRow(page, i, kind, addr, name, o = {}) {
+  const fs_ = page.locator("fieldset", { hasText: `Người nhận ${i + 1}` });
+  const f = (label, v) => fs_.getByLabel(new RegExp("^" + label.replace(/[()]/g, "\\$&") + "(\\s|$)")).first().fill(v);
+  await f("Địa chỉ ví người nhận", addr); await f("DID người nhận", `did:vnu:${addr}`); await f("Họ và tên", name);
+  if (kind === "degree") {
+    await f("Ngày sinh", o.dob ?? "2000-01-31"); await f("Mã sinh viên", o.studentId ?? "21020123");
+    await f("Mã ngành", o.majorCode ?? "7480201"); await f("Ngành", o.major ?? "Công nghệ thông tin");
+    await f("Khoa hoặc trường", "Trường Đại học Công nghệ"); await f("Năm tốt nghiệp", o.year ?? "2024");
+    await fs_.locator("select").filter({ has: page.locator("option", { hasText: "Chọn xếp loại" }) }).first().selectOption({ label: o.classification ?? "Giỏi" });
+  }
+  if (kind === "transcript") { await f("Mã sinh viên", "21020123"); await f("Điểm trung bình (GPA)", o.gpa ?? "3.42"); await f("Tổng số tín chỉ", "136"); }
+  if (kind === "micro") { await f("Tên chứng chỉ", "An toàn thông tin cơ bản"); await f("Kết quả", "Đạt"); }
 }
 
 export function createHarness(phase) {
@@ -148,6 +214,19 @@ export function createHarness(phase) {
   H.txAll = async (fn, sender) => (await H.chainLog()).log.filter((l) => l.fn === fn && (!sender || l.sender === sender));
   H.visible = (l, t = 8000) => l.first().waitFor({ state: "visible", timeout: t }).then(() => true, () => false);
   H.body = (page) => page.evaluate(() => document.body.innerText);
+  // v3: goc la HOI DONG multisig. Cong dieu khien cua fullnode gia (fake-chain-v3-http.mjs POST /v1/__council) ap giao dich nhu
+  // thanh vien da ky: propose (thanh vien `by`) -> approve (`by`) -> execute (kem payload, luat R1). `round` lam ca ba (thanh vien 0, 1, 2).
+  // Thanh vien 0 dung ROOT_MNEMONIC => dang nhap giao dien bang cum tu do la nguoi trong hoi dong.
+  const councilCall = async (o) => { const r = await fetch(CHAIN + "/v1/__council", { method: "POST", body: JSON.stringify(o) }); return { status: r.status, ...(await r.json()) }; };
+  H.council = {
+    address: COUNCIL_ADDRESS, threshold: COUNCIL_THRESHOLD, mnemonics: COUNCIL_MNEMONICS,
+    info: () => councilCall({ action: "info" }),
+    propose: (fn, args, by = 0) => councilCall({ action: "propose", fn, args, by }),
+    approve: (sequence, by = 1) => councilCall({ action: "approve", sequence, by }),
+    execute: (fn, args, by = 2) => councilCall({ action: "execute", fn, args, by }),
+    do: (page, action, args, opts) => councilDo(page, action, args, opts), create: councilCreate, executeUi: councilExecute,
+    round: (fn, args) => councilCall({ action: "round", fn, args }), // tra {executed:true} neu hoi dong thuc thi thanh cong
+  };
   H.view = async (fn, args) => (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${CONTRACT}::${fn}`, arguments: args }) })).json();
 
   H.enterWorkspace = async (page) => {

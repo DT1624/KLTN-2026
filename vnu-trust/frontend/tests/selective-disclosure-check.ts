@@ -13,6 +13,7 @@ import { buildCredential, emptyRecipient, recipientFromSubject, type RecipientFo
 import { checkCredential, decryptShare, encryptShare, sealForInbox } from "../src/lib/vcCrypto";
 import { memoryVaultStore, openVault } from "../src/lib/vault";
 import { presentationPayload, verifyPayload, type ChainViews, type SharePayload } from "../src/lib/verify";
+import { fakeViews, newBatch, newIssuer, newWorld, rootKeyOf } from "./fake-views-v3";
 import { cardOf } from "../src/lib/verifyView";
 import { fieldLabel, subjectName, subjectView, vaultTitle } from "../src/lib/vcDisplay";
 import {
@@ -139,13 +140,11 @@ function send(bs: ReturnType<typeof build>[], type: number, pick: (vc: Record<st
     vcId: b.vcId, plain: pick(b.vc),
     meta: { issuerAddress: issuer.address, vcType: type, statusIndex: 7 + i, merkleRoot: root, merkleProof: proofs[i]!, proofValue: b.proofValue },
   }));
-  const used = new Uint8Array(16384); used[0] = 0xff; used[1] = 0xff;
-  const views = {
-    getRoot: async (r: string) => ({ exists: r === root, issuer: issuer.address, vcType: type, revoked: false, anchoredAt: 1, count: bs.length }),
-    getRootIndices: async () => bs.map((_, i) => 7 + i),
-    getStatusList: async (_: string, p: number) => (p === 2 ? used : new Uint8Array(16384)),
-    hasActiveDid: async () => true, isActiveIssuer: async () => true,
-  } as ChainViews;
+  // v3: chuỗi giả có trạng thái (tests/fake-views-v3.ts): lô = dải liền kề [7, 7+n) của đơn vị cấp; xác minh dùng gói gọn get_verify_bundle_multi.
+  const w = newWorld();
+  w.issuers.set(issuer.address, newIssuer());
+  w.batches.set(rootKeyOf(root), newBatch({ issuer: issuer.address, vcType: type, start: 7, count: bs.length }));
+  const views = fakeViews(w);
   return { payload: presentationPayload(holder, items, new Map([[issuer.address, issuer.publicKeyHex]])), views, full: bs };
 }
 /** Người học sửa văn bằng rồi tự ký lại bản trình bày: chữ ký người trình bày vẫn đúng. */

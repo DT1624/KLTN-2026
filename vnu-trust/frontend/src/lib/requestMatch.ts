@@ -9,10 +9,11 @@ import { checkDisclosures, disclosedSubject } from "./selectiveDisclosure";
 import { fieldLabel } from "./vcDisplay";
 import { statusOf, type ClientReport } from "./verify";
 import { ownChecksOf } from "./verifyView";
-import { offTypes, type VpRequest } from "./vpRequest";
+import { conditionFields, describeCondition, offTypes, type Condition, type VpRequest } from "./vpRequest";
+import { FALLBACK_CLASSIFICATIONS, type Classification } from "./catalog";
 
 const FIELDS = {
-  degree: ["vnu:fullName", "vnu:dateOfBirth", "vnu:studentId", "vnu:major", "vnu:faculty", "vnu:graduationYear", "vnu:classification"],
+  degree: ["vnu:fullName", "vnu:dateOfBirth", "vnu:studentId", "vnu:majorCode", "vnu:major", "vnu:faculty", "vnu:graduationYear", "vnu:classification"],
   transcript: ["vnu:fullName", "vnu:studentId", "vnu:gpa", "vnu:totalCredits", "vnu:courses"],
   micro: ["vnu:fullName", "vnu:certificateName", "vnu:result"],
 };
@@ -32,6 +33,8 @@ export interface RequestMatch {
   fields: { name: string; state: FieldState }[];
   /** Từng chỗ thiếu, sai hoặc chưa kiểm được; rỗng khi đủ. */
   problems: string[];
+  /** Từng điều kiện giá trị của yêu cầu (rỗng khi không có). */
+  conditions: { text: string; state: "met" | "unmet" | "unknown"; why?: string }[];
   /** Yêu cầu không nêu thuộc tính và mọi văn bằng gửi về đều giấu hết: bên hỏi không nhận được nội dung nào. */
   noContent: boolean;
 }
@@ -51,7 +54,54 @@ const isComplete = (vc: Record<string, unknown>, type: number): boolean => {
 const typeNames = (bits: number[]) => bits.map(maskLabel).join(", ");
 const fieldNames = (names: string[]) => names.map(fieldLabel).join(", ");
 
-export function matchRequest(req: Pick<VpRequest, "types" | "fields">, report: ClientReport, vp: Record<string, unknown>): RequestMatch {
+/** Thuộc tính phải được đưa: do bên hỏi nêu, cộng thuộc tính mà các điều kiện cần lộ để kiểm. */
+export const requiredFields = (req: Pick<VpRequest, "fields" | "conditions">): string[] =>
+  [...new Set([...(req.fields ?? []), ...conditionFields(req.conditions)])];
+
+const addressIn = (did: unknown): string => (typeof did === "string" ? /0x[0-9a-f]{64}$/i.exec(did)?.[0].toLowerCase() ?? "" : "");
+
+/**
+ * Một văn bằng có thoả điều kiện không. Giá trị chỉ lấy từ phần ĐƯỢC TIẾT LỘ (disclosedSubject): không lộ thì không đạt, dù người học
+ * có thật sự đạt. Đơn vị cấp lấy từ `issuer` của văn bằng; với văn bằng đã qua phép kiểm của bộ xác minh thì địa chỉ này đã bị buộc
+ * khớp khoá ký và gốc Merkle trên chuỗi. Giá trị ngoài danh mục (xếp loại lạ, năm không phải số) ⇒ không đạt, không đoán.
+ */
+export function conditionHolds(c: Condition, vc: Record<string, unknown>, ranks: Classification[] = FALLBACK_CLASSIFICATIONS): { ok: boolean; why: string } {
+  if (c.field === "issuer") {
+    const a = addressIn(vc.issuer);
+    return c.value.some((d) => addressIn(d) === a && a !== "") ? { ok: true, why: "" } : { ok: false, why: "đơn vị cấp văn bằng không nằm trong danh sách" };
+  }
+  const key = `vnu:${c.field}`;
+  const raw = disclosedSubject(vc)[key];
+  if (raw === undefined || raw === null || raw === "") {
+    return { ok: false, why: couldHide(vc, key) ? `${fieldLabel(key)} không được tiết lộ` : `văn bằng không ghi ${fieldLabel(key).toLowerCase()}` };
+  }
+  const got = String(raw);
+  if (c.field === "majorCode") return c.value.includes(got) ? { ok: true, why: "" } : { ok: false, why: `mã ngành là ${got}` };
+  if (c.field === "classification") {
+    const have = ranks.find((r) => r.value === got), need = ranks.find((r) => r.value === c.value);
+    if (!have || !need) return { ok: false, why: `xếp loại "${!need ? c.value : got}" không có trong danh mục nên không so được` };
+    return have.rank >= need.rank ? { ok: true, why: "" } : { ok: false, why: `xếp loại là ${got}` };
+  }
+  const year = /^\d{4}$/.test(got) ? Number(got) : NaN;
+  if (Number.isNaN(year)) return { ok: false, why: `năm tốt nghiệp "${got}" không phải số năm` };
+  return year >= c.value[0] && year <= c.value[1] ? { ok: true, why: "" } : { ok: false, why: `tốt nghiệp năm ${year}` };
+}
+
+/** Đối chiếu mọi điều kiện trên một tập văn bằng: từng điều kiện có văn bằng nào đạt không, và có văn bằng nào đạt ĐỒNG THỜI mọi điều kiện không. */
+export function evalConditions(conds: Condition[], vcs: Record<string, unknown>[], ranks?: Classification[]): {
+  items: { cond: Condition; met: boolean; why: string }[]; together: boolean;
+} {
+  const per = vcs.map((vc) => conds.map((c) => conditionHolds(c, vc, ranks)));
+  const items = conds.map((cond, i) => ({
+    cond, met: per.some((r) => r[i]!.ok),
+    why: per.length === 0 ? "chưa có văn bằng hợp lệ nào" : (per.find((r) => !r[i]!.ok) ?? per[0]!)[i]!.why,
+  }));
+  return { items, together: per.some((r) => r.every((x) => x.ok)) };
+}
+
+export function matchRequest(
+  req: Pick<VpRequest, "types" | "fields" | "conditions">, report: ClientReport, vp: Record<string, unknown>, ranks?: Classification[],
+): RequestMatch {
   const core = report.checks.filter((c) => c.scope === "presentation" && !c.advisory);
   const answer = core.find((c) => c.name === "Bản trình bày đáp ứng đúng yêu cầu");
   const others = core.filter((c) => c !== answer);
@@ -73,7 +123,8 @@ export function matchRequest(req: Pick<VpRequest, "types" | "fields">, report: C
     state: received.some((x) => x.type === bit) ? "received" as const
       : pending.some((x) => x.type === undefined || x.type === bit) ? "unknown" as const : "missing" as const,
   }));
-  const fields = (req.fields ?? []).map((name) => {
+  const want = requiredFields(req);
+  const fields = want.map((name) => {
     const hiding = received.filter((x) => couldHide(x.vc, name) && fieldsOfType(x.type!).includes(name));
     return {
       name,
@@ -88,8 +139,19 @@ export function matchRequest(req: Pick<VpRequest, "types" | "fields">, report: C
   const typesIn = (s: TypeState) => types.filter((t) => t.state === s).map((t) => t.bit);
   const fieldsIn = (s: FieldState) => fields.filter((f) => f.state === s).map((f) => f.name);
   const invalid = list.filter((x) => x.own === false).length;
+  // Điều kiện chỉ xét trên văn bằng đã được tính và đúng loại; còn văn bằng chưa kiểm được thì chưa kết luận "không đạt".
+  const ev = evalConditions(req.conditions ?? [], received.map((x) => x.vc), ranks);
+  const conditions = ev.items.map((it) => {
+    const text = describeCondition(it.cond);
+    return it.met ? { text, state: "met" as const } : pending.length > 0 ? { text, state: "unknown" as const, why: it.why } : { text, state: "unmet" as const, why: it.why };
+  });
+  const condWrong = pending.length > 0 || ev.items.length === 0 ? [] : [
+    ...conditions.filter((c) => c.state === "unmet").map((c) => `Không đáp ứng điều kiện "${c.text}": ${c.why}.`),
+    ...(ev.items.every((i) => i.met) && !ev.together ? ["Không có văn bằng nào đáp ứng đồng thời mọi điều kiện."] : []),
+  ];
   const wrong = [
-    ...(answer?.passed === true ? [] : ["Trả lời không đúng người nhận hoặc không đúng mã một lần của yêu cầu này."]),
+    // passed === null = chuỗi không trả lời (verify.ts cố ý): "chưa kiểm được", không phải trả lời sai.
+    ...(answer && answer.passed !== false ? [] : ["Trả lời không đúng người nhận hoặc không đúng mã một lần của yêu cầu này."]),
     ...(presenter === false ? ["Người trình bày hoặc bản trình bày không qua phép kiểm nên không văn bằng nào được tính."] : []),
     ...(invalid > 0 ? [`${invalid} văn bằng gửi về không hợp lệ nên không được tính.`] : []),
     ...(typesIn("missing").length > 0 ? [`Thiếu loại văn bằng: ${typeNames(typesIn("missing"))}.`] : []),
@@ -97,25 +159,34 @@ export function matchRequest(req: Pick<VpRequest, "types" | "fields">, report: C
     ...(fieldsIn("withheld").length > 0 ? [`Người học không đưa: ${fieldNames(fieldsIn("withheld"))}.`] : []),
     ...(fieldsIn("unclear").length > 0 ? [`Phần đã nhận không có: ${fieldNames(fieldsIn("unclear"))}. Không rõ do người học không đưa hay văn bằng không ghi.`] : []),
     ...(fieldsIn("absent").length > 0 ? [`Văn bằng hợp lệ đã nhận không có: ${fieldNames(fieldsIn("absent"))}.`] : []),
+    ...condWrong,
   ];
   // overallValid là chốt cuối: phép chính nào chưa đạt mà chưa được gọi tên ở trên thì cũng không được coi là đủ.
-  const state = wrong.length > 0 || report.overallValid === false ? false : report.overallValid === true && pending.length === 0 ? true : null;
+  const state = wrong.length > 0 || report.overallValid === false ? false : report.overallValid === true && pending.length === 0 && answer?.passed === true ? true : null;
   const allHidden = list.every(({ vc }) => { const c = checkDisclosures(vc); return c.hidden > 0 && c.disclosed === 0; });
   return {
-    state, types, fields, noContent: !req.fields && list.length > 0 && allHidden,
+    state, types, fields, conditions, noContent: want.length === 0 && list.length > 0 && allHidden,
     problems: [
       ...wrong,
       ...(state === false && wrong.length === 0 ? ["Có phép kiểm không đạt, xem báo cáo bên dưới."] : []),
-      ...(pending.length > 0 || report.overallValid === null ? ["Có phép kiểm chuỗi chưa trả lời nên chưa đối chiếu hết. Hãy kiểm lại với chuỗi."] : []),
+      ...(pending.length > 0 || report.overallValid === null || answer?.passed === null ? ["Có phép kiểm chuỗi chưa trả lời nên chưa đối chiếu hết. Hãy kiểm lại với chuỗi."] : []),
     ],
   };
 }
 
 /** Phía người học, trước khi gửi: loại và thuộc tính bên hỏi nêu mà các bản sắp gửi chưa có. */
-export function answerGaps(req: Pick<VpRequest, "types" | "fields">, items: { vcType: number; vc: Record<string, unknown> }[]): { types: number[]; fields: string[] } {
+export function answerGaps(
+  req: Pick<VpRequest, "types" | "fields" | "conditions">, items: { vcType: number; vc: Record<string, unknown> }[], ranks?: Classification[],
+): { types: number[]; fields: string[]; conditions: string[] } {
+  const ev = evalConditions(req.conditions ?? [], items.map((x) => x.vc), ranks);
   return {
     types: (req.types ?? []).filter((bit) => !items.some((x) => x.vcType === bit)),
-    fields: (req.fields ?? []).filter((name) => !items.some((x) => hasField(x.vc, name))),
+    fields: requiredFields(req).filter((name) => !items.some((x) => hasField(x.vc, name))),
+    // Ví tự kiểm trước khi gửi: chỉ báo, không chặn (người học vẫn có quyền gửi cái mình có).
+    conditions: [
+      ...ev.items.filter((i) => !i.met).map((i) => `${describeCondition(i.cond)} (${i.why})`),
+      ...(ev.items.length > 0 && ev.items.every((i) => i.met) && !ev.together ? ["Không văn bằng nào đạt đồng thời mọi điều kiện"] : []),
+    ],
   };
 }
 

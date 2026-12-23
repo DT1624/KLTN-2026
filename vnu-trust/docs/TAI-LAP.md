@@ -9,6 +9,12 @@ Tài liệu này liệt kê phiên bản mã, môi trường, lệnh và dữ li
 | Commit | `fd9bdef` (nhánh `main`) |
 | Kho | https://github.com/DT1624/KLTN-2026 (nhánh `main`) |
 
+> **Ghi chú v3 (23/12/2026):** tài liệu này mô tả cách tái lập số đo của gói v2 và gói production hiện hành (lô tối đa 256, chỉ số chọn
+> ngẫu nhiên trong khối, `get_verify_bundle`, `get_root_indices`, root là ví đơn). Gói v3 đổi các điểm đó: lô tối đa 1024 với dải chỉ số liên tục
+> (`next_index`), root là Hội đồng đa chữ ký, lý do chỉ là mã `*_coded`/`reasonCode`, đọc gộp `get_verify_bundle_multi`, `get_batch_status`,
+> `get_identity`. Số đo v3 phải đo lại, không dùng lệnh `eval/v2` cũ nguyên văn. Địa chỉ gói v3 testnet / production **sẽ cập nhật sau khi
+> publish (P4/P5)**; quy trình: `.run/145/p5-env-va-hotfix-main.md`.
+
 ## 2. Mạng và gói hợp đồng
 
 | Mục | Giá trị | Nguồn |

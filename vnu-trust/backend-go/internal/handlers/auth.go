@@ -3,8 +3,10 @@ package handlers
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -152,6 +154,64 @@ func (a *API) EntityByAddressPublic(w http.ResponseWriter, r *http.Request) erro
 		Label *string `json:"label"`
 		Email *string `json:"email"`
 	}{Entity: e})
+	return nil
+}
+
+// maxEntityLookup là số địa chỉ tối đa của một yêu cầu tra gộp (bằng một phần tải phong bì).
+const maxEntityLookup = 128
+
+// entityPublicItem là một mục của tra gộp: cùng khoá JSON với GET /entities/by-address/{address}; địa chỉ
+// không có thì mọi trường khác là null (không 404 cả lô). label và email luôn null như tuyến đơn (P-05).
+type entityPublicItem struct {
+	ID           *string    `json:"id"`
+	Address      string     `json:"address"`
+	PublicKeyHex *string    `json:"public_key_hex"`
+	DID          *string    `json:"did"`
+	Role         *string    `json:"role"`
+	Label        *string    `json:"label"`
+	Email        *string    `json:"email"`
+	CreatedAt    *time.Time `json:"created_at"`
+	UpdatedAt    *time.Time `json:"updated_at"`
+}
+
+// EntitiesByAddressPublic — tra gộp hồ sơ công khai (không đăng nhập, như tuyến đơn) để giao diện lấy khoá
+// danh bạ của cả lô người nhận bằng một yêu cầu. Thân {addresses: [1..128]}; địa chỉ chuẩn hoá, trùng bỏ
+// (giữ thứ tự xuất hiện đầu tiên); MỘT truy vấn CSDL.
+func (a *API) EntitiesByAddressPublic(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		Addresses []string `json:"addresses"`
+	}
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		return err
+	}
+	if len(body.Addresses) < 1 || len(body.Addresses) > maxEntityLookup {
+		return httpx.BadRequest("addresses: cần 1..%d địa chỉ", maxEntityLookup)
+	}
+	addrs := make([]string, 0, len(body.Addresses))
+	seen := make(map[string]bool, len(body.Addresses))
+	for i, raw := range body.Addresses {
+		addr, err := httpx.Address(raw, fmt.Sprintf("addresses[%d]", i))
+		if err != nil {
+			return err
+		}
+		if !seen[addr] {
+			seen[addr] = true
+			addrs = append(addrs, addr)
+		}
+	}
+	found, err := a.Store.EntitiesByAddresses(r.Context(), addrs)
+	if err != nil {
+		return err
+	}
+	items := make([]entityPublicItem, len(addrs))
+	for i, addr := range addrs {
+		items[i].Address = addr
+		if e := found[addr]; e != nil {
+			items[i] = entityPublicItem{ID: &e.ID, Address: addr, PublicKeyHex: &e.PublicKeyHex, DID: &e.DID,
+				Role: &e.Role, CreatedAt: &e.CreatedAt, UpdatedAt: &e.UpdatedAt}
+		}
+	}
+	httpx.OK(w, http.StatusOK, map[string]any{"items": items})
 	return nil
 }
 

@@ -86,6 +86,25 @@ func (c *Client) GetIdentity(ctx context.Context, address string) (*Identity, er
 		cp := *v.(*Identity)
 		return &cp, nil
 	}
+	return c.fetchIdentity(ctx, addr)
+}
+
+// GetIdentityFresh như GetIdentity nhưng BỎ QUA đệm khi đọc rồi ghi kết quả vào đệm. Dùng ở đăng nhập:
+// rotate_key gửi thẳng fullnode không xoá đệm, đọc qua đệm 5 s thì khoá cũ vẫn vào được còn khoá mới bị
+// từ chối. Ghi lại để /auth/me và middleware ngay sau dùng lại, không tốn thêm lời gọi.
+func (c *Client) GetIdentityFresh(ctx context.Context, address string) (*Identity, error) {
+	addr, err := NormalizeAddress(address)
+	if err != nil {
+		return nil, err
+	}
+	if c.offline != nil {
+		return c.offline.identity(ctx, addr), nil
+	}
+	return c.fetchIdentity(ctx, addr)
+}
+
+// fetchIdentity gọi view get_identity (không đệm đọc), thành công thì ghi đệm.
+func (c *Client) fetchIdentity(ctx context.Context, addr string) (*Identity, error) {
 	raw, err := c.viewStrict(ctx, msgRoleUnreadable, c.Module("verifier_view")+"::get_identity", addr)
 	if err != nil {
 		return nil, err

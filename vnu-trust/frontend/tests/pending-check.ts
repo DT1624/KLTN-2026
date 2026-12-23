@@ -21,9 +21,12 @@ const check = (name: string, ok: boolean, detail = "") => {
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  -> " + detail : ""}`);
 };
 
-// ---------- IndexedDB gia ----------
+// ---------- IndexedDB gia (v2: hai kho; CSDL nho phien ban + cac kho giua cac lan open) ----------
 type Rec = Record<string, unknown> & { id: string };
-const store = new Map<string, Rec>();
+/** Kho theo ten, ton tai giua cac lan mo (nhu CSDL that). `store` la kho "pending" (ban 1) de cac ca cu dung nguyen. */
+const dbStores = new Map<string, Map<string, Rec>>();
+let dbVersion = 0;
+const openedVersions: number[] = [];
 let openMode: "ok" | "error" = "ok";
 const later = (fn: () => void) => setTimeout(fn, 0);
 function fakeRequest<T>(compute: () => T) {
@@ -31,24 +34,28 @@ function fakeRequest<T>(compute: () => T) {
   later(() => { req.result = compute(); req.onsuccess?.(); });
   return req;
 }
+const storeOf = (n: string) => { const s = dbStores.get(n); if (!s) throw new Error("NotFoundError: kho " + n); return s; };
+const store = { has: (k: string) => storeOf("pending").has(k), clear: () => { for (const s of dbStores.values()) s.clear(); } };
 (globalThis as any).indexedDB = {
-  open() {
+  open(_name: string, version: number) {
+    openedVersions.push(version);
     const req: any = {};
     later(() => {
       if (openMode === "error") { req.onerror?.(); return; }
-      const names = new Set<string>();
+      const names = { contains: (n: string) => dbStores.has(n) };
       req.result = {
-        objectStoreNames: { contains: (n: string) => names.has(n) },
-        createObjectStore: (n: string) => { names.add(n); },
-        transaction: () => ({
-          objectStore: () => ({
-            put: (rec: Rec) => fakeRequest(() => { store.set(rec.id, structuredClone(rec)); return rec.id; }),
-            delete: (id: string) => fakeRequest(() => { store.delete(id); return undefined; }),
-            getAll: () => fakeRequest(() => [...store.values()].map((x) => structuredClone(x))),
-          }),
-        }),
+        objectStoreNames: names,
+        createObjectStore: (n: string) => { dbStores.set(n, new Map()); },
+        transaction: (n: string) => {
+          const s = storeOf(n);
+          return { objectStore: () => ({
+            put: (rec: Rec) => fakeRequest(() => { s.set(rec.id, structuredClone(rec)); return rec.id; }),
+            delete: (id: string) => fakeRequest(() => { s.delete(id); return undefined; }),
+            getAll: () => fakeRequest(() => [...s.values()].map((x) => structuredClone(x))),
+          }) };
+        },
       };
-      req.onupgradeneeded?.();
+      if (version > dbVersion) { const old = dbVersion; dbVersion = version; req.onupgradeneeded?.({ oldVersion: old }); }
       req.onsuccess?.();
     });
     return req;
@@ -59,10 +66,13 @@ function fakeRequest<T>(compute: () => T) {
 interface Call { url: string; method: string; body: unknown; storedAtCall: boolean; }
 const calls: Call[] = [];
 let reply: { status: number; json: unknown } = { status: 200, json: { success: true, data: { ok: true } } };
+/** Tra loi theo duong dan (de dung cho lo nhieu buoc): tra undefined thi dung `reply`. */
+let replyFor: ((url: string, n: number) => { status: number; json: unknown } | undefined) | null = null;
 (globalThis as any).fetch = async (url: string, init: { method: string; body?: string }) => {
   const body = init.body ? JSON.parse(init.body) : undefined;
   calls.push({ url, method: init.method, body, storedAtCall: body?.txHash ? store.has(body.txHash) : false });
-  return { ok: reply.status < 400, status: reply.status, text: async () => JSON.stringify(reply.json) };
+  const r = replyFor?.(url, calls.length) ?? reply;
+  return { ok: r.status < 400, status: r.status, text: async () => JSON.stringify(r.json) };
 };
 
 // ---------- nap module ----------
@@ -168,6 +178,83 @@ const failBody = mkBody(tx("5"), { vcType: 2 });
     msg.includes("không cho lưu dữ liệu chờ") && !msg.includes("Dữ liệu được giữ"), msg);
   check("IndexedDB khong mo duoc: listPending tra rong (khong nem)", (await m2.listPending(OWNER)).length === 0);
   openMode = "ok";
+}
+
+// 7. IndexedDB v2 (v3: kho "batches" cho lo nhieu buoc)
+const ROOT = "0x" + "9a".repeat(32);
+const mkParts = (n: number) => Array.from({ length: n }, (_, i) => [{ vcId: `urn:uuid:p${i}`, statusIndex: i }]) as any;
+const mkBatch = (id: string, over: Record<string, unknown> = {}) => ({
+  id, owner: OWNER, label: "lo " + id.slice(0, 6), createdAt: 1000,
+  register: { txHash: id, root: ROOT, vcType: 1, start: 0, count: 3 }, registered: false, parts: mkParts(3), done: 0, ...over,
+}) as any;
+{
+  dbStores.clear(); dbVersion = 0; openedVersions.length = 0;
+  const m7 = await load("v2");
+  await m7.listPending(OWNER);
+  check("7a mo CSDL phien ban 2, co du hai kho 'pending' + 'batches'", openedVersions.join() === "2" && dbVersion === 2 && dbStores.has("pending") && dbStores.has("batches"), `${openedVersions} v${dbVersion} ${[...dbStores.keys()]}`);
+}
+{
+  // nang cap tu ban 1: kho cu + ban ghi cu con nguyen, kho moi tao them
+  dbStores.clear(); dbStores.set("pending", new Map([[tx("a"), { id: tx("a"), owner: OWNER, path: "/issuer/credentials", body: mkBody(tx("a")), createdAt: 5, label: "ban ghi cu" } as Rec]]));
+  dbVersion = 1; openedVersions.length = 0;
+  const mu = await load("upgrade");
+  const old = await mu.listPending(OWNER);
+  check("7b nang cap v1 -> v2: ban ghi o kho cu KHONG mat (nguyen noi dung)", old.length === 1 && old[0].id === tx("a") && old[0].label === "ban ghi cu" && JSON.stringify(old[0].body) === JSON.stringify(mkBody(tx("a"))), JSON.stringify(old.map((x) => x.id)));
+  check("7b nang cap: kho 'batches' duoc tao them, rong; phien ban len 2", dbStores.has("batches") && (await mu.listPendingBatches(OWNER)).length === 0 && dbVersion === 2);
+  check("7b hai kho tach nhau: lo vao 'batches' khong hien o listPending", (await mu.savePendingBatch(mkBatch(tx("b")))) === true && (await mu.listPending(OWNER)).length === 1 && (await mu.listPendingBatches(OWNER)).length === 1);
+  await mu.removePendingBatch(tx("b")); await mu.removePending(tx("a"));
+}
+const mb = await load("batch");
+{
+  await mb.savePendingBatch(mkBatch(tx("2"), { createdAt: 20 })); await mb.savePendingBatch(mkBatch(tx("1"), { createdAt: 10 })); await mb.savePendingBatch(mkBatch(tx("3"), { owner: OTHER }));
+  const mine = await mb.listPendingBatches(OWNER.toUpperCase().replace("0X", "0x"));
+  check("7c listPendingBatches: chi cua owner (khong phan biet hoa/thuong), cu nhat truoc", mine.map((x: any) => x.id).join() === `${tx("1")},${tx("2")}`, JSON.stringify(mine.map((x: any) => x.id)));
+  for (const i of ["1", "2", "3"]) await mb.removePendingBatch(tx(i));
+  check("7c removePendingBatch xoa het", (await mb.listPendingBatches(OWNER)).length === 0 && (await mb.listPendingBatches(OTHER)).length === 0);
+}
+{
+  // 7d: ghi tron ven lo 3 phan
+  calls.length = 0; replyFor = (url) => (url.endsWith("/items") ? { status: 200, json: { success: true, data: { inserted: 2, unchanged: 1 } } } : { status: 201, json: { success: true, data: { ok: true } } });
+  const b = mkBatch(tx("4")); const prog: string[] = [];
+  const r = await mb.uploadPendingBatch(b, (d: number, t: number) => prog.push(`${d}/${t}`));
+  check("7d lo 3 phan: 1 yeu cau dang ky + 3 yeu cau tai, dung thu tu va duong dan", calls.map((c) => c.url).join() === `/api-go/issuer/batches,/api-go/issuer/batches/${ROOT}/items,/api-go/issuer/batches/${ROOT}/items,/api-go/issuer/batches/${ROOT}/items`, calls.map((c) => c.url).join());
+  check("7d dang ky gui dung than register; moi phan gui dung phan cua no theo thu tu", JSON.stringify(calls[0].body) === JSON.stringify(b.register) && [0, 1, 2].every((i) => JSON.stringify(calls[i + 1].body) === JSON.stringify({ items: b.parts[i] })));
+  check("7d cong don inserted/unchanged qua cac phan (3x2, 3x1); bao tien do 0/3..3/3; ban ghi cho bi xoa", r.inserted === 6 && r.unchanged === 3 && prog.join() === "0/3,1/3,2/3,3/3" && (await mb.listPendingBatches(OWNER)).length === 0, `${JSON.stringify(r)} ${prog}`);
+}
+{
+  // 7e: dut o phan thu 2 (chi so 1): giu ban ghi voi done=1, registered=true; tiep tuc tu phan k, khong dang ky lai
+  calls.length = 0; let itemN = 0;
+  replyFor = (url) => (url.endsWith("/items") ? (++itemN === 2 ? { status: 503, json: { success: false, error: "Máy chủ bận" } } : { status: 200, json: { success: true, data: { inserted: 1, unchanged: 0 } } }) : { status: 201, json: { success: true, data: {} } });
+  const b = mkBatch(tx("5")); await mb.savePendingBatch(b);
+  let msg = ""; try { await mb.uploadPendingBatch(b); } catch (e) { msg = (e as Error).message; }
+  const kept = (await mb.listPendingBatches(OWNER))[0];
+  check("7e dut o phan 2: nem loi 'moi ghi chi muc 1/3 phan' kem ly do, chi nut 'Ghi tiep chi muc'", /mới ghi chỉ mục 1\/3 phần/.test(msg) && /Máy chủ bận/.test(msg) && /Ghi tiếp chỉ mục/.test(msg), msg);
+  check("7e ban ghi duoc GIU voi registered=true, done=1 (tien do thuc su ghi xuong kho)", !!kept && kept.registered === true && kept.done === 1 && kept.parts.length === 3, JSON.stringify(kept && { r: kept.registered, d: kept.done }));
+  calls.length = 0; replyFor = (url) => (url.endsWith("/items") ? { status: 200, json: { success: true, data: { inserted: 1, unchanged: 0 } } } : { status: 201, json: { success: true, data: {} } });
+  const r = await mb.uploadPendingBatch(kept);
+  check("7e tiep tuc: KHONG dang ky lai, chi tai phan 2 va 3 (tu phan k = done)", calls.length === 2 && calls.every((c) => c.url.endsWith("/items")) && JSON.stringify(calls[0].body) === JSON.stringify({ items: kept.parts[1] }) && JSON.stringify(calls[1].body) === JSON.stringify({ items: kept.parts[2] }), calls.map((c) => c.url + JSON.stringify(c.body)).join(" | "));
+  check("7e xong: ban ghi bi xoa; chi dem phan vua tai (2)", r.inserted === 2 && (await mb.listPendingBatches(OWNER)).length === 0, JSON.stringify(r));
+}
+{
+  // 7f: 409 "Goc Merkle nay da duoc ghi nhan" khi dang ky => coi nhu xong buoc 1, tiep tuc tai
+  calls.length = 0;
+  replyFor = (url) => (url.endsWith("/items") ? { status: 200, json: { success: true, data: { inserted: 0, unchanged: 3 } } } : { status: 409, json: { success: false, error: "Gốc Merkle này đã được ghi nhận" } });
+  const b = mkBatch(tx("6"), { parts: mkParts(1) }); let msg = "";
+  let r: any; try { r = await mb.uploadPendingBatch(b); } catch (e) { msg = (e as Error).message; }
+  check("7f 409 'da duoc ghi nhan': coi la xong buoc 1, van tai phan, khong bao loi", msg === "" && r?.unchanged === 3 && calls.length === 2 && calls[1].url.endsWith("/items"), `${msg} ${calls.map((c) => c.url)}`);
+  // 409 khac (vd. chi so ke tiep) KHONG duoc nuot
+  calls.length = 0; replyFor = () => ({ status: 409, json: { success: false, error: "start không còn là chỉ số kế tiếp" } });
+  const b2 = mkBatch(tx("7")); await mb.savePendingBatch(b2); msg = "";
+  try { await mb.uploadPendingBatch(b2); } catch (e) { msg = (e as Error).message; }
+  const k2 = (await mb.listPendingBatches(OWNER))[0];
+  check("7f 409 khac khong phai 'da ghi nhan': ném lỗi, ghi rõ 'chua dang ky lo', ban ghi giu registered=false", /được 0 phần \(chưa đăng ký lô\)/.test(msg) && calls.length === 1 && k2?.registered === false, `${msg} ${calls.length}`);
+  await mb.removePendingBatch(tx("7"));
+  // loi 500 khi dang ky
+  calls.length = 0; replyFor = () => ({ status: 500, json: { success: false, error: "Lỗi máy chủ" } });
+  const b3 = mkBatch(tx("8")); msg = "";
+  try { await mb.uploadPendingBatch(b3); } catch (e) { msg = (e as Error).message; }
+  check("7f loi 500 khi dang ky: ném, khong tai phan nao", /chưa đăng ký lô/.test(msg) && calls.length === 1);
+  replyFor = null;
 }
 
 console.log(`\nHang doi chi muc cho (H-1): ${total - failed}/${total} dat`);

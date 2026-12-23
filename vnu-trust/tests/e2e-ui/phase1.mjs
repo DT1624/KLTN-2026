@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import { PASS, ROOT_MNEMONIC } from "./config.mjs";
+import { councilCall, councilCreate, councilExecute } from "./lib.mjs";
 
 const UI = process.env.UI_BASE ?? "http://localhost:4180";
 const CHAIN = process.env.CHAIN_BASE ?? "http://127.0.0.1:4189";
@@ -81,6 +82,9 @@ function watch(page, who) {
     if (s === 400 && /^POST .*\/v1\/view$/.test(key) && /::key_history::find_owner_by_key"/.test(r.request().postData() ?? "")) { expected[key + " goi-chua-co-doi-khoa"] = (expected[key + " goi-chua-co-doi-khoa"] ?? 0) + 1; return; }
     // 137.11 (#3): vi chua co DID => view get_did_by_owner abort (400); quet hop thu coi la "khong co moc". Chi cho phep dung view nay.
     if (s === 400 && /^POST .*\/v1\/view$/.test(key)) { let fn = ""; try { fn = JSON.parse(r.request().postData() ?? "{}").function ?? ""; } catch {} if (/::did_registry::get_did_by_owner$/.test(fn)) { expected[key + " get_did_by_owner"] = (expected[key + " get_did_by_owner"] ?? 0) + 1; return; } }
+    // v3 (Council.tsx goi useRoster("admins") truoc khi kiem quyen): vi KHONG phai root xem /council nhan 403 co chu y (chi ghi nhan; bao loi san pham trong bao cao)
+    // 145.63: Council chi goi roster/admins khi la thanh vien hoi dong / root (useRoster enabled) => KHONG con ngoai le 403 o day: neu vi
+    // ngoai van goi, 403 se bi ghi la loi san pham (va ca 3.1c o duoi do).
     if (INTENDED_4XX.some((re) => re.test(key))) { expected[key.replace(/0x[0-9a-f]{64}/g, "0x<addr>")] = (expected[key.replace(/0x[0-9a-f]{64}/g, "0x<addr>")] ?? 0) + 1; return; }
     find("http" + s, `[${who}] ${key}`, { body: undefined });
   });
@@ -318,16 +322,24 @@ try {
 
   // ============ (3) Root ============
   step = "3-root";
-  await spaGo(A.page, "/root");
-  const nonRoot = await visible(A.page.getByText("Trang này chỉ dành cho quản trị gốc"), 10000);
-  rec("3.1", "vi khong phai root vao /root bi bao khong du quyen", "Alert 'Trang nay chi danh cho quan tri goc'", nonRoot, nonRoot);
-  await inspect(A, "root-khong-du-quyen");
+  // v3: goc = HOI DONG multisig 2/3. Thanh vien 0 dung ROOT_MNEMONIC. /council chi cho thanh vien; viec cua goc = de xuat -> phieu -> thuc thi.
+  const cinfo = await councilCall({ action: "info" });
+  const rosterReqs = []; const hookRoster = (r) => { if (/\/api\/admin\/roster\/admins/.test(r.url())) rosterReqs.push(r.method() + " " + r.url()); };
+  A.page.on("request", hookRoster);
+  await spaGo(A.page, "/council");
+  const nonRoot = await visible(A.page.getByText("Trang này chỉ dành cho thành viên Hội đồng"), 10000);
+  rec("3.1", "vi khong thuoc hoi dong vao /council bi bao khong du quyen", "Alert 'Trang nay chi danh cho thanh vien Hoi dong'", nonRoot, nonRoot);
+  await sleep(1500); A.page.off("request", hookRoster);
+  rec("3.1c", "145.63: vi khong thuoc hoi dong mo /council: KHONG goi GET /admin/roster/admins (useRoster enabled = thanh vien/root)", "0 yeu cau", `${rosterReqs.length}: ${rosterReqs.join(" ; ")}`, rosterReqs.length === 0);
+  await inspect(A, "council-khong-du-quyen");
+  await spaGo(A.page, "/root"); await sleep(600);
+  rec("3.1b", "/root cu chuyen huong sang /council (khong con trang Root)", "url=/council", new URL(A.page.url()).pathname, new URL(A.page.url()).pathname === "/council");
   await R.page.goto(UI + "/wallet");
   await R.page.getByRole("tab", { name: "Khôi phục ví" }).click();
   await R.page.getByLabel(/Cụm từ khôi phục/).fill(ROOT_MNEMONIC);
   await R.page.getByRole("button", { name: "Kiểm tra cụm từ" }).click();
   await R.page.getByLabel("Mật khẩu cho máy này").waitFor({ timeout: 10000 });
-  await inspect(R, "khoi-phuc-root-buoc2");
+  await inspect(R, "khoi-phuc-thanh-vien-0-buoc2");
   await R.page.getByLabel("Mật khẩu cho máy này").fill(PASS);
   await R.page.getByLabel("Nhập lại mật khẩu").fill(PASS);
   await R.page.getByRole("button", { name: "Khôi phục và đăng nhập" }).click();
@@ -337,28 +349,50 @@ try {
   if (hasEnterR) await enterR.click();
   await R.page.waitForURL(/\/(holder|admin|issuer)/, { timeout: 8000 }).catch(() => {});
   const rootUrl = new URL(R.page.url()).pathname;
-  // 70.8: nhu 1.5 - dac ta Wallet.tsx:37/53. Vi root (role root tu /auth/me) => homeFor = /admin.
-  rec("3.2a", "khoi phuc vi root bang 12 tu (vao thang /wallet): thay 'Vi dang mo' + nut; bam => homeFor(role)", "thay thong bao + nut; bam => /admin (role root)", `thongbao=${openR}; nut=${hasEnterR}; url=${rootUrl}`, openR && hasEnterR && rootUrl === "/admin");
+  // v3: thanh vien hoi dong KHONG co vai tro tren chuoi (root la dia chi multisig) => homeFor = /holder; muc "Hoi dong" nam trong thanh ben.
+  rec("3.2a", "khoi phuc vi thanh vien hoi dong 0 bang 12 tu (vao thang /wallet): thay 'Vi dang mo' + nut; bam => /holder (thanh vien khong co vai tro tren chuoi)", "thay thong bao + nut; bam => /holder", `thongbao=${openR}; nut=${hasEnterR}; url=${rootUrl}`, openR && hasEnterR && rootUrl === "/holder");
   const addrR = await myAddress(R.page);
   const rootAddr = (await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::authority::get_root_admin`, arguments: [] }) })).json())[0];
-  rec("3.2", "khoi phuc root bang 12 tu ra dung dia chi root cua fullnode gia", "dia chi UI == get_root_admin", `ui=${addrR}; chain=${rootAddr}; landing=${rootUrl}`, addrR === rootAddr);
-  await inspect(R, "account-root");
-  await spaGo(R.page, "/root?muc=cap-quyen"); await sleep(1500); // vong 140: cap quyen o tab con rieng
-  const rootPage = await visible(R.page.getByText("Cấp quyền quản trị viên").first(), 10000);
-  rec("3.3", "root vao duoc /root", "thay muc 'Cap quyen quan tri vien'", rootPage, rootPage);
-  await inspect(R, "root-trang");
-  await R.page.getByLabel("Địa chỉ ví").fill(addrA);
-  await R.page.getByRole("button", { name: "Ký và cấp quyền quản trị viên" }).click();
-  const granted = await visible(R.page.getByText("Đã cấp quyền quản trị viên"), 40000);
-  const nG = await txCount("authority::grant_admin", addrR);
-  rec("3.4", "root grant_admin cho vi A", "UI bao 'Da cap quyen', fullnode co 1 grant_admin thanh cong", `ui=${granted}; tx=${nG}`, granted && nG === 1);
-  await inspect(R, "root-da-cap-admin");
-  await R.page.getByLabel("Địa chỉ ví").fill(addrA);
-  await R.page.getByRole("button", { name: "Ký và cấp quyền quản trị viên" }).click();
-  await sleep(4000);
-  const dupTxt = (await R.page.locator('[role=alert]').allInnerTexts()).join(" | ").replace(/\s+/g, " ");
-  rec("3.5", "cap admin lan 2 cho cung dia chi: thong diep loi doc duoc, khong lo van ban tho", "co thong diep 'da la admin', khong chua 'Move abort'", `"${dupTxt}"`, /đã là admin/i.test(dupTxt) && !/Move abort/.test(dupTxt));
-  await inspect(R, "root-cap-admin-lan-2");
+  rec("3.2", "goc tren chuoi = dia chi hoi dong; vi khoi phuc tu 12 tu la thanh vien 0 cua hoi dong (multisig 2/3)", "get_root_admin == hoi dong; dia chi UI == thanh vien 0; 3 thanh vien, nguong 2",
+    `root=${rootAddr}; council=${cinfo.council}; ui=${addrR}; tv0=${cinfo.members?.[0]?.address}; n=${cinfo.members?.length}; k=${cinfo.threshold}`,
+    rootAddr === cinfo.council && addrR === cinfo.members?.[0]?.address && cinfo.members?.length === 3 && cinfo.threshold === 2);
+  await inspect(R, "account-thanh-vien-0");
+  const navCouncil = await R.page.locator('a[href="/council"]').count();
+  rec("3.2b", "thanh ben co muc 'Hoi dong' cho thanh vien", ">=1 lien ket /council", navCouncil, navCouncil > 0);
+  await spaGo(R.page, "/council"); await sleep(1500);
+  const rootPage = await visible(R.page.getByText("Hội đồng gốc").first(), 10000);
+  const ctext = await bodyText(R.page);
+  rec("3.3", "thanh vien vao duoc /council: thay dia chi, nguong '2 tren 3 thanh vien', 'Ban' o dong cua minh, nguon chuoi", "khoi 'Hoi dong goc' + '2 tren 3 thanh vien' + chip Ban",
+    `khoi=${rootPage}; nguong=${/2 trên 3 thành viên/.test(ctext)}; ban=${/\bBạn\b/.test(ctext)}`, rootPage && /2 trên 3 thành viên/.test(ctext) && /\bBạn\b/.test(ctext));
+  await inspect(R, "council-trang");
+  // 3.4: de xuat grant_admin tren giao dien (thanh vien 0 tu tinh 1 phieu) -> thanh vien 1 bo phieu -> thanh vien 0 bam Thuc thi
+  const c1 = await councilCreate(R.page, "grant_admin", [addrA]);
+  rec("3.4a", "tao de xuat grant_admin(A) tren giao dien: giao dich create_transaction cua thanh vien 0, hang doi tang 1", "UI 'Da tao de xuat' + 1 de xuat moi", `ui=${c1.ok}; seq=${c1.seq}; tang=${c1.created}`, c1.ok && c1.created);
+  const qItem = R.page.locator("section.sheet", { has: R.page.getByRole("heading", { name: new RegExp(`^#${c1.seq} · Cấp quyền quản trị viên`) }) });
+  await spaGo(R.page, "/council?muc=cho"); await sleep(1000);
+  const qShown = await visible(qItem, 15000);
+  const qTxt = await qItem.innerText().catch(() => "");
+  const exeBefore = await qItem.getByRole("button", { name: "Thực thi", exact: true }).isEnabled().catch(() => null);
+  rec("3.4b", "de xuat cho: hien dung 'Cap quyen quan tri vien' + dia chi A + '1 thuan' + 'thieu 1 phieu'; nut Thuc thi CHI bat khi (phieu + minh) >= 2", "co dia chi A, '1 thuận', 'thiếu 1 phiếu'",
+    `hien=${qShown}; coA=${qTxt.includes(addrA.slice(0, 10)) && qTxt.includes(addrA.slice(-8))}; "${qTxt.replace(/\s+/g, " ").slice(0, 160)}"; thucThiBat=${exeBefore}`, qShown && qTxt.includes(addrA.slice(0, 10)) && qTxt.includes(addrA.slice(-8)) && /1 thuận/.test(qTxt) && /thiếu 1 phiếu/.test(qTxt));
+  await inspect(R, "council-de-xuat-cho");
+  const ap = await councilCall({ action: "approve", sequence: c1.seq, by: 1 });
+  const ex = await councilExecute(R.page, c1.seq);
+  const nG = (await chainLog()).log.filter((l) => l.fn === "authority::grant_admin" && l.success && l.sender === cinfo.council && l.by === addrR && l.via === "multisig");
+  const isAdminOnChain = (await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::authority::is_active_admin`, arguments: [addrA] }) })).json())[0];
+  rec("3.4", "thanh vien 1 bo phieu, thanh vien 0 bam Thuc thi: chuoi co admin moi (sender = dia chi hoi dong, via multisig, nguoi ky = thanh vien 0)", "UI 'Da thuc thi'; 1 grant_admin thanh cong sender=hoi dong; is_active_admin(A)=true",
+    `vote=${ap.status}; ui=${ex}; tx=${nG.length}; isAdmin=${isAdminOnChain}`, ap.status === 200 && ex && nG.length === 1 && isAdminOnChain === true);
+  await inspect(R, "council-da-thuc-thi");
+  // 3.5: de xuat lap lai cho cung dia chi => khi thuc thi, chuoi tu choi (da la admin); giao dien phai noi ro, khong lo van ban tho
+  const c2 = await councilCreate(R.page, "grant_admin", [addrA]);
+  await councilCall({ action: "approve", sequence: c2.seq, by: 1 });
+  await councilExecute(R.page, c2.seq, { okText: "ZZZ-khong-co", timeout: 8000 }).catch(() => false); // ky vong that bai tren chuoi
+  let dupTxt = "";
+  for (let i = 0; i < 20 && !/đã là admin/i.test(dupTxt); i++) { await sleep(500); dupTxt = (await bodyText(R.page)).replace(/\s+/g, " "); }
+  const gl = (await chainLog()).log.filter((l) => l.fn === "authority::grant_admin" && l.sender === cinfo.council);
+  rec("3.5", "de xuat lap cho cung dia chi: thuc thi lan 2 THAT BAI tren chuoi (da la admin), chuoi van chi co 1 grant_admin thanh cong", "2 lan thuc thi: [true,false]; vm_status nhac abort", `${JSON.stringify(gl.map((l) => l.success))}; vm="${gl[1]?.vm}"`, gl.length === 2 && gl[0].success === true && gl[1].success === false);
+  rec("3.5b", "giao dien noi ro viec thuc thi that bai: thong diep doc duoc ('da la admin'), khong lo van ban tho", "co thong diep 'da la admin', khong chua 'Move abort'", `"${dupTxt.slice(0, 300)}"`, /đã là admin/i.test(dupTxt) && !/Move abort/.test(dupTxt));
+  await inspect(R, "council-cap-admin-lan-2");
 
   // ============ (4) Admin duyet issuer ============
   step = "4-admin-A";
@@ -390,8 +424,8 @@ try {
   const nApp = await txCount("authority::approve_issuer", addrA);
   rec("4.5", "admin phe duyet issuer B (mask cu nhan+thac si)", "UI bao da phe duyet + 1 approve_issuer thanh cong tren fullnode gia", `ui=${approved}; tx=${nApp}`, approved && nApp === 1);
   await inspect(A, "admin-da-duyet-B");
-  const infoB = await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::authority::get_info`, arguments: [addrB] }) })).json();
-  rec("4.6", "fullnode gia: get_info(B) phan anh mask=3, status=1", "mask '3', status 1", JSON.stringify([infoB[1], infoB[5]]), infoB[1] === "3" && infoB[5] === 1);
+  const infoB = await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::authority::get_role`, arguments: [addrB] }) })).json();
+  rec("4.6", "fullnode gia: get_role(B) phan anh vc_type_mask=3, status=1, approved_by=A", "mask '3', status 1, approved_by A", JSON.stringify([infoB[0]?.vc_type_mask, infoB[0]?.status, infoB[0]?.approved_by]), infoB[0]?.vc_type_mask === "3" && infoB[0]?.status === 1 && BigInt(infoB[0]?.approved_by ?? 0) === BigInt(addrA));
   await spaGo(A.page, "/admin?tab=cap-bang"); await sleep(1500);
   const listed = await visible(A.page.getByText("Issuer B").first(), 8000);
   rec("4.7", "bang 'Don vi cap bang' liet ke B va 'dang hoat dong'", "thay 'Issuer B'", listed, listed);
@@ -420,8 +454,8 @@ try {
   const updated = await visible(B.page.getByText("Đã cập nhật hồ sơ DID"), 40000);
   const nUpd = await txCount("did_registry::update_did_document", addrB);
   const updTx = (await chainLog()).log.filter((l) => l.fn === "did_registry::update_did_document" && l.sender === addrB && l.success);
-  const resolvedB = await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::did_registry::resolve_did_by_owner`, arguments: [addrB] }) })).json();
-  rec("5.2c", "bam 'Cap nhat ho so DID': UI bao xong, dung 1 update_did_document thanh cong, expected_version=1, chuoi len version 2", "ui + 1 giao dich + expected '1' + version '2'", `ui=${updated}; tx=${nUpd}; expected=${JSON.stringify(updTx.map((l) => l.args?.[2]))}; version=${resolvedB[4]}`, updated && nUpd === 1 && String(updTx[0]?.args?.[2]) === "1" && resolvedB[4] === "2");
+  const resolvedB = await (await fetch(CHAIN + "/v1/view", { method: "POST", body: JSON.stringify({ function: `${process.env.CONTRACT_ADDRESS}::did_registry::get_did_by_owner`, arguments: [addrB] }) })).json();
+  rec("5.2c", "bam 'Cap nhat ho so DID': UI bao xong, dung 1 update_did_document thanh cong, expected_version=1, chuoi len version 2", "ui + 1 giao dich + expected '1' + version '2'", `ui=${updated}; tx=${nUpd}; expected=${JSON.stringify(updTx.map((l) => l.args?.[2]))}; version=${resolvedB[0]?.version}`, updated && nUpd === 1 && String(updTx[0]?.args?.[2]) === "1" && resolvedB[0]?.version === "2");
   await sleep(1500);
   const profText = await bodyText(B.page);
   const nMatch = (profText.match(/Khớp chuỗi/g) ?? []).length, nBad = (profText.match(/Không khớp chuỗi|Chưa kiểm được/g) ?? []).length;

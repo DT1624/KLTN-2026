@@ -28,6 +28,7 @@ const LABELS: Array<[string, string]> = [
   ["vnu:studentId", "Mã sinh viên"],
   ["vnu:degree", "Văn bằng"],
   ["vnu:degreeName", "Tên văn bằng"],
+  ["vnu:majorCode", "Mã ngành"],
   ["vnu:major", "Ngành"],
   ["vnu:faculty", "Khoa hoặc trường"],
   ["vnu:graduationYear", "Năm tốt nghiệp"],

@@ -3,6 +3,9 @@
 > **Ghi chú 05/12/2026:** phần "Go + TS" nay chỉ còn Go (backend TS đã gỡ); các luật S1–S3 được kiểm giá trị tuyệt đối ở
 > `tests/api/contract.mjs`.
 
+> **Ghi chú v3 (23/12/2026):** vai trò hiệu lực nay tính từ MỘT lời gọi `get_identity` (đệm 5 s dùng chung với `/auth/me` và middleware); `root`
+> là ví đơn chỉ khi chưa chuyển cho Hội đồng, thành viên Hội đồng không mang vai trò `root` trong chỉ mục (xem `API.md`, mục "Hội đồng").
+
 > **ĐÃ TRIỂN KHAI 30/11/2026.** Ghi chú: khoá riêng nhập vào được lưu dạng `0x` + 64 hex (định dạng keystore sẵn có),
 > sau khi chuẩn hoá từ `0x`+64 hex, 64 hex hoặc tiền tố `ed25519-priv-`.
 

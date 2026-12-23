@@ -6,7 +6,7 @@ import { useChainMode, useMe } from "../hooks/useChain";
 import { VIEW, view, chainConfigured } from "../lib/chain";
 import {
   approvedName, checkProfileAgainstChain, deriveProfile, didDocumentKey, keyFromVerificationMethod, needsProfileUpdate, normAddress,
-  readDelegator, readRoleRecord,
+  readIdentity, readRoleRecord,
   type CheckState, type DidProfile, type RoleRecord,
 } from "../lib/didProfile";
 import { chainViews } from "../lib/verify";
@@ -66,25 +66,25 @@ interface ChainGrant {
 }
 
 /**
- * Quyền hiện hành của ví đọc từ chuỗi (get_role, get_delegator, get_root_admin) kèm chứng thư
- * phê duyệt. Chứng thư chỉ được dùng để điền sẵn tên khi băm của nó khớp băm đã neo trên chuỗi
+ * Quyền hiện hành của ví đọc từ chuỗi (get_role, get_identity cho người uỷ quyền, get_root_admin; ba lời gọi, băm chứng thư
+ * nằm sẵn trong get_role) kèm chứng thư phê duyệt. Chứng thư chỉ được dùng để điền sẵn tên khi băm của nó khớp băm đã neo trên chuỗi
  * (giống checkIssuerName ở verify.ts); lỗi tải chứng thư không làm hỏng việc, chỉ mất phần điền sẵn.
  */
 async function readGrant(address: string): Promise<ChainGrant | null> {
   const addr = normAddress(address);
   const record = await readRoleRecord(addr);
   if (!record) return null;
-  const delegator = await readDelegator(addr);
+  const delegator = (await readIdentity(addr)).parent;
   const root = await view<unknown[]>(VIEW.getRootAdmin, []);
   const rootAdmin = normAddress(root?.[0]);
   let approvalDoc: ChainGrant["approvalDoc"] = null;
   if (record.delegationCid) {
     try {
-      const info = await view<unknown[]>(VIEW.getInfo, [addr]);
-      const hash = String(info?.[3] ?? "").toLowerCase();
+      // v3 bỏ get_info: băm chứng thư nằm trong RoleRecord, đã đọc cùng lần get_role ở trên.
+      const hash = record.delegationHash ?? "";
       const doc = await api.get<Json>(`/approvals/${encodeURIComponent(record.delegationCid)}`);
       // Cùng quy tắc với verify.ts (băm, loại, chủ thể, người ký, chữ ký, tên).
-      approvalDoc = await approvedName(doc, addr, { hash, approvedBy: normAddress(info?.[0]) },
+      approvalDoc = await approvedName(doc, addr, { hash, approvedBy: record.approvedBy },
         async (by) => didDocumentKey((await api.get<ResolvedDid>(`/did/by-address/${by}`)).document), chainViews());
     } catch {
       approvalDoc = null;

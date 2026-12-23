@@ -22,7 +22,7 @@
  */
 import { ed25519 } from "@noble/curves/ed25519";
 import { canonicalize, sha3_256Hex, type UnlockedWallet } from "./wallet";
-import { hexToBytes, signingMessage } from "./bcs";
+import { hexToBytes, normalizeAddress, signingMessage, type EntryTx, type MultisigTx } from "./bcs";
 import { REASON_CODES, reasonLabel } from "./constants";
 
 // ---------- Cấu hình ----------
@@ -54,7 +54,12 @@ const MODULE = {
   trustWindow: `${CHAIN.contract}::trust_window`,
   keyHistory: `${CHAIN.contract}::key_history`,
   verifierView: `${CHAIN.contract}::verifier_view`,
+  /** Framework (không thuộc gói): hội đồng gốc là một multisig_account. */
+  multisig: "0x1::multisig_account",
 } as const;
+
+/** Tên mọi module của gói (rút từ MODULE, bỏ framework 0x1) để dịch abort: thêm module vào MODULE là tự được nhận. */
+const PKG_MODULES = Object.values(MODULE).filter((m) => !m.startsWith("0x1::")).map((m) => m.split("::")[1]).join("|");
 
 /**
  * Tên hàm entry. Phải khớp tuyệt đối với `backend-go/internal/chain/abi.go`
@@ -67,6 +72,9 @@ export const ENTRY = {
   reactivateOwnDid: `${MODULE.didRegistry}::reactivate_own_did`,
 
   grantAdmin: `${MODULE.authority}::grant_admin`,
+  // v3: mọi hàm đổi trạng thái nhận mã lý do u8 (REASON_CODES) ở tham số cuối; không còn văn bản tự do lên chuỗi.
+  suspendAdmin: `${MODULE.authority}::suspend_admin`,
+  reactivateAdmin: `${MODULE.authority}::reactivate_admin`,
   revokeAdmin: `${MODULE.authority}::revoke_admin`,
   approveIssuer: `${MODULE.authority}::approve_issuer`,
   suspendIssuer: `${MODULE.authority}::suspend_issuer`,
@@ -78,33 +86,22 @@ export const ENTRY = {
   acceptRoot: `${MODULE.authority}::accept_root`,
   cancelRootTransfer: `${MODULE.authority}::cancel_root_transfer`,
 
-  adminSuspendDid: `${MODULE.authority}::admin_suspend_did`,
-  adminReactivateDid: `${MODULE.authority}::admin_reactivate_did`,
-  adminRevokeDid: `${MODULE.authority}::admin_revoke_did`,
+  suspendDid: `${MODULE.authority}::suspend_did`,
+  reactivateDid: `${MODULE.authority}::reactivate_did`,
+  revokeDid: `${MODULE.authority}::revoke_did`,
 
-  // Gói v2: cấp = neo MỘT gốc Merkle cho cả lô; đổi trạng thái = bật bit theo chỉ số
-  // trong danh sách của đơn vị cấp. Issuer, issuer cha và admin dùng chung ba hàm
-  // status_list — hợp đồng tự phân quyền theo người ký.
+  // v3: cấp = neo MỘT gốc Merkle cho cả lô 1-1024 văn bằng với dải chỉ số LIỀN KỀ [start, start+count),
+  // start phải bằng next_index của đơn vị (sai ⇒ 3033). Đổi trạng thái = bật bit theo chỉ số trong danh sách
+  // của đơn vị cấp: `_one` (một chỉ số, abort nếu không áp được) hoặc `_many` (1-1024 chỉ số tăng dần, bỏ qua mục không áp được).
   anchorBatch: `${MODULE.vcAnchor}::anchor_batch`,
   reissue: `${MODULE.vcAnchor}::reissue`,
-  adminRevokeRoot: `${MODULE.vcAnchor}::admin_revoke_root`,
-  statusRevoke: `${MODULE.statusList}::revoke`,
-  statusSuspend: `${MODULE.statusList}::suspend`,
-  statusReinstate: `${MODULE.statusList}::reinstate`,
-
-  // Bản "có mã lý do" (gói sau nâng cấp): lý do là số u8 (REASON_CODES), không ghi văn bản tự do lên chuỗi.
-  // Gói chưa nâng cấp (vd. production) không có các hàm này: xem `isFunctionMissing` và `runWithReason`.
-  revokeAdminCoded: `${MODULE.authority}::revoke_admin_coded`,
-  suspendIssuerCoded: `${MODULE.authority}::suspend_issuer_coded`,
-  reactivateIssuerCoded: `${MODULE.authority}::reactivate_issuer_coded`,
-  revokeIssuerCoded: `${MODULE.authority}::revoke_issuer_coded`,
-  adminSuspendDidCoded: `${MODULE.authority}::admin_suspend_did_coded`,
-  adminReactivateDidCoded: `${MODULE.authority}::admin_reactivate_did_coded`,
-  adminRevokeDidCoded: `${MODULE.authority}::admin_revoke_did_coded`,
-  adminRevokeRootCoded: `${MODULE.vcAnchor}::admin_revoke_root_coded`,
-  statusRevokeCoded: `${MODULE.statusList}::revoke_coded`,
-  statusSuspendCoded: `${MODULE.statusList}::suspend_coded`,
-  statusReinstateCoded: `${MODULE.statusList}::reinstate_coded`,
+  revokeRoot: `${MODULE.vcAnchor}::revoke_root`,
+  revokeOne: `${MODULE.statusList}::revoke_one`,
+  suspendOne: `${MODULE.statusList}::suspend_one`,
+  reinstateOne: `${MODULE.statusList}::reinstate_one`,
+  revokeMany: `${MODULE.statusList}::revoke_many`,
+  suspendMany: `${MODULE.statusList}::suspend_many`,
+  reinstateMany: `${MODULE.statusList}::reinstate_many`,
 
   // Tạm ngưng cả gốc Merkle (root_hold) và cửa sổ bất tín nhiệm (trust_window).
   suspendRoot: `${MODULE.rootHold}::suspend_root`,
@@ -118,27 +115,28 @@ export const ENTRY = {
 } as const;
 
 export const VIEW = {
-  resolveDidByOwner: `${MODULE.didRegistry}::resolve_did_by_owner`,
   hasActiveDid: `${MODULE.didRegistry}::has_active_did`,
   isActiveAdmin: `${MODULE.authority}::is_active_admin`,
   isActiveIssuer: `${MODULE.authority}::is_active_issuer`,
   canDelegate: `${MODULE.authority}::can_delegate`,
   getRootAdmin: `${MODULE.authority}::get_root_admin`,
   getPendingRoot: `${MODULE.authority}::get_pending_root`,
-  getInfo: `${MODULE.authority}::get_info`,
-  /** Bản ghi vai trò hiện hành (struct RoleRecord); không có vai trò ⇒ abort. */
+  /** Bản ghi vai trò hiện hành (struct RoleRecord, `status_reason` là u8); không có vai trò ⇒ abort 2006. */
   getRole: `${MODULE.authority}::get_role`,
   /** Địa chỉ đã cấp quyền uỷ quyền cho issuer (0x0 nếu cấp trực tiếp). */
   getDelegator: `${MODULE.authority}::get_delegator`,
-  /** Bản ghi DID đầy đủ — cần trường `suspended_by` (ai đã khoá DID). */
+  /** Bản ghi DID đầy đủ — cần trường `suspended_by` (ai đã khoá DID); chưa có DID ⇒ abort 2006. */
   getDidByOwner: `${MODULE.didRegistry}::get_did_by_owner`,
-  /** (exists, issuer, vc_type, count, anchored_at, revoked, revoked_at) của một gốc Merkle. */
+  /** (exists, issuer, vc_type, start, count, anchored_at, revoked, revoked_at, revoked_by, reason_code) của một gốc Merkle. */
   getRoot: `${MODULE.vcAnchor}::get_root`,
-  /** (used, revoked, suspended) của một chỉ số trong danh sách trạng thái của đơn vị cấp. */
+  /** (issued, revoked, suspended) của một chỉ số trong danh sách trạng thái của đơn vị cấp. */
   getStatus: `${MODULE.statusList}::get_status`,
+  /** Dải bit 16384 byte; purpose 0 = thu hồi, 1 = tạm ngưng (v3 không còn dải "đã dùng"). */
   getStatusList: `${MODULE.statusList}::get_status_list`,
-  /** Mọi chỉ số trạng thái của một lô đã neo (vector<u64>); gốc chưa neo ⇒ []. */
-  getRootIndices: `${MODULE.vcAnchor}::get_root_indices`,
+  /** Chỉ số kế tiếp của đơn vị (u64): `start` của lô mới phải bằng nó. */
+  nextIndex: `${MODULE.statusList}::next_index`,
+  /** (exists, next_index, revoked_count, suspended_count, version, updated_at) của danh sách trạng thái. */
+  getListMeta: `${MODULE.statusList}::get_list_meta`,
   /** (held, by, at, reason_code) của một gốc Merkle. */
   isRootSuspended: `${MODULE.rootHold}::is_root_suspended`,
   /** (valid, window_index): đơn vị có KHÔNG nằm trong cửa sổ bất tín nhiệm tại thời điểm t. */
@@ -146,24 +144,40 @@ export const VIEW = {
   getWindows: `${MODULE.trustWindow}::get_windows`,
   /** Đơn vị kế nhiệm; 0x0 nếu không có. */
   getSuccessor: `${MODULE.trustWindow}::get_successor`,
-  /** Ảnh chụp đơn vị cấp (DID, vai trò, ba dải bit) và lô văn bằng: một lời gọi thay nhiều lời gọi lẻ. */
-  getIssuerSnapshot: `${MODULE.verifierView}::get_issuer_snapshot`,
-  getBatchSnapshot: `${MODULE.verifierView}::get_batch_snapshot`,
-  /** Gói gọn cho bên xác minh (đơn vị, người giữ, gốc): thay 5 lời gọi lẻ bằng một. */
-  getVerifyBundle: `${MODULE.verifierView}::get_verify_bundle`,
-  /** Như getVerifyBundle, thêm trạng thái khoá đơn vị cấp lúc neo và khoá xác thực hiện hành của người giữ. */
-  getVerifyBundleWithKeys: `${MODULE.verifierView}::get_verify_bundle_with_keys`,
   /** Mọi khoá địa chỉ từng dùng; [] = chưa đổi khoá lần nào. */
   getKeyHistory: `${MODULE.keyHistory}::get_key_history`,
   /** (in_history, owner, is_current): địa chỉ của một khoá công khai. */
   findOwnerByKey: `${MODULE.keyHistory}::find_owner_by_key`,
+
+  // verifier_view (v3): đọc gộp, vượt giới hạn ⇒ abort 4005.
+  /** Bên xác minh: người giữ + tối đa 16 gốc ⇒ {holder_*, roots[], issuers[]} (mỗi đơn vị một lần). */
+  getVerifyBundleMulti: `${MODULE.verifierView}::get_verify_bundle_multi`,
+  /** Tối đa 64 gốc ⇒ BatchStatus[] (có lát dải bit thu hồi / tạm ngưng của riêng lô). */
+  getBatchStatus: `${MODULE.verifierView}::get_batch_status`,
+  /** Một địa chỉ ⇒ DID, vai trò admin/issuer, khoá hiện hành (thay get_info/get_role/has_active_did lẻ). */
+  getIdentity: `${MODULE.verifierView}::get_identity`,
+  /** Tối đa 64 địa chỉ ⇒ {addr, did_active, did_string, auth_key}[] (kiểm người nhận khi cấp lô). */
+  getRecipients: `${MODULE.verifierView}::get_recipients`,
+  /** Tối đa 64 địa chỉ ⇒ {addr, exists, is_admin, status, vc_type_mask, expires_at, approved_by, parent}[]. */
+  getRoles: `${MODULE.verifierView}::get_roles`,
+  /** Bảng điều khiển của một đơn vị cấp (DID, vai trò, danh sách trạng thái, số cửa sổ, kế nhiệm). */
+  getIssuerDashboard: `${MODULE.verifierView}::get_issuer_dashboard`,
+  getOverview: `${MODULE.verifierView}::get_overview`,
+
+  // Hội đồng gốc = multisig_account của framework (0x1): chỉ đọc; hàm ghi (P3b) chưa khai ở ENTRY.
+  multisigOwners: `${MODULE.multisig}::owners`,
+  multisigThreshold: `${MODULE.multisig}::num_signatures_required`,
+  multisigPending: `${MODULE.multisig}::get_pending_transactions`,
+  multisigTransaction: `${MODULE.multisig}::get_transaction`,
+  multisigCanExecute: `${MODULE.multisig}::can_be_executed`,
+  multisigNextSequence: `${MODULE.multisig}::next_sequence_number`,
+  multisigLastResolved: `${MODULE.multisig}::last_resolved_sequence_number`,
 } as const;
 
 /** Bảng mã lý do (u8) nằm ở constants.ts để verify.ts dùng được; xuất lại ở đây cho nơi gửi giao dịch. */
 export { REASON_CODES, reasonLabel };
-/** Thân yêu cầu gửi dịch vụ: đúng MỘT trong `reasonCode` (hàm *_coded) hoặc `reason` (hàm cũ, nhãn của mã). */
-export const reasonBody = (code: number, coded: boolean): { reasonCode: number } | { reason: string } =>
-  coded ? { reasonCode: code } : { reason: reasonLabel(code) };
+/** Thân yêu cầu gửi dịch vụ (v3): chỉ còn `reasonCode` (u8 0..8), không còn `reason` văn bản. */
+export const reasonBody = (code: number): { reasonCode: number } => ({ reasonCode: code });
 
 // ---------- Mã hoá tham số ----------
 
@@ -204,23 +218,7 @@ class ChainError extends Error {
   }
 }
 
-/**
- * Lỗi "gói trên chuỗi chưa có hàm/module này" (gói chưa nâng cấp): fullnode trả 400/404 cho view, hoặc giao dịch
- * thất bại với FUNCTION_RESOLUTION_FAILURE. Khác lỗi mạng và khác abort Move của hàm CÓ tồn tại: bên gọi dùng nó
- * để rơi về đường cũ thay vì coi là "chuỗi không trả lời". Chỉ nhận ChainError; lỗi của dịch vụ không bao giờ khớp.
- */
-export function isFunctionMissing(e: unknown): boolean {
-  if (!(e instanceof Error) || e.name !== "ChainError") return false;
-  const st = (e as ChainError).status;
-  if (st !== undefined && st !== 400 && st !== 404) return false;
-  let raw = e.message;
-  try { raw += " " + JSON.stringify((e as ChainError).detail ?? ""); } catch { /* detail không tuần tự hoá được: chỉ xét message */ }
-  // Thông điệp thật của fullnode Movement (đo 07/12, HTTP 400, error_code "invalid_input"):
-  // (1) `Module ModuleId { address: 9ef9…, name: Identifier("verifier_view") } can't be found`
-  // (2) `could not find entry function by 0x9ef9…::status_list::khong_co_ham`
-  // (3) encode_submission: `The given transaction is invalid: Failed to parse transaction payload: ` + (1) hoặc (2)
-  return /module_not_found|function_not_found|FUNCTION_RESOLUTION_FAILURE|LINKER_ERROR|LOOKUP_FAILED|(?:function|module)\b[^"]{0,120}\bnot found|not found\b[^"]{0,120}\b(?:function|module)|(?:failed|unable) to (?:find|resolve) (?:function|module)|cannot find (?:function|module)|ModuleId \{[\s\S]{0,300}?\} can't be found|could not find (?:entry |view )?function by/i.test(raw);
-}
+// v3: không còn nhánh "gói cũ thiếu hàm" (isFunctionMissing đã xoá): giao diện chỉ nói chuyện với gói v3; thiếu hàm là lỗi cấu hình.
 
 /** Hết giờ chờ phản hồi (khác lỗi mạng). */
 class ChainTimeout extends ChainError {}
@@ -425,7 +423,39 @@ export interface TxOutcome {
   gasUsed: string;
 }
 
-const MAX_GAS = "200000";
+/**
+ * Trần gas (đơn vị gas, giá 100 octas/đơn vị) theo từng hàm entry, dựng từ số đo thật `tests/fixtures/gas-v3.json`
+ * (3 lượt, giá trị `gas_used` lớn nhất, đã gồm phí lưu trữ vì phí đó cũng tính bằng đơn vị gas).
+ * Cách tính: trần = max đo được x 10 (biên rộng cho ô lưu trữ mới, giá gas đổi, node khác máy đo), làm tròn lên bội 1000, sàn 20000.
+ *
+ *   hàm                      max đo   x10     trần
+ *   register_did             1430     14300   20000 (sàn: 15000 < 20000)
+ *   approve_issuer           602      6020    20000 (sàn)
+ *   anchor_batch (1..1024)   734      7340    20000 (sàn; gas gần như không phụ thuộc count)
+ *   revoke_one               988      9880    20000 (sàn)
+ *   suspend_one              990      9900    20000 (sàn)
+ *   revoke_root              1000     10000   20000 (sàn)
+ *   suspend_admin            10       100     20000 (sàn)
+ *   revoke_many (<=1024)     1220@256 ~2100@1024 (ngoại suy: thực thi ~0,96/chỉ số + ~970 lưu trữ) x10 = 21000 -> 21000
+ *
+ * Hàm chưa đo (update_did_document, reissue, *_admin còn lại, *_issuer, suspend_many, reinstate_*, root_hold, trust_window,
+ * rotate_key…) giữ mặc định 200000. revoke_many chỉ đo ở 256 chỉ số: trần 21000 là ngoại suy cho 1024, cần đo lại ở P3m.
+ * Đa chữ ký (multisig_account::create/approve và thực thi qua `via`) cũng 200000 vì chưa đo; sẽ đo ở P4 trên testnet rồi thu hẹp.
+ * Trần thấp hơn mặc định cũng làm tiền gas phải có trước khi ký (trần x giá) giảm tương ứng.
+ */
+const DEFAULT_MAX_GAS = "200000";
+const MAX_GAS_BY_ENTRY: Record<string, string> = {
+  "did_registry::register_did": "20000",
+  "authority::approve_issuer": "20000",
+  "authority::suspend_admin": "20000",
+  "vc_anchor::anchor_batch": "20000",
+  "vc_anchor::revoke_root": "20000",
+  "status_list::revoke_one": "20000",
+  "status_list::suspend_one": "20000",
+  "status_list::revoke_many": "21000",
+};
+/** Trần gas của một hàm entry (tên đầy đủ `0x…::module::fn`); chưa đo thì mặc định. */
+export const maxGasFor = (fn: string): string => MAX_GAS_BY_ENTRY[fn.split("::").slice(1).join("::")] ?? DEFAULT_MAX_GAS;
 export const EXPIRY_SECONDS = 120;
 
 let cachedGasPrice: string | null = null;
@@ -459,7 +489,11 @@ export async function submitEntry(
   /** Tham số, hoặc hàm dựng tham số từ số thứ tự của CHÍNH giao dịch này (chữ ký chứng minh đổi khoá cần nó). */
   argsOrBuild: unknown[] | ((sequence: string) => unknown[]),
   /** `expiresAt`: hạn của giao dịch (giây) khi bên gọi cần biết trước; bỏ trống = 120 giây kể từ lúc ký. */
-  opts: { live?: boolean; expiresAt?: number; onPhase?: (phase: "signing" | "waiting") => void } = {},
+  opts: {
+    live?: boolean; expiresAt?: number; onPhase?: (phase: "signing" | "waiting") => void;
+    /** Thực thi qua tài khoản đa chữ ký: `fn` + đối số là việc bên trong, luôn gửi kèm payload (R1). */
+    via?: { multisig: string };
+  } = {},
 ): Promise<TxOutcome> {
   const live = opts.live !== false;
   const phase = opts.onPhase ?? (() => {});
@@ -478,17 +512,21 @@ export async function submitEntry(
     getSequenceNumber(wallet.address),
     gasUnitPrice(),
   ]);
-  const payload = {
+  const call = {
     type: "entry_function_payload",
     function: fn,
     type_arguments: [] as string[],
     arguments: typeof argsOrBuild === "function" ? argsOrBuild(sequence) : argsOrBuild,
   };
+  const payload: EntryTx["payload"] & { type: string } | MultisigTx["payload"] = opts.via
+    ? { type: "multisig_payload", multisig_address: opts.via.multisig, transaction_payload: call }
+    : call;
 
   const tx = {
     sender: wallet.address,
     sequence_number: sequence,
-    max_gas_amount: MAX_GAS,
+    // Qua đa chữ ký: gas của hàm bên trong chưa đo kèm phần bao ngoài ⇒ mặc định.
+    max_gas_amount: opts.via ? DEFAULT_MAX_GAS : maxGasFor(fn),
     gas_unit_price: price,
     expiration_timestamp_secs: String(opts.expiresAt ?? Math.floor(Date.now() / 1000) + EXPIRY_SECONDS),
     payload,
@@ -503,7 +541,7 @@ export async function submitEntry(
   // Ví TỰ dựng lại thông điệp và so từng byte với bản fullnode trả về (W-01).
   // Lệch là fullnode muốn ví ký một giao dịch khác thứ người dùng vừa bấm.
   const toSign = hexToBytes(message);
-  const mine = signingMessage(tx, CHAIN.chainId);
+  const mine = signingMessage(tx as EntryTx | MultisigTx, CHAIN.chainId);
   if (toHex(mine) !== toHex(toSign)) {
     throw new ChainError(
       "Fullnode trả về thông điệp ký KHÔNG khớp giao dịch đang gửi — ví đã từ chối ký. Kiểm tra lại VITE_CHAIN_FULLNODE.",
@@ -528,11 +566,48 @@ export async function submitEntry(
   });
 
   phase("waiting");
-  return waitForTx(pending.hash);
+  return waitForTx(pending.hash, 45_000, opts.via ? { multisig: opts.via.multisig } : undefined);
 }
 
-/** Chờ giao dịch rời khỏi trạng thái pending rồi kiểm tra nó thành công. */
-export async function waitForTx(hash: string, timeoutMs = 45_000): Promise<TxOutcome> {
+const MS = "0x1::multisig_account::";
+
+/**
+ * Giao dịch đa chữ ký: `success: true` chỉ nói phần bao ngoài chạy được; hàm bên trong abort vẫn ra success=true
+ * kèm sự kiện TransactionExecutionFailed. Nên đòi có TransactionExecutionSucceeded của đúng tài khoản + đúng người
+ * thực thi, và không có ...Failed. Địa chỉ trong sự kiện có thể rút gọn: so sau khi chuẩn hoá về 64 hex.
+ */
+function assertMultisigExecuted(
+  events: ChainEvent[], account: string, executor: string | undefined, raw: unknown,
+): void {
+  const acct = normalizeAddress(account);
+  const mine = (e: ChainEvent) => {
+    try { return normalizeAddress(e.data.multisig_account) === acct; } catch { return false; }
+  };
+  const failed = events.find((e) => e.type === `${MS}TransactionExecutionFailed` && mine(e));
+  if (failed) {
+    const err = (failed.data.execution_error ?? {}) as Record<string, unknown>;
+    const code = err.error_code !== undefined ? Number(err.error_code) : null;
+    const known = code !== null ? ABORT_MESSAGES[code] : undefined;
+    const where = String(err.abort_location ?? "").replace(/0x?([0-9a-f]{20,})/gi, (_m, h: string) => `${h.slice(0, 4)}…${h.slice(-4)}`);
+    const why = known ? `${known} (mã lỗi ${code})`
+      : `${String(err.error_type ?? "lỗi không rõ")}${where ? ` ở ${where}` : ""}${code !== null ? `, mã lỗi ${code}` : ""}`;
+    throw new ChainError(`Giao dịch đa chữ ký đã đủ phiếu nhưng việc bên trong thất bại: ${why}`, { execution_error: err, tx: raw });
+  }
+  const ok = events.find((e) => {
+    if (e.type !== `${MS}TransactionExecutionSucceeded` || !mine(e)) return false;
+    if (!executor) return true;
+    try { return normalizeAddress(e.data.executor) === normalizeAddress(executor); } catch { return false; }
+  });
+  if (!ok) {
+    throw new ChainError("Giao dịch đa chữ ký không có sự kiện thực thi thành công — việc bên trong chưa chạy", raw);
+  }
+}
+
+/**
+ * Chờ giao dịch rời khỏi trạng thái pending rồi kiểm tra nó thành công.
+ * `via` (hoặc payload `multisig_payload` trong giao dịch trả về) = giao dịch thực thi qua đa chữ ký: kiểm thêm sự kiện.
+ */
+export async function waitForTx(hash: string, timeoutMs = 45_000, via?: { multisig: string }): Promise<TxOutcome> {
   // Đồng hồ đơn điệu: giờ máy bị chỉnh giữa chừng không làm bỏ cuộc sớm (giao dịch vẫn đang chờ) hay chờ mãi.
   const deadline = performance.now() + timeoutMs;
   let lastTimedOut = false;
@@ -543,6 +618,8 @@ export async function waitForTx(hash: string, timeoutMs = 45_000): Promise<TxOut
       vm_status?: string;
       gas_used?: string;
       events?: ChainEvent[];
+      sender?: string;
+      payload?: { type?: string; multisig_address?: string };
     }>(`/transactions/by_hash/${hash}`).catch((e) => {
       lastTimedOut = e instanceof ChainTimeout;
       return null;
@@ -552,6 +629,8 @@ export async function waitForTx(hash: string, timeoutMs = 45_000): Promise<TxOut
       if (!tx.success) {
         throw new ChainError(readableVmStatus(tx.vm_status ?? "giao dịch thất bại"), tx);
       }
+      const account = via?.multisig ?? (tx.payload?.type === "multisig_payload" ? tx.payload.multisig_address : undefined);
+      if (account) assertMultisigExecuted(tx.events ?? [], account, tx.sender, tx);
       return {
         hash,
         submitted: true,
@@ -612,7 +691,7 @@ export function readableVmStatus(raw: string): string {
   if (code !== null) {
     const known = ABORT_MESSAGES[code];
     if (known) return `${known} (mã lỗi ${code})`;
-    const mod = raw.match(/::(authority|did_registry|vc_anchor|status_list|root_hold|trust_window|key_history)\b/i);
+    const mod = raw.match(new RegExp(`::(${PKG_MODULES})\\b`, "i"));
     if (mod?.[1]) return `Giao dịch bị chuỗi từ chối (${mod[1]}, mã lỗi ${code})`;
   }
   const table: [RegExp, string][] = [
@@ -635,7 +714,7 @@ export function readableVmStatus(raw: string): string {
  * dịch nhầm. Gói v2 không còn `vc_registry`; thay bằng `vc_anchor` và `status_list`.
  */
 export function moveAbortCode(raw: string): number | null {
-  const m = raw.match(/::(?:authority|did_registry|vc_anchor|status_list|root_hold|trust_window|key_history)\b[^:]*:\s*(?:[A-Za-z_]+\()?0x([0-9a-f]+)\b/i);
+  const m = raw.match(new RegExp(`::(?:${PKG_MODULES})\\b[^:]*:\\s*(?:[A-Za-z_]+\\()?0x([0-9a-f]+)\\b`, "i"));
   return m?.[1] ? parseInt(m[1], 16) : null;
 }
 
@@ -647,6 +726,7 @@ export const ABORT_MESSAGES: Record<number, string> = {
   1004: "Địa chỉ này đã là đơn vị cấp bằng",
   1005: "Địa chỉ này không phải đơn vị cấp bằng",
   1006: "Quyền cấp bằng đang không hoạt động (bị tạm ngưng hoặc thu hồi)",
+  1007: "Quyền cấp bằng này đang không bị tạm ngưng",
   1008: "Quyền cấp bằng đã bị thu hồi — phải phê duyệt lại",
   1009: "Admin này đã bị thu hồi",
   1010: "Địa chỉ này không phải admin đang hoạt động",
@@ -662,12 +742,16 @@ export const ABORT_MESSAGES: Record<number, string> = {
   1020: "Loại văn bằng không hợp lệ: mỗi văn bằng đúng một trong 1, 2, 4, 8, 16; phạm vi quyền phải khác rỗng",
   1021: "Không thể đề cử địa chỉ này làm root",
   1023: "Địa chỉ root khởi tạo không hợp lệ (không được là 0x0)",
+  1024: "Quản trị viên này đang không bị tạm ngưng",
   1030: "Khoảng thời gian cửa sổ không hợp lệ: bắt đầu không được ở tương lai, kết thúc phải sau bắt đầu (và không quá hiện tại khi đóng)",
   1031: "Đơn vị này đã có tối đa 8 cửa sổ bất tín nhiệm",
   1032: "Không có cửa sổ bất tín nhiệm với chỉ số này",
   1033: "Cửa sổ này đã đóng, không đóng lại được",
   1034: "Địa chỉ này chưa từng có vai trò đơn vị cấp",
   1035: "Đơn vị kế nhiệm không hợp lệ: trùng chính nó hoặc tạo vòng",
+  1036: "Quản trị viên chỉ mở được tối đa 2 cửa sổ bất tín nhiệm cho mỗi đơn vị — phần còn lại dành cho root",
+  1037: "Đơn vị cũ chưa từng có vai trò đơn vị cấp bằng",
+  1038: "Đơn vị cũ đã có đơn vị kế nhiệm — chỉ root mới ghi đè được",
   2001: "Chuỗi DID này đã được đăng ký",
   2002: "Không tìm thấy DID",
   2003: "DID của địa chỉ này đang không hoạt động",
@@ -686,24 +770,24 @@ export const ABORT_MESSAGES: Record<number, string> = {
   2022: "Khoá này thuộc về một địa chỉ khác",
   2023: "Ví này đã đổi khoá đến số lần tối đa",
   2024: "Chuỗi chưa áp khoá mới — khoá cũ vẫn dùng được",
-  // Credential (gói v2): 3004, 3011, 3017-3027. Các mã chỉ có ở gói v1 đã xoá khỏi errors.move nên không dịch nữa.
+  // Credential (gói v3): 3004, 3011, 3017-3020, 3022, 3023, 3025-3027, 3030-3034. 3021, 3024 (và 4006) đã bỏ ở v3 nên không dịch nữa.
   3004: "Văn bằng đã bị thu hồi",
-  3011: "Danh sách không hợp lệ: 1–256 văn bằng, không trùng, sắp theo số hiệu tăng dần",
+  3011: "Lô không hợp lệ: 1–1024 mục, chỉ số tăng nghiêm ngặt, không trùng",
   3017: "Gốc Merkle của lô này đã được neo trên chuỗi — mỗi lô chỉ neo một lần; tải lại trang rồi cấp lô mới",
   3018: "Trên chuỗi chưa có gốc Merkle này",
   3019: "Gốc Merkle này đã bị thu hồi trên chuỗi",
-  3020: "Chỉ số trạng thái vượt giới hạn 131072 của danh sách — xin lại chỉ số rồi thử lại",
-  3021: "Có chỉ số trạng thái đã được dùng cho văn bằng khác — tải lại để xin chỉ số mới rồi cấp lại",
+  3020: "Dải chỉ số vượt giới hạn 131072 của danh sách trạng thái của đơn vị",
   3022: "Đơn vị cấp này chưa có danh sách trạng thái trên chuỗi (chưa cấp văn bằng nào)",
-  3023: "Loại danh sách trạng thái không hợp lệ",
-  3024: "Lý do dài quá 64 byte — rút ngắn lý do rồi ký lại",
+  3023: "Loại danh sách trạng thái không hợp lệ (chỉ có 0 = thu hồi, 1 = tạm ngưng)",
   3025: "Chỉ đơn vị đã cấp, đơn vị cấp trên hiện hành hoặc quản trị viên mới đổi được trạng thái văn bằng này",
-  3026: "Chỉ số trạng thái này chưa được cấp cho văn bằng nào",
-  3027: "Văn bằng cũ đang tạm ngưng — nhờ quản trị viên kích hoạt lại hoặc thu hồi trước khi cấp lại",
+  3026: "Chỉ số này chưa được cấp cho văn bằng nào (còn ở phía sau chỉ số kế tiếp của đơn vị)",
+  3027: "Văn bằng đang tạm ngưng — nhờ quản trị viên kích hoạt lại hoặc thu hồi trước",
   3030: "Gốc Merkle này đã bị tạm ngưng",
   3031: "Gốc Merkle này đang không bị tạm ngưng",
   3032: "Mã lý do không hợp lệ (0 đến 8)",
+  3033: "Chỉ số bắt đầu của lô không khớp chỉ số kế tiếp của đơn vị (có lô khác vừa được neo) — tải lại rồi cấp lại",
+  3034: "Văn bằng này đang không bị tạm ngưng",
   4001: "Mã băm phải đúng 32 byte",
+  4004: "Cỡ trang không hợp lệ (phải lớn hơn 0 và không vượt mức tối đa)",
   4005: "Kết quả quá lớn — dùng bản phân trang",
-  4006: "Hợp đồng đã được khởi tạo",
 };

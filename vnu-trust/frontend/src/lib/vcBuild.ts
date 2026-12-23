@@ -14,6 +14,7 @@ import { createProof } from "./dataIntegrity";
 import { getBackend } from "./backend";
 import { credentialNaming } from "./vcDisplay";
 import { concealSubject, DISCLOSURES_KEY } from "./selectiveDisclosure";
+import { MAJOR_CODE_RE, type CatalogView } from "./catalog";
 
 export type VcKind = "degree" | "transcript" | "micro";
 
@@ -31,7 +32,7 @@ const TYPE_NAME: Record<VcKind, string> = {
 export interface RecipientForm {
   holderAddress: string; holderDid: string; fullName: string;
   // văn bằng
-  dateOfBirth: string; studentId: string; major: string; faculty: string; year: string; classification: string;
+  dateOfBirth: string; studentId: string; majorCode: string; major: string; faculty: string; year: string; classification: string;
   // bảng điểm (dùng thêm fullName, studentId)
   gpa: string; totalCredits: string; courses: string;
   // chứng chỉ vi mô (dùng thêm fullName)
@@ -40,19 +41,31 @@ export interface RecipientForm {
 
 export const emptyRecipient = (): RecipientForm => ({
   holderAddress: "", holderDid: "", fullName: "",
-  dateOfBirth: "", studentId: "", major: "", faculty: "", year: "", classification: "",
+  dateOfBirth: "", studentId: "", majorCode: "", major: "", faculty: "", year: "", classification: "",
   gpa: "", totalCredits: "", courses: "",
   certificateName: "", result: "",
 });
 
+// Xếp loại không nằm ở đây: bắt buộc với bậc đại học, được trống với sau đại học (xem recipientProblem).
 const REQUIRED: Record<VcKind, (keyof RecipientForm)[]> = {
-  degree: ["fullName", "dateOfBirth", "studentId", "major", "faculty", "year", "classification"],
+  degree: ["fullName", "dateOfBirth", "studentId", "majorCode", "major", "faculty", "year"],
   transcript: ["fullName", "studentId", "gpa", "totalCredits"],
   micro: ["fullName", "certificateName", "result"],
 };
 
+/** Tuỳ chọn kiểm thêm một dòng người nhận. Không truyền = bậc đại học, chỉ kiểm dạng. */
+export interface RecipientCheckOpts {
+  /** Văn bằng sau đại học (thạc sĩ, tiến sĩ): được bỏ trống xếp loại. */
+  postgrad?: boolean;
+  /** Danh mục đã đọc được; thành phần `null` = không đọc được ⇒ bỏ kiểm thuộc danh mục, chỉ kiểm dạng. */
+  catalog?: CatalogView;
+}
+
+/** Bit loại văn bằng sau đại học (2 thạc sĩ, 4 tiến sĩ). */
+export const isPostgrad = (vcType: number): boolean => vcType === 2 || vcType === 4;
+
 /** Câu báo lỗi nếu dòng chưa đủ thông tin, `null` nếu dùng được. */
-export function recipientProblem(kind: VcKind, r: RecipientForm): string | null {
+export function recipientProblem(kind: VcKind, r: RecipientForm, opts: RecipientCheckOpts = {}): string | null {
   if (!/^0x[0-9a-fA-F]{1,64}$/.test(r.holderAddress.trim())) return "Địa chỉ ví người nhận chưa đúng dạng 0x…";
   if (r.holderDid.trim().length < 8) return "Thiếu DID người nhận";
   if (REQUIRED[kind].some((k) => r[k].trim() === "")) return "Còn trường bắt buộc chưa điền";
@@ -60,6 +73,19 @@ export function recipientProblem(kind: VcKind, r: RecipientForm): string | null 
   if (kind === "degree") {
     const y = r.year.trim();
     if (!/^\d{4}$/.test(y) || Number(y) < 1950 || Number(y) > new Date().getFullYear() + 1) return "Năm tốt nghiệp phải là 4 chữ số (ví dụ 2026)";
+    // Mã ngành đúng 7 chữ số; đọc được danh mục (và có mục) thì phải thuộc danh mục của đơn vị cấp.
+    const code = r.majorCode.trim();
+    if (!MAJOR_CODE_RE.test(code)) return "Mã ngành phải đúng 7 chữ số";
+    const majors = opts.catalog?.majors;
+    if (majors && majors.length > 0 && !majors.some((m) => m.code === code)) return `Mã ngành ${code} không có trong danh mục ngành của đơn vị cấp`;
+    // Xếp loại: đúng một giá trị trong danh mục; sau đại học được trống.
+    const c = r.classification.trim();
+    if (c === "") {
+      if (!opts.postgrad) return "Còn trường bắt buộc chưa điền";
+    } else {
+      const list = opts.catalog?.classifications;
+      if (list && !list.includes(c)) return `Xếp loại "${c}" không thuộc danh mục (${list.join(", ")})`;
+    }
   }
   return null;
 }
@@ -81,10 +107,12 @@ function buildAttributes(kind: VcKind, r: RecipientForm): Record<string, unknown
       ...base,
       "vnu:dateOfBirth": t(r.dateOfBirth),
       "vnu:studentId": t(r.studentId),
+      "vnu:majorCode": t(r.majorCode),
       "vnu:major": t(r.major),
       "vnu:faculty": t(r.faculty),
       "vnu:graduationYear": t(r.year),
-      "vnu:classification": t(r.classification),
+      // Sau đại học được bỏ trống: không ghi trường rỗng (bộ yêu cầu xác minh coi "không có" là không có).
+      ...(t(r.classification) !== "" ? { "vnu:classification": t(r.classification) } : {}),
     };
   }
   if (kind === "transcript") {
@@ -112,7 +140,7 @@ export function recipientFromSubject(
   return {
     holderAddress, holderDid,
     fullName: s("vnu:fullName"), dateOfBirth: s("vnu:dateOfBirth"), studentId: s("vnu:studentId"),
-    major: s("vnu:major"), faculty: s("vnu:faculty"), year: s("vnu:graduationYear"),
+    majorCode: s("vnu:majorCode"), major: s("vnu:major"), faculty: s("vnu:faculty"), year: s("vnu:graduationYear"),
     classification: s("vnu:classification"),
     gpa: s("vnu:gpa"), totalCredits: s("vnu:totalCredits"), courses,
     certificateName: s("vnu:certificateName"), result: s("vnu:result"),

@@ -6,16 +6,19 @@
 //   D  suy ra hồ sơ    — quyền lấy từ bản ghi chuỗi (get_role), tên theo thứ tự ưu tiên.
 //   N  cần cập nhật?   — banner chỉ hiện khi hồ sơ lệch chuỗi hoặc còn publicKeyHex.
 //   C  đối chiếu chuỗi — chuỗi lỗi ⇒ unknown (không bao giờ match); không có vai trò / thu hồi ⇒ mismatch.
+//   I  (v3) get_identity — MỘT lời gọi thay is_active_admin + is_active_issuer + get_delegator; JSON thật tests/fixtures/v3-chain.
+//   V  (v3) DidProfileView.readGrant — đúng 3 lời gọi chuỗi (get_role, get_identity, get_root_admin), chạy trên chain.ts thật qua fullnode giả.
 // Đặc tả (121, sửa): tài liệu MỚI dùng verificationMethod type "Multikey" + publicKeyMultibase, @context có multikey/v1.
 // Tính chất lên Go (so khoá, nghiêm ngặt) kiểm ở tests/api/contract.mjs, không lặp ở đây.
+import { readFileSync } from "node:fs";
 import { base58 } from "@scure/base";
 import { ed25519 } from "@noble/curves/ed25519";
 import { createProof } from "../src/lib/dataIntegrity";
 import { addressFromPublicKeyHex, sha3_256Hex, type UnlockedWallet } from "../src/lib/wallet";
 import { approvalNameOf, buildApprovalVc } from "../src/lib/approvalVc";
 import {
-  approvalDocProblem, buildDidDocument, checkProfileAgainstChain, deriveProfile, didUpdateGuards, keyFromVerificationMethod,
-  needsProfileUpdate, publicKeyMultibase, readDelegator, readRoleRecord,
+  SIGNER_NOT_APPROVER, approvalCheckWithCouncil, approvalDocProblem, buildDidDocument, checkProfileAgainstChain, deriveProfile, didUpdateGuards, keyFromVerificationMethod,
+  needsProfileUpdate, publicKeyMultibase, readIdentity, readRoleRecord,
   type DidProfile, type RoleRecord, type ViewFn,
 } from "../src/lib/didProfile";
 
@@ -378,17 +381,22 @@ const REAL_ROOT = [{ approved_at: "1796358799", approved_by: "0xede7f6b38caab7dd
 const ABORT_MSG = "Failed to execute function: VMError { major_status: ABORTED, sub_status: Some(2006), message: Some(\"0x9ef9…::authority::get_role at offset 60\") }";
 const chainErr = (status: number | undefined, message: string) => Object.assign(new Error(message), { status });
 const SUBJ = "0xfc89c324868734d19275cd19f4b2ae66bb82c0aa10560048e8d8b6c9b23afa56";
-function fakeView(o: { role?: unknown[] | Error; active?: boolean | Error; delegator?: string } = {}) {
+const FXV3 = new URL("../../tests/fixtures/v3-chain/", import.meta.url);
+const fx = (n: string) => JSON.parse(readFileSync(new URL(n, FXV3), "utf8")).response as unknown[]; // JSON nguyên văn từ chuỗi cục bộ v3
+const ID_ISSUER = fx("view-get_identity-issuer-active.json");
+const ID_ADMIN = fx("view-get_identity-admin-active.json");
+function fakeView(o: { role?: unknown[] | Error; identity?: unknown[] | Error } = {}) {
   const calls: Record<string, number> = {};
   const fn: ViewFn = async (name) => {
     calls[name] = (calls[name] ?? 0) + 1;
     if (name === "get_role") { if (o.role instanceof Error) throw o.role; return o.role ?? REAL_ROLE; }
-    if (name === "is_active_issuer" || name === "is_active_admin") { if (o.active instanceof Error) throw o.active; return [o.active ?? true]; }
-    if (name === "get_delegator") return [o.delegator ?? "0x0"];
-    throw new Error("view lạ " + name);
+    if (name === "get_identity") { if (o.identity instanceof Error) throw o.identity; return o.identity ?? ID_ISSUER; }
+    throw new Error("view lạ " + name); // v3: is_active_*, get_delegator đã bỏ khỏi đường này
   };
   return { fn, calls };
 }
+/** Bản get_identity thật với vài trường ghi đè (giữ nguyên các trường còn lại của chuỗi). */
+const idWith = (base: unknown[], over: Record<string, unknown>) => [{ ...(base[0] as Record<string, unknown>), ...over }];
 const good: Partial<DidProfile> = { role: "issuer", grantedBy: "0x633bf30e3715a79036c3911956d61f93f3a2cb9bd686fc81695cf97d3b0dd360", grantedAt: 1796480179, roleVersion: 3 };
 const states = (c: Record<string, string>) => Object.values(c).join(",");
 {
@@ -404,32 +412,235 @@ const states = (c: Record<string, string>) => Object.values(c).join(",");
   thrown = "";
   try { await readRoleRecord(SUBJ, fakeView({ role: chainErr(500, ABORT_MSG) }).fn); } catch (e) { thrown = "x"; }
   check("C0 lỗi 5xx dù thông điệp có 'ABORTED' ⇒ ném", thrown === "x");
-  check("C0 get_delegator: '0x0' ⇒ null; địa chỉ ⇒ chuẩn hoá", (await readDelegator(SUBJ, fakeView().fn)) === null && (await readDelegator(SUBJ, fakeView({ delegator: "0xabc" }).fn)) === "0x" + "abc".padStart(64, "0"));
+  check("C0 delegationHash: hex thường của delegation_vc_hash (get_role thật)", r?.delegationHash === "0xb4c642ad4e8b8dc703fac5c90b4b31d0444ae1665b6015f04ee4133da51b87c1", String(r?.delegationHash));
+  const rU = await readRoleRecord(SUBJ, fakeView({ role: [{ ...REAL_ROLE[0], delegation_vc_hash: "0xB4C642AD" + "00".repeat(28) }] }).fn);
+  check("C0 delegationHash viết HOA trên chuỗi ⇒ trả về chữ thường", rU?.delegationHash === "0xb4c642ad" + "00".repeat(28), String(rU?.delegationHash));
+  const rNo = await readRoleRecord(SUBJ, fakeView({ role: [{ ...REAL_ROLE[0], delegation_vc_hash: undefined }] }).fn);
+  check("C0 thiếu delegation_vc_hash ⇒ undefined (không ném, không chuỗi 'undefined')", rNo !== null && rNo.delegationHash === undefined, JSON.stringify(rNo));
+  // get_role v3 THẬT (status_reason là số, delegation_vc_hash '0x' khi admin/đơn vị chưa có chứng thư) vẫn đọc được.
+  const r3 = await readRoleRecord(SUBJ, fakeView({ role: fx("view-get_role-issuer.json") }).fn);
+  check("C0 get_role v3 thật (issuer): approvedAt/version/vcTypeMask/status đúng, không có CID", r3?.approvedAt === 1797929037 && r3.version === 1 && r3.vcTypeMask === 3 && r3.status === 1 && r3.delegationCid === undefined, JSON.stringify(r3));
+  check("C0 get_role v3 thật: delegation_vc_hash rỗng ('0x') không thành chuỗi hash giả", ["", "0x", undefined].includes(r3?.delegationHash as string | undefined), JSON.stringify(r3?.delegationHash));
+  const r3a = await readRoleRecord(SUBJ, fakeView({ role: fx("view-get_role-admin.json") }).fn);
+  check("C0 get_role v3 thật (admin) đọc được", r3a !== null && r3a.status === 1, JSON.stringify(r3a));
+  check("C0 get_role v3: địa chỉ không có vai trò (JSON thật, abort) ⇒ null", await (async () => {
+    const e = JSON.parse(readFileSync(new URL("view-get_role-dia-chi-la-loi.json", FXV3), "utf8"));
+    return (await readRoleRecord(SUBJ, fakeView({ role: chainErr(e.http_status, JSON.stringify(e.response)) }).fn).catch((x) => "THROWN " + (x as Error).message)) === null;
+  })());
+
+  // I. readIdentity (get_identity): một lời gọi, đủ quyền + người uỷ quyền
+  console.log("\n=== I. readIdentity (get_identity v3) ===");
+  const idOf = async (name: string) => readIdentity(SUBJ, fakeView({ identity: fx(name) }).fn);
+  const iIss = await idOf("view-get_identity-issuer-active.json");
+  check("I1 đơn vị cấp hoạt động (JSON thật): issuerActive, không admin, không root, parent null (0x0)", iIss.issuerActive && !iIss.adminActive && !iIss.isRoot && iIss.parent === null, JSON.stringify(iIss));
+  const iChild = await idOf("view-get_identity-issuer-con-co-cha.json");
+  check("I2 đơn vị cấp dưới: parent = địa chỉ cấp trên (chuẩn hoá 0x + 64 hex)", iChild.parent === "0x73968ccdd256d16faeb6526cc1d430eaf28f6ee68e8d59d0d7bd45463bbbf17c" && iChild.issuerActive, JSON.stringify(iChild));
+  const iAdm = await idOf("view-get_identity-admin-active.json");
+  check("I3 quản trị viên hoạt động: adminActive, không issuer", iAdm.adminActive && !iAdm.issuerActive && iAdm.parent === null, JSON.stringify(iAdm));
+  const iAdmS = await idOf("view-get_identity-admin-suspended.json");
+  check("I3 quản trị viên bị tạm ngưng: adminActive=false (admin_status 3 không bị coi là hoạt động)", !iAdmS.adminActive && !iAdmS.issuerActive, JSON.stringify(iAdmS));
+  const iIssS = await idOf("view-get_identity-issuer-suspended.json");
+  check("I3 đơn vị bị tạm ngưng: issuerActive=false", !iIssS.issuerActive, JSON.stringify(iIssS));
+  const iRoot = await idOf("view-get_identity-root.json");
+  check("I4 root: isRoot, adminActive (root coi là admin)", iRoot.isRoot && iRoot.adminActive, JSON.stringify(iRoot));
+  const iNone = await idOf("view-get_identity-dia-chi-la.json");
+  check("I5 địa chỉ lạ (không DID, không vai trò): mọi quyền false, parent null", !iNone.adminActive && !iNone.issuerActive && !iNone.isRoot && iNone.parent === null, JSON.stringify(iNone));
+  const iShort = await readIdentity(SUBJ, fakeView({ identity: idWith(ID_ISSUER, { parent: "0xabc" }) }).fn);
+  check("I6 parent viết ngắn ⇒ đệm đủ 64 hex", iShort.parent === "0x" + "abc".padStart(64, "0"), String(iShort.parent));
+  const iNoParent = await readIdentity(SUBJ, fakeView({ identity: idWith(ID_ISSUER, { parent: undefined }) }).fn);
+  check("I6 thiếu trường parent ⇒ null (không phải địa chỉ 0x0…0 giả)", iNoParent.parent === null, JSON.stringify(iNoParent));
+  const idThrows = async (label: string, raw: unknown[] | Error) => {
+    let m = ""; let ok = false;
+    try { await readIdentity(SUBJ, fakeView({ identity: raw }).fn); ok = true; } catch (e) { m = String((e as Error).message); }
+    check(`I7 ${label} ⇒ ném (không đoán quyền)`, !ok, "không ném");
+    return m;
+  };
+  const badMsg = await idThrows("get_identity trả mảng rỗng", []);
+  check("I7 thông điệp: 'get_identity trả dữ liệu không đúng dạng'", /get_identity trả dữ liệu không đúng dạng/.test(badMsg), badMsg);
+  await idThrows("phần tử là null", [null]);
+  await idThrows("phần tử là chuỗi", ["0x1"]);
+  await idThrows("admin_active là chuỗi 'true'", idWith(ID_ISSUER, { admin_active: "true" }));
+  await idThrows("thiếu issuer_active", idWith(ID_ISSUER, { issuer_active: undefined }));
+  await idThrows("thiếu is_root", idWith(ID_ISSUER, { is_root: undefined }));
+  await idThrows("issuer_active là số 1", idWith(ID_ISSUER, { issuer_active: 1 }));
+  await idThrows("lỗi mạng", chainErr(undefined, "Không kết nối được fullnode"));
 
   let v = fakeView();
   let c = await checkProfileAgainstChain(good, SUBJ, v.fn);
-  check("C1 hồ sơ khớp chuỗi ⇒ bốn trường match; mỗi view gọi đúng 1 lần", states(c) === "match,match,match,match" && v.calls.get_role === 1 && v.calls.is_active_issuer === 1 && !v.calls.is_active_admin, JSON.stringify(v.calls));
+  check("C1 hồ sơ khớp chuỗi ⇒ bốn trường match; đúng 2 lời gọi (get_role + get_identity 1 lần), không is_active_*/get_delegator", states(c) === "match,match,match,match" && v.calls.get_role === 1 && v.calls.get_identity === 1 && !v.calls.is_active_issuer && !v.calls.is_active_admin && !v.calls.get_delegator && Object.keys(v.calls).length === 2, JSON.stringify(v.calls));
   c = await checkProfileAgainstChain({ ...good, grantedAt: 1, roleVersion: 2 }, SUBJ, fakeView().fn);
   check("C2 chỉ trường lệch bị mismatch (grantedAt, roleVersion), role/grantedBy vẫn match", c.role === "match" && c.grantedBy === "match" && c.grantedAt === "mismatch" && c.roleVersion === "mismatch");
   c = await checkProfileAgainstChain({ ...good, grantedBy: A("9") }, SUBJ, fakeView().fn);
   check("C2 grantedBy khác người cấp thật ⇒ mismatch", c.grantedBy === "mismatch" && c.role === "match");
   c = await checkProfileAgainstChain(good, SUBJ, fakeView({ role: chainErr(400, ABORT_MSG) }).fn);
   check("C3 không có vai trò trên chuỗi ⇒ cả bốn mismatch", states(c) === "mismatch,mismatch,mismatch,mismatch", states(c));
-  c = await checkProfileAgainstChain(good, SUBJ, fakeView({ role: [{ ...REAL_ROLE[0], status: 2 }], active: false }).fn);
-  check("C3 vai trò bị thu hồi (is_active=false) ⇒ role mismatch, không thể hiện 'Khớp chuỗi'", c.role === "mismatch", states(c));
-  c = await checkProfileAgainstChain({ ...good, role: "admin" }, SUBJ, fakeView({ active: false }).fn);
-  check("C3 hồ sơ ghi admin nhưng chuỗi không còn admin ⇒ role mismatch (hỏi is_active_admin)", c.role === "mismatch");
+  c = await checkProfileAgainstChain(good, SUBJ, fakeView({ role: [{ ...REAL_ROLE[0], status: 2 }], identity: idWith(ID_ISSUER, { issuer_active: false }) }).fn);
+  check("C3 vai trò bị thu hồi (issuer_active=false) ⇒ role mismatch, không thể hiện 'Khớp chuỗi'", c.role === "mismatch", states(c));
+  c = await checkProfileAgainstChain({ ...good, role: "admin" }, SUBJ, fakeView({ identity: idWith(ID_ISSUER, { admin_active: false }) }).fn);
+  check("C3 hồ sơ ghi admin nhưng chuỗi không còn admin ⇒ role mismatch (đọc admin_active)", c.role === "mismatch");
   for (const [label, o] of [
     ["fullnode không nối được", { role: chainErr(undefined, "Không kết nối được fullnode") }],
     ["fullnode 5xx", { role: chainErr(503, "Fullnode trả lỗi 503") }],
-    ["get_role đúng nhưng is_active_* lỗi", { active: chainErr(undefined, "Hết thời gian chờ") }],
+    ["get_role đúng nhưng get_identity lỗi", { identity: chainErr(undefined, "Hết thời gian chờ") }],
+    ["get_identity trả dữ liệu sai dạng", { identity: [{ admin_active: "yes" }] }],
+    ["get_identity trả mảng rỗng", { identity: [] as unknown[] }],
     ["get_role trả dữ liệu sai dạng", { role: [] as unknown[] }],
   ] as const) {
     c = await checkProfileAgainstChain(good, SUBJ, fakeView(o).fn);
     check(`C4 ${label} ⇒ cả bốn unknown (không bao giờ match)`, states(c) === "unknown,unknown,unknown,unknown", states(c));
   }
+  // Hồ sơ admin khớp chuỗi (get_identity của quản trị viên thật)
+  v = fakeView({ identity: ID_ADMIN });
+  c = await checkProfileAgainstChain({ ...good, role: "admin" }, SUBJ, v.fn);
+  check("C1 hồ sơ admin + get_identity admin_active ⇒ role match, vẫn chỉ 2 lời gọi", c.role === "match" && v.calls.get_identity === 1 && Object.keys(v.calls).length === 2, JSON.stringify([c, v.calls]));
   c = await checkProfileAgainstChain({ ...good, role: undefined }, SUBJ, fakeView().fn);
   check("C5 hồ sơ không có role hợp lệ ⇒ role mismatch (không bỏ qua)", c.role === "mismatch");
+}
+
+// ---------- V. DidProfileView.readGrant: số lời gọi chuỗi ----------
+console.log("\n=== V. DidProfileView.readGrant — số lời gọi chuỗi (chain.ts thật, fullnode giả có đếm) ===");
+{
+  const { buildSync } = await import("esbuild");
+  const { createServer } = await import("node:http");
+  const { fileURLToPath } = await import("node:url");
+  const path = await import("node:path");
+  const hereDir = path.dirname(fileURLToPath(import.meta.url));
+  const viewCalls: string[] = [];
+  let roleFx: unknown[] = fx("view-get_role-issuer.json"), idFx: unknown[] = ID_ISSUER;
+  const rootFx = [(fx("view-get_identity-root.json")[0] as { auth_key: string }).auth_key]; // địa chỉ root lấy từ get_identity của root (JSON thật)
+  const srv = createServer((req, res) => {
+    let body = ""; req.on("data", (d) => (body += d)); req.on("end", () => {
+      res.setHeader("content-type", "application/json");
+      if (req.url === "/view") {
+        const fn = String(JSON.parse(body).function).split("::").slice(1).join("::");
+        viewCalls.push(fn);
+        if (fn === "authority::get_role") return void res.end(JSON.stringify(roleFx));
+        if (fn === "verifier_view::get_identity") return void res.end(JSON.stringify(idFx));
+        if (fn === "authority::get_root_admin") return void res.end(JSON.stringify(rootFx));
+      }
+      res.statusCode = 404; res.end(JSON.stringify({ message: "khong co " + req.url, error_code: "x" }));
+    });
+  });
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  const srcPath = path.resolve(hereDir, "../src/components/DidProfileView.tsx");
+  const out = buildSync({
+    stdin: { contents: readFileSync(srcPath, "utf8") + "\nexport { readGrant };\n", resolveDir: path.dirname(srcPath), sourcefile: srcPath, loader: "tsx" },
+    bundle: true, format: "esm", platform: "node", write: false, jsx: "automatic",
+    define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CHAIN_FAUCET: base, VITE_CONTRACT_ADDRESS: "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01" }) },
+  }).outputFiles[0]!.text;
+  const mod = (await import("data:text/javascript;base64," + Buffer.from(out).toString("base64"))) as { readGrant: (a: string) => Promise<{ record: RoleRecord; delegator: string | null; rootAdmin: string } | null> };
+  const rg = () => mod.readGrant(SUBJ).catch(() => null); // gọi hàm lạ ⇒ fullnode giả 404 ⇒ ném: vẫn để các phép đếm bên dưới báo lệch
+  const g = await rg();
+  check("V1 readGrant: ĐÚNG 3 lời gọi chuỗi (get_role, get_identity, get_root_admin), mỗi cái 1 lần", viewCalls.length === 3
+    && viewCalls.slice().sort().join() === "authority::get_role,authority::get_root_admin,verifier_view::get_identity", viewCalls.join(","));
+  check("V1 không còn is_active_*, get_delegator, get_info", !viewCalls.some((f) => /is_active|get_delegator|get_info/.test(f)));
+  check("V1 kết quả: có bản ghi vai trò, người uỷ quyền null (parent 0x0), rootAdmin đệm đủ 64 hex", !!g && g.record.status === 1 && g.delegator === null && g.rootAdmin === rootFx[0], JSON.stringify(g));
+  // Có người uỷ quyền: vẫn 3 lời gọi, delegator lấy từ parent của get_identity
+  viewCalls.length = 0; idFx = fx("view-get_identity-issuer-con-co-cha.json");
+  const g2 = await rg();
+  check("V2 đơn vị cấp dưới: delegator = parent của get_identity, vẫn 3 lời gọi", g2?.delegator === "0x73968ccdd256d16faeb6526cc1d430eaf28f6ee68e8d59d0d7bd45463bbbf17c" && viewCalls.length === 3, JSON.stringify([g2?.delegator, viewCalls]));
+  // Không có vai trò (abort) ⇒ null và dừng sớm: chỉ 1 lời gọi
+  viewCalls.length = 0;
+  const srv2role = roleFx; roleFx = [] as unknown[];
+  const g3 = await mod.readGrant(SUBJ).then((x) => x, (e) => "THROWN " + (e as Error).message);
+  check("V3 get_role trả dữ liệu rỗng ⇒ không gọi tiếp get_identity/get_root_admin bằng dữ liệu hỏng", typeof g3 === "string" || g3 === null, JSON.stringify(g3));
+  roleFx = srv2role;
+  srv.close();
+}
+
+// ---------- K. Chứng thư do hội đồng (multisig) phê duyệt ----------
+// Quy tắc (didProfile.approvalCheckWithCouncil, 145.55): approvedBy trên chuỗi = ĐỊA CHỈ MULTISIG (không có khoá); chứng thư ký bằng khoá một thành viên
+// (did:key), issuer = did:vnu:<multisig>. Chỉ hỏi `owners` khi khoá ký không thuộc approvedBy. Nguồn: fixture multisig/40 (lỗi "không phải multisig").
+console.log("\n=== K. Chứng thư do hội đồng phê duyệt ===");
+{
+  const { buildSync } = await import("esbuild");
+  const http = await import("node:http");
+  const { fileURLToPath } = await import("node:url");
+  const path = await import("node:path");
+  const hereDir = path.dirname(fileURLToPath(import.meta.url));
+  const mkW = (): UnlockedWallet => { const priv = ed25519.utils.randomPrivateKey(); const pub = "0x" + hex(ed25519.getPublicKey(priv)); const a = addressFromPublicKeyHex(pub); return { address: a, publicKeyHex: pub, did: `did:vnu:${a}`, role: "admin", label: "m", keyPair: { privateKey: priv, publicKeyHex: pub, address: a } } as UnlockedWallet; };
+  const M1 = mkW(), M2 = mkW(), M3 = mkW(), OUT = mkW();
+  const MS = A("d"), SUBJ = A("5"), NOW = "2026-12-01T00:00:00.000Z";
+  // chứng thư đúng quy ước: issuer = did:vnu:<multisig>, ký bằng khoá thành viên (did:key)
+  const cert = (signer: UnlockedWallet, o: { issuerAddr?: string; name?: string; addr?: string } = {}) => {
+    const unsigned = { "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["VerifiableCredential", "VNUDelegationCredential"], issuer: `did:vnu:${o.issuerAddr ?? MS}`, validFrom: NOW,
+      credentialSubject: { id: `did:vnu:${o.addr ?? SUBJ}`, address: o.addr ?? SUBJ, vcTypeMask: 63, expiresAt: 0, name: o.name ?? "Truong A" } };
+    const doc = createProof(unsigned, { wallet: signer, purpose: "assertionMethod", created: NOW, vmDidKey: true });
+    return { doc, hash: sha3_256Hex(doc) };
+  };
+  let ownersCalls = 0;
+  const views = (r: string[] | "single" | null | "throw") => ({ getMultisigOwners: async (_a: string) => { ownersCalls++; if (r === "throw") throw new Error("mang"); return r; } });
+  const run = (c: { doc: Record<string, unknown>; hash: string }, v: ReturnType<typeof views>, approvedBy = MS, key?: string) =>
+    approvalCheckWithCouncil(c.doc, SUBJ, { hash: c.hash, approvedBy }, key, [], v);
+
+  ownersCalls = 0; const a = await run(cert(M1), views([M1.address, M2.address, M3.address]));
+  check("K-a người ký là thành viên hiện tại ⇒ ĐẠT, không cảnh báo; hỏi owners đúng 1 lần", a.problem === null && !a.unread && !a.formerSigner && ownersCalls === 1, JSON.stringify(a));
+  ownersCalls = 0; const b = await run(cert(OUT), views([M1.address, M2.address, M3.address]));
+  check("K-b người ký NGOÀI danh sách hiện tại (đã rời hội đồng) ⇒ vẫn ĐẠT nhưng formerSigner=true (cảnh báo approver-left-council)", b.problem === null && b.formerSigner === true && !b.unread, JSON.stringify(b));
+  ownersCalls = 0; const c1 = await run(cert(M1), views(null)); const c2 = await run(cert(M1), views("throw"));
+  check("K-c owners null hoặc view ném lỗi ⇒ unread=true, KHÔNG đạt (problem khác null) — không bao giờ coi là đạt khi chuỗi im lặng", c1.unread && c1.problem !== null && c2.unread && c2.problem !== null && !c1.formerSigner && !c2.formerSigner, JSON.stringify([c1, c2]));
+  const d = await run(cert(M1), views("single"));
+  check("K-d chuỗi trả 'single' (ví đơn) mà khoá ký lệch approvedBy ⇒ KHÔNG đạt (SIGNER_NOT_APPROVER), unread=false", d.problem === SIGNER_NOT_APPROVER && !d.unread && !d.formerSigner, JSON.stringify(d));
+  // e: ví đơn khớp khoá ⇒ không gọi owners
+  ownersCalls = 0; const single = cert(M1, { issuerAddr: M1.address }); const e = await run(single, views([M2.address]), M1.address);
+  check("K-e ví đơn: khoá ký suy ra đúng approvedBy ⇒ ĐẠT và KHÔNG gọi getMultisigOwners (đếm 0 — không tốn lời gọi cho ví đơn)", e.problem === null && ownersCalls === 0, `${JSON.stringify(e)} gọi=${ownersCalls}`);
+  // f: băm / chữ ký sai
+  ownersCalls = 0; const good = cert(M1);
+  const f1 = await run({ doc: { ...good.doc, "x:extra": 1 }, hash: good.hash }, views([M1.address]));
+  check("K-f1 chứng thư bị sửa (băm không khớp chuỗi) ⇒ KHÔNG đạt, 'đã bị sửa', không hỏi owners (lỗi băm không phải SIGNER_NOT_APPROVER)", /không khớp bản băm/.test(f1.problem ?? "") && ownersCalls === 0, JSON.stringify(f1));
+  ownersCalls = 0; const forged = { ...good.doc, proof: { ...(good.doc.proof as Record<string, unknown>), proofValue: "z" + "1".repeat(86) } };
+  const f2 = await run({ doc: forged, hash: sha3_256Hex(forged) }, views([M1.address]));
+  check("K-f2 băm khớp (kẻ gian neo lại băm của bản đã sửa chữ ký) nhưng chữ ký sai ⇒ KHÔNG đạt, 'Chữ ký chứng thư phê duyệt không hợp lệ'", /Chữ ký chứng thư phê duyệt không hợp lệ/.test(f2.problem ?? "") && !f2.formerSigner, JSON.stringify(f2));
+  const f3 = await run(cert(M1, { issuerAddr: OUT.address }), views([M1.address]));
+  check("K-f3 issuer ghi địa chỉ KHÁC approvedBy (đúng quy ước phải là did:vnu:<multisig>) ⇒ KHÔNG đạt 'Người ký chứng thư khác người phê duyệt'", /khác người phê duyệt/.test(f3.problem ?? ""), JSON.stringify(f3));
+  const f4 = await run(cert(M1, { addr: A("6") }), views([M1.address]));
+  check("K-f4 chứng thư dành cho đơn vị khác ⇒ KHÔNG đạt", /không dành cho đơn vị cấp này/.test(f4.problem ?? ""), JSON.stringify(f4));
+  // g: isNotMultisigError — chạy chainViews().getMultisigOwners thật qua fullnode giả
+  const fx40 = JSON.parse(readFileSync(path.resolve(hereDir, "../../tests/fixtures/multisig/40-view-owners-not-multisig.json"), "utf8")) as { cases: Array<{ request: { arguments: string[] }; http_status: number; response_text: string }> };
+  let mode: "fixture" | "other-addr" | "500" | "429" | "ok" = "fixture"; let askAddr = ""; let hits = 0;
+  const srv = http.createServer((req, res) => { let body = ""; req.on("data", (c) => (body += c)); req.on("end", () => {
+    hits++; const arg = String((JSON.parse(body).arguments ?? [])[0]);
+    res.setHeader("content-type", "application/json");
+    const hit = fx40.cases.find((c) => c.request.arguments[0] === askAddr && /owners/.test(JSON.stringify(c.request)) && c.request.arguments[0] !== undefined && c.http_status === 400 && /MISSING_DATA/.test(c.response_text));
+    if (mode === "fixture") { res.statusCode = 400; return res.end((fx40.cases.find((c) => c.request.arguments[0].toLowerCase().endsWith(arg.replace(/^0x0*/, "")) && /owners/.test(c.request.arguments.join() + "owners")) ?? fx40.cases[0]!).response_text); }
+    if (mode === "other-addr") { res.statusCode = 400; return res.end(fx40.cases[0]!.response_text); }
+    if (mode === "500") { res.statusCode = 500; return res.end(JSON.stringify({ message: "boom" })); }
+    if (mode === "429") { res.statusCode = 429; return res.end(JSON.stringify({ message: "rate" })); }
+    void hit; res.statusCode = 200; res.end(JSON.stringify([[M1.address, M2.address]]));
+  }); });
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+  const baseUrl = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  const out = buildSync({ entryPoints: [path.resolve(hereDir, "../src/lib/verify.ts")], bundle: true, format: "esm", platform: "node", write: false,
+    define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: baseUrl, VITE_CHAIN_FAUCET: baseUrl, VITE_CONTRACT_ADDRESS: "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01" }) } }).outputFiles[0]!.text;
+  const V = (await import("data:text/javascript;base64," + Buffer.from(out).toString("base64"))) as { chainViews: () => { getMultisigOwners(a: string): Promise<string[] | "single" | null> }; resetChainBreaker: () => void };
+  const ADDR0 = fx40.cases[0]!.request.arguments[0]!, ADDRX = fx40.cases[2]!.request.arguments[0]!;
+  V.resetChainBreaker(); askAddr = ADDR0; mode = "fixture"; hits = 0;
+  const g1 = await V.chainViews().getMultisigOwners(ADDR0);
+  check("K-g1 đúng thân lỗi THẬT của fixture 40 cho ĐÚNG địa chỉ hỏi ⇒ 'single' (ví đơn)", g1 === "single", String(g1));
+  V.resetChainBreaker(); mode = "fixture"; const g1b = await V.chainViews().getMultisigOwners(ADDRX);
+  check("K-g1b thân lỗi thật của địa chỉ khác trong fixture 40 (0x…abcde, địa chỉ ngắn đệm 0) cho đúng địa chỉ đó ⇒ 'single'", g1b === "single", String(g1b));
+  V.resetChainBreaker(); mode = "other-addr"; const g2 = await V.chainViews().getMultisigOwners(ADDRX);
+  check("K-g2 thân lỗi thật nhưng của ĐỊA CHỈ KHÁC (không phải địa chỉ vừa hỏi) ⇒ null (không coi là ví đơn)", g2 === null, String(g2));
+  V.resetChainBreaker(); mode = "500"; const g3 = await V.chainViews().getMultisigOwners(ADDR0);
+  check("K-g3 HTTP 500 ⇒ null (không phải 'ví đơn')", g3 === null, String(g3));
+  V.resetChainBreaker(); mode = "429"; hits = 0; const g4 = await V.chainViews().getMultisigOwners(A("c"));
+  check("K-g4 HTTP 429 ⇒ null sau khi thử lại (nút bận không được hiểu là 'ví đơn')", g4 === null && hits >= 2, `${g4} hits=${hits}`);
+  V.resetChainBreaker(); mode = "ok"; const g5 = await V.chainViews().getMultisigOwners(A("e"));
+  check("K-g5 trả danh sách ⇒ mảng địa chỉ chuẩn hoá 64 hex", Array.isArray(g5) && g5.length === 2 && g5.every((x) => /^0x[0-9a-f]{64}$/.test(x)), JSON.stringify(g5));
+  srv.close();
+  // h: CouncilForm dựng chứng thư đúng quy ước (issuer = did:vnu:<multisig>)
+  const formSrc = readFileSync(path.resolve(hereDir, "../src/components/CouncilForm.tsx"), "utf8");
+  const call = /buildApprovalVc\(\{[\s\S]*?\}\)/.exec(formSrc)?.[0] ?? "";
+  check("K-h CouncilForm (chế độ hội đồng) truyền issuerAddress = multisig cho buildApprovalVc ⇒ issuer = did:vnu:<multisig> (đúng quy ước bộ xác minh); KHÔNG dùng DID của ví thành viên", /\.\.\.\(multisig \? \{ issuerAddress: multisig \} : \{\}\)/.test(call), call.replace(/\s+/g, " ").slice(0, 240));
+  // K-h2: đặc tả đổi (145.57): buildApprovalVc nhận issuerAddress ⇒ issuer = did:vnu:<multisig>; bộ xác minh phải ĐẠT với approvedBy = multisig.
+  // Đối chứng K-h2b (không issuerAddress) vẫn là DID thành viên ⇒ bị bác 'khác người phê duyệt'.
+  const viaCouncil = buildApprovalVc({ wallet: M1, subjectAddress: SUBJ, subjectDid: `did:vnu:${SUBJ}`, vcTypeMask: 63, expiresAt: 0, name: "Truong A", approvedAt: NOW, issuerAddress: MS });
+  const hv2 = await run(viaCouncil, views([M1.address]));
+  check("K-h2 chứng thư dựng với issuerAddress = multisig ⇒ issuer = did:vnu:<multisig> và bộ xác minh ĐẠT (problem = null)", viaCouncil.doc.issuer === `did:vnu:${MS}` && hv2.problem === null, JSON.stringify(hv2));
+  const viaBuilder = buildApprovalVc({ wallet: M1, subjectAddress: SUBJ, subjectDid: `did:vnu:${SUBJ}`, vcTypeMask: 63, expiresAt: 0, name: "Truong A", approvedAt: NOW });
+  const hv = await run(viaBuilder, views([M1.address]));
+  check("K-h2b (đối chứng) không có issuerAddress ⇒ issuer = DID thành viên ⇒ với approvedBy = multisig bị bác 'khác người phê duyệt'", /khác người phê duyệt/.test(hv.problem ?? "") && viaBuilder.doc.issuer === M1.did, JSON.stringify(hv));
 }
 
 console.log(`\n${failed ? `${failed}/${total} FAIL` : `${total}/${total} PASS  -- hồ sơ DID (logic thuần)`}`);

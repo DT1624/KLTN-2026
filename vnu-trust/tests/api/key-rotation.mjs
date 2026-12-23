@@ -76,20 +76,23 @@ try {
   const s0 = await login(a, k0, { withKey: false });
   check("A2 than yeu cau cu (khong publicKeyHex) van dang nhap duoc", s0.status === 200, show(s0));
   {
-    // Cua so dem dang mo tu lan dang nhap A2: 5 lan dang nhap ke tiep khong them loi goi nao.
+    // Dac ta doi (145.65, bao mat): rotate_key gui thang fullnode khong xoa dem 5 s cua dich vu, nen moi lan DANG NHAP doc
+    // get_identity TUOI (bo dem khi doc, ghi lai vao dem); doc qua dem thi khoa cu van vao duoc con khoa moi bi tu choi.
+    // (Truoc 145.65: 5 lan dang nhap trong cua so dem = 0 loi goi.) Chi dang nhap tra gia nay; /auth/me va middleware van dung dem.
     chain.resetCalls();
     for (let i = 0; i < 5; i++) await login(a, k0);
     const names = [...chain.state.calls.keys()];
-    check("A3 5 lan dang nhap trong cua so dem: 0 loi goi (get_identity da dem), khong view nao khac", totalCalls() === 0 && names.length === 0, `${totalCalls()} loi goi: ${names}`);
+    check("A3 5 lan dang nhap trong cua so dem: moi lan DUNG 1 get_identity (doc tuoi, khong tin dem), tong 5, khong view nao khac", count("get_identity") === 5 && totalCalls() === 5 && names.length === 1, `${totalCalls()} loi goi: ${names}`);
     await expire();
     chain.resetCalls();
     await login(a, k0);
     const only = [...chain.state.calls.keys()];
     check("A3b het cua so dem: 1 lan dang nhap = DUNG 1 loi goi get_identity va khong view nao khac (truoc v3: 3)",
       count("get_identity") === 1 && only.length === 1, `${totalCalls()} loi goi: ${only}`);
+    const tok = (await login(a, k0)).data.token;
     chain.resetCalls();
-    const r = await me((await login(a, k0)).data.token);
-    check("A3c /auth/me ngay sau dang nhap dung chung dem: van 0 loi goi them", r === 200 && totalCalls() === 0, `${r} ${totalCalls()} loi goi`);
+    const r = await me(tok);
+    check("A3c /auth/me ngay sau dang nhap dung dem do dang nhap ghi lai (Fresh ghi dem): 0 loi goi them", r === 200 && totalCalls() === 0, `${r} ${totalCalls()} loi goi`);
   }
   { const r = await login(a, stranger); check("A4 khoa la ky dung challenge cua a -> 401", says(r, 401, "Khoá này đã được thay"), show(r)); }
   { const r = await login(a, k0, { extra: { role: "admin" } }); check("A5 truong la -> 400", r.status === 400, show(r)); }
@@ -110,6 +113,21 @@ try {
   await expire();
   const s2 = await login(a, k2);
   check("B6 doi lan nua: k1 cung bi bo, k2 vao duoc", s2.status === 200 && (await me(s1.data.token)) === 401 && (await login(a, k1)).status === 401);
+
+  {
+    // 145.64/145.65: dem get_identity 5 s dang AM (vua dang nhap + /auth/me), rotate_key gui thang fullnode KHONG xoa dem.
+    // Dang nhap bang khoa moi NGAY SAU doi (khong expire) phai duoc; khoa cu phai bi tu choi. Tai khoan rieng.
+    const kA = Account.generate(), kB = Account.generate(), aa = addrOf(kA);
+    registerDidOnChain(kA);
+    await register(aa, kA); await expire();
+    const sA = await login(aa, kA); await me(sA.data.token); // lam am dem
+    rotate(aa, kA, kB);                                      // KHONG expire()
+    const rNew = await login(aa, kB);
+    check("B7 doi khoa roi dang nhap bang khoa moi NGAY (dem con am): 200, chi muc ghi khoa moi", rNew.status === 200 && (await indexKey(aa)) === pubOf(kB), show(rNew));
+    const rOld = await login(aa, kA);
+    check("B7b khoa cu NGAY sau doi: 401 'Khoá này đã được thay' (khong duoc vao nho dem cu)", says(rOld, 401, "Khoá này đã được thay"), show(rOld));
+    await expire();
+  }
 
   console.log("\n=== C. chuoi im lang ===");
   await expire(); // B6 vua doc chuoi; C1 can lan doc moi that

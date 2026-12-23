@@ -19,7 +19,8 @@ interface Analytics {
 export type RosterSummary = { active: number; total: number; byStatus: Record<string, number>; expiringSoon?: number } | null;
 
 export interface Overview {
-  onChain: { admins: number; issuers: number; rootAdmin: string | null };
+  /** get_overview (một lời gọi): admins/issuers = tổng ba trạng thái (đang hoạt động + tạm ngưng + thu hồi), active* = đang hoạt động. */
+  onChain: { admins: number; issuers: number; rootAdmin: string | null; activeAdmins?: number; activeIssuers?: number; rosterVersion?: number };
   inApp: Record<string, number>;
   issuerDrift: number;
   roster?: { admins: RosterSummary; issuers: RosterSummary; dids: RosterSummary };
@@ -29,6 +30,9 @@ export interface Overview {
 export default function OverviewTab() {
   const me = useMe();
   const root = useAuthorityRoot();
+  const council = root.data;
+  // Thành viên hội đồng (root = multisig) hoặc root còn là ví đơn: xem được danh sách quản trị viên và vào trang Hội đồng.
+  const isCouncil = !!council?.isOwner || !!council?.callerIsRoot;
   const ov = useQuery({
     queryKey: ["admin", "overview"],
     queryFn: () => api.get<Overview>("/admin/overview"),
@@ -43,10 +47,10 @@ export default function OverviewTab() {
 
   return (
     <div className="space-y-6">
-      {on && !on.isActiveAdmin && !root.data?.callerIsRoot && (
+      {on && !on.isActiveAdmin && !isCouncil && (
         <Alert tone="bad" title="Ví này chưa có quyền quản trị viên trên chuỗi">
           Bạn xem được số liệu, nhưng mọi nút ký giao dịch ở các tab khác sẽ bị sổ đăng ký trên chuỗi
-          từ chối. Ví này chưa được quản trị gốc cấp quyền quản trị viên trên chuỗi.
+          từ chối. Ví này chưa được Hội đồng gốc cấp quyền quản trị viên trên chuỗi, hoặc đang bị tạm ngưng.
         </Alert>
       )}
       {on && !on.hasActiveDid && (
@@ -56,7 +60,7 @@ export default function OverviewTab() {
         </Alert>
       )}
 
-      {ov.data && <RosterLedger roster={ov.data.roster} isRoot={!!root.data?.callerIsRoot} />}
+      {ov.data && <RosterLedger roster={ov.data.roster} isRoot={isCouncil} />}
 
       {ov.data && <TodoBlock roster={ov.data.roster} />}
 
@@ -95,11 +99,16 @@ export default function OverviewTab() {
         </div>
       )}
 
-      <Section title="Quản trị gốc"
-        description="Địa chỉ giữ quyền cao nhất. Chỉ địa chỉ này cấp và thu hồi được quyền quản trị viên.">
+      <Section title="Hội đồng gốc"
+        description="Địa chỉ giữ quyền cao nhất là tài khoản đa chữ ký của Hội đồng. Chỉ Hội đồng cấp, kích hoạt lại và thu hồi quản trị viên, và thu hồi văn bằng, DID.">
         {root.data?.rootAdmin
           ? <Mono value={root.data.rootAdmin} />
           : <p className="text-sm text-muted">Không đọc được (chế độ không nối chuỗi)</p>}
+        {council?.owners && council.threshold != null && (
+          <p className="mt-2 text-sm text-muted">
+            Cần {council.threshold} trên {council.owners.length} thành viên đồng ý cho mỗi quyết định.
+          </p>
+        )}
         {root.data?.pendingRoot && (
           <div className="mt-3">
             <Alert tone="warn" title="Đang có đề cử chuyển quyền gốc">
@@ -108,9 +117,9 @@ export default function OverviewTab() {
             </Alert>
           </div>
         )}
-        {root.data?.callerIsRoot && (
+        {isCouncil && (
           <div className="mt-4">
-            <Link className="btn-secondary" to="/root">Mở trang quản trị gốc</Link>
+            <Link className="btn-secondary" to="/council">Mở trang Hội đồng</Link>
           </div>
         )}
       </Section>
@@ -148,7 +157,7 @@ function TodoBlock({ roster }: { roster: Overview["roster"] }) {
 /**
  * Số liệu vai trò và DID theo trạng thái THẬT trên chuỗi (vòng 140). Trước đây ô "trên chuỗi" là bộ đếm
  * từng cấp (không giảm khi thu hồi) đặt cạnh số ghi danh trong ứng dụng, kèm cảnh báo "lệch" giải thích
- * sai nguyên nhân. Quản trị viên chỉ hiện với quản trị gốc (admin không quản lý admin khác).
+ * sai nguyên nhân. Danh sách quản trị viên chỉ hiện với Hội đồng (tuyến roster/admins chỉ hội đồng đọc được).
  */
 function RosterLedger({ roster, isRoot }: { roster: Overview["roster"]; isRoot: boolean }) {
   const fmt = (s: RosterSummary | undefined) => (s ? s.active : "—");
@@ -181,7 +190,7 @@ function RosterLedger({ roster, isRoot }: { roster: Overview["roster"]; isRoot: 
         Đọc trực tiếp từ chuỗi. Danh sách đầy đủ, lọc theo trạng thái: tab{" "}
         <Link className="link" to="/admin?tab=cap-bang">Đơn vị cấp bằng</Link>, tab{" "}
         <Link className="link" to="/admin?tab=danh-tinh">Danh tính</Link>
-        {isRoot && <>, trang <Link className="link" to="/root">Quản trị gốc</Link></>}.
+        {isRoot && <>, trang <Link className="link" to="/council">Hội đồng</Link></>}.
       </p>
     </div>
   );

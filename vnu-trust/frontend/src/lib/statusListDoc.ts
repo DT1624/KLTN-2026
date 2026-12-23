@@ -7,7 +7,7 @@
  * Không dùng `import.meta.env` (chạy dưới tsx).
  */
 import { createProof } from "./dataIntegrity";
-import { STATUS_LIST_SIZE } from "./statusPick";
+import { STATUS_LIST_SIZE } from "./constants";
 import { toB64url } from "./vcCrypto";
 import type { UnlockedWallet } from "./wallet";
 

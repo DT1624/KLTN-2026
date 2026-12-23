@@ -25,6 +25,9 @@ export const ISSUABLE_VC_TYPES = VC_TYPES.filter((t) => !t.rootOnly);
 
 export const VC_TYPE_DELEGATION = 32;
 
+/** Số chỉ số bit của danh sách trạng thái mỗi đơn vị (khớp status_list.move: 131.072 = 16.384 byte). */
+export const STATUS_LIST_SIZE = 131072;
+
 /**
  * Loại văn bằng hiện ở ô chọn của trang cấp, theo mặt nạ quyền trên chuỗi của đơn vị.
  * `mask` null (chưa đọc được / chế độ không chuỗi) hoặc không có bit cấp được nào (ví vừa là quản trị viên: get_role

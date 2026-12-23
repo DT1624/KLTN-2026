@@ -36,29 +36,22 @@ export interface AskerInfo {
   address: string;
   /** DID bên hỏi có đăng ký và đang hoạt động trên chuỗi không; null = không đọc được chuỗi. */
   didActive: boolean | null;
-  /** Khoá xác thực hiện hành; undefined = gói chưa có đổi khoá, null = không đọc được chuỗi. Cho `requestProblem`. */
+  /** Khoá xác thực hiện hành; null = không đọc được chuỗi. Cho `requestProblem`. */
   authKey?: string | null;
   /** Tên và mã trong chứng thư phê duyệt, CHỈ khi chứng thư khớp băm trên chuỗi và đơn vị đang hoạt động. */
   name?: string;
   code?: string;
 }
 
-/** Gốc không có thật: hỏi gói gọn mà chỉ cần phần đơn vị và khoá. */
-const NO_ROOT = "0x" + "0".repeat(64);
-
-/** Tra bên hỏi trên chuỗi, một lời gọi gộp khi gói có đổi khoá. Chỉ đơn vị được phê duyệt mới có tên kiểm được; còn lại người học phải tự đối chiếu DID. */
+/** Tra bên hỏi trên chuỗi: một lời gọi get_identity (DID, quyền cấp, khoá hiện hành), thêm get_role chỉ khi là đơn vị đang hoạt động. Chỉ đơn vị được phê duyệt mới có tên kiểm được; còn lại người học phải tự đối chiếu DID. */
 export async function lookupAsker(aud: string, views: ChainViews): Promise<AskerInfo> {
   const address = addressOfAud(aud);
   const safe = <T>(p: Promise<T | null> | undefined): Promise<T | null> => (p ? p.catch(() => null) : Promise.resolve(null));
-  const b = await safe(views.getVerifyBundle?.(address, address, NO_ROOT));
-  const bundle = b && !("missing" in b) ? b : null;
-  // Gói chưa có hàm gộp: ba lời gọi lẻ như trước. Không đọc được thì khoá cũng là "chưa kiểm được".
-  const authKey = bundle ? bundle.holderAuthKey : b === null && views.getVerifyBundle ? null : undefined;
-  const [didActive, active] = bundle ? [bundle.holderDidActive, bundle.issuer.active]
-    : await Promise.all([safe(views.hasActiveDid(address)), safe(views.isActiveIssuer(address))]);
-  const base = { address, didActive, authKey };
-  if (active !== true) return base;
-  const info = bundle ? bundle.issuer.info : await safe(views.getIssuerInfo?.(address));
+  const id = await safe(views.getIdentity?.(address));
+  // Không đọc được thì DID và khoá đều là "chưa kiểm được".
+  const base = { address, didActive: id ? id.didActive : null, authKey: id ? id.authKey : null };
+  if (!id || !id.issuerActive) return base;
+  const info = await safe(views.getIssuerInfo?.(address));
   const d = info && info.cid !== "" ? await safe(views.getApprovalDoc?.(info.cid)) : null;
   if (!info || !d || "missing" in d) return base;
   return { ...base, ...await approvedName(d.doc, address, info, async (by) => safe(views.getDidKey?.(by)), views) };

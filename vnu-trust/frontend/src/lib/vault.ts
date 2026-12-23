@@ -54,6 +54,14 @@ export interface VaultWallet {
   retiredKeys?: readonly { privateKey: Uint8Array }[];
 }
 
+/**
+ * Khoá định danh của két: chỉ đổi khi địa chỉ, khoá hiện hành hoặc số khoá cũ đổi. Dùng làm phụ thuộc
+ * của useMemo/effect để ví đổi tham chiếu (cập nhật role/did từ /auth/me) không mở lại két, không quét lại hộp thư.
+ */
+export function vaultIdentityKey(wallet: VaultWallet | null | undefined): string {
+  return wallet ? `${wallet.address}:${wallet.publicKeyHex}:${wallet.retiredKeys?.length ?? 0}` : "";
+}
+
 export interface Vault {
   put(side: VaultSide, vcId: string, envelope: VcEnvelope, meta: VaultMeta, inbox?: InboxRef): Promise<VaultRecord>;
   get(side: VaultSide, vcId: string): Promise<VaultRecord | null>;

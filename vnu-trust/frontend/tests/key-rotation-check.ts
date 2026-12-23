@@ -331,7 +331,7 @@ try {
     net.gate = null;
   }
 
-  console.log("G. Tai khoan chua tung doi khoa va goi chua co module");
+  console.log("G. Tai khoan chua tung doi khoa va chuoi khong tra loi view key_history");
   {
     const file = readFileSync(resolve(here, "fixtures/keystore-before-rotation.json"), "utf8"), old = JSON.parse(file);
     await app.importKeystoreFile(file);
@@ -344,11 +344,23 @@ try {
     const w = await account();
     calls.length = 0; const a1 = await readWords(w.mnemonic);
     check("G4 goi co module: khoi phuc ton 2 loi goi doc", a1?.address === w.address && calls.filter((c) => c.startsWith("view")).length === 2 && calls.length === 2, calls.join());
-    await ctl({ keyHistory: false });
+    // v3: goi luon co key_history; "chuoi khong tra loi" mo phong bang failViews (fullnode loi 500 cho view nay).
+    await ctl({ failViews: ["find_owner_by_key"] });
     calls.length = 0; const a2 = await readWords(w.mnemonic);
-    check("G5 goi chua co module: quy tac cu, 1 loi goi", a2?.address === w.address && a2.isCurrent && calls.join() === "view key_history::find_owner_by_key", calls.join());
-    const p = await app.prepareRotation(w.address, PASS); const e = await errOf(rotateTo(w.address, p.publicKeyHex));
-    check("G6 goi chua co module ma van bam doi khoa: khong mat gi", e !== "" && (await usable(w.address, w.publicKeyHex)) === "", e);
+    // v3: KHONG con quy tac cu "dia chi = SHA3(khoa || 0x00)" khi thieu ham (suy dia chi tu khoa khong du khi khoa da doi). Chuoi khong tra loi duoc
+    // thi chi con duong "may chu ghi dung khoa nay cho dia chi suy ra" (tai khoan chua doi khoa): accountToRestore tra undefined sau 1 lan hoi chuoi + 1 lan hoi dich vu.
+    check("G5 chuoi khong tra loi find_owner_by_key: khong tu suy tai khoan; chi khi dich vu ghi dung khoa cho dia chi suy ra thi khoi phuc nhu truoc (undefined)",
+      a2 === undefined && calls.join() === `view key_history::find_owner_by_key,service GET /entities/by-address/${w.address}`, `${JSON.stringify(a2)} ${calls.join()}`);
+    {
+      const saved = entities.get(w.address); entities.delete(w.address);
+      check("G5b chuoi khong tra loi va dich vu khong biet khoa: NEM 'Chua hoi duoc chuoi' (khong rai ve quy tac cu)", /Chưa hỏi được chuỗi/.test(await errOf(readWords(w.mnemonic))));
+      if (saved) entities.set(w.address, saved);
+    }
+    // v3 (accountKey.rotationSupported): khong co duong "goi cu"; chuoi khong tra loi => NEM loi (khong tra false), khong mat gi.
+    await app.prepareRotation(w.address, PASS); const e = await errOf(app.rotationSupported(w.publicKeyHex));
+    check("G6 chuoi khong tra loi: rotationSupported nem loi (khong tra false), khoa cu van dung, khong mat gi", e !== "" && e !== "" && !/^false$/.test(e) && (await usable(w.address, w.publicKeyHex)) === "", e);
+    await ctl({ failViews: false });
+    check("G6b chuoi tra loi lai: rotationSupported = true", (await app.rotationSupported(w.publicKeyHex)) === true);
     net.gate = (c) => (c.startsWith("view ") ? Promise.resolve(new Response(JSON.stringify({ message: "loi he thong", error_code: "internal_error" }), { status: 500 })) : undefined);
     entities.delete(w.address);
     check("G7 loi khac 'thieu ham' khong duoc coi la goi cu", /Chưa hỏi được chuỗi/.test(await errOf(readWords(w.mnemonic))));

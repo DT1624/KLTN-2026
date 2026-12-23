@@ -36,19 +36,20 @@ Mọi phản hồi đều dùng chung một phong bì:
 |---|---|---|
 | `GET` | `/health` | Kiểm tra sống |
 | `GET` | `/api/stats` | gói v3, một lời gọi `verifier_view::get_overview` (bộ đếm O(1), đệm 5 s): `admins`/`issuers` = **tổng ba trạng thái** (active + suspended + revoked), `activeAdmins`/`activeIssuers`/`activeDids` = số **đang hoạt động** theo bộ đếm, `dids` = tổng ba trạng thái DID, `rootAdmin` = root (địa chỉ multisig của hội đồng, `null` nếu chưa có), `rosterVersion` = `roster_version` (tăng khi danh sách vai trò đổi); `credentials` là số VC trong **chỉ mục** (`credentialsSource: "db-index"`), `batches` là số gốc Merkle đã neo (`batch_count`, `batchesSource: "chain"` hoặc `"db-index"` khi offline) |
-| `GET` | `/api/status/{issuer}/{purpose}` | Danh sách trạng thái W3C Bitstring Status List của một issuer — xem mục "Gói v2" bên dưới. `purpose` = `revocation` \| `suspension`, khác → 400. Trả **thẳng** tài liệu, không bọc phong bì |
+| `GET` | `/api/status/{issuer}/{purpose}` | Danh sách trạng thái W3C Bitstring Status List của một issuer — xem mục "Cấp lô và danh sách trạng thái" bên dưới. `purpose` = `revocation` \| `suspension`, khác → 400. Trả **thẳng** tài liệu, không bọc phong bì |
 | `GET` | `/api/lookup?q=` | Tra cứu hợp nhất: DID, địa chỉ ví, CID, mã VC, mã giao dịch. CID chỉ trả `content` khi là DID Document đã ghi nhận; nội dung văn bằng trả `content: null, private: true` (dữ liệu cá nhân). Tra theo mã VC trả `merkleRoot`, `anchorTxHash`, `txHash` (không còn `ipfsCid`) |
 | `GET` | `/api/did/resolve?did=` | Resolve DID (chuỗi là nguồn sự thật) |
 | `GET` | `/api/did/by-address/{address}` | Resolve DID theo địa chỉ chủ sở hữu |
 | `POST` | `/api/entities/register` | Ghi danh tài khoản mới (một kiểu đăng ký duy nhất). Thân `.strict()` `{address, publicKeyHex, did, label, email?}`, **không có `role`** (gửi → 400 trường lạ); vai trò chèn vào CSDL luôn `holder`, vai trò thật do chuỗi quyết định lúc đăng nhập. Địa chỉ phải suy ra từ khoá công khai; ví đã đổi khoá thì khoá phải là khoá hiện hành của địa chỉ theo chuỗi (không đọc được chuỗi → 502). DID phải đúng `did:vnu:<địa chỉ ví chuẩn hoá>` (400 "DID phải đúng dạng did:vnu:<địa chỉ ví>"); `label` cắt khoảng trắng hai đầu rồi dài 2..120 **ký tự** (400 "label: tên hiển thị phải dài 2..120 ký tự"); `email` nếu có phải đúng định dạng (400 "email: email không hợp lệ"). Thứ tự: địa chỉ → khoá công khai → DID định dạng → label → email → địa chỉ khớp khoá → DID đúng `did:vnu:<địa chỉ>` → địa chỉ đã có (409) → DID đã có (409) → ghi |
 | `GET` | `/api/entities/by-address/{address}` | Hồ sơ công khai (`email` và `label` luôn `null`) — dùng khi khôi phục ví trên máy khác |
+| `POST` | `/api/entities/by-address` | Tra gộp hồ sơ công khai, **không đăng nhập** như tuyến đơn (một yêu cầu = một lần tính hạn mức, không theo số địa chỉ). Thân `.strict()` `{addresses: [...]}`, 1..128 địa chỉ (400 "addresses: cần 1..128 địa chỉ"; địa chỉ sai dạng → 400 "addresses[i]: địa chỉ ví không hợp lệ"). Địa chỉ được chuẩn hoá, trùng bị bỏ (giữ thứ tự xuất hiện đầu). MỘT truy vấn CSDL. 200 `{items: [{id, address, public_key_hex, did, role, label, email, created_at, updated_at}]}` — cùng khoá và giá trị như tuyến đơn (`label`, `email` luôn `null`); địa chỉ chưa ghi danh vẫn có mục `{address, còn lại null}` (không 404 cả lô) |
 | `POST` | `/api/auth/challenge` | Xin nonce để ký — *giới hạn 20/phút* |
-| `POST` | `/api/auth/verify` | Nộp chữ ký, nhận JWT — *giới hạn 20/phút*. Thân: `address`, `nonce`, `signature`, `publicKeyHex` (không bắt buộc; khoá ví đang dùng, cần khi ví vừa đổi khoá). Chuỗi có `key_history` thì chỉ khoá hiện hành được vào (401 "Khoá này đã được thay"), khoá mới được ghi vào chỉ mục và mọi phiên của khoá cũ hết hiệu lực; không đọc được chuỗi thì chỉ khoá đã ghi danh được vào. Vai trò trong JWT và `entity` là **vai trò hiệu lực theo chuỗi** (ưu tiên `root` > `admin` > `issuer` > `holder`), khác CSDL thì ghi đệm vào CSDL; chuỗi lỗi thì đăng nhập với vai trò CSDL (không nâng, không ghi); `VERIFY_ONCHAIN=false` giữ vai trò CSDL |
+| `POST` | `/api/auth/verify` | Nộp chữ ký, nhận JWT — *giới hạn 20/phút*. Thân: `address`, `nonce`, `signature`, `publicKeyHex` (không bắt buộc; khoá ví đang dùng, cần khi ví vừa đổi khoá). Chuỗi trả lời thì chỉ khoá hiện hành được vào (401 "Khoá này đã được thay: …"), khoá mới được ghi vào chỉ mục và mọi phiên của khoá cũ hết hiệu lực; khoá hiện hành lấy từ MỘT lời gọi `get_identity` đọc **tươi** (bỏ đệm, không tăng theo số lần thử; kết quả ghi lại vào đệm 5 s cho bước tính vai trò và `/auth/me` dùng lại); không đọc được chuỗi thì chỉ khoá đã ghi danh được vào (khoá chưa ghi danh ⇒ 502). Vai trò trong JWT và `entity` là **vai trò hiệu lực theo chuỗi** (ưu tiên `root` > `admin` > `issuer` > `holder`), khác CSDL thì ghi đệm vào CSDL; chuỗi lỗi thì đăng nhập với vai trò CSDL (không nâng, không ghi); `VERIFY_ONCHAIN=false` giữ vai trò CSDL |
 | `GET` | `/api/verify/share/{token}` | Xem nhanh liên kết chia sẻ — trả `{vpId, holderDid, blob, expiresAt, viewCount}` (GD4: **bỏ `vcIds`** — máy chủ không còn lưu danh sách VC của VP; C4: `blob` = bản trình bày đã mã hoá `{v, alg, iv, ct}` từ `share_blobs`, **không còn `ipfsCid`**). Không có token → 404; thu hồi / hết hạn → 410 **và xoá blob**; blob không còn (chia sẻ kiểu cũ, đã dọn) → 410 |
 | `POST` | `/api/verify/share/{token}` | Chạy đủ 7 bước xác minh — thân `{vp}` bắt buộc (P3). GD4: danh sách VC lấy từ `vp.verifiableCredential[].id` (VC không có `id` chuỗi ⇒ bước 5 và 5b đỏ); bước 5b so `credentialSubject.id` với `holder_did` của VP và từ chối khi trùng DID issuer. Sau bước 5 có bước **"Văn bằng trong thời hạn hiệu lực"** (không advisory): trên chính bản `vp`, `validFrom` phải đọc được và ≤ bây giờ, nếu có `validUntil` thì phải đọc được và > bây giờ (giống `verify.ts`); trạng thái `expired` theo CSDL cũng làm bước đỏ. `detail` = `"N/M trong thời hạn"` kèm `" — hết hạn: <vcId>"` / `" — chưa tới ngày hiệu lực: <vcId>"` cho từng văn bằng lỗi |
 | `GET` | `/api/inbox/marks` | **Hộp thư mù, không đăng nhập, không nhận tham số** (tham số lạ → 400 "Tham số không được nhận: …"). 200 `{marks: [{month: "YYYY-MM", seq}]}` theo tháng UTC tăng dần: `seq` = số thứ tự nhỏ nhất của phong bì (có `inbox_tag`) tạo trong tháng đó **trừ 1**, tức giá trị `after` để `GET /api/inbox/scan` bắt đầu từ đầu tháng đó (holder khôi phục ví quét từ tháng mình quan tâm thay vì từ 0). Kết quả giống nhau cho mọi người gọi và đệm 5 phút; cố ý không nhận tham số riêng của ví (địa chỉ, thẻ…) để máy chủ vẫn "mù" |
 | `GET` | `/api/inbox/scan?after=&limit=` | **Hộp thư mù (GD4), không đăng nhập.** `after` số nguyên ≥ 0 (mặc định 0), `limit` 1..500 (mặc định 200), chỉ chữ số thập phân, tham số lạ → 400. 200 `{items: [{seq, epk, tag}], next}`: `epk` của mục holder trong phong bì và `tag` = `inbox_tag` của hàng (holder tự tính tag từ `epk`, so cục bộ, chỉ `POST /api/inbox/open-batch` mục khớp, kèm `ackSecret` tự tính từ `epk`), chỉ các hàng `vc_envelopes` còn tồn tại có `inbox_tag`, `seq > after`, tăng dần; `next` = `seq` cuối (hoặc `after` nếu rỗng) |
-| `POST` | `/api/inbox/open-batch` | **Không đăng nhập.** Thay `GET /api/inbox/{tag}` (đã bỏ → 404 "Không có tuyến"; ai biết tag cũng đọc được meta/contentHash nên nay phải có `ackSecret`). Thân `.strict()` `{items: [{tag: ^0x[0-9a-f]{32}$, ackSecret: ^0x[0-9a-f]{64}$}]}`, 1..50 mục. Thứ tự kiểm: thân/trường lạ/`items` không phải mảng (400) → số mục 0 hoặc > 50 (400) → mục sai định dạng hoặc có trường lạ (400 cả yêu cầu) → `tag` trùng trong yêu cầu (400 "items: có tag trùng lặp trong cùng yêu cầu"). Sau đó từng mục độc lập, đúng thứ tự gửi, luôn HTTP 200: `{items: [{tag, status: "ok", envelope, meta: {vcId, issuerAddress, issuerDid, vcType, issuedAt, expiresAt, statusIndex, merkleRoot, merkleProof, contentHash, proofValue, anchorTxHash}} \| {tag, status: "not_found"} \| {tag, status: "forbidden"}]}`. `not_found` = tag không có; `forbidden` = `SHA3-256(32 byte thô của ackSecret)` ≠ `ack_hash` (so hằng thời gian); hai trạng thái này không có `envelope`/`meta`. Không đổi trạng thái; không chứa gì về holder. Tính như 1 lời gọi khi giới hạn tần suất |
+| `POST` | `/api/inbox/open-batch` | **Không đăng nhập.** Mở phong bì phải có `ackSecret` (chỉ biết `tag` thì không đọc được meta/contentHash). Thân `.strict()` `{items: [{tag: ^0x[0-9a-f]{32}$, ackSecret: ^0x[0-9a-f]{64}$}]}`, 1..50 mục. Thứ tự kiểm: thân/trường lạ/`items` không phải mảng (400) → số mục 0 hoặc > 50 (400) → mục sai định dạng hoặc có trường lạ (400 cả yêu cầu) → `tag` trùng trong yêu cầu (400 "items: có tag trùng lặp trong cùng yêu cầu"). Sau đó từng mục độc lập, đúng thứ tự gửi, luôn HTTP 200: `{items: [{tag, status: "ok", envelope, meta: {vcId, issuerAddress, issuerDid, vcType, issuedAt, expiresAt, statusIndex, merkleRoot, merkleProof, contentHash, proofValue, anchorTxHash}} \| {tag, status: "not_found"} \| {tag, status: "forbidden"}]}`. `not_found` = tag không có; `forbidden` = `SHA3-256(32 byte thô của ackSecret)` ≠ `ack_hash` (so hằng thời gian); hai trạng thái này không có `envelope`/`meta`. Không đổi trạng thái; không chứa gì về holder. Tính như 1 lời gọi khi giới hạn tần suất |
 | `POST` | `/api/inbox/ack-batch` | **Không đăng nhập.** Thân `.strict()` `{items: [{tag, ackSecret, keep: boolean}]}`, 1..50 mục, cùng thứ tự kiểm định dạng như `open-batch` (`keep` bắt buộc như ack đơn). Từng mục có ngữ nghĩa của `/inbox/{tag}/ack`, luôn HTTP 200: `{items: [{tag, status: "ok", deliveredAt, purgeAfter} \| {tag, status: "not_found"} \| {tag, status: "forbidden"}]}`, đúng thứ tự gửi |
 | `POST` | `/api/inbox/{tag}/ack` | **Không đăng nhập.** Thân `.strict()` `{ackSecret: ^0x[0-9a-f]{64}$, keep: boolean}`. Thứ tự: định dạng `tag` (400) → thân (400) → `tag` tồn tại (404) → `SHA3-256(32 byte thô của ackSecret)` = `ack_hash` (403 "Bí mật xác nhận không đúng") → `delivered_at = coalesce(delivered_at, now())`, `purge_after = keep ? NULL : now() + INBOX_RETENTION_DAYS` (mặc định 30 ngày; mỗi lần ack đặt lại). 200 `{deliveredAt, purgeAfter}`. Ticker (`PURGE_INTERVAL_SEC`, mặc định 3600) xoá `vc_envelopes` có `purge_after < now()`, và (nếu `INBOX_UNCLAIMED_TTL_DAYS` > 0, mặc định 90, `0` = tắt; âm hoặc không phải số → lỗi cấu hình lúc khởi động) xoá phong bì **chưa ai nhận** (`delivered_at IS NULL`) tạo quá số ngày đó; phong bì đã nhận / giữ hộ không bị đụng |
 | `POST` | `/api/vp-requests/{id}/answer` | **Yêu cầu xác minh, không đăng nhập.** Thân `.strict()` `{blob: {v:1, alg:"A256GCM", epk (32 byte), iv (12 byte), ct (16 byte..256 KiB)}}` (base64). 201 `{id}`. Nộp được đúng MỘT lần: không có / đã đọc → 404, hết hạn → 410, đã có trả lời → 409. Xem mục "Yêu cầu xác minh" |
@@ -64,24 +65,25 @@ Mọi phản hồi đều dùng chung một phong bì:
 | `POST` | `/api/ipfs/pin` | mọi vai trò — chỉ ghim được (a) DID Document: `id` là chuỗi bắt đầu `did:` và có `@context`, hoặc (b) chứng thư uỷ quyền: `type` là mảng chứa `"VNUDelegationCredential"` (VC 2.0; gói v3 không còn nhận dạng JSON phẳng cũ, `type` là chuỗi); khác → 400 "Chỉ ghim DID Document hoặc chứng thư uỷ quyền" (kiểm sau `json`, `name` và giới hạn kích thước). Chế độ `pinata`: gọi `PINATA_API_URL` (mặc định API Pinata), CID trả về phải đúng dạng CIDv1 (`b` + 58 ký tự `[a-z2-7]`), sai → 502 "Pinata trả CID không hợp lệ"; Pinata lỗi 401/429/5xx → 502. Đọc (`/api/ipfs/{cid}`, `/did/resolve`): chế độ `pinata` đọc bảng `ipfs_objects` trước rồi mới gateway, nên DID ghi ở chế độ `mock` vẫn đọc được |
 | `POST` | `/api/did/save` | mọi vai trò — sau kiểm băm khớp, kiểm NGHIÊM `docJson` (400, trước khi hỏi CSDL/chuỗi) như `/did/update`: `id == did`, `@context` là mảng có phần tử đầu `https://www.w3.org/ns/did/v1` (dùng `Multikey` thì phải có `https://w3id.org/security/multikey/v1`), khoá cấp cao nhất ∈ tập cho phép, `verificationMethod` có đúng MỘT phần tử (id `<did>#key-1`, controller = did), `authentication` và `assertionMethod` đúng `["<did>#key-1"]`, type `Ed25519VerificationKey2020` hoặc `Multikey` với đúng một trong `publicKeyHex`/`publicKeyMultibase` (multibase dài > 60 ký tự bị từ chối trước khi giải), `vnu:profile` (nếu có) đúng lược đồ; khoá của `verificationMethod[0]` phải **bằng khoá công khai của tài khoản đang đăng nhập** |
 | `POST` | `/api/did/update` | chủ DID — ghi chỉ mục sau khi TỰ ký `did_registry::update_did_document(cid, hash, expected_version)`. Thân đúng 6 trường `{did, documentCid, documentHash, docJson, txHash, expectedVersion}` (trường lạ → 400; `expectedVersion` số nguyên 1..2147483646). Thứ tự kiểm: định dạng (did, CID, hash, txHash, expectedVersion) → `docJson` bắt buộc → `did` = DID của người đăng nhập → băm tất định của `docJson` = `documentHash` → cấu trúc `docJson` (400): `id == did`, `@context` là mảng, [bản ghi DID chưa có → 404 "Chưa có DID để cập nhật"], `verificationMethod` cùng id/type/controller/khoá với bản trước (cho đổi `publicKeyHex` ↔ `publicKeyMultibase` của CÙNG khoá), `authentication`/`assertionMethod` y nguyên, khoá cấp cao nhất ∈ {`@context`,`id`,`controller`,`verificationMethod`,`authentication`,`assertionMethod`,`created`,`updated`,`vnu:profile`}, `vnu:profile` đúng lược đồ (name 1..120, code ≤ 40, role admin\|issuer, grantedBy `0x`+64 hex thường, grantedByRole root\|admin\|issuer, grantedAt ≥ 0, roleVersion ≥ 1, approvalCid là CID), canonical ≤ 256 KiB → giao dịch (tồn tại, thành công, đúng hàm, đúng người gửi, đúng tham số `[cid, hash, expectedVersion]`) → hỏi lại chuỗi: `active`, phiên bản ≥ `expectedVersion+1`, cid/hash hiện hành = thân, nếu không 409 "Tài liệu DID đã được cập nhật bởi giao dịch khác". Offline (`VERIFY_ONCHAIN=false`): bản ghi chỉ mục phải `active` (nếu không 400 "DID trên chuỗi đang ở trạng thái …") và phiên bản trong chỉ mục phải = `expectedVersion`, nếu không 409. 200 trả bản ghi DID; nhật ký `did.update`. `/did/save` vẫn chỉ nhận `register_did` |
-| `GET` | `/api/issuer/stats` · `/api/issuer/credentials` · `/api/issuer/credentials/{vcId}` | issuer — `stats` gồm số theo trạng thái, `byMonth` (12 tháng), `byType`; số đếm theo trạng thái dùng trạng thái ĐẾM: văn bằng đã hết hạn (`expires_at <= now()`) tính `expired`, thắng mọi trạng thái khác (nên `active`/`suspended`/`revoked` không gồm văn bằng hết hạn). Vòng 143: thêm `unclaimed` (số văn bằng còn phong bì chưa được người học nhận, trạng thái đếm `active`/`suspended`) và `roleExpiresAt` (số giây unix hạn uỷ quyền của chính đơn vị đọc bằng MỘT lời gọi `authority::get_info`; `0` = không thời hạn; offline hoặc chuỗi không đọc được ⇒ `null`, vẫn 200). `GET /issuer/credentials?status=` lọc theo cùng trạng thái đếm (`expired` trả văn bằng đã hết hạn); thêm `?merkleRoot=` (`^0x[0-9a-f]{64}$`, sai → 400 "merkleRoot: phải là 0x + 64 ký tự hex chữ thường") lọc trong VC của chính issuer, vẫn trả mảng; mỗi VC trả kèm `effective` (xem mục Gói v2) |
+| `GET` | `/api/issuer/stats` · `/api/issuer/credentials` · `/api/issuer/credentials/{vcId}` | issuer — `stats` gồm số theo trạng thái, `byMonth` (12 tháng), `byType`; số đếm theo trạng thái dùng trạng thái ĐẾM: văn bằng đã hết hạn (`expires_at <= now()`) tính `expired`, thắng mọi trạng thái khác (nên `active`/`suspended`/`revoked` không gồm văn bằng hết hạn). Vòng 143: thêm `unclaimed` (số văn bằng còn phong bì chưa được người học nhận, trạng thái đếm `active`/`suspended`) và `roleExpiresAt` (số giây unix hạn uỷ quyền của chính đơn vị đọc bằng MỘT lời gọi `authority::get_info`; `0` = không thời hạn; offline hoặc chuỗi không đọc được ⇒ `null`, vẫn 200). `GET /issuer/credentials?status=` lọc theo cùng trạng thái đếm (`expired` trả văn bằng đã hết hạn); thêm `?merkleRoot=` (`^0x[0-9a-f]{64}$`, sai → 400 "merkleRoot: phải là 0x + 64 ký tự hex chữ thường") lọc trong VC của chính issuer, vẫn trả mảng; mỗi VC trả kèm `effective` (xem mục "Cấp lô và danh sách trạng thái") |
 | `GET` | `/api/issuer/batches?limit=&offset=` | issuer — xem theo lô: `{items, total}` (`total` = số lô đã đăng ký, bảng `vc_batches`). Mới nhất trước (`anchored_at` giảm dần, rồi gốc). Mỗi mục `{merkleRoot, vcType, label, start, count, received, issuedAt (= thời điểm neo), anchorTxHash, sampleVcId (null nếu chưa tải mục nào), held, revoked, counts: {active, suspended, expired, revoked, unknown}}`: `count` = số văn bằng đã đăng ký, `received` = số đã tải phong bì; `counts` chỉ tính các văn bằng ĐÃ TẢI, bằng `effective` một lượt (MỘT `get_batch_status` cho ≤ 20 lô của trang, không tăng theo tổng số lô); `held`/`revoked` đọc từ chuỗi (`false` khi offline hoặc không đọc được); chuỗi không đọc được ⇒ văn bằng vào `unknown` (không 5xx); offline theo chỉ mục + hết hạn. `limit` 1..20 (mặc định 10, vượt → 400), `offset` 0..2147483647, khoá lạ → 400 "Tham số không được nhận: …" |
 | `POST` | `/api/issuer/batches` | issuer **+ quyền thật trên chuỗi** — bước 1 của cấp lô: đăng ký lô đã neo (`vc_anchor::anchor_batch(root, vcType, start, count)`), xem mục "Cấp lô 2 bước" |
+| `POST` | `/api/issuer/batches/check` | issuer **+ quyền thật trên chuỗi** — **kiểm khô tiền neo**: chạy trước khi tốn gas neo gốc, không ghi CSDL, không gửi gì lên chuỗi; xem mục "Cấp lô 2 bước" |
 | `POST` | `/api/issuer/batches/{root}/items` · `/items/check` | issuer **+ quyền thật trên chuỗi** — bước 2: tải ≤ 128 phong bì của lô / kiểm khô cùng luật, xem mục "Cấp lô 2 bước" |
 | `GET` | `/api/issuer/credentials/{vcId}/envelope` | issuer đã cấp VC đó (người khác → 404) — `{envelope}` |
-| `GET` · `POST` | `/api/issuer/status-list/signed` | issuer — tình trạng và nộp bản ký của danh sách trạng thái, xem mục "Gói v2". `POST` đòi thêm quyền thật trên chuỗi |
-| `GET` | `/api/issuer/status-list/next` | issuer — `{nextIndex}`: chỉ số tự do kế tiếp của đơn vị (online `status_list::next_index`, offline `max(start + count)` của các lô đã đăng ký). Đơn vị cấp đọc giá trị này TRƯỚC khi dựng văn bằng vì chỉ số nằm trong nội dung được băm, rồi neo lô với `start = nextIndex`. Không đọc được chuỗi → 502; tham số query lạ → 400. Thay `GET /issuer/status-list/free` (chỉ số ngẫu nhiên, đã bỏ: chỉ số nay cấp tuần tự theo dải liên tục; thứ tự cấp lộ ra là chấp nhận được vì lô và dải vốn công khai trên chuỗi) |
-| `POST` | `/api/issuer/credentials/{vcId}/reissue/check` | issuer **+ quyền thật trên chuỗi** — **kiểm khô** cấp lại (H-1): thân như cấp lại nhưng **không có `txHash`** (`.strict()`); chạy đúng các phép kiểm của tuyến thật TRƯỚC bước xác minh giao dịch, không ghi gì: 200 `{ok: true}`, lỗi cùng mã/thông điệp như tuyến thật. (`POST /issuer/credentials` và `/credentials/check` đã bỏ, thay bằng "Cấp lô 2 bước") |
+| `GET` · `POST` | `/api/issuer/status-list/signed` | issuer — tình trạng và nộp bản ký của danh sách trạng thái, xem mục "Cấp lô và danh sách trạng thái". `POST` đòi thêm quyền thật trên chuỗi |
+| `GET` | `/api/issuer/status-list/next` | issuer — `{nextIndex}`: chỉ số tự do kế tiếp của đơn vị (online `status_list::next_index`, offline `max(start + count)` của các lô đã đăng ký). Đơn vị cấp đọc giá trị này TRƯỚC khi dựng văn bằng vì chỉ số nằm trong nội dung được băm, rồi neo lô với `start = nextIndex`. Không đọc được chuỗi → 502; tham số query lạ → 400. Chỉ số cấp tuần tự theo dải liên tục; thứ tự cấp lộ ra là chấp nhận được vì lô và dải vốn công khai trên chuỗi |
+| `POST` | `/api/issuer/credentials/{vcId}/reissue/check` | issuer **+ quyền thật trên chuỗi** — **kiểm khô** cấp lại (H-1): thân như cấp lại nhưng **không có `txHash`** (`.strict()`); chạy đúng các phép kiểm của tuyến thật TRƯỚC bước xác minh giao dịch, không ghi gì: 200 `{ok: true}`, lỗi cùng mã/thông điệp như tuyến thật. |
 | `POST` | `/api/issuer/credentials/{vcId}/revoke` · `/suspend` | issuer (chính đơn vị đã cấp hoặc cấp trên của đơn vị đó) — `status_list::revoke_one` / `suspend_one`; thân `{reasonCode, txHash}` (xem mục "Đổi trạng thái văn bằng"). Quản trị viên / hội đồng dùng tuyến `/admin/credentials/{vcId}/…` |
 | `GET` | `/api/issuer/delegation` | issuer — quyền uỷ quyền của mình (`canDelegate`, `delegableMask`, `expiresAt`) và các sub-issuer đã cấp |
 | `POST` | `/api/issuer/sub-issuers` | issuer **có bit uỷ quyền trên chuỗi** — `authority::approve_issuer`; offline trả 403 |
 | `POST` | `/api/issuer/sub-issuers/{address}/status` | issuer **là cha của địa chỉ đó trên chuỗi** (`get_delegator`) — `status` chỉ `suspended` / `revoked`; offline trả 403 |
-| `GET` | `/api/holder/presentations` · `/shares` | mọi tài khoản đã đăng nhập (holder, issuer, admin, root; mọi tuyến `/holder/*` cùng quy tắc). GD4: **đã bỏ** `GET /holder/credentials`, `/credentials/{vcId}`, `/credentials/{vcId}/envelope` (→ 404 "Không có tuyến"); holder nhận văn bằng qua `/api/inbox/*` |
+| `GET` | `/api/holder/presentations` · `/shares` | mọi tài khoản đã đăng nhập (holder, issuer, admin, root; mọi tuyến `/holder/*` cùng quy tắc). Holder không có tuyến đọc văn bằng: nhận văn bằng qua `/api/inbox/*` |
 | `POST` | `/api/holder/presentations` | holder — thân `{vpId, verifierDid?, blob, vpHash, proofValue, challenge?, ttlSeconds?}`. C4: `blob` **thay** `ipfsCid` (gửi `ipfsCid` → 400, trường lạ): đối tượng đúng 4 khoá `v, alg, iv, ct`, `v = 1`, `alg = "A256GCM"`, `iv` 12 byte, `ct` 16 byte..256 KiB (base64); thiếu/thừa khoá hay sai → 400. GD4: **bỏ `vcIds`** (gửi → 400, trường lạ) và bỏ kiểm sở hữu / trạng thái VC; bảng `presentations` không còn cột `vc_ids`. `proofValue` = chữ ký của holder: VP có `proof` Data Integrity (`proofPurpose = authentication`, `verificationMethod = <holder_did>#key-1`) thì là bản sao `proof.proofValue` (`z`+base58btc), VP cũ thì hex; `vpHash` vẫn băm cả VP kể cả `proof`. Thứ tự kiểm: schema → ttl → cấu trúc `blob` → ghi. Blob nằm ở bảng `share_blobs` (hạn = hạn chia sẻ), ghi cùng giao dịch với VP và token |
 | `DELETE` | `/api/holder/shares/{token}` | holder — đặt `revoked_at` **và xoá blob** cùng giao dịch; không có → 404, của holder khác → 403 |
 | `POST` | `/api/vp-requests` | mọi tài khoản đã đăng nhập — mở hộp trả lời cho một yêu cầu xác minh. Thân `.strict()` `{id (22 ký tự base64url), readHash (^0x[0-9a-f]{64}$), ttlSeconds (60..3600)}` → 201 `{id, expiresAt}`; `id` đã có → 409; tài khoản đang có 50 hộp còn hạn chưa đọc → 429 (đếm trong bộ nhớ tiến trình, không ghi ai tạo vào CSDL) |
 | `POST` | `/api/verify/share/{token}/record` | mọi tài khoản đã đăng nhập |
-| `GET` | `/api/verify/history?limit=&offset=` | mọi tài khoản đã đăng nhập — chỉ lịch sử của chính mình; phân trang như mục "Phân trang danh sách (S2)" ở phần Gói v2 (ORDER BY `created_at` giảm dần, rồi `id`) |
+| `GET` | `/api/verify/history?limit=&offset=` | mọi tài khoản đã đăng nhập — chỉ lịch sử của chính mình; phân trang như mục "Phân trang danh sách (S2)" ở mục "Cấp lô và danh sách trạng thái" (ORDER BY `created_at` giảm dần, rồi `id`) |
 | `GET` | `/api/admin/overview` · `/analytics` · `/issuers` · `/admins` · `/check/{address}` · `/audit` | `staff` (`/admins`: `council`) — `overview.onChain` = `{admins, issuers (tổng ba trạng thái), activeAdmins, activeIssuers, rootAdmin, rosterVersion}` từ MỘT lời gọi `get_overview`; `analytics` là số liệu biểu đồ: `credentials` (như `issuer/stats`, theo trạng thái đếm có `expired`), `topIssuers` (5 mục `{did, label, count, revoked, suspended}`, đếm theo cùng trạng thái đếm), `verifications`. `overview.roster.issuers` có thêm `expiringSoon` = số đơn vị `active` có `0 < expiresAt <= now + 30 ngày`, tính trên ảnh chụp sẵn có (không thêm lời gọi chuỗi) |
 | `GET` | `/api/admin/roster/{kind}?status=&limit=&offset=` | `staff`; `kind=admins` **chỉ hội đồng** (403 "Chỉ quản trị gốc xem được danh sách quản trị viên"; thêm `root` vào thân trả về) — danh sách đọc từ chuỗi (`get_roles_paginated`, `get_dids_paginated`), đệm theo `roster_version` của `get_overview` (quá 5 s chỉ tốn một lời gọi nhỏ để so version và bộ đếm DID; khớp thì dựng lại phân loại, lệch mới đọc lại danh sách); `expired`/`parent_lost` tính lại theo giờ hiện tại và bản ghi cha trong CÙNG ảnh chụp (không gọi `is_active_issuer` từng đơn vị); admin có thêm `suspended`; mỗi mục theo bản ghi hiện hành kèm `status` = `active` · `suspended` · `revoked` · `expired` · `parent_lost` (đơn vị uỷ quyền đã mất quyền) · `did_inactive` (DID: `active` · `suspended` · `revoked`), lý do, người cấp; tên lấy từ chỉ mục (`registered`). Trả `{items, total, counts}`. Thứ tự kiểm: `kind` (404 "Không có danh sách này") → quyền xem → `status` (400) → `limit` 1..100 → `offset`. Chuỗi không trả lời ⇒ 502 (không trả danh sách thiếu). Đệm 5 s, xoá ngay sau mọi yêu cầu ghi thành công. `/admin/overview` có thêm `roster.{admins,issuers,dids} = {active,total,byStatus}`; `/admin/admins` (bản cũ, từ chỉ mục) chỉ còn cho root |
 | `GET` | `/api/admin/audit/verify` | admin, root **+ quyền thật trên chuỗi** (GĐ5 E3) — duyệt chuỗi băm `audit_log` theo `id` tăng (`prev_hash`, `row_hash` = SHA3-256 tuần tự hoá tất định của `{prev, actor, action, target, detail, at}`, `at` = `created_at` ISO mili giây UTC); 200 `{ok, checked, legacy, brokenAt}` — `legacy` = số hàng cũ chưa có băm, `brokenAt` = `id` hàng lệch đầu tiên hoặc `null` |
@@ -116,7 +118,7 @@ rồi cập nhật chỉ mục. Contract mới là bên quyết định ai đư�
 | `GET` | `/api/admin/authority/root` | `staff` | — (xem "Hội đồng" bên dưới về thân trả về) |
 | `GET` | `/api/admin/authority/role/{address}` | `staff` | — (`isActiveAdmin`/`isActiveIssuer`/`canDelegate` từ MỘT lời gọi `get_identity`; thêm `isRoot`, `adminStatus`, `issuerStatus`) |
 | `POST` | `/api/admin/authority/admins` | `council` | `authority::grant_admin` — thân `{address, txHash}` |
-| `POST` | `/api/admin/authority/admins/{address}/status` | `staff`; `suspended`: quản trị viên đang hoạt động (không phải chính mình, không phải root) hoặc hội đồng; `active`/`revoked`: **chỉ hội đồng** | `suspend_admin` / `reactivate_admin` / `revoke_admin(target, code)` — thân strict `{status, reasonCode, txHash}`. Thay tuyến `/admins/{address}/revoke` (đã bỏ ⇒ 404) |
+| `POST` | `/api/admin/authority/admins/{address}/status` | `staff`; `suspended`: quản trị viên đang hoạt động (không phải chính mình, không phải root) hoặc hội đồng; `active`/`revoked`: **chỉ hội đồng** | `suspend_admin` / `reactivate_admin` / `revoke_admin(target, code)` — thân strict `{status, reasonCode, txHash}` |
 | `POST` | `/api/admin/authority/issuers` | `staff`; `vcTypeMask` có bit uỷ quyền (32) thì **chỉ hội đồng** (403) | `authority::approve_issuer` |
 | `POST` | `/api/admin/authority/issuers/{address}/status` | `staff` | `suspend_issuer` / `reactivate_issuer` / `revoke_issuer(issuer, code)` — thân `{status, reasonCode, txHash}` |
 | `POST` | `/api/admin/authority/issuers/{address}/renew` | `staff` — `authority::renew_issuer(issuer, expires_at)`; thân `{expiresAt (giây Unix ≥ 1), txHash}` (strict). Thứ tự: zod → `expiresAt` ở tương lai (400 "Thời điểm hết hạn phải ở tương lai") → xác minh giao dịch (hàm, người gửi, `[issuer, expires_at]`) → `get_roles`: bản ghi `active` và hạn == `expiresAt` (409 "… không khớp thao tác — giao dịch đã cũ") → audit `issuer.renew` (detail `{expiresAt, txHash}`; CSDL không có cột hạn nên không ghi hạn). Hợp đồng quyết định người được gia hạn. 200 như tuyến `status` |
@@ -167,7 +169,7 @@ còn là ví đơn; offline cũng `null` vì không có chuỗi để đọc), `
 | `accept_root` | bên nhận là ví đơn: `root`; bên nhận là multisig: không hàng nào mang `root`. Mọi hàng `root` khác hạ xuống `holder` — trên chuỗi root cũ không có bản ghi admin nào |
 | `admin_revoke_did` (`/admin/dids/{address}/status`, `revoked`) | `holder` nếu đang là admin/issuer — hợp đồng thu hồi luôn vai trò (M-01) |
 
-### Nâng cấp hợp đồng 13/11/2026 — xem xét theo lô, cấp lại, chuyển ví, tự khoá DID
+### Xem xét theo lô, cấp lại, chuyển ví, tự khoá DID
 
 Thứ tự kiểm rẻ trước, đắt sau; kiểm ở `tests/api/tx-binding.mjs` (chế độ nghiêm ngặt, fullnode giả).
 
@@ -198,15 +200,15 @@ ACTIVE" (máy chủ không biết holder; việc này chuyển sang trình duy�
 và `get_status(old)` (đã thu hồi) trên chuỗi, rồi ghi lô một văn bằng (`vc_batches`), VC mới (`replaces_vc_id`) và thu hồi VC
 cũ (`status_reason = "replaced"`, `replaced_by_vc_id`) trong **một** giao dịch CSDL.
 Chuỗi không lưu liên kết cũ → mới nên báo cáo xác minh `credentials[].replacedBy` chỉ báo
-khi chuỗi xác nhận VC cũ đã thu hồi. Tuyến admin nối liên kết (`/replacement`) đã bỏ.
+khi chuỗi xác nhận VC cũ đã thu hồi.
 
 **Chuyển ví (P4.2).** Không ghi lên chuỗi: mối nối hai ví của một người là thông
 tin cá nhân. Rào: ví cũ không còn DID hoạt động, ví mới có DID hoạt động, mỗi ví cũ
 chuyển một lần. Nhật ký: `did.migrate`.
 
-### Gói v2 (25/11/2026) — neo gốc Merkle theo lô + danh sách trạng thái
+### Cấp lô và danh sách trạng thái (v3) — neo gốc Merkle theo lô
 
-Chuỗi (`vc_anchor`, `status_list`) không còn biết holder, CID hay hash từng VC: chỉ gốc Merkle
+Chuỗi (`vc_anchor`, `status_list`) không biết holder, CID hay hash từng VC: chỉ gốc Merkle
 của lô và bitstring thu hồi / tạm ngưng theo **chỉ số** trong danh sách của issuer.
 
 **Cấp lô 2 bước (v3).** Chuỗi cấp chỉ số TUẦN TỰ theo dải liên tục: đơn vị cấp đọc `GET /issuer/status-list/next`
@@ -245,11 +247,19 @@ MỘT truy vấn CSDL: `vcId` đã tải mà KHÔNG cùng `(gốc, statusIndex, 
 mới, ghi MỘT giao dịch CSDL (`credentials` + `vc_envelopes` kèm `inbox_tag`, `ack_hash`; `inbox_tag` trùng → 409). Phản hồi
 `{root, inserted, unchanged}`: **201** nếu `inserted > 0`, **200** nếu mọi mục đã có. Không audit từng mục. Tải lại cả phần là an toàn (lặp lại được).
 
+*Kiểm khô tiền neo — `POST /api/issuer/batches/check`* (issuer + quyền thật trên chuỗi; không ghi, không gửi giao dịch), thân `.strict()`
+`{root, vcType, start, count, items}` (`items` 1..128, từng mục như bước 2). Thứ tự kiểm: schema và dải (400: `1 ≤ count ≤ 1024`, `start ≥ 0`,
+`start + count ≤ 131072`) → hình dạng `items` (400, như bước 2) → `vcType` thuộc mặt nạ của đơn vị (403 "Đơn vị không được cấp loại văn bằng này …"; chỉ khi có
+chuỗi, offline không biết mặt nạ) → `start` bằng chỉ số kế tiếp (cùng nguồn `/issuer/status-list/next`; lệch ⇒ 409 "Lô phải bắt đầu đúng chỉ số kế tiếp của đơn vị:
+kế tiếp là N, không phải S"; không đọc được chuỗi ⇒ 502) → gốc chưa từng ghi nhận trong `vc_batches` (409 "Gốc Merkle này đã được ghi nhận"; chuỗi không được hỏi —
+neo lại cùng gốc thì chính chuỗi từ chối) → từng mục bằng ĐÚNG luật của `/items/check` (cùng hàm; chỉ bỏ điều kiện "lô đã đăng ký": dải lấy từ thân). 200
+`{ok, problems: [{index, vcId, message}]}` (`index` theo `items` của yêu cầu; không có `new`/`unchanged`).
+
 *Kiểm khô — `POST /api/issuer/batches/{root}/items/check`*: cùng thân, cùng luật, **không ghi**; gom MỌI lỗi: 200
 `{ok, problems: [{index, vcId, message}], new, unchanged}` (`ok` = `problems` rỗng; thứ tự `problems`: lỗi ngoài chuỗi theo `index`, rồi xung đột CSDL theo
 `index`; `message` đúng thông điệp tuyến thật ném). Lỗi hình dạng thân, gốc sai dạng (400), lô không có (404) vẫn như tuyến thật.
 
-Không còn `onChainVcId`, `ipfsCid`, `vcIdHash`, `holderDid`, `holderAddress`; không còn `POST /issuer/credentials` và `/credentials/check`.
+Bản ghi VC không có `onChainVcId`, `ipfsCid`, `vcIdHash`, `holderDid`, `holderAddress`.
 `UnclaimedCount` (`/issuer/stats.unclaimed`) chỉ tính mục ĐÃ TẢI.
 
 **Phân trang danh sách (S2).** `GET /issuer/credentials` (giữ `status=`), `/admin/issuers/{address}/credentials` (thêm
@@ -305,14 +315,13 @@ mặt nạ `0x80 >> (i%8)`.
 (không phải issuer đã cấp → 404). Trường của bản ghi VC trả ra: **thêm** `status_index`, `merkle_root`,
 `merkle_proof`, `anchor_tx_hash`; **bỏ** `on_chain_vc_id`, `ipfs_cid`, `vc_id_hash`.
 
-**Đổi trạng thái** (giữ đường dẫn): giao dịch phải là `status_list::revoke|suspend|reinstate` với
-`(issuer của VC, [status_index], reason)`, đúng người gửi; `reason` ≤ 64 byte UTF-8 (400 ở schema).
-Hỏi lại chuỗi: trạng thái chỉ số phải đúng trạng thái sắp ghi, lệch → 409.
+**Đổi trạng thái:** xem mục "Đổi trạng thái văn bằng (v3)" (hàm `*_one` / `*_many`, `reasonCode`).
 
-**Xác minh**: bước "còn hiệu lực" đọc `get_status_list(issuer, 0|1)` MỘT lần mỗi issuer (không
-hỏi đích danh từng VC) + hết hạn + gốc chưa bị thu hồi; bước "nội dung khớp bản neo trên chuỗi":
-`credentialStatus.statusListIndex` = `status_index`, SHA3-256(VC) ⇒ lá ⇒ bằng chứng ⇒ gốc lưu, và
-`get_root(gốc)` tồn tại, cùng issuer, cùng loại. Không đệm.
+**Xác minh (báo cáo của máy chủ, chỉ để tham khảo):** các bước "còn hiệu lực" và "nội dung khớp bản neo trên chuỗi" dùng MỘT
+lượt `verifier_view::get_batch_status` cho mọi gốc của các văn bằng trong bản trình bày (≤ 64 gốc mỗi lời gọi; không hỏi từng
+văn bằng, không đọc 16 KB danh sách đầy đủ, không `get_root` riêng từng gốc): hết hạn → lô/chỉ số thu hồi → tạm giữ gốc hoặc chỉ số tạm
+ngưng; `credentialStatus.statusListIndex` = `status_index` và nằm trong dải của lô, SHA3-256(VC) ⇒ lá ⇒ bằng chứng ⇒ gốc lưu, gốc có
+trên chuỗi, cùng issuer, cùng loại. Không đệm.
 
 **`GET /api/status/{issuer}/{purpose}`** (công khai, đệm 5 giây) — `BitstringStatusListCredential`
 theo W3C Bitstring Status List v1.0, một trong hai dạng:
@@ -349,20 +358,18 @@ thống không dùng tài liệu này mà đọc thẳng chuỗi. Bên ngoài l�
 
 ### P3 (13/11/2026) — nội dung văn bằng chỉ đọc được trên thiết bị của người được phép
 
-> Gói v2: phong bì không còn ở IPFS mà ở bảng `vc_envelopes` (xem trên); các dòng bên dưới về
-> `ipfs_cid` và hash trên chuỗi là của gói v1.
+> Phong bì nằm ở bảng `vc_envelopes` (xem trên), không lên IPFS.
 
-Máy chủ và IPFS **không còn giữ nội dung văn bằng dạng rõ**. Cột `credentials.vc_json`
-đã bị bỏ hẳn; thân `POST /issuer/credentials` và `.../reissue` **không còn `vcJson`**
-(gửi kèm → 400, trường lạ). Lược đồ mã hoá ở `frontend/src/lib/vcCrypto.ts`.
+Máy chủ **không giữ nội dung văn bằng dạng rõ**. Không có cột `vc_json`; thân tải phong bì
+và `.../reissue` **không có `vcJson`** (gửi kèm → 400, trường lạ). Lược đồ mã hoá ở `frontend/src/lib/vcCrypto.ts`.
 
 | Thứ | Ở đâu | Ai đọc được |
 |---|---|---|
-| Nội dung văn bằng | phong bì tại `ipfs_cid`: AES-256-GCM, CEK bọc ECIES (X25519 dẫn từ khoá Ed25519 + HKDF-SHA256) cho từng người nhận | holder, issuer |
+| Nội dung văn bằng | phong bì ở `vc_envelopes`: AES-256-GCM, CEK bọc ECIES (X25519 dẫn từ khoá Ed25519 + HKDF-SHA256) cho từng người nhận | holder, issuer |
 | Bản trình bày gửi người xác minh | bản mã trong bảng `share_blobs` (C4: có hạn, xoá khi thu hồi / hết hạn / dọn mỗi giờ; không lên IPFS), khoá ngẫu nhiên trong **fragment** liên kết `#k=…` | ai có liên kết đầy đủ, còn hạn |
-| Loại, ngày, trạng thái, CID, `content_hash` | CSDL + chuỗi | mọi người |
+| Loại, ngày, trạng thái, `content_hash` | CSDL (chỉ mục); chuỗi chỉ giữ gốc Merkle và bit trạng thái | mọi người |
 
-**Máy chủ kiểm gì khi cấp** (thay cho phép tính lại `contentHash` đã bỏ): phong bì đúng
+**Máy chủ kiểm gì khi cấp** (không tính lại `contentHash`): phong bì đúng
 cấu trúc — đúng 6 trường `v, alg, aad, iv, ct, recipients`, `aad = "vnu-vc:" + vcIdHash`,
 2..4 người nhận mỗi người đúng 5 trường, có **đúng** holder và issuer, kích thước hợp lệ.
 Trường lạ bị từ chối (chặn nhét bản rõ cạnh bản mã). Ví holder tự kiểm hash + DID sau khi
@@ -378,10 +385,14 @@ lúc xác minh — giới hạn đã chấp nhận.
 
 Bên xác minh phát yêu cầu có mã một lần, người học ký bản trình bày cho đúng yêu cầu đó. Cài đặt ở `frontend/src/lib/vpRequest.ts`.
 
-1. **Yêu cầu** `{v:1, id, aud, nonce, epk, types?, fields?, note?, exp}` nằm trọn trong phần `#` của liên kết `/request#r=…` (cũng là nội
+1. **Yêu cầu** `{v:2, id, aud, nonce, epk, types?, fields?, conditions?, note?, exp}` nằm trọn trong phần `#` của liên kết `/request#r=…` (cũng là nội
    dung mã QR), nên máy chủ không thấy. `aud` = DID bên xác minh, `nonce` = 16 byte ngẫu nhiên, `epk` = khoá công khai X25519 tạm, `exp` = giây
-   Unix lấy theo `expiresAt` máy chủ trả. Chữ ký Ed25519 của ví bên xác minh trên `"vnu-trust/vp-request/v1\n"` + tuần tự hoá tất định;
-   khoá công khai đi kèm và phải là khoá hiện hành trên chuỗi của địa chỉ trong `aud` (gói chưa có đổi khoá: phải dẫn ra đúng địa chỉ đó).
+   Unix lấy theo `expiresAt` máy chủ trả. Chữ ký Ed25519 của ví bên xác minh trên `"vnu-trust/vp-request/v2\n"` + tuần tự hoá tất định;
+   khoá công khai đi kèm và phải là khoá hiện hành trên chuỗi của địa chỉ trong `aud`.
+   `conditions` (tối đa 6) = `[{field, op, value}]`, phép so cố định theo trường: `issuer` `in` [DID, ≤ 5], `majorCode` `in` [mã ngành, ≤ 10],
+   `classification` `gte` mức xếp loại, `graduationYear` `between` [từ, đến]; mọi điều kiện phải thoả đồng thời trên cùng một văn bằng, mỗi điều kiện
+   tự thêm thuộc tính cần tiết lộ tương ứng. **Dịch vụ không đọc và không lưu `conditions`** (cũng như cả yêu cầu): chỉ giữ hộp trả lời mù bên dưới;
+   điều kiện do ví người học và bộ xác minh trong trình duyệt kiểm.
    Người học không đọc được chuỗi thì yêu cầu là "chưa kiểm được": chưa gửi trả lời được, bấm Kiểm lại để thử lại.
 2. **Trả lời** = bản trình bày Data Integrity với `domain = aud`, `challenge = nonce`, mã hoá cho `epk`: X25519 → HKDF-SHA256 (salt = khoá tạm người
    gửi ‖ `epk`) → AES-256-GCM; `info` và `aad` = `"vnu-trust/vp-answer/v1|"` + SHA3-256 của yêu cầu, nên bản mã gắn với toàn bộ nội dung yêu cầu.
@@ -395,8 +406,10 @@ Bên xác minh phát yêu cầu có mã một lần, người học ký bản tr
    Integrity của người trình bày, `domain`, `challenge`, nhận trong hạn hoặc trong ân hạn khi máy chủ báo `inTime`). Không có `ctx.request` thì hai trường này vẫn chỉ là cảnh báo như trước.
 5. **Đối chiếu với yêu cầu** (`frontend/src/lib/requestMatch.ts`, chạy ở trình duyệt bên hỏi), tách bạch với tính thật của văn bằng. Nhiều loại trong `types` = cần ĐỦ
    mỗi loại ít nhất một văn bằng. Loại lấy từ chuỗi; chỉ văn bằng qua mọi phép chính và người trình bày đạt mới được tính là đã nhận; thuộc tính chỉ tính ở văn bằng đúng loại đã
-   nhận. "Đáp ứng đủ yêu cầu" đòi: đúng người nhận và mã một lần, mọi văn bằng gửi về hợp lệ, đủ loại, không thừa loại, đủ thuộc tính. Chuỗi chưa trả lời ⇒ chưa kết luận.
-   Màn người học tích sẵn đúng phần được hỏi (yêu cầu không nêu `fields` thì không lộ thuộc tính nào) và báo trước phần còn thiếu; gửi thiếu vẫn được.
+   nhận. "Đáp ứng đủ yêu cầu" đòi: đúng người nhận và mã một lần, mọi văn bằng gửi về hợp lệ, đủ loại, không thừa loại, đủ thuộc tính, mọi `conditions` thoả đồng thời trên cùng một văn bằng (không so được, vd. giá trị ngoài danh mục xếp loại = không đạt).
+   Chuỗi chưa trả lời ⇒ chưa kết luận. Ví người học kiểm điều kiện trước, báo "không đáp ứng" nhưng không chặn gửi; người học phải lộ giá trị thật
+   (băm có muối không chứng minh "≥" mà không lộ) và màn hình nói rõ điều đó.
+   Màn người học tích sẵn đúng phần được hỏi (yêu cầu không nêu `fields` thì không lộ thuộc tính nào; mỗi điều kiện tự thêm thuộc tính của nó) và báo trước phần còn thiếu; gửi thiếu vẫn được.
 
 Làm theo tinh thần OpenID4VP, **không tuyên bố tương thích**. Giới hạn đã biết:
 
@@ -521,9 +534,8 @@ Mọi tuyến ghi có tham chiếu on-chain đều yêu cầu `txHash`, và back
    `0xede7f…`)
 4. `sender` **khớp** tài khoản đang đăng nhập (sau khi chuẩn hoá địa chỉ)
 5. **Tham số** của giao dịch khớp đúng bản ghi đang ghi: DID/CID/hash của
-   `register_did`; holder/loại/vc_id_hash/CID/content_hash/hạn của `issue_vc`
-   (số hiệu on-chain và DID holder lấy từ `VCIssuedEvent` của chính giao dịch);
-   số hiệu VC của các giao dịch đổi trạng thái; địa chỉ đích (và mặt nạ, hạn)
+   `register_did` / `update_did_document`; gốc, loại, `start`, `count` của `anchor_batch` (kèm `VCBatchAnchoredEvent`);
+   đơn vị, chỉ số và mã lý do của các giao dịch đổi trạng thái (kèm `StatusChangedEvent`); địa chỉ đích, mặt nạ, hạn và mã lý do
    của các giao dịch quyền hạn. `accept_root` không có tham số nên backend hỏi
    thêm chuỗi: người gửi phải đúng là root **hiện tại**.
 
@@ -540,9 +552,7 @@ Từ chính giao diện. Trình duyệt giữ khoá riêng nên nó **tự ký v
 dịch tới fullnode (`frontend/src/lib/chain.ts`), chờ xác nhận, rồi đưa mã giao
 dịch nhận được vào thân yêu cầu gửi lên backend. Người dùng không nhập gì cả.
 
-Trước đây mọi biểu mẫu đều có ô "Mã giao dịch" bắt người dùng tự gọi hàm bằng ví
-ngoài rồi chép hash dán vào — đẩy phần khó nhất sang cho người dùng, và vì giao
-diện không đọc được phản hồi giao dịch nên `onChainVcId` bị ghi cứng bằng 0.
+Giao diện không có ô "Mã giao dịch" để người dùng tự dán.
 
 Khi backend chạy `VERIFY_ONCHAIN=false`, giao diện **không** gửi giao dịch lên
 chuỗi (gói trên chuỗi có thể là bản cũ hoặc chưa có): ví vẫn ký đúng nội dung

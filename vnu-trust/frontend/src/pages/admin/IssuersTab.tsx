@@ -2,10 +2,11 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { useWallet } from "../../hooks/useWallet";
-import { useAuthorityRoot, useChainTx, runWithReason } from "../../hooks/useChain";
-import { ENTRY, bytesArg, hashArg, u64Arg, reasonBody, reasonLabel } from "../../lib/chain";
+import { useAuthorityRoot, useChainTx } from "../../hooks/useChain";
+import { ENTRY, bytesArg, hashArg, u64Arg, reasonBody } from "../../lib/chain";
 import ReasonSelect from "../../components/ReasonSelect";
 import TrustWindows from "../../components/TrustWindows";
+import CouncilNote from "../../components/CouncilNote";
 import { buildApprovalVc } from "../../lib/approvalVc";
 import { normAddress } from "../../lib/didProfile";
 import { VC_TYPES, maskLabel } from "../../lib/constants";
@@ -22,7 +23,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
  *
  * Quy tắc lấy thẳng từ `authority::approve_issuer`:
  *  - root và admin đang hoạt động đều phê duyệt được;
- *  - riêng **bit uỷ quyền** (`VC_TYPE_DELEGATION`) chỉ root mới cấp được;
+ *  - riêng **bit uỷ quyền** (`VC_TYPE_DELEGATION`) chỉ root (v3: Hội đồng) mới cấp được; `isRoot` dưới đây chỉ đúng khi root còn là ví đơn;
  *  - địa chỉ được cấp phải có DID còn hoạt động và không đang là admin;
  *  - issuer từng bị thu hồi thì phê duyệt lại được, bản ghi cũ giữ làm vết kiểm toán.
  */
@@ -120,7 +121,7 @@ function ApproveIssuerCard() {
         <Alert tone="info" title="Điều kiện phê duyệt">
           Địa chỉ được duyệt phải <strong>đã đăng ký DID và DID còn hoạt động</strong>, và{" "}
           <strong>không đang là quản trị viên</strong>. Quyền “Chứng chỉ uỷ quyền” cho phép đơn vị
-          đó cấp quyền tiếp cho đơn vị con, và <strong>chỉ quản trị gốc</strong> giao được quyền này.
+          đó cấp quyền tiếp cho đơn vị con, và <strong>chỉ Hội đồng gốc</strong> giao được quyền này.
         </Alert>
       </div>
 
@@ -145,12 +146,12 @@ function ApproveIssuerCard() {
                       <input type="checkbox" disabled={locked} checked={(mask & t.bit) !== 0}
                         onChange={(e) => setMask((m) => (e.target.checked ? m | t.bit : m & ~t.bit))} />
                       {t.label}
-                      {t.rootOnly && <span className="text-sm text-muted">(chỉ quản trị gốc)</span>}
+                      {t.rootOnly && <span className="text-sm text-muted">(chỉ Hội đồng)</span>}
                     </label>
                     {locked && (
-                      <p className="text-sm text-muted ml-6">
-                        Chỉ quản trị gốc mới giao được quyền uỷ quyền lại.
-                      </p>
+                      <div className="ml-6">
+                        <CouncilNote>Quyền uỷ quyền lại cho phép đơn vị cấp quyền tiếp cho đơn vị con.</CouncilNote>
+                      </div>
                     )}
                   </li>
                 );
@@ -235,17 +236,12 @@ function IssuerTable({ q, status, onStatus, page, onPage }: {
       status === "suspended" ? ENTRY.suspendIssuer
         : status === "active" ? ENTRY.reactivateIssuer
           : ENTRY.revokeIssuer;
-    const codedFn =
-      status === "suspended" ? ENTRY.suspendIssuerCoded
-        : status === "active" ? ENTRY.reactivateIssuerCoded
-          : ENTRY.revokeIssuerCoded;
-    void runWithReason(tx, {
-      coded: { fn: codedFn, args: [target.address, code] },
-      legacy: { fn, args: [target.address, bytesArg(reasonLabel(code))] },
-      index: async (out, coded) => {
+    void tx.runDetailed({
+      fn, args: [target.address, code],
+      index: async (out) => {
         const r = await api.post(
           `/admin/authority/issuers/${encodeURIComponent(target.address)}/status`,
-          { status, ...reasonBody(code, coded), txHash: out.hash },
+          { status, ...reasonBody(code), txHash: out.hash },
         );
         setTarget(null); setReason(null);
         qc.invalidateQueries({ queryKey: ["admin"] });

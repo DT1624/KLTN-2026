@@ -80,6 +80,7 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/catalog/classifications", httpx.Handler(a.Classifications))
 	mux.Handle("POST /api/entities/register", httpx.Handler(a.RegisterEntity))
 	mux.Handle("GET /api/entities/by-address/{address}", httpx.Handler(a.EntityByAddressPublic))
+	mux.Handle("POST /api/entities/by-address", httpx.Handler(a.EntitiesByAddressPublic))
 	mux.Handle("POST /api/auth/challenge", limited(a.AuthChallenge))
 	mux.Handle("POST /api/auth/verify", limited(a.AuthVerify))
 	mux.Handle("GET /api/verify/share/{token}", noStore(httpx.Handler(a.OpenShare)))
@@ -119,6 +120,8 @@ func (a *API) Routes() http.Handler {
 	// Cấp lô = đăng ký lô (neo gốc Merkle) rồi tải phong bì theo phần; /items/check là kiểm khô của tải
 	// (cùng middleware như tuyến thật, chạy các phép kiểm trước khi ghi).
 	mux.Handle("POST /api/issuer/batches", onchain(a.RegisterBatch, "issuer", "issuer"))
+	// /batches/check: kiểm khô TIỀN NEO (dải, mặt nạ, chỉ số kế tiếp, gốc, từng mục); không ghi, không chuỗi.
+	mux.Handle("POST /api/issuer/batches/check", onchain(a.CheckBatch, "issuer", "issuer"))
 	mux.Handle("POST /api/issuer/batches/{root}/items", onchain(a.UploadBatchItems, "issuer", "issuer"))
 	mux.Handle("POST /api/issuer/batches/{root}/items/check", onchain(a.CheckBatchItems, "issuer", "issuer"))
 	mux.Handle("POST /api/issuer/credentials/{vcId}/reissue/check",

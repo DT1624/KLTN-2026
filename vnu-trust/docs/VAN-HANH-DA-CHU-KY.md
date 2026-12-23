@@ -1,5 +1,10 @@
 # Vận hành đa chữ ký cho quyền gốc và quyền nâng cấp gói
 
+> **Ghi chú v3 (23/12/2026):** ở gói v3 root là tài khoản `0x1::multisig_account` ngay từ khi dựng (publish bằng ví triển khai → `propose_root(multisig)`
+> → `accept_root` thực thi qua multisig); dịch vụ và giao diện (trang `/council`) làm việc của root bằng giao dịch thực thi multisig.
+> Thiết kế: `THIET-KE-V3.md` mục 2; địa chỉ gói và multisig v3 **sẽ cập nhật sau khi publish (P4/P5)**. Văn bản dưới đây là kế hoạch cho gói
+> production hiện hành.
+
 Tài liệu kế hoạch, chưa thực hiện. Mọi bước ghi chuỗi là giao dịch thật, không lùi được
 (trừ chỗ nêu rõ), nên mỗi bước cần người dùng duyệt. Kèm `scripts/multisig-root-plan.mjs`
 (chỉ đọc chuỗi, in kế hoạch; không ký, không gửi).

@@ -1,3 +1,6 @@
+// v3: giao diện không còn nhánh "gói cũ thiếu hàm" (isFunctionMissing, runWithReason đã xoá khỏi src; vmstatus-check.ts kiểm chúng không còn xuất).
+// Tệp này chỉ còn để các fullnode giả (pending-scale-check, verify-*, e2e-ui/fake-chain-v3-http) trả ĐÚNG chuỗi lỗi thật khi một
+// module/hàm không tồn tại (bài học 31), không phục vụ logic rơi về hàm cũ.
 // Thong diep LOI THAT cua fullnode Movement khi goi "chua co module/ham" (do tren fullnode that, chi doc, goi production
 // chua co module moi): HTTP 400, error_code "invalid_input", vm_error_code null. Dung chung cho cac fullnode gia de ca
 // duong "goi chua nang cap" di qua dung chuoi that, khong phai chuoi tu dat (truoc day "module_not_found" khong giong that).
