@@ -118,7 +118,7 @@ export default function DidCard() {
       fn: ENTRY.updateDid,
       args: async () => {
         // Đọc lại ngay trước khi ký: tài liệu hiện hành, version trên chuỗi, quyền chưa đổi.
-        const fresh = await api.get<ResolvedDid>(`/did/by-address/${wallet.address}`);
+        const fresh = await api.getAnonymous<ResolvedDid>(`/did/by-address/${wallet.address}`);
         const rec = base ? await readRoleRecord(wallet.address) : null;
         // Tài liệu ghi khoá khác khoá ví: chỉ thay khi chuỗi nói khoá ví là khoá hiện hành.
         const replaces = didDocumentKey(fresh.document) !== wallet.publicKeyHex.slice(2);

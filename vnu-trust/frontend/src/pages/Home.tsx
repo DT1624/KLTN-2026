@@ -32,13 +32,13 @@ export default function Home() {
 
   const stats = useQuery({
     queryKey: ["stats"],
-    queryFn: () => api.get<ChainStats>("/stats"),
+    queryFn: () => api.getAnonymous<ChainStats>("/stats"),
     staleTime: 30_000,
   });
 
   const lookup = useQuery({
     queryKey: ["lookup", submitted],
-    queryFn: () => api.get<LookupResult>(`/lookup?q=${encodeURIComponent(submitted)}`),
+    queryFn: () => api.getAnonymous<LookupResult>(`/lookup?q=${encodeURIComponent(submitted)}`),
     enabled: submitted.length > 2,
     retry: false,
   });

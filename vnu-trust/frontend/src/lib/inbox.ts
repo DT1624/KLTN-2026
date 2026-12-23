@@ -24,7 +24,8 @@ export type FetchJson = <T>(method: "GET" | "POST", path: string, body?: unknown
 
 const defaultFetchJson: FetchJson = async <T>(method: "GET" | "POST", path: string, body?: unknown) => {
   const { api } = await import("./api");
-  return method === "GET" ? api.get<T>(path) : api.post<T>(path, body);
+  // Mọi tuyến /inbox/* là công khai (mù): không gửi phiên, và rào phiên rỗng của api.ts không chặn nhầm.
+  return method === "GET" ? api.getAnonymous<T>(path) : api.postAnonymous<T>(path, body);
 };
 
 const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));

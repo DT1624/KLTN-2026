@@ -197,7 +197,7 @@ function SelfLockCard() {
   const [last, setLast] = useState<"suspended" | "active" | null>(null);
   const did = useQuery({
     queryKey: ["did", "self", wallet?.address],
-    queryFn: () => api.get<{ status: string; did: string }>(`/did/by-address/${wallet!.address}`),
+    queryFn: () => api.getAnonymous<{ status: string; did: string }>(`/did/by-address/${wallet!.address}`),
     enabled: !!wallet, retry: false,
   });
   // Ai đã khoá: chỉ đọc được từ chuỗi. Offline thì không biết — nói thật là không biết.

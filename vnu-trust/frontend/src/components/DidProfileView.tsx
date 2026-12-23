@@ -52,7 +52,7 @@ export function useSelfDid() {
   const { wallet } = useWallet();
   return useQuery({
     queryKey: ["did", "self", wallet?.address],
-    queryFn: () => api.get<ResolvedDid>(`/did/by-address/${wallet!.address}`),
+    queryFn: () => api.getAnonymous<ResolvedDid>(`/did/by-address/${wallet!.address}`),
     enabled: Boolean(wallet),
     retry: false,
   });
@@ -82,10 +82,10 @@ async function readGrant(address: string): Promise<ChainGrant | null> {
     try {
       // v3 bỏ get_info: băm chứng thư nằm trong RoleRecord, đã đọc cùng lần get_role ở trên.
       const hash = record.delegationHash ?? "";
-      const doc = await api.get<Json>(`/approvals/${encodeURIComponent(record.delegationCid)}`);
+      const doc = await api.getAnonymous<Json>(`/approvals/${encodeURIComponent(record.delegationCid)}`);
       // Cùng quy tắc với verify.ts (băm, loại, chủ thể, người ký, chữ ký, tên).
       approvalDoc = await approvedName(doc, addr, { hash, approvedBy: record.approvedBy },
-        async (by) => didDocumentKey((await api.get<ResolvedDid>(`/did/by-address/${by}`)).document), chainViews());
+        async (by) => didDocumentKey((await api.getAnonymous<ResolvedDid>(`/did/by-address/${by}`)).document), chainViews());
     } catch {
       approvalDoc = null;
     }

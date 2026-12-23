@@ -10,6 +10,9 @@ import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, type UnlockedWallet } from "../src/lib/wallet";
 
+// 147.0b: api.get/post khong goi mang khi chua co phien (ApiError 401). Cac ca nay kiem tuyen CAN phien qua fetch gia,
+// nen dat san mot phien gia (truoc 147.0b fetch gia tra loi bat ke Bearer).
+(globalThis as any).sessionStorage ??= { getItem: () => "test-session-token", setItem: () => {}, removeItem: () => {} };
 const here = dirname(fileURLToPath(import.meta.url));
 (globalThis as any).location = { origin: "http://app.test" }; // statusEntry (vcBuild) dung origin de dung URL danh sach trang thai
 let pass = 0, fail = 0;

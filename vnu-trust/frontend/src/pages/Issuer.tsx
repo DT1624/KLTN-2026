@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type BatchPage, type Credential } from "../lib/api";
+import { api, session, type BatchPage, type Credential } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useChainTx, useMe, useChainMode, type RunResult } from "../hooks/useChain";
 import { useTitle } from "../hooks/useTitle";
@@ -106,7 +106,7 @@ function IssuerStatsBlock({ stats }: { stats: Stats }) {
 export default function Issuer() {
   useTitle("Cấp văn bằng");
   const me = useMe();
-  const stats = useQuery({ queryKey: ["issuer", "stats"], queryFn: () => api.get<Stats>("/issuer/stats") });
+  const stats = useQuery({ queryKey: ["issuer", "stats"], queryFn: () => api.get<Stats>("/issuer/stats"), enabled: Boolean(session.get()) });
 
   const { active, select, visible } = useTabs([
     { id: "cap", label: "Cấp văn bằng mới" },
@@ -186,7 +186,7 @@ function DelegationPanel() {
   const qc = useQueryClient();
   const tx = useChainTx();
   const { wallet } = useWallet();
-  const info = useQuery({ queryKey: ["issuer", "delegation"], queryFn: () => api.get<Delegation>("/issuer/delegation") });
+  const info = useQuery({ queryKey: ["issuer", "delegation"], queryFn: () => api.get<Delegation>("/issuer/delegation"), enabled: !!wallet });
   const [address, setAddress] = useState("");
   const [mask, setMask] = useState(0);
   const [expiresAt, setExpiresAt] = useState("");
@@ -571,6 +571,7 @@ function IssuedBatches({ holderOf }: { holderOf: Map<string, string> | null }) {
   const q = useQuery({
     queryKey: ["issuer", "batches", page],
     queryFn: () => api.get<BatchPage>(`/issuer/batches?limit=${BATCH_PAGE}&offset=${page * BATCH_PAGE}`),
+    enabled: Boolean(session.get()),
   });
   if (q.isLoading) return <Spinner />;
   if (q.error) return <Alert tone="bad" title="Không đọc được danh sách lô">{(q.error as Error).message}</Alert>;
@@ -598,6 +599,7 @@ function BatchVcs({ root, holderOf }: { root: string; holderOf: Map<string, stri
   const q = useQuery({
     queryKey: ["issuer", "credentials", "lo", root, page],
     queryFn: () => api.get<Credential[]>(`/issuer/credentials?merkleRoot=${root}&limit=${ISSUED_PAGE}&offset=${page * ISSUED_PAGE}`),
+    enabled: Boolean(session.get()),
   });
   if (q.isLoading) return <Spinner />;
   if (q.error) return <Alert tone="bad" title="Không mở được lô">{(q.error as Error).message}</Alert>;
@@ -644,6 +646,7 @@ function IssuedList({ onNew }: { onNew: () => void }) {
   const list = useQuery({
     queryKey: ["issuer", "credentials", page],
     queryFn: () => api.get<Credential[]>(`/issuer/credentials?limit=${ISSUED_PAGE}&offset=${page * ISSUED_PAGE}`),
+    enabled: !!wallet,
   });
   // GĐ4: máy chủ không biết người nhận; cột "Người nhận" ghép từ két của đơn vị cấp trên thiết bị này.
   const held = useQuery({

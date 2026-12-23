@@ -171,7 +171,7 @@ function ModerateDidCard() {
   const [err, setErr] = useState("");
 
   const find = useMutation({
-    mutationFn: () => api.get<ResolvedDid>(`/did/by-address/${encodeURIComponent(address.trim())}`),
+    mutationFn: () => api.getAnonymous<ResolvedDid>(`/did/by-address/${encodeURIComponent(address.trim())}`),
     onSuccess: (d) => { setDid(d); setErr(""); tx.reset(); },
     onError: (e) => { setErr((e as Error).message); setDid(null); },
   });
@@ -339,7 +339,7 @@ function ResolveDidCard() {
   const [err, setErr] = useState("");
 
   const resolve = useMutation({
-    mutationFn: () => api.get<ResolvedDid>(`/did/resolve?did=${encodeURIComponent(did.trim())}`),
+    mutationFn: () => api.getAnonymous<ResolvedDid>(`/did/resolve?did=${encodeURIComponent(did.trim())}`),
     onSuccess: (d) => { setResult(d); setErr(""); },
     onError: (e) => { setErr((e as Error).message); setResult(null); },
   });

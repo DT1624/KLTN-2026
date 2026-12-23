@@ -112,6 +112,7 @@ export default function Holder() {
   const shares = useQuery({
     queryKey: ["holder", "shares", sharePage],
     queryFn: () => api.get<ShareToken[]>(`/holder/shares?limit=${SHARES_PAGE}&offset=${sharePage * SHARES_PAGE}`),
+    enabled: !!wallet,
   });
 
   // GĐ4: danh sách văn bằng CHỈ đến từ két trên thiết bị. Máy chủ không biết văn bằng nào của ai;

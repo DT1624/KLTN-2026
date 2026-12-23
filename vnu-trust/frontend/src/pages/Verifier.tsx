@@ -25,6 +25,7 @@ export default function Verifier() {
   const history = useQuery({
     queryKey: ["verifier", "history", page],
     queryFn: () => api.get<HistoryRow[]>(`/verify/history?limit=${PAGE}&offset=${page * PAGE}`),
+    enabled: !!wallet,
   });
 
   const rows = history.data ?? [];

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { api } from "../../lib/api";
+import { api, session } from "../../lib/api";
 import { useAuthorityRoot, useMe } from "../../hooks/useChain";
 import { Section, Ledger, Spinner, Mono, Alert } from "../../components/ui";
 import { StatusBar, MonthlyBars, BarList, ValidityMeter, type MonthPoint } from "../../components/charts";
@@ -36,10 +36,12 @@ export default function OverviewTab() {
   const ov = useQuery({
     queryKey: ["admin", "overview"],
     queryFn: () => api.get<Overview>("/admin/overview"),
+    enabled: Boolean(session.get()),
   });
   const stats = useQuery({
     queryKey: ["admin", "analytics"],
     queryFn: () => api.get<Analytics>("/admin/analytics"),
+    enabled: Boolean(session.get()),
   });
   if (ov.isLoading) return <Spinner label="Đang tải bảng điều khiển…" />;
 

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, type AuditVerifyResponse, type ReconcileResponse } from "../../lib/api";
+import { api, session, type AuditVerifyResponse, type ReconcileResponse } from "../../lib/api";
 import { AUDIT_GROUPS, auditMeta, type AuditGroup } from "../../lib/constants";
 import { Section, Badge, Mono, Spinner, Empty, Alert } from "../../components/ui";
 import Pager from "../../components/Pager";
@@ -137,6 +137,7 @@ export default function AuditTab() {
   const audit = useQuery({
     queryKey: ["admin", "audit", offset],
     queryFn: () => api.get<AuditRow[]>(`/admin/audit?limit=${PAGE}&offset=${offset}`),
+    enabled: Boolean(session.get()),
   });
 
   const rows = audit.data ?? [];

@@ -445,7 +445,7 @@ export default function Verify() {
   const preview = useQuery({
     queryKey: ["share", routeToken],
     queryFn: async () => {
-      const s = await api.get<{ expiresAt: string; blob?: ShareBlob }>(
+      const s = await api.getAnonymous<{ expiresAt: string; blob?: ShareBlob }>(
         // Mã hoá: liên kết kiểu /verify/..%2F..%2Fadmin%2Faudit từng khiến trình duyệt
         // gửi kèm token của người đang đăng nhập sang tuyến khác (W-08).
         `/verify/share/${encodeURIComponent(routeToken ?? "")}`);
@@ -470,7 +470,7 @@ export default function Verify() {
       if (!key) throw new Error("Liên kết thiếu khoá giải mã (#k=…). Hãy dùng đúng liên kết hoặc mã QR người sở hữu gửi.");
       let share: { blob: ShareBlob };
       try {
-        share = await api.get<{ blob: ShareBlob }>(`/verify/share/${encodeURIComponent(t)}`);
+        share = await api.getAnonymous<{ blob: ShareBlob }>(`/verify/share/${encodeURIComponent(t)}`);
       } catch (e) {
         if (e instanceof ApiError && e.status === 410) {
           throw new Error("Liên kết đã hết hạn hoặc đã bị người giữ văn bằng thu hồi; nội dung đã bị xoá khỏi máy chủ.");
@@ -504,7 +504,9 @@ export default function Verify() {
       try {
         // Mặc định KHÔNG gửi bản trình bày (bản rõ) lên máy chủ; chỉ gửi khi người xác minh bật tuỳ chọn.
         if (askServer) {
-          server = await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}${canRecord ? "/record" : ""}`, { vp });
+          server = canRecord
+            ? await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}/record`, { vp })
+            : await api.postAnonymous<VerificationReport>(`/verify/share/${encodeURIComponent(t)}`, { vp });
         } else if (!client) {
           throw new Error("Liên kết tạo bằng phiên bản cũ, chỉ máy chủ kiểm được: hãy bật “Gửi bản trình bày lên máy chủ để lấy báo cáo tham khảo”.");
         }

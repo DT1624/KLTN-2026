@@ -35,6 +35,8 @@ export class ApiError extends Error {
 
 async function request<T>(method: string, path: string, body?: unknown, anonymous = false): Promise<T> {
   const token = anonymous ? null : session.get();
+  // Chưa có phiên thì không gọi mạng: tuyến cần đăng nhập chắc chắn trả 401, chỉ tốn một lượt vô ích.
+  if (!anonymous && !token) throw new ApiError(401, "Chưa đăng nhập");
   const res = await fetch(base() + path, {
     method,
     headers: {

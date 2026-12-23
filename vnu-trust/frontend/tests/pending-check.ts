@@ -14,6 +14,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
+// 147.0b: api.get/post khong goi mang khi chua co phien (ApiError 401). Cac ca nay kiem tuyen CAN phien qua fetch gia,
+// nen dat san mot phien gia (truoc 147.0b fetch gia tra loi bat ke Bearer).
+(globalThis as any).sessionStorage ??= { getItem: () => "test-session-token", setItem: () => {}, removeItem: () => {} };
 let failed = 0, total = 0;
 const check = (name: string, ok: boolean, detail = "") => {
   total++;
