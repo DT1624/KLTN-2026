@@ -10,7 +10,7 @@ import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type U
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { createProof } from "../src/lib/dataIntegrity";
 import { buildApprovalVc } from "../src/lib/approvalVc";
-import { fakeViews, newBatch, newIssuer, newWorld, rootKeyOf } from "./fake-views-v3";
+import { fakeViews, newBatch, newIssuer, newWorld, rootKeyOf } from "./support/fake-views-v3";
 import { presentationPayload, verifyPayload, type ChainViews, type ClientReport, type PresentItem, type SharePayload } from "../src/lib/verify";
 import {
   addressOfAud, buildRequestLink, checkAnswer, clearPending, createRequest, decodeRequest, encodeRequest, keysOfPending, loadPending, MAX_NOTE_LEN, offTypes,
@@ -230,7 +230,7 @@ const vcs = [vcOf(0), vcOf(1)];
 const tree = buildTree(vcs.map((v) => leafOf(sha3_256Hex(v))));
 const items: PresentItem[] = vcs.map((v, i) => ({ vcId: v.id, plain: v, meta: { issuerAddress: issuer.address, vcType: 1, statusIndex: 5 + i, merkleRoot: tree.root, merkleProof: tree.proofs[i]!, proofValue: signMessage(issuer, canonicalize(v)) } }));
 const keys = new Map([[issuer.address, issuer.publicKeyHex]]);
-// v3: chuoi gia co trang thai (tests/fake-views-v3.ts): mot lo [5, 6] cua don vi, khong thu hoi/tam ngung; nguoi giu va don vi hoat dong.
+// v3: chuoi gia co trang thai (frontend/tests/support/fake-views-v3.ts): mot lo [5, 6] cua don vi, khong thu hoi/tam ngung; nguoi giu va don vi hoat dong.
 const fw = newWorld();
 fw.batches.set(rootKeyOf(tree.root), newBatch({ issuer: issuer.address, vcType: 1, start: 5, count: 2 }));
 fw.issuers.set(issuer.address, newIssuer());

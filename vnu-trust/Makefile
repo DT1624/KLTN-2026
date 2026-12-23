@@ -4,7 +4,7 @@ SH := ./scripts
 NPM_CACHE ?= /tmp/vnu-trust-npm-cache
 
 .PHONY: help install build up down restart status \
-        db db-shell test test-quick test-step clean clean-all sync-env deploy-check deploy-simulate deploy-contract deploy-upgrade chain-probe local-account local-faucet chain-which dev-chain-publish dev-chain-seed
+        db db-shell test test-all test-quick test-step test-list hooks clean clean-all sync-env deploy-check deploy-simulate deploy-contract deploy-upgrade chain-probe local-account local-faucet chain-which dev-chain-publish dev-chain-seed
 
 help: ## Danh sách lệnh
 	@grep -hE '^[a-z%-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-15s\033[0m %s\n", $$1, $$2}'
@@ -40,14 +40,23 @@ db: ## Chỉ bật Postgres
 db-shell: ## Mở psql vào CSDL local của nhánh hiện hành (main: vnu_trust, dev: vnu_trust_dev)
 	docker exec -it vnu_trust_postgres psql -U vnu_trust $(LOCAL_DB)
 
-test: ## Toàn bộ kiểm thử trên CSDL + cổng riêng, xong tự dọn
-	@$(SH)/test.sh
+test: ## Chạy đúng bộ kiểm thử liên quan tệp đã đổi (tests/impact.map); không khớp luật nào thì --quick. Dùng hằng ngày
+	@$(SH)/test.sh --changed
 
-test-quick: ## Chỉ kiểm thử tĩnh (Move, ABI, typecheck, go test) — không cần CSDL
+test-all: ## Đầy đủ như CI: static + unit + repo + api + e2e trình duyệt (~35'), CSDL + cổng riêng, xong tự dọn
+	@$(SH)/test.sh --all
+
+test-quick: ## Chỉ phần tĩnh + unit + repo (Move, Go, TS, ABI, deploy.sh giả) — không cần CSDL, không build
 	@$(SH)/test.sh --quick
 
-test-step: ## Chỉ các bước chọn: make test-step S=api,chain (contract service frontend deploy api chain, hoặc 1–6)
+test-step: ## Chọn bộ: make test-step S=api/contract | S=unit | S=chain (tầng/bộ, tầng, hoặc tên bước cũ); xem `make test-list`
 	@$(SH)/test.sh --only $(S)
+
+test-list: ## Liệt kê mọi bộ kiểm thử (tầng, tên, profile, tệp) mà test.sh sẽ nhặt
+	@$(SH)/test.sh --list --all
+
+hooks: ## Cài hook pre-push (static + unit trước khi đẩy) vào .git; không commit
+	@$(SH)/test.sh --install-hooks
 
 clean: ## Dừng hết, xoá log/tệp tạm/build (giữ dữ liệu, image, node_modules)
 	@$(SH)/clean.sh

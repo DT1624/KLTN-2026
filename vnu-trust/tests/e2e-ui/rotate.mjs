@@ -2,7 +2,7 @@
 //   PHASES=dk ./tests/e2e-ui/run.sh      -> out/report-phasedk.json
 // Goi tren fullnode gia CO key_history (ctl.keyHistory); run.sh bat lai backend truoc pha nay vi backend nho "goi chua co module" 10 phut.
 import { chromium, createHarness, findChrome, UI, CHAIN, sleep, acceptPending, discloseAll, openPassed, PASS } from "./lib.mjs";
-import { ROOT_MNEMONIC } from "./config.mjs";
+import { ROOT_MNEMONIC } from "../fakes/config.mjs";
 import { ed25519 } from "../../frontend/node_modules/@noble/curves/ed25519.js";
 import { privateKeyFromMnemonic } from "../../frontend/src/lib/mnemonic.ts";
 

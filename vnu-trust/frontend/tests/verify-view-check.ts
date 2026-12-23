@@ -7,7 +7,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { verifyPayload, statusOf, type ChainViews, type ClientCheck, type ClientReport } from "../src/lib/verify";
-import { legacyViews } from "./fake-views-v3";
+import { legacyViews } from "./support/fake-views-v3";
 import { mergeChecks, groupByScopeKey, summarizeStates, cardOf, groupOf } from "../src/lib/verifyView";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -44,7 +44,7 @@ interface World {
   approvals: Map<string, Record<string, unknown>>;
 }
 const bitKey = (issuer: string, idx: number) => `${issuer}#${idx}`;
-// v3: doi sang the gioi v3 (tests/fake-views-v3.ts); nullFor => goi gon null.
+// v3: doi sang the gioi v3 (frontend/tests/support/fake-views-v3.ts); nullFor => goi gon null.
 const views = (w: World): ChainViews => legacyViews({ ...w, calls: [] } as never);
 
 interface VcOpt { extra?: Record<string, unknown>; subject?: string }

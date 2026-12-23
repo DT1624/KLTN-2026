@@ -12,9 +12,10 @@ TESTSH, BACKEND = "scripts/test.sh", "tests/mutation/backend.py"
 
 # (id, tep, nguyen van (phai khop DUNG 1 cho), thay bang, thong diep FAIL mong doi)
 MUTS = [
-    ("s1-mock-line", TESTSH, "RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 IPFS_PROVIDER=mock PINATA_JWT=\"\n  start_svc t-go-mock",
-     "RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000\"\n  start_svc t-go-mock", "THIEU IPFS_PROVIDER=mock"),
-    ("s1-pin-real-url", TESTSH, "PINATA_API_URL=http://127.0.0.1:4192 IPFS_GATEWAY", "PINATA_API_URL=https://api.pinata.cloud IPFS_GATEWAY", "t-go-pin phai la pinata"),
+    # scripts/test.sh: moi profile api co mot dong `PF_ENV=...` (profile_conf); dong strict-fake bo IPFS_PROVIDER=mock + PINATA_JWT= => check DO
+    ("s1-mock-line", TESTSH, 'CHAIN_FULLNODE=http://localhost:4099/v1 IPFS_PROVIDER=mock PINATA_JWT="',
+     'CHAIN_FULLNODE=http://localhost:4099/v1"', "THIEU IPFS_PROVIDER=mock"),
+    ("s1-pin-real-url", TESTSH, "PINATA_API_URL=http://127.0.0.1:4192 IPFS_GATEWAY", "PINATA_API_URL=https://api.pinata.cloud IPFS_GATEWAY", "PF_ENV pinata phai la"),
     ("s1-backendpy-mock", BACKEND, 'env["IPFS_PROVIDER"] = "mock"\n', "", "backend.py start() phai ep"),
 ]
 

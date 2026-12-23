@@ -8,14 +8,14 @@
 // 0x1fce…); mặc định KHÔ (chỉ in kế hoạch, không gửi gì); --go mới gửi. Ví sinh mới trong bộ nhớ (không ghi đĩa ngoài IndexedDB giả),
 // cấp gas nhỏ (mặc định 0,2 MOVE) từ ví local bằng aptos_account::transfer — công cụ dev, sản phẩm không có chức năng chuyển token;
 // không dùng faucet. Nghỉ giữa các bước để không dồn nút công khai (bài học 23). Ví thử bị bỏ lại sau khi chạy.
-// In thân lỗi thật của nút để đối chiếu với fullnode giả (tests/e2e-ui/fake-chain.mjs).
+// In thân lỗi thật của nút để đối chiếu với fullnode giả (tests/fakes/fake-chain-v3-http.mjs).
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import "../../frontend/tests/fake-idb";
+import "../../frontend/tests/support/fake-idb";
 
 const argv = process.argv.slice(2);
 const TESTNET = argv.includes("--testnet");

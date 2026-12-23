@@ -1,5 +1,5 @@
 // Kiem he thong da chay bang trinh duyet (chi doc: khong giao dich chuoi, khong faucet).
-// Chay: cd e2e-ui && node live-check.mjs   (env: UI_LIVE, SHOT_DIR, LIVE_HOME, STEPS=1,2,3,4,5)
+// Chay: node tests/tools/live/live-check.mjs   (env: UI_LIVE, SHOT_DIR, LIVE_HOME, STEPS=1,2,3,4,5)
 // MAC DINH LA LOCAL (giao dien :5173, dich vu :4001, vi thu o ~/.vnu-trust-dev sau eval/live/dev-flow.mjs --go): doi bang env.
 // Kiem he thong that: UI_LIVE=https://vnu-trust.vercel.app LIVE_HOME=~/.vnu-trust-prod-9ef9 ACTIVE_HOLDER=... ISSUERS=... (cac vi cua
 // production co ten rieng, xem wallets.json). Anh luu o SHOT_DIR (mac dinh thu muc tam, KHONG ghi de anh khoa luan).
@@ -10,8 +10,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { chromium } from "playwright-core";
-import { findChrome, openPassed, readGroups, discloseAll } from "./lib.mjs";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(new URL("../../e2e-ui/package.json", import.meta.url))("playwright-core"); // playwright-core nam o tests/e2e-ui/node_modules
+import { findChrome, openPassed, readGroups, discloseAll } from "../../e2e-ui/lib.mjs";
 
 const UI = process.env.UI_LIVE ?? "http://localhost:5173";
 const API = process.env.API_LIVE ?? "http://localhost:4001/api";

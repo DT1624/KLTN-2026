@@ -1,7 +1,7 @@
 // PHA "yc": yeu cau xac minh tren trinh duyet that (docs/KE-HOACH-2026-12-12.md muc 2.A). Tu gieo tien de; chay rieng:
 //   PHASES=yc ./tests/e2e-ui/run.sh      -> out/report-phaseyc.json
 import { fillRecipientRow, chromium, createHarness, findChrome, UI, sleep, acceptPending, openPassed, PASS } from "./lib.mjs";
-import { DB, ROOT_MNEMONIC } from "./config.mjs";
+import { DB, ROOT_MNEMONIC } from "../fakes/config.mjs";
 import { randomBytes } from "node:crypto";
 import { sqlTest } from "../lib/seed.mjs";
 

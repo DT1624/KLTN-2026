@@ -1,5 +1,5 @@
-// Fullnode GIA v3 cho bo test trinh duyet (thay tests/e2e-ui/fake-chain.mjs, v2).
-// Dung engine co trang thai cua tests/lib/fake-chain-v3.mjs (luat quyen, ma abort, multisig, su kien, view v3 theo JSON that)
+// Fullnode GIA v3 cho bo test trinh duyet (thay fullnode gia v2 da xoa 23/12/2026).
+// Dung engine co trang thai cua tests/fakes/fake-chain-v3.mjs (luat quyen, ma abort, multisig, su kien, view v3 theo JSON that)
 // va them cac tuyen ma GIAO DIEN goi nhung engine khong co:
 //   POST /v1/transactions/encode_submission   BCS RawTransaction nhu fullnode that (entry_function_payload, multisig_payload co/khong payload)
 //   POST /v1/transactions                     nhan JSON da ky: dung lai thong diep, KIEM CHU KY Ed25519 that, khoa xac thuc, so thu tu, han, so du gas
@@ -8,14 +8,14 @@
 //   GET  /v1/estimate_gas_price               POST /v1/view (chuyen tiep engine; dem theo mod::name)
 //   dieu khien (chi bo test): GET /v1/__txs, POST /v1/__ctl, /__seed {issuer,root,vcType,start,count | indices}, /__hold, /__successor,
 //   /__rotate, /__council {action: info|propose|approve|execute|round, ...}
-// Chay doc lap:  CONTRACT_ADDRESS=0x.. PORT=4189 tests/node_modules/.bin/tsx tests/e2e-ui/fake-chain-v3-http.mjs
+// Chay doc lap:  CONTRACT_ADDRESS=0x.. PORT=4189 tests/node_modules/.bin/tsx tests/fakes/fake-chain-v3-http.mjs
 //   (CONTRACT_ADDRESS mac dinh = REAL_PKG cua engine, giong scripts/test.sh).
 //
 // Luat rieng cua bo thu (KHONG phai luat cua chuoi): thuc thi multisig KHONG kem transaction_payload bi tu choi o POST /transactions
 //   (docs/THIET-KE-V3.md muc 9, R1: giao dien LUON thuc thi kem payload). encode_submission van nhan ca hai dang (R2).
 //
 // Nguon chuoi loi THAT: tests/fixtures/multisig/{22,21,32}.json (NOT_MULTISIG_OWNER 32, ...INSUFFICIENT_APPROVALS 34, ...PAYLOAD_DOES_NOT_MATCH 40),
-//   frontend/tests/real-fullnode-errors.ts (encode_submission voi ham/module thieu). CHUA CO FIXTURE (dang theo bang StatusCode cua Aptos,
+//   frontend/tests/support/real-fullnode-errors.ts (encode_submission voi ham/module thieu). CHUA CO FIXTURE (dang theo bang StatusCode cua Aptos,
 //   dung dang "Invalid transaction: Type: Validation Code: <TEN>" da do cho INVALID_AUTH_KEY/NOT_MULTISIG_OWNER): INVALID_SIGNATURE,
 //   SEQUENCE_NUMBER_TOO_OLD/NEW, INSUFFICIENT_BALANCE_FOR_TRANSACTION_FEE, SENDING_ACCOUNT_DOES_NOT_EXIST, TRANSACTION_EXPIRED,
 //   loi tham so cua encode_submission.
@@ -24,7 +24,7 @@ import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { ed25519 } from "../../frontend/node_modules/@noble/curves/ed25519.js";
 import { privateKeyFromMnemonic } from "../../frontend/src/lib/mnemonic.ts";
-import { startFakeChain, REAL_PKG, ENTRY, MS_ENTRY, MODULES, norm, shortAddr, BadArgs, FakeUnsupported } from "../lib/fake-chain-v3.mjs";
+import { startFakeChain, REAL_PKG, ENTRY, MS_ENTRY, MODULES, norm, shortAddr, BadArgs, FakeUnsupported } from "./fake-chain-v3.mjs";
 import { COUNCIL_MNEMONICS, COUNCIL_THRESHOLD, COUNCIL_ADDRESS, PORTS } from "./config.mjs";
 
 const sha3 = (...p) => { const h = createHash("sha3-256"); for (const x of p) h.update(x); return h.digest(); };
@@ -338,7 +338,7 @@ export async function startFakeChainV3Http(opts = {}) {
     }
   }
 
-  server.keepAliveTimeout = 120_000; server.headersTimeout = 125_000; // nhu fake-chain.mjs: tranh ERR_EMPTY_RESPONSE do dong ket noi nhan roi
+  server.keepAliveTimeout = 120_000; server.headersTimeout = 125_000; // nhu ban v2 cu: tranh ERR_EMPTY_RESPONSE do dong ket noi nhan roi
   await new Promise((ok, fail) => server.once("error", fail).listen(opts.port ?? 0, opts.host ?? "127.0.0.1", ok));
   const port = server.address().port;
   return {

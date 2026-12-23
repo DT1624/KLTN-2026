@@ -1,3 +1,4 @@
+// PROFILE: offline
 // KIEM DAC TA docs/DESIGN_HOLDER_CUSTODY.md Phu luc C, muc C4 + C5 (phan backend):
 // kho chia se CO HAN -- blob ma hoa nam trong bang share_blobs, bi XOA khi thu hoi / het han,
 // va GET /ipfs/:cid khong con phat lai blob chia se.
@@ -13,7 +14,7 @@ import { sha3_256 } from "@noble/hashes/sha3";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fakeShareBlob, fakeEnvelope } from "../lib/envelope.mjs";
-import { issueBatch, plainVp, fakeTx } from "../lib/v2.mjs";
+import { issueBatch, plainVp, fakeTx } from "../lib/batch-builder.mjs";
 import { guardBases } from "../lib/guard.mjs";
 import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);

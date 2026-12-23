@@ -9,7 +9,7 @@ import (
 )
 
 // Hình dạng view theo contracts-v2/sources/key_history.move; hai thông điệp "thiếu" chép nguyên từ
-// fullnode thật (frontend/tests/real-fullnode-errors.ts).
+// fullnode thật (frontend/tests/support/real-fullnode-errors.ts).
 const (
 	moduleMissing = `{"message":"Module ModuleId { address: 9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630, name: Identifier(\"key_history\") } can't be found","error_code":"invalid_input","vm_error_code":null}`
 	funcMissing   = `{"message":"could not find entry function by 0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630::key_history::get_current_key","error_code":"invalid_input","vm_error_code":null}`

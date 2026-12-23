@@ -1,3 +1,4 @@
+// PROFILE: offline
 // Kiểm thử hồi quy cho các phát hiện của đợt rà soát bảo mật (docs/SECURITY_REVIEW.md).
 //   API_BASE=http://localhost:4010/api node api/security-regression.mjs
 // Chạy được ở cả hai chế độ VERIFY_ONCHAIN. Mỗi phép gắn mã phát hiện tương ứng;
@@ -5,8 +6,9 @@
 import { Account } from "@aptos-labs/ts-sdk";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fakeShareBlob } from "../lib/envelope.mjs";
-import { issueBatch } from "../lib/v2.mjs";
+import { issueBatch } from "../lib/batch-builder.mjs";
 import { seedRole } from "../lib/seed.mjs";
+import { didDoc } from "../lib/did-doc.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
 
@@ -252,6 +254,68 @@ console.log("\n=== T-G. Đăng ký không tự lên admin/issuer/root được (
     const r = lg.token ? await call("GET", path, null, lg.token) : { status: 0, data: "không có token (đăng ký/đăng nhập lỗi)" };
     check(`T-G tài khoản mới gọi GET ${path} → 403 vì vai trò ${tag}`, r.status === 403 && ROLE_MSG[tag].test(errOf(r)), `${r.status} ${errOf(r)}`);
   }
+}
+
+// ====================================================================================================================
+// Ca chuyen tu tests/api/e2e.mjs (da xoa 23/12/2026: trung full-flow.mjs, chi con cac ca duoi day KHONG bo kiem nao khac giu).
+// Moi ca ung voi mot dot bien trong tests/mutation/backend.py (nhom "sec-Go", ten G-mig-*): go rao thi ca do DO.
+// Gia tri ky vong lay tu ma Go (handlers/auth.go, services/store.go, auth/jwt.go, handlers/lookup.go, handlers/did.go,
+// httpx/validate.go) va doi chieu voi chay that.
+// ====================================================================================================================
+console.log("\n=== M-AUTH. Challenge dùng một lần; chữ ký phải đúng khoá; JWT bị sửa bị từ chối ===");
+{
+  const a = await actor("holder", "Chuyen tu e2e: dang nhap");
+  // (1) challenge dung mot lan: nonce + chu ky da dung de dang nhap thanh cong, gui lai y nguyen => 401 (chong phat lai).
+  const l = await login(a);
+  const replay = await call("POST", "/auth/verify", { address: a.address, nonce: l.nonce, signature: l.signature });
+  check("M-AUTH-1 phát lại nonce+chữ ký đã dùng → 401 'Challenge không tồn tại, đã dùng hoặc đã hết hạn'",
+    l.status === 200 && replay.status === 401 && errOf(replay) === "Challenge không tồn tại, đã dùng hoặc đã hết hạn", `${l.status}/${replay.status} ${errOf(replay)}`);
+  // (2) chu ky tu KHOA KHAC cho dung nonce => 401 'Chữ ký không hợp lệ' (nonce con nguyen, chi sai khoa).
+  const ch = await call("POST", "/auth/challenge", { address: a.address });
+  const intruder = Account.generate();
+  const badSig = intruder.sign(new TextEncoder().encode(ch.data.data.message)).toString();
+  const bad = await call("POST", "/auth/verify", { address: a.address, nonce: ch.data.data.nonce, signature: badSig });
+  check("M-AUTH-2 chữ ký từ khoá khác (đúng nonce) → 401 'Chữ ký không hợp lệ'", bad.status === 401 && errOf(bad) === "Chữ ký không hợp lệ", `${bad.status} ${errOf(bad)}`);
+  // (3) JWT bi sua 4 ky tu cuoi (chu ky HMAC): token goc dung duoc (doi chung), token sua => 401 'Token không hợp lệ hoặc đã hết hạn'.
+  const okTok = await call("GET", "/holder/shares", null, a.token);
+  const tampered = await call("GET", "/holder/shares", null, a.token.slice(0, -4) + (a.token.endsWith("aaaa") ? "bbbb" : "aaaa"));
+  check("M-AUTH-3 JWT đúng → 200; JWT bị sửa chữ ký → 401 'Token không hợp lệ hoặc đã hết hạn'",
+    okTok.status === 200 && tampered.status === 401 && errOf(tampered) === "Token không hợp lệ hoặc đã hết hạn", `${okTok.status}/${tampered.status} ${errOf(tampered)}`);
+}
+
+console.log("\n=== M-DID. /did/save: DID phải là của chính tài khoản; CID không rỗng ===");
+{
+  const a = await actor("holder", "Chuyen tu e2e: did");
+  const other = newAccount();
+  const doc = didDoc(a.did, a.acct.publicKey.toUint8Array());
+  const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did-doc" }, a.token);
+  const cid = pin.data?.data?.cid;
+  const save = (o) => call("POST", "/did/save", { did: a.did, documentCid: cid, documentHash: sha3(doc), docJson: doc, txHash: fakeTx(), ...o }, a.token);
+  const r1 = await save({ did: `did:vnu:${other.address}` });
+  check("M-DID-1 DID đúng dạng nhưng của người khác → 400 'DID không khớp với tài khoản đang đăng nhập'",
+    pin.status === 201 && r1.status === 400 && errOf(r1) === "DID không khớp với tài khoản đang đăng nhập", `${pin.status}/${r1.status} ${errOf(r1)}`);
+  const r2 = await save({ documentCid: "" });
+  check("M-DID-2 documentCid rỗng → 400 'documentCid: CID không được rỗng'", r2.status === 400 && errOf(r2) === "documentCid: CID không được rỗng", `${r2.status} ${errOf(r2)}`);
+  const r3 = await save({});
+  check("M-DID-3 (đối chứng) cùng thân nhưng đúng DID + CID → 201", r3.status === 201, `${r3.status} ${errOf(r3)}`);
+}
+
+console.log("\n=== M-LOOKUP. Tra cứu công khai: địa chỉ ví có DID; định danh lạ → 400; /stats ===");
+{
+  const a = await actor("holder", "Chuyen tu e2e: tra cuu");
+  const doc = didDoc(a.did, a.acct.publicKey.toUint8Array());
+  const pin = await call("POST", "/ipfs/pin", { json: doc, name: "did-doc" }, a.token);
+  const sv = await call("POST", "/did/save", { did: a.did, documentCid: pin.data?.data?.cid, documentHash: sha3(doc), docJson: doc, txHash: fakeTx() }, a.token);
+  const byAddr = await call("GET", `/lookup?q=${encodeURIComponent(a.address)}`);
+  check("M-LOOKUP-1 tra địa chỉ ví đã có DID → 200 kind=address, trả đúng DID đã ghi",
+    sv.status === 201 && byAddr.status === 200 && byAddr.data?.data?.kind === "address" && JSON.stringify(byAddr.data?.data?.result ?? {}).includes(a.did),
+    `${sv.status}/${byAddr.status} kind=${byAddr.data?.data?.kind} ${JSON.stringify(byAddr.data).slice(0, 120)}`);
+  const unk = await call("GET", "/lookup?q=khong-hop-le-gi-ca");
+  check("M-LOOKUP-2 định danh không nhận diện được → 400 'Không nhận diện được định danh — hãy nhập DID, địa chỉ ví, CID hoặc mã VC'",
+    unk.status === 400 && errOf(unk) === "Không nhận diện được định danh — hãy nhập DID, địa chỉ ví, CID hoặc mã VC", `${unk.status} ${errOf(unk)}`);
+  const st = await call("GET", "/stats");
+  check("M-LOOKUP-3 GET /stats công khai → 200, số DID là số nguyên ≥ 1 (đã ghi DID ở trên)",
+    st.status === 200 && Number.isInteger(st.data?.data?.dids) && st.data.data.dids >= 1, `${st.status} dids=${st.data?.data?.dids}`);
 }
 
 const failed = results.filter((r) => !r.passed);

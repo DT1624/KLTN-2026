@@ -1,5 +1,5 @@
 // Gói v3: cầu dao singleton, xác minh quy mô lớn (đếm lời gọi ⌈m/16⌉), verifyMany độc lập, nút treo/429.
-// verify.ts THẬT (esbuild) nối fullnode GIẢ CÓ TRẠNG THÁI v3 (tests/e2e-ui/fake-chain-v3-http.mjs) qua một proxy mỏng chỉ để
+// verify.ts THẬT (esbuild) nối fullnode GIẢ CÓ TRẠNG THÁI v3 (tests/fakes/fake-chain-v3-http.mjs) qua một proxy mỏng chỉ để
 // ĐẾM lời gọi /view theo tên hàm và gây lỗi (treo 2,3 s rồi 500, 429 nhanh, 500 nhanh, trễ theo hàm).
 //   ../tests/node_modules/.bin/tsx tests/pending-scale-check.ts
 // v2 → v3: bỏ get_status_list/has_active_did/is_active_issuer/get_root(_indices) (verify không còn gọi); đơn vị đếm là
@@ -13,7 +13,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 // @ts-ignore: .mjs không có kiểu
-import { startFakeChainV3Http } from "../../tests/e2e-ui/fake-chain-v3-http.mjs";
+import { startFakeChainV3Http } from "../../tests/fakes/fake-chain-v3-http.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const NOW = Date.now();

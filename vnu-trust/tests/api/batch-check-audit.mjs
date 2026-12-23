@@ -1,3 +1,4 @@
+// PROFILE: offline
 // KIEM DAC TA docs/DESIGN_HOLDER_CUSTODY.md Phu luc E (GD5), phia backend, che do OFFLINE:
 //   E1  kiem kho gom MOI loi:   POST /issuer/batches/{root}/items/check (v3; v2: /issuer/credentials/check) -> 200 {ok, problems:[{index,vcId,message}]}
 //   E3  chuoi bam audit_log:    GET /admin/audit/verify -> {ok, checked, brokenAt}; cot prev_hash/row_hash
@@ -7,7 +8,7 @@
 // Chay tren ca hai backend (moi ben dung tai khoan RIENG, bai hoc #7); CSDL truc tiep bang `docker exec psql`
 // (cung cach inbox.mjs), TU CHOI CSDL dev `vnu_trust`.
 //
-//   cd tests && DB_NAME=vnu_trust_test API_BASE=http://localhost:4010/api node api/gd5.mjs
+//   cd tests && DB_NAME=vnu_trust_test API_BASE=http://localhost:4010/api node api/batch-check-audit.mjs
 //
 // Nguyen tac (bai hoc #1, #2): thong diep ky vong cua tung loi KHONG duoc bia -- lay bang cach gui lo chi hong
 // DUNG muc do len tuyen cap THAT (tuyen dung o loi dau) roi doc thong diep. Moi ca 400 kiem them thong diep de
@@ -18,7 +19,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { seedRole } from "../lib/seed.mjs";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { execFileSync } from "node:child_process";
-import { buildBatch, nextRange, anchorBody, itemsBody, fakeTx, rnd, sha3 } from "../lib/v2.mjs";
+import { buildBatch, nextRange, anchorBody, itemsBody, fakeTx, rnd, sha3 } from "../lib/batch-builder.mjs";
 import { guardBases } from "../lib/guard.mjs";
 import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
@@ -73,7 +74,7 @@ async function actor(role, label) {
 const health = await call("GET", "/health");
 const offline = health.data?.data?.verifyOnChain === false;
 console.log(`\n=== GD5 (E1 kiem kho gom loi, E3 chuoi bam audit, E2 offline) tren ${API} (offline=${offline}) ===`);
-if (!offline) { console.log("  gd5.mjs chi chay o che do VERIFY_ONCHAIN=false"); process.exit(2); }
+if (!offline) { console.log("  batch-check-audit.mjs chi chay o che do VERIFY_ONCHAIN=false"); process.exit(2); }
 
 const issuer = await actor("issuer", "Truong kiem thu GD5");
 const holder = await actor("holder", "Sinh vien kiem thu GD5");

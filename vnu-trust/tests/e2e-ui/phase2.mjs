@@ -6,7 +6,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { chromium, PASS } from "./lib.mjs";
 import { fillRecipientRow, createHarness, findChrome, UI, OUT, sleep, acceptPending, openPassed, openFacts, visibleCheckRows, readGroups, pickReason, discloseAll } from "./lib.mjs";
-import { ROOT_MNEMONIC, PORTS } from "./config.mjs";
+import { ROOT_MNEMONIC, PORTS } from "../fakes/config.mjs";
 import { readStatus } from "../lib/external-status-verifier.mjs";
 
 const GO2 = process.env.GO2_BASE ?? ""; // backend Go thu hai (AUTH_RATE_LIMIT_PER_MIN thap), neu run.sh bat

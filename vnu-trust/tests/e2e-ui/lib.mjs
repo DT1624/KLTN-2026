@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { PASS, COUNCIL_MNEMONICS, COUNCIL_ADDRESS, COUNCIL_THRESHOLD } from "./config.mjs";
+import { PASS, COUNCIL_MNEMONICS, COUNCIL_ADDRESS, COUNCIL_THRESHOLD } from "../fakes/config.mjs";
 export { COUNCIL_MNEMONICS, COUNCIL_ADDRESS, COUNCIL_THRESHOLD };
 
 export const UI = process.env.UI_BASE ?? "http://localhost:4180";

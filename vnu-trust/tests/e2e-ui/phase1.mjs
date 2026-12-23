@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { PASS, ROOT_MNEMONIC } from "./config.mjs";
+import { PASS, ROOT_MNEMONIC } from "../fakes/config.mjs";
 import { councilCall, councilCreate, councilExecute } from "./lib.mjs";
 
 const UI = process.env.UI_BASE ?? "http://localhost:4180";

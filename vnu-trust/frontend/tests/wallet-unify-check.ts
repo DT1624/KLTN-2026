@@ -9,7 +9,7 @@
 //
 // IndexedDB giả: fake-idb.ts.
 
-import "./fake-idb";
+import "./support/fake-idb";
 
 // Kiem thu CHINH src/lib/wallet.ts theo docs/DESIGN_ROLE_UNIFY.md muc S4 (hop nhat vai tro):
 //   ../tests/node_modules/.bin/tsx tests/wallet-unify-check.ts

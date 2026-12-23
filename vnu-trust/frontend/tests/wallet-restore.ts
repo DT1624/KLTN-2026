@@ -9,7 +9,7 @@
 //
 // IndexedDB giả: fake-idb.ts.
 
-import "./fake-idb";
+import "./support/fake-idb";
 
 const { createWallet, restoreFromMnemonic, unlockWallet, listKeystores } = await import("../src/lib/wallet");
 const { newMnemonic } = await import("../src/lib/mnemonic");

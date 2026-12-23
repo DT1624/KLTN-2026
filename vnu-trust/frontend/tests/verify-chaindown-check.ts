@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import type { ChainViews, ClientReport } from "../src/lib/verify";
-import { chainReply, newBatch, newIssuer, newWorld, rootKeyOf } from "./fake-views-v3";
+import { chainReply, newBatch, newIssuer, newWorld, rootKeyOf } from "./support/fake-views-v3";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = "") => {

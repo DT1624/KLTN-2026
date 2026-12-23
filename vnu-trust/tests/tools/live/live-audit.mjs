@@ -1,14 +1,15 @@
 // Duyet production CHI DOC bang trinh duyet: moi trang + tab + tab con cua tung vai tro; chup anh, do tran ngang, chu bi cat, khoi lap.
-// Chay: cd e2e-ui && node live-audit.mjs   (env: UI_LIVE, LIVE_HOME, ONLY=admin,issuer,...). Khong giao dich chuoi, khong faucet, chi bam role=tab.
+// Chay: node tests/tools/live/live-audit.mjs   (env: UI_LIVE, LIVE_HOME, ONLY=admin,issuer,...). Khong giao dich chuoi, khong faucet, chi bam role=tab.
 // Khoa rieng khong in ra log/anh (o type=password, chi chup sau khi vao ung dung, link #k= va QR bi che).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { chromium } from "playwright-core";
-import { findChrome } from "./lib.mjs";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(new URL("../../e2e-ui/package.json", import.meta.url))("playwright-core"); // playwright-core nam o tests/e2e-ui/node_modules
+import { findChrome } from "../../e2e-ui/lib.mjs";
 
 const UI = process.env.UI_LIVE ?? "https://vnu-trust.vercel.app";
-const OUTD = path.resolve(path.dirname(new URL(import.meta.url).pathname), "out", "audit-141");
+const OUTD = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../e2e-ui/out", "audit-141");
 const PASS = "Live-Audit!2026-xyz9"; // mat khau ephemeral cua keystore trong ho so trinh duyet tam
 const W = JSON.parse(fs.readFileSync(path.join(process.env.LIVE_HOME ?? path.join(os.homedir(), ".vnu-trust-prod-9ef9"), "wallets.json"), "utf8"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

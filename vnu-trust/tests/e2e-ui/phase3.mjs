@@ -14,23 +14,19 @@ import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium, PASS } from "./lib.mjs";
 import { createHarness, findChrome, UI, OUT, sleep, CHAIN, acceptPending, readGroups, pickReason, discloseAll } from "./lib.mjs";
-import { ROOT_MNEMONIC } from "./config.mjs";
+import { ROOT_MNEMONIC } from "../fakes/config.mjs";
+import { sqlScript, sqlQuery } from "../lib/seed.mjs";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const ROOTDIR = path.resolve(HERE, "..", "..");
 const TSX = path.join(ROOTDIR, "tests/node_modules/.bin/tsx");
 const DB = "vnu_trust_ui";
-const DB_USER = ((fs.existsSync(path.join(ROOTDIR, ".env")) ? fs.readFileSync(path.join(ROOTDIR, ".env"), "utf8") : "").match(/^DB_USER=(.*)$/m) ?? [])[1] ?? "vnu_trust";
 const H = createHarness(3);
 const { rec, inspect, spaGo, visible, body, txAll } = H;
 // P3_SEGS="P3,P6" chi chay cac doan co ten bat dau bang mot trong cac tien to do (S0* va P1-gieo luon chay); de lap nhanh khi go loi.
 const ONLY0 = (process.env.P3_SEGS ?? "").split(",").filter(Boolean);
-// TASK 136.5: DEPS = {tien to doan -> cac tien to doan tien quyet}; khi co bo loc, tu keo theo (de quy) va in danh sach doan thuc chay.
-// Hien chua doan nao can doan khac (kiem bang quet moi gia tri segs cua ui.py, 0 HONG tren ma goc); them dong vao day khi co.
-const DEPS = {};
-const closure = (xs) => { const out = new Set(xs), todo = [...xs]; while (todo.length) { for (const k of Object.keys(DEPS)) if (todo[0].startsWith(k) || k.startsWith(todo[0])) for (const d of DEPS[k]) if (!out.has(d)) { out.add(d); todo.push(d); } todo.shift(); } return [...out]; };
-const ONLY = closure(ONLY0);
-if (ONLY.length) console.log(`P3_SEGS: yeu cau=[${ONLY0}]; thuc chay (kem tien quyet, S0* va P1-gieo luon chay)=[${ONLY}]`);
+const ONLY = ONLY0;   // (bo co che DEPS/closure: chua doan nao can doan khac; neu can, tu keo theo o day)
+if (ONLY.length) console.log(`P3_SEGS: thuc chay=[${ONLY}] (S0* va P1-gieo luon chay)`);
 const seg = async (name, fn) => {
   H.step = name;
   if (ONLY.length && !/^(S0|P1-gieo)/.test(name) && !ONLY.some((o) => name.startsWith(o))) return;
@@ -40,13 +36,9 @@ for (const f of fs.readdirSync(OUT)) if (/^p3-.*\.png$/.test(f)) fs.rmSync(path.
 const A = {}, ADDR = {}, WORDS = {};
 
 // ---------- ha tang gieo du lieu ----------
-function sql(text) {
-  execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", DB_USER, DB], { input: text, encoding: "utf8" });
-}
+const sql = (text) => sqlScript(text, DB);
 // 143.7: truy van CSDL cach ly (-At: chi gia tri, cot ngan boi '|'); nguon doc lap voi giao dien va voi tuyen dich vu.
-function sqlq(text) {
-  return execFileSync("docker", ["exec", "-i", "vnu_trust_postgres", "psql", "-At", "-v", "ON_ERROR_STOP=1", "-U", DB_USER, DB], { input: text, encoding: "utf8" }).trim();
-}
+const sqlq = (text) => sqlQuery(text, DB);
 const postJson = async (p, b) => { const r = await fetch(CHAIN + p, { method: "POST", body: JSON.stringify(b) }); if (!r.ok) throw new Error(`${p}: ${r.status} ${await r.text()}`); return r.json(); };
 const rhex = (n) => "0x" + crypto.randomBytes(n).toString("hex");
 const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";

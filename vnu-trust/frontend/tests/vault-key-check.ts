@@ -29,4 +29,5 @@ const one = vaultIdentityKey(base({ retiredKeys: [{ privateKey: new Uint8Array(3
 check("1 vs 2 khoa cu => khac nhau", one !== two);
 
 console.log(`\nvault-key-check: ${pass} dat, ${fail} loi`);
+console.log(`${pass}/${pass + fail} DAT`);   // dong cuoi test.sh doc de dem ca
 process.exit(fail ? 1 : 0);

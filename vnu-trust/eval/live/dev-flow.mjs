@@ -34,7 +34,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import "../../frontend/tests/fake-idb";
+import "../../frontend/tests/support/fake-idb";
 import { connect, entryPayload, pad64, walletFromKeyFile } from "../../scripts/lib/chain-tx.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));

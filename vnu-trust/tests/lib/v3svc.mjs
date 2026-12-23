@@ -1,8 +1,8 @@
-// Tien ich dung chung cho cac bo chay dich vu Go that voi fullnode gia v3 (tests/lib/fake-chain-v3.mjs).
-// Khong phu thuoc v2.mjs. Moi ham nhan `ctx` = { base, call } hoac tu dung tham so, khong giu trang thai toan cuc.
+// Tien ich dung chung cho cac bo chay dich vu Go that voi fullnode gia v3 (tests/fakes/fake-chain-v3.mjs).
+// Khong phu thuoc batch-builder.mjs. Moi ham nhan `ctx` = { base, call } hoac tu dung tham so, khong giu trang thai toan cuc.
 import { Account } from "@aptos-labs/ts-sdk";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { hexOf } from "./fake-chain-v3.mjs";
+import { hexOf } from "../fakes/fake-chain-v3.mjs";
 
 export function canonical(v) {
   if (v === null || typeof v !== "object") return JSON.stringify(v);

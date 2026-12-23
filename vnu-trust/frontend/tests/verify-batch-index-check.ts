@@ -1,6 +1,6 @@
 // Gói v3: phép "Chỉ số trạng thái hợp lệ" = chỉ số nằm trong DẢI [start, start+count) của lô đã neo (hợp đồng v3 đã bỏ get_root_indices).
 //   ../tests/node_modules/.bin/tsx tests/verify-batch-index-check.ts
-// verifyPayload + chainViews() THẬT (bundle bằng esbuild) nối fullnode GIẢ CÓ TRẠNG THÁI ở mức fetch (tests/fake-views-v3.ts, chainReply:
+// verifyPayload + chainViews() THẬT (bundle bằng esbuild) nối fullnode GIẢ CÓ TRẠNG THÁI ở mức fetch (frontend/tests/support/fake-views-v3.ts, chainReply:
 // trả JSON đúng dạng chuỗi như tests/fixtures/v3-chain). Kỳ vọng KHÔNG lấy từ sản phẩm: quét mọi lời gọi /view mà fullnode giả nhận được
 // (tên hàm + đối số) để chứng minh fullnode không thấy chỉ số văn bằng, và đếm lời gọi theo công thức ⌈m/16⌉.
 import { buildSync } from "esbuild";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
-import { chainReply, newBatch, newIssuer, newWorld, rootKeyOf, type FakeWorld } from "./fake-views-v3";
+import { chainReply, newBatch, newIssuer, newWorld, rootKeyOf, type FakeWorld } from "./support/fake-views-v3";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const NOW = Date.now();

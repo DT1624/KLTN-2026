@@ -90,7 +90,7 @@ MUTATIONS = [
     ("G-gd4-vp-cap20", "contract-Go", "backend-go/internal/handlers/verify.go",
      " || len(vcList) > 20 {", " {"),
     # GD5 (59.7): E1 gom MOI loi (khong dung o loi dau), E3 chuoi bam audit (prev_hash, khoa tu van, bam detail),
-    # E2 doi soat offline -> 409. gd5.mjs la bo kiem rieng; "parity" cho phep so TS/Go xen ke.
+    # E2 doi soat offline -> 409. batch-check-audit.mjs (truoc la gd5.mjs; khoa dot bien van la 'gd5') la bo kiem rieng; "parity" cho phep so TS/Go xen ke.
     ("G-gd5-e3-no-prevcheck", "gd5-Go", "backend-go/internal/services/audit.go",
      "prevHash != nil && rowHash != nil && *prevHash == expected &&", "prevHash != nil && rowHash != nil && (*prevHash == expected || true) &&"),  # giu `expected` dung de Go bien dich
     # DESIGN_ROLE_UNIFY (62.10). Kind "pin-*": backend IPFS_PROVIDER=pinata + Pinata gia (pinata-check.mjs, cong 4012/4013, may chu gia :4192).
@@ -573,6 +573,30 @@ MUTATIONS = [
     ("V3-identity-fresh-no-cache-write", "unit-Go+rotate-Go", "backend-go/internal/chain/views.go",
      "\treturn c.fetchIdentity(ctx, addr)\n}\n\n// fetchIdentity",
      "\tid, err := c.fetchIdentity(ctx, addr)\n\tc.identities.clear()\n\treturn id, err\n}\n\n// fetchIdentity"),
+    # 23/12/2026: ca chuyen tu api/e2e.mjs (da xoa) sang security-regression.mjs; moi ca do khi go dung rao cua no.
+    ("G-mig-challenge-once", "sec-Go", "backend-go/internal/services/store.go",
+     "WHERE nonce = $1 AND used = FALSE AND expires_at > now()", "WHERE nonce = $1 AND expires_at > now()"),
+    ("G-mig-auth-signature", "sec-Go", "backend-go/internal/handlers/auth.go",
+     "\tif !auth.VerifySignature(pub, auth.ChallengeMessage(address, body.Nonce), signature) {",
+     "\tif false && !auth.VerifySignature(pub, auth.ChallengeMessage(address, body.Nonce), signature) {"),
+    ("G-mig-jwt-signature", "sec-Go", "backend-go/internal/auth/jwt.go",
+     "\t_, err := jwt.ParseWithClaims(token, &c, func(t *jwt.Token) (any, error) {\n\t\tif _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {\n\t\t\treturn nil, httpx.Unauthorized(\"Thuật toán ký token không được chấp nhận\")\n\t\t}\n\t\treturn []byte(secret), nil\n\t}, jwt.WithValidMethods([]string{\"HS256\"}))\n",
+     "\t_, _, err := jwt.NewParser(jwt.WithValidMethods([]string{\"HS256\"})).ParseUnverified(token, &c)\n\t_ = secret\n"),
+    ("G-mig-lookup-address", "sec-Go", "backend-go/internal/handlers/lookup.go",
+     "\tcase reLookupAddr.MatchString(q):", "\tcase false && reLookupAddr.MatchString(q):"),
+    ("G-mig-lookup-unknown", "sec-Go", "backend-go/internal/handlers/lookup.go",
+     'Không nhận diện được định danh — hãy nhập DID, địa chỉ ví, CID hoặc mã VC', 'Không nhận diện được định danh'),
+    ("G-mig-stats-dids", "sec-Go", "backend-go/internal/handlers/handlers.go",
+     '"dids":              ov.DIDActive + ov.DIDSuspended + ov.DIDRevoked,', '"dids":              ov.DIDSuspended + ov.DIDRevoked,'),
+    ("G-mig-didsave-owner", "sec-Go", "backend-go/internal/handlers/did.go",
+     "\tif did != e.DID {\n\t\treturn httpx.BadRequest(\"DID không khớp với tài khoản đang đăng nhập\")",
+     "\tif false && did != e.DID {\n\t\treturn httpx.BadRequest(\"DID không khớp với tài khoản đang đăng nhập\")"),
+    # Ca "offline: quyen issuer doc tu CSDL nen KHONG bi chan 403, than hop le nhan 201" cua e2e.mjs da co o full-flow.mjs
+    # ("Issuer cap lo 1 VC ... 201"); muc nay chung minh full-flow do khi offline van chan issuer.
+    ("G-mig-offline-issuer-blocked", "flow-Go", "backend-go/internal/middleware/middleware.go",
+     "\t\tif !ok {\n\t\t\tswitch kind {", "\t\tif true || !ok {\n\t\t\tswitch kind {"),
+    ("G-mig-cid-nonempty", "sec-Go", "backend-go/internal/httpx/validate.go",
+     '\tif v == "" {\n\t\treturn "", BadRequest("%s: CID không được rỗng", field)\n\t}\n', ""),
 ]
 
 
@@ -613,11 +637,11 @@ def fresh_db():
 
 
 def contract_address():
-    """Dia chi goi v3 cua fullnode gia (tests/lib/fake-chain-v3.mjs, REAL_PKG) giong scripts/test.sh; ep bang TEST_CONTRACT_ADDRESS."""
+    """Dia chi goi v3 cua fullnode gia (tests/fakes/fake-chain-v3.mjs, REAL_PKG) giong scripts/test.sh; ep bang TEST_CONTRACT_ADDRESS."""
     v = os.environ.get("TEST_CONTRACT_ADDRESS", "").strip()
     if not v:
         r = subprocess.run(["node", "--input-type=module", "-e",
-                            'import { REAL_PKG } from "./lib/fake-chain-v3.mjs"; console.log(REAL_PKG)'],
+                            'import { REAL_PKG } from "./fakes/fake-chain-v3.mjs"; console.log(REAL_PKG)'],
                            cwd=os.path.join(ROOT, "tests"), capture_output=True, text=True)
         v = r.stdout.strip()
     if not re.fullmatch(r"0x[0-9a-f]{64}", v):
@@ -681,7 +705,7 @@ def stop(p):
 
 
 SCRIPTS = {"flow": "full-flow.mjs", "sec": "security-regression.mjs", "tamper": "tamper-check.mjs", "ttl": "share-ttl.mjs", "vpr": "vp-request.mjs",
-           "inbox": "inbox.mjs", "gd5": "gd5.mjs", "contract": "contract.mjs", "pagination": "pagination.mjs"}
+           "inbox": "inbox.mjs", "gd5": "batch-check-audit.mjs", "contract": "contract.mjs", "pagination": "pagination.mjs"}
 TESTS = os.path.join(ROOT, "tests")
 
 

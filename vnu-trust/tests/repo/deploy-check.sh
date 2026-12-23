@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ENV: DC_PORT=4191   (fullnode gia + CLI gia cua deploy-check)
 # Bo kiem scripts/deploy.sh, scripts/lib/key-address.mjs, scripts/simulate-upgrade.mjs, Makefile deploy-*.
 # KHONG gui giao dich that, KHONG goi faucet, KHONG dung khoa that, KHONG sua chain.env that:
 #   - CLI gia (bash, ghi argv/env/su kien ra tep), fullnode gia co trang thai (node http, cong DC_PORT).

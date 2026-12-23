@@ -1,3 +1,4 @@
+// PROFILE: offline
 // HỢP ĐỒNG API của backend Go: mã trạng thái + thông điệp TUYỆT ĐỐI cho những luật mà trước 05/12/2026 chỉ
 // scripts/parity.mjs (đối chiếu TS ↔ Go) canh giữ. Backend TS đã gỡ, nên các luật đó phải được kiểm thẳng giá trị:
 //   - đăng ký: DID đúng dạng did:vnu:<địa chỉ>, không nhận trường role, đăng ký trùng → 409 (S1);
@@ -14,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { seedRole, sqlTest } from "../lib/seed.mjs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
-import { issueBatch, buildBatch, nextIndex, anchorBody, itemsBody, nextRange, plainVp, fakeTx, rnd, canonical, sha3 } from "../lib/v2.mjs";
+import { issueBatch, buildBatch, nextIndex, anchorBody, itemsBody, nextRange, plainVp, fakeTx, rnd, canonical, sha3 } from "../lib/batch-builder.mjs";
 import { didDoc, profileOf, multibaseOf } from "../lib/did-doc.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);

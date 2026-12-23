@@ -1,5 +1,6 @@
-// Tu kiem fullnode gia v3 cho e2e trinh duyet (tests/e2e-ui/fake-chain-v3-http.mjs).
-//   tests/node_modules/.bin/tsx tests/e2e-ui/fake-chain-v3-http.check.mjs
+// RUNNER: tsx   (fake-chain-v3-http.mjs import mnemonic.ts cua giao dien)
+// Tu kiem fullnode gia v3 cho e2e trinh duyet (tests/fakes/fake-chain-v3-http.mjs).
+//   tests/node_modules/.bin/tsx tests/fakes/fake-chain-v3-http.check.mjs
 // Doi chieu voi nguon DOC LAP:
 //   - encode_submission: tung byte voi tests/fixtures/multisig/30 (multisig co payload) va 04b (khong payload), chain id 4 nhu localnet do duoc;
 //   - loi multisig: nguyen van body cua fixture 22 (32), 21 (34), 32 (40);
@@ -8,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { ed25519 } from "../../frontend/node_modules/@noble/curves/ed25519.js";
 import { startFakeChainV3Http, signingMessageV3, addrOfPub } from "./fake-chain-v3-http.mjs";
-import { norm, hexOf } from "../lib/fake-chain-v3.mjs";
+import { norm, hexOf } from "./fake-chain-v3.mjs";
 
 const FX = new URL("../fixtures/", import.meta.url);
 const jf = (d, f) => JSON.parse(readFileSync(new URL(`${d}/${f}`, FX), "utf8"));
@@ -211,4 +212,5 @@ for (const [mu, expect, why] of MUTANTS) {
 }
 const nbad = bad + results.filter((x) => !x).length;
 console.log(nbad === 0 ? `TAT CA DAT (${base.length} ca + ${MUTANTS.length} mutant bi bat)` : `CO ${nbad} LOI`);
+console.log(`${base.length + MUTANTS.length - nbad}/${base.length + MUTANTS.length} DAT`);   // dong cuoi test.sh doc de dem ca
 process.exit(nbad ? 1 : 0);

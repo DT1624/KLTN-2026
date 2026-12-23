@@ -1,3 +1,4 @@
+// PROFILE: offline
 // Kiểm thử TOÀN BỘ LUỒNG NGHIỆP VỤ từ đầu đến cuối.
 // Chạy được cả phần GHI nhờ VERIFY_ONCHAIN=false (không cần giao dịch thật).
 //   API_BASE=http://localhost:4011/api node api/full-flow.mjs
@@ -6,7 +7,7 @@ import { seedRole } from "../lib/seed.mjs";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID, createHash } from "node:crypto";
 import { fakeShareBlob } from "../lib/envelope.mjs";
-import { issueBatch, buildBatch, anchorBody, itemsBody, nextRange, plainVp, disclose } from "../lib/v2.mjs";
+import { issueBatch, buildBatch, anchorBody, itemsBody, nextRange, plainVp, disclose } from "../lib/batch-builder.mjs";
 import { didDoc as didDocOf } from "../lib/did-doc.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);

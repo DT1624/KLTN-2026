@@ -1,22 +1,19 @@
 #!/usr/bin/env bash
 # Lập kế hoạch CI định kỳ: từ danh sách tệp đổi (stdin, mỗi dòng một đường dẫn tương đối gốc repo)
 # quyết định chạy kiểm thử thường và job đột biến của nhóm mã nào.
-# Vào : stdin = tệp đổi; FULL=1 = chạy tất cả.
+# Luật nằm ở MỘT nơi: tests/impact.map (dùng chung với `test.sh --changed`); các đích `mut:<nhóm>` quyết định đột biến.
+# Vào : stdin = tệp đổi; FULL=1 = chạy tất cả; IMPACT_MAP=<tệp> để thử bản map khác.
 # Ra  : stdout = dòng key=value (run, mut_contracts, mut_backend, mut_frontend, mut_ui);
 #       stderr = bảng lý do (nhóm <- tệp đầu tiên khớp).
 # Không dùng git để test được độc lập.
 set -euo pipefail
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FULL="${FULL:-0}"
-
-RE_TATCA='^\.github/|^vnu-trust/tests/package(-lock)?\.json|^vnu-trust/frontend/package(-lock)?\.json|^vnu-trust/tests/mutation/_guard\.py'
-RE_CONTRACTS='^vnu-trust/contracts-v2/|^vnu-trust/tests/mutation/contracts\.py'
-RE_BACKEND='^vnu-trust/backend-go/|^vnu-trust/db/schema\.sql|^vnu-trust/tests/(api|lib)/|^vnu-trust/chain\.env|^vnu-trust/tests/mutation/backend\.py'
-RE_FRONTEND='^vnu-trust/frontend/(src|tests)/|^vnu-trust/tests/mutation/(frontend|ipfs_isolation)\.py'
-RE_UI='^vnu-trust/frontend/src/|^vnu-trust/tests/e2e-ui/|^vnu-trust/tests/mutation/ui\.py'
-# Không ảnh hưởng kiểm thử; tệp ngoài vnu-trust/ và .github/ cũng không tính.
-RE_BOQUA='^vnu-trust/(docs|eval)/|\.md$|^vnu-trust/DECISION_LOG'
-RE_TRONG='^vnu-trust/|^\.github/'
+MAP="${IMPACT_MAP:-$HERE/../tests/impact.map}"
+# shellcheck source=../tests/lib/impact.sh
+. "$HERE/../tests/lib/impact.sh"
+impact_load "$MAP"
 
 run=false
 mut_contracts=false
@@ -29,43 +26,30 @@ w_backend=""
 w_frontend=""
 w_ui=""
 
-khop() { printf '%s\n' "$2" | grep -Eq "$1"; }
-
 while IFS= read -r f || [ -n "$f" ]; do
 	[ -n "$f" ] || continue
-	if khop "$RE_TATCA" "$f"; then
+	# Chỉ tính tệp trong vnu-trust/ và .github/; tệp ngoài (khoá luận...) bỏ qua.
+	case "$f" in
+		vnu-trust/*) rel="${f#vnu-trust/}" ;;
+		.github/*) rel="$f" ;;
+		*) continue ;;
+	esac
+	res=$(impact_resolve "$rel")
+	targets=$(grep -vxE 'SENSITIVE' <<<"$res" || true)
+	if grep -qx UNMATCHED <<<"$targets"; then
+		# Tệp trong vnu-trust/ mà không luật nào khớp: chạy kiểm thử thường (--quick), không đột biến.
 		run=true
-		mut_contracts=true
-		mut_backend=true
-		mut_frontend=true
-		mut_ui=true
 		[ -n "$w_run" ] || w_run="$f"
-		[ -n "$w_contracts" ] || w_contracts="$f"
-		[ -n "$w_backend" ] || w_backend="$f"
-		[ -n "$w_frontend" ] || w_frontend="$f"
-		[ -n "$w_ui" ] || w_ui="$f"
 		continue
 	fi
-	if khop "$RE_TRONG" "$f" && ! khop "$RE_BOQUA" "$f"; then
+	if [ -n "$targets" ] && [ "$targets" != none ]; then
 		run=true
 		[ -n "$w_run" ] || w_run="$f"
 	fi
-	if khop "$RE_CONTRACTS" "$f"; then
-		mut_contracts=true
-		[ -n "$w_contracts" ] || w_contracts="$f"
-	fi
-	if khop "$RE_BACKEND" "$f"; then
-		mut_backend=true
-		[ -n "$w_backend" ] || w_backend="$f"
-	fi
-	if khop "$RE_FRONTEND" "$f"; then
-		mut_frontend=true
-		[ -n "$w_frontend" ] || w_frontend="$f"
-	fi
-	if khop "$RE_UI" "$f"; then
-		mut_ui=true
-		[ -n "$w_ui" ] || w_ui="$f"
-	fi
+	grep -qxE 'mut:(contracts|all)' <<<"$targets" && { mut_contracts=true; [ -n "$w_contracts" ] || w_contracts="$f"; }
+	grep -qxE 'mut:(backend|all)' <<<"$targets" && { mut_backend=true; [ -n "$w_backend" ] || w_backend="$f"; }
+	grep -qxE 'mut:(frontend|all)' <<<"$targets" && { mut_frontend=true; [ -n "$w_frontend" ] || w_frontend="$f"; }
+	grep -qxE 'mut:(ui|all)' <<<"$targets" && { mut_ui=true; [ -n "$w_ui" ] || w_ui="$f"; }
 done
 
 if [ "$FULL" = 1 ]; then

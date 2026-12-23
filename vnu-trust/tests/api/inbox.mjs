@@ -1,3 +1,4 @@
+// PROFILE: offline
 // KIEM DAC TA docs/DESIGN_HOLDER_CUSTODY.md Phu luc D (GD4, hop thu mu), muc D2 + D3 + D6, phia backend.
 //
 // Chay tren ca hai backend (moi ben dung tai khoan RIENG, bai hoc #7); CSDL truc tiep bang `docker exec psql`
@@ -17,7 +18,7 @@ import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildBatch, nextRange, anchorBody, itemsBody, fakeTx, sha3 } from "../lib/v2.mjs";
+import { buildBatch, nextRange, anchorBody, itemsBody, fakeTx, sha3 } from "../lib/batch-builder.mjs";
 import { guardBases } from "../lib/guard.mjs";
 import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
@@ -129,8 +130,23 @@ const issued = rIssue.status === 201;
 
 // --- (2) quet khong dang nhap ---
 const epkOf = (s) => s.envelope.recipients.find((r) => r.role === "holder").epk;
-const scan = await call("GET", "/inbox/scan?after=0&limit=500");
-const list = Array.isArray(scan.data?.data) ? scan.data.data : scan.data?.data?.items;
+// Quet HET cac trang (toi da 500 muc/trang, theo `next`): CSDL dung chung voi cac bo api khac (thu tu chay theo ten tep) nen phong bi cua bo nay
+// co the nam sau trang dau; truoc day bo nay chi doc trang dau va chi xanh khi chay som, truoc cac bo cap nhieu phong bi (contract.mjs).
+async function scanEverything() {
+  const items = []; let after = 0, first = null;
+  for (;;) {
+    const r = await call("GET", `/inbox/scan?after=${after}&limit=500`);
+    first ??= r;
+    const page = Array.isArray(r.data?.data) ? r.data.data : r.data?.data?.items;
+    if (!Array.isArray(page)) return { first, items: first === r ? undefined : items };
+    items.push(...page);
+    if (page.length < 500) return { first, items };
+    after = r.data.data.next ?? page.at(-1).seq;
+  }
+}
+const full = await scanEverything();
+const scan = full.first;
+const list = full.items;
 check("(2) GET /inbox/scan?after=0 khong dang nhap => 200", scan.status === 200 && Array.isArray(list), errOf(scan));
 const mine = (list ?? []).filter((x) => seals.some((s) => epkOf(s) === x.epk));
 check("(2) Quet thay du epk cua cac phong bi vua cap", issued && mine.length === N, `thay ${mine.length}/${N}`);
@@ -322,8 +338,9 @@ const ab50 = await ackB(Array.from({ length: 50 }, (_, i) => ({ tag: tagN(i + 0x
 check("(4c) ack-batch dung 50 phan tu (bien tren) => 200, 50 ket qua not_found", ab50.status === 200 && itemsOf(ab50)?.length === 50 && itemsOf(ab50).every((x) => x.status === "not_found"), errOf(ab50));
 const secretsOf = b.items.flatMap((it) => [it.contentHash, it.proofValue, ...(it.merkleProof ?? [])]).filter(Boolean);
 const leaks = (r) => { const t = JSON.stringify(r.data ?? ""); return secretsOf.filter((x) => t.includes(x)).length + (/"(contentHash|merkleProof|proofValue|content_hash|proof_value)"/.test(t) ? 1 : 0); };
-const scanAll = await call("GET", "/inbox/scan?after=0&limit=500");
-const scanTags = (Array.isArray(scanAll.data?.data) ? scanAll.data.data : scanAll.data?.data?.items ?? []).filter((x) => seals.some((z) => z.inboxTag === x.tag));
+const scanFull = await scanEverything();
+const scanAll = scanFull.first;   // phan hoi trang dau, dua vao danh sach "ke tan cong chi co tag" ben duoi
+const scanTags = (scanFull.items ?? []).filter((x) => seals.some((z) => z.inboxTag === x.tag));
 check("(4d) scan cong khai tra duoc tag cua cac phong bi (tien de cua ke tan cong)", scanTags.length === seals.length, `${scanTags.length}/${seals.length}`);
 const zero = "0x" + "00".repeat(T.ackSecret.replace(/^0x/, "").length / 2);
 const atk = [];

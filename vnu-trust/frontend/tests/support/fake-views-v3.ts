@@ -4,7 +4,7 @@
 // lời gọi trạng thái ⇒ chuỗi abort 4005 ⇒ giao diện nhận null.
 //
 // Bit MSB-first: lát bit của lô có ceil(count/8) byte, bit j (0x80 >> (j & 7) của byte j >> 3) = chỉ số start + j.
-import type { BatchStatus, ChainViews, IssuerBundleInfo, RootBundle, VerifyBundleMulti } from "../src/lib/verify";
+import type { BatchStatus, ChainViews, IssuerBundleInfo, RootBundle, VerifyBundleMulti } from "../../src/lib/verify";
 
 export const ZERO = "0x0";
 const norm = (a: string) => "0x" + a.toLowerCase().replace(/^0x/, "").padStart(64, "0");

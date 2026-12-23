@@ -1,3 +1,4 @@
+// PROFILE: offline
 // CHỨNG MINH bước "Nội dung văn bằng khớp bản neo trên chuỗi" thực sự bắt được
 // việc sửa nội dung — chứ không phải một bước luôn luôn xanh.
 //
@@ -22,7 +23,7 @@ import { seedRole } from "../lib/seed.mjs";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID } from "node:crypto";
 import { fakeShareBlob } from "../lib/envelope.mjs";
-import { issueBatch, plainVp, fakeTx, diSign, disclose, sdDigest } from "../lib/v2.mjs";
+import { issueBatch, plainVp, fakeTx, diSign, disclose, sdDigest } from "../lib/batch-builder.mjs";
 import { guardBases } from "../lib/guard.mjs";
 import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);

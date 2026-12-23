@@ -1,0 +1,140 @@
+# Ban do tac dong: tep doi -> bo kiem thu can chay. MOT nguon cho `scripts/test.sh --changed` (may) va `scripts/ci-plan.sh` (CI).
+# Cu phap: <glob>  ->|=>  dich[,dich...]  [; SENSITIVE]        (duong dan tinh tu vnu-trust/; ".github/..." tinh tu goc repo)
+#   "->"  cong don: moi dong khop deu duoc cong.   "=>"  mac dinh: chi dung khi khong co dong "->" nao khop tep do.
+#   "*" khop ca dau "/".   Khong khop dong nao  => chay --quick.   "none" => khong can chay (tai lieu).
+#   SENSITIVE: vung nhay cam => nang cap: chay ca nhom + abi, va gop y chay dot bien cua nhom.
+# Dich:  move | go | abi | static | quick | none
+#        ts | ts:<bo>        = unit TS (frontend/tests/<bo>.ts hoac frontend/tests/unit/<bo>.test.ts)
+#        api | api:<bo>      = tests/api/<bo>.mjs (chain | chain:<bo> la ten khac cua api co fullnode gia / che do khac)
+#        repo | repo:<bo>    = tests/repo/<bo>.* ;  system | system:<pha>  = tests/e2e-ui (pha 1 2 3 v3 yc a2 dk)
+#        tsc                 = static/tsc (kiem kieu giao dien)
+#        mut:contracts|backend|frontend|ui|all = nhom dot bien cua tests/mutation/ (ci-plan.sh doc; test.sh chi goi y)
+# Them tinh nang: them MOT dong o day (tests/repo/ci-plan-check.sh kiem moi dich co that, moi vung nhay cam ra SENSITIVE).
+
+# --- Hop dong Move ---
+contracts-v2/sources/*                  -> move,abi,mut:contracts ; SENSITIVE
+contracts-v2/tests/*                    -> move,mut:contracts
+contracts-v2/Move.toml                  -> move,abi,mut:contracts
+contracts-v2/*                          => move,mut:contracts
+
+# --- Dich vu Go ---
+backend-go/internal/auth/*              -> go,api:security-regression,api:full-flow,mut:backend ; SENSITIVE
+backend-go/internal/chain/*             -> go,abi,chain:tx-binding,mut:backend ; SENSITIVE
+backend-go/internal/merkle/*            -> go,api:tamper-check,mut:backend ; SENSITIVE
+backend-go/internal/disclosure/*        -> go,api:tamper-check,mut:backend ; SENSITIVE
+backend-go/internal/dataintegrity/*     -> go,api:tamper-check,mut:backend
+backend-go/internal/middleware/*        -> go,api:security-regression,chain:key-rotation,mut:backend ; SENSITIVE
+backend-go/internal/config/*            -> go,static,chain,mut:backend
+backend-go/internal/services/*          -> go,api,mut:backend
+backend-go/internal/db/*                -> go,api,mut:backend
+backend-go/internal/handlers/router.go  -> go,api:contract,mut:backend
+backend-go/internal/handlers/batch.go|backend-go/internal/handlers/credential.go|backend-go/internal/handlers/envelope.go -> go,api:full-flow,api:batch-check-audit,api:contract,mut:backend
+backend-go/internal/handlers/inbox.go   -> go,api:inbox,mut:backend
+backend-go/internal/handlers/vprequest.go -> go,api:vp-request,mut:backend
+backend-go/internal/handlers/status.go  -> go,chain:status-signed,mut:backend
+backend-go/internal/handlers/status_signed.go -> go,chain:status-signed,mut:backend
+backend-go/internal/handlers/vcstatus.go -> go,api:full-flow,mut:backend
+backend-go/internal/handlers/auth.go    -> go,chain:key-rotation,api:security-regression,mut:backend
+backend-go/internal/handlers/accountkey.go -> go,chain:key-rotation,api:security-regression,mut:backend
+backend-go/internal/handlers/txroute.go -> go,chain:tx-binding,mut:backend
+backend-go/internal/handlers/did.go     -> go,api:full-flow,api:tamper-check,mut:backend
+backend-go/internal/handlers/did_update.go -> go,api:full-flow,mut:backend
+backend-go/internal/handlers/lookup.go  -> go,api:full-flow,api:tamper-check,mut:backend
+backend-go/internal/handlers/verify.go  -> go,api:full-flow,api:tamper-check,mut:backend
+backend-go/internal/handlers/catalog.go -> go,api:pagination,mut:backend
+backend-go/internal/handlers/*_test.go  -> go,mut:backend
+backend-go/internal/handlers/*          => go,api:contract,mut:backend
+backend-go/internal/httpx/*             => go,api:contract,mut:backend
+backend-go/*_test.go                    -> go,mut:backend
+backend-go/*                            => go,mut:backend
+db/schema.sql                           -> api,chain,system,repo,mut:backend ; SENSITIVE
+db/migrations/*                         -> api,repo
+
+# --- Giao dien: moi tep ma/test TS deu phai qua tsc (kiem kieu) ---
+frontend/src/*|frontend/tests/*|frontend/tsconfig*.json|frontend/package.json -> tsc
+
+# --- Giao dien: thu vien (frontend/src/lib) ---
+frontend/src/lib/verify.ts              -> ts:verify-check,ts:verify-v3-check,ts:verify-audit85-check,ts:verify-chaindown-check,ts:verify-batch-index-check,ts:verify-bitstring-check,ts:pending-scale-check,ts:did-profile-check,mut:frontend,mut:ui ; SENSITIVE
+frontend/src/lib/verifyView.ts          -> ts:verify-view-check,ts:selective-disclosure-check,system:2,mut:frontend,mut:ui
+frontend/src/lib/vcDisplay.ts           -> ts:vc-display-check,ts:verify-view-check,mut:frontend,mut:ui
+frontend/src/lib/merkle.ts              -> ts:merkle-check,ts:inbox-check,ts:vault-check,mut:frontend,mut:ui ; SENSITIVE
+frontend/src/lib/bcs.ts                 -> ts:bcs-check,ts:council-check,abi,mut:frontend,mut:ui ; SENSITIVE
+frontend/src/lib/vcCrypto.ts            -> ts:vc-crypto-check,ts:inbox-check,ts:vault-check,ts:qr-share-check,mut:frontend,mut:ui ; SENSITIVE
+frontend/src/lib/selectiveDisclosure.ts -> ts:selective-disclosure-check,ts:data-integrity-check,ts:vc-salt,mut:frontend,mut:ui ; SENSITIVE
+frontend/src/lib/dataIntegrity.ts       -> ts:selective-disclosure-check,ts:data-integrity-check,ts:vc-salt,mut:frontend,mut:ui ; SENSITIVE
+frontend/src/lib/keyRotation.ts         -> ts:key-rotation-check,ts:verify-key-rotation-check,mut:frontend,mut:ui ; SENSITIVE
+frontend/src/lib/api.ts                 -> ts:api-session,ts:session-check,system,mut:frontend,mut:ui
+frontend/src/lib/session.ts             -> ts:session-check,ts:wallet-unify-check,ts:api-session,mut:frontend,mut:ui
+frontend/src/lib/accountKey.ts          -> ts:session-check,ts:wallet-unify-check,ts:key-rotation-check,ts:wallet-restore,mut:frontend,mut:ui
+frontend/src/lib/wallet.ts              -> ts:wallet-unify-check,ts:wallet-restore,ts:key-rotation-check,ts:session-check,mut:frontend,mut:ui
+frontend/src/lib/mnemonic.ts            -> ts:wallet-restore,ts:wallet-unify-check,ts:key-rotation-check,mut:frontend,mut:ui
+frontend/src/lib/auth.ts                -> ts:wallet-unify-check,ts:session-check,ts:api-session,mut:frontend,mut:ui
+frontend/src/lib/chain.ts               -> ts:chain-timeout-check,ts:multisig-wait-check,ts:vmstatus-check,abi,mut:frontend,mut:ui
+frontend/src/lib/vpRequest.ts           -> ts:vp-request-check,ts:request-match-check,system:yc,mut:frontend,mut:ui
+frontend/src/lib/vpAnswer.ts            -> ts:vp-request-check,ts:request-match-check,system:yc,mut:frontend,mut:ui
+frontend/src/lib/requestMatch.ts        -> ts:vp-request-check,ts:request-match-check,system:yc,mut:frontend,mut:ui
+frontend/src/lib/vault.ts               -> ts:vault-check,ts:vault-key-check,ts:inbox-check,ts:recover-issued,mut:frontend,mut:ui
+frontend/src/lib/inbox.ts               -> ts:inbox-check,ts:vault-check,ts:recover-issued,mut:frontend,mut:ui
+frontend/src/lib/recoverIssued.ts       -> ts:recover-issued,ts:vault-check,mut:frontend,mut:ui
+frontend/src/lib/vcStore.ts             -> ts:vault-check,ts:recover-issued,mut:frontend,mut:ui
+frontend/src/lib/backup.ts              -> ts:backup-check,mut:frontend,mut:ui
+frontend/src/lib/issueBatch.ts          -> ts:issue-batch-check,ts:issue-form-check,ts:pending-check,mut:frontend,mut:ui
+frontend/src/lib/vcBuild.ts             -> ts:issue-batch-check,ts:issue-form-check,ts:verify-check,ts:vc-salt,mut:frontend,mut:ui
+frontend/src/lib/pendingIndex.ts        -> ts:pending-check,ts:pending-scale-check,mut:frontend,mut:ui
+frontend/src/lib/recipient.ts           -> ts:issue-batch-check,ts:csv-import-check,mut:frontend,mut:ui
+frontend/src/lib/csvImport.ts           -> ts:csv-import-check,mut:frontend,mut:ui
+frontend/src/lib/catalog.ts             -> ts:catalog-check,mut:frontend,mut:ui
+frontend/src/lib/council.ts             -> ts:council-check,system:v3,mut:frontend,mut:ui
+frontend/src/lib/councilChain.ts        -> ts:council-check,ts:multisig-wait-check,system:v3,mut:frontend,mut:ui
+frontend/src/lib/approvalVc.ts          -> ts:council-check,ts:verify-check,system:v3,mut:frontend,mut:ui
+frontend/src/lib/didProfile.ts          -> ts:did-profile-check,mut:frontend,mut:ui
+frontend/src/lib/statusListDoc.ts       -> ts:status-list-doc-check,mut:frontend,mut:ui
+frontend/src/lib/qrShare.ts             -> ts:qr-share-check,mut:frontend,mut:ui
+frontend/src/lib/rosette.ts             -> ts:rosette-check,mut:frontend,mut:ui
+frontend/src/lib/*                      => ts,mut:frontend,mut:ui
+
+# --- Giao dien: trang, thanh phan, hook ---
+frontend/src/pages/*                    -> ts,system,mut:frontend,mut:ui
+frontend/src/components/*               -> ts,system,mut:frontend,mut:ui
+frontend/src/hooks/*                    -> ts,system,mut:frontend,mut:ui
+frontend/src/*                          => ts,system,mut:frontend,mut:ui
+frontend/tests/fixtures/*               -> go,ts,mut:frontend ; SENSITIVE
+frontend/tests/support/*                -> ts,mut:frontend
+frontend/tests/*                        -> mut:frontend
+frontend/package.json|frontend/package-lock.json -> ts,system,mut:all
+frontend/*                              => ts
+
+# --- Ha tang kiem thu ---
+tests/fixtures/*                        -> go,static,api,ts,mut:backend ; SENSITIVE
+tests/lib/*                             -> api,mut:backend
+tests/api/*                             -> mut:backend
+tests/fakes/*                           -> static,api,system,ts:pending-scale-check,ts:key-rotation-check,ts:verify-key-rotation-check,mut:backend,mut:ui
+tests/static/*                          -> static
+tests/repo/*                            -> repo
+tests/e2e-ui/*                          -> system,mut:ui
+tests/tools/*                           -> static
+tests/mutation/contracts.py             -> static,mut:contracts
+tests/mutation/backend.py               -> static,mut:backend
+tests/mutation/frontend.py              -> static,mut:frontend
+tests/mutation/ipfs_isolation.py        -> static,mut:frontend
+tests/mutation/ui.py                    -> static,mut:ui
+tests/mutation/_guard.py                -> static,mut:all
+tests/mutation/*                        => static
+tests/package.json|tests/package-lock.json -> api,system,mut:all
+tests/impact.map|tests/ORPHAN-EXEMPT    -> static,repo:ci-plan-check
+tests/*                                 => static
+
+# --- Script, CI, cau hinh ---
+scripts/deploy.sh|scripts/simulate-upgrade.mjs -> repo
+scripts/lib/*                           -> repo
+scripts/test.sh|scripts/ci-plan.sh|scripts/lib.sh -> static,repo:ci-plan-check
+scripts/*                               => repo
+Makefile                                -> repo:ci-plan-check
+chain.env|chain.dev.env                 -> abi,mut:backend
+.github/*                               -> static,repo:ci-plan-check,mut:all
+
+# --- Tai lieu, so do (khong anh huong kiem thu) ---
+docs/*                                  -> none
+eval/*                                  -> none
+DECISION_LOG.md                         -> none
+*.md                                    -> none

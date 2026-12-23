@@ -5,7 +5,7 @@
 //   node tests/tools/gas-v3.mjs gas2     <thu muc localnet> <tep ra>     (P4/A7: khoi revoked moi khi bang da co + multisig; 3 luot; CAN localnet MOI
 //                                                                          publish: ca multisig CHUYEN root sang multisig nen chay CUOI, mot lan)
 //   node tests/tools/gas-v3.mjs keys     <thu muc localnet> <thu muc ra tests/fixtures/v3-chain>   (JSON that key_history::check_key_at / find_owner_by_key)
-// Khoa vi thu sinh tai cho; khong ghi khoa ra tep fixture. Khung theo 145.6 (multisig-spike.mjs).
+// Khoa vi thu sinh tai cho; khong ghi khoa ra tep fixture. Khung theo 145.6 (công cụ khảo sát multisig, đã xoá 23/12/2026).
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";

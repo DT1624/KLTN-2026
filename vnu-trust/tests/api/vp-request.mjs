@@ -1,3 +1,4 @@
+// PROFILE: offline
 // Yeu cau xac minh (12/12/2026, docs/KE-HOACH-2026-12-12.md muc 2.A): hop tra loi mu o bang vp_requests.
 // Tao (dang nhap) -> nop MOT lan (khong dang nhap; da co -> 409, het han -> 410) -> doc bang bi mat (doc xong xoa).
 //

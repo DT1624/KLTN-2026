@@ -1,0 +1,3 @@
+# Mien tru cua tests/static/orphan-check.mjs: moi dong `glob   # ly do`. Tep khop glob khong bi bao mo coi.
+# Glob: "*" khop ca dau "/". Ly do BAT BUOC; muc khong con khop tep nao cung bi bao do (khong de muc thua).
+# Hien khong co mien tru nao: moi tep trong tests/ va frontend/tests deu duoc test.sh nhat hoac co tep khac import.

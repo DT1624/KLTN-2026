@@ -1,3 +1,4 @@
+// PROFILE: offline
 // KIEM DAC TA vong 89, muc S2 (docs: .run/agent/89-spec.md): phan trang ?limit=&offset= cho 5 tuyen danh sach.
 //
 //   cd tests && DB_NAME=vnu_trust_test API_BASE=http://localhost:4010/api node api/pagination.mjs
@@ -12,7 +13,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID } from "node:crypto";
 import { seedRole } from "../lib/seed.mjs";
-import { issueBatch, sha3, canonical, fakeTx } from "../lib/v2.mjs";
+import { issueBatch, sha3, canonical, fakeTx } from "../lib/batch-builder.mjs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
 import { guardBases } from "../lib/guard.mjs";
 import { didDoc } from "../lib/did-doc.mjs";

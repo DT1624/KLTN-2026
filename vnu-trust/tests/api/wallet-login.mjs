@@ -1,10 +1,11 @@
+// PROFILE: offline
 // Kiểm thử luồng ví phía trình duyệt, mô phỏng chính xác src/lib/wallet.ts và
 // src/lib/auth.ts rồi đánh vào backend thật.
-//   node tests/wallet-e2e.mjs
+//   node tests/api/wallet-login.mjs
 import { ed25519 } from "@noble/curves/ed25519";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { webcrypto as crypto } from "node:crypto";
-import { guardBases } from "../../tests/lib/guard.mjs";
+import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE; // bat buoc dat ro (guardBases)

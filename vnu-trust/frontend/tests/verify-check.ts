@@ -15,7 +15,7 @@ import { buildApprovalVc } from "../src/lib/approvalVc";
 import { markSeen, seenOf } from "../src/lib/vpSeen";
 import { buildCredential, emptyRecipient, SALT_FIELD } from "../src/lib/vcBuild";
 import { presentationPayload, verifyPayload, newChallenge, statusOf, type ChainViews, type ClientReport, type CheckGroup } from "../src/lib/verify";
-import { legacyViews } from "./fake-views-v3";
+import { legacyViews } from "./support/fake-views-v3";
 import { reasonLabel } from "../src/lib/constants";
 
 (globalThis as any).location ??= { origin: "https://vnu-trust.test" }; // buildCredential dung location.origin
@@ -61,7 +61,7 @@ interface World {
   omit?: Set<"getIssuerInfo" | "getApprovalDoc">;
 }
 const bitKey = (issuer: string, idx: number) => `${issuer}#${idx}`;
-/** v3: bo xac minh chi con hai lenh doc; "World" kieu v2 duoc doi sang the gioi v3 (tests/fake-views-v3.ts, legacyViews). */
+/** v3: bo xac minh chi con hai lenh doc; "World" kieu v2 duoc doi sang the gioi v3 (frontend/tests/support/fake-views-v3.ts, legacyViews). */
 const views = (w: World): ChainViews => legacyViews(w);
 
 // ---------- kich ban: lo 2 VC cung mot goc, dung cau truc buildCredential ----------

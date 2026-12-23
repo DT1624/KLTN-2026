@@ -1,5 +1,5 @@
 // A6 (P4): chup LOI VALIDATION THAT cua fullnode, khong ton phi (giao dich bi tu choi truoc khi thuc thi) de fullnode gia
-// (tests/lib/fake-chain-v3.mjs, tests/e2e-ui/fake-chain-v3-http.mjs) tra DUNG chuoi that (bai hoc 31).
+// (tests/fakes/fake-chain-v3.mjs, tests/fakes/fake-chain-v3-http.mjs) tra DUNG chuoi that (bai hoc 31).
 //
 //   node tests/tools/validation-errors.mjs --env <tep chain env> (--key-file <tep khoa> | --wallets <tep vi> --name <ten vi>) [--out <tep json>]
 //

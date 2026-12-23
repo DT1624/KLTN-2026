@@ -1,17 +1,17 @@
 // Khung chung cho cac bai kiem doi khoa: MA THAT cua giao dien (src/lib, gom ca chain.ts) noi vao fullnode gia CO TRANG THAI v3
-// (tests/e2e-ui/fake-chain-v3-http.mjs, chay trong cung tien trinh; goc = vi ROOT_MNEMONIC, khong co hoi dong), dich vu gia trong bo nho, IndexedDB gia. Moi lan openTab() nap lai ma tu dau nhu mo mot the moi.
+// (tests/fakes/fake-chain-v3-http.mjs, chay trong cung tien trinh; goc = vi ROOT_MNEMONIC, khong co hoi dong), dich vu gia trong bo nho, IndexedDB gia. Moi lan openTab() nap lai ma tu dau nhu mo mot the moi.
 import { buildSync } from "esbuild";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import "./fake-idb";
 
-export const here = dirname(fileURLToPath(import.meta.url));
+export const here = resolve(dirname(fileURLToPath(import.meta.url)), ".."); // = frontend/tests (helper nam o support/)
 // Cong rieng cho moi tien trinh, de hai bai chay canh nhau khong dung nhau.
 const PORT = 20000 + (process.pid % 20000);
 // @ts-ignore: .mjs khong co kieu
-import { startFakeChainV3Http } from "../../tests/e2e-ui/fake-chain-v3-http.mjs";
-import { ROOT_MNEMONIC } from "../../tests/e2e-ui/config.mjs";
-import { privateKeyFromMnemonic } from "../src/lib/mnemonic";
+import { startFakeChainV3Http } from "../../../tests/fakes/fake-chain-v3-http.mjs";
+import { ROOT_MNEMONIC } from "../../../tests/fakes/config.mjs";
+import { privateKeyFromMnemonic } from "../../src/lib/mnemonic";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha3_256 } from "@noble/hashes/sha3.js";
 export const NODE = `http://127.0.0.1:${PORT}/v1`, SERVICE = "http://service.test/api";
@@ -37,12 +37,12 @@ const code = buildSync({
   bundle: true, format: "esm", platform: "node", write: false,
   define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: NODE, VITE_CHAIN_FAUCET: NODE, VITE_CONTRACT_ADDRESS: CONTRACT, VITE_API_GO_URL: SERVICE }) },
 }).outputFiles[0].text;
-export type App = typeof import("../src/lib/wallet") & typeof import("../src/lib/keyRotation") & typeof import("../src/lib/accountKey")
-  & typeof import("../src/lib/auth") & typeof import("../src/lib/chain") & typeof import("../src/lib/backup") & typeof import("../src/lib/verify")
-  & typeof import("../src/lib/vault") & typeof import("../src/lib/inbox") & typeof import("../src/lib/vcStore") & typeof import("../src/lib/vcCrypto")
-  & typeof import("../src/lib/vcBuild") & typeof import("../src/lib/recoverIssued") & typeof import("../src/lib/approvalVc")
-  & typeof import("../src/lib/merkle") & typeof import("../src/lib/vcid") & typeof import("../src/lib/vpRequest")
-  & typeof import("../src/lib/vpAnswer") & typeof import("../src/lib/recipient") & typeof import("../src/lib/didProfile");
+export type App = typeof import("../../src/lib/wallet") & typeof import("../../src/lib/keyRotation") & typeof import("../../src/lib/accountKey")
+  & typeof import("../../src/lib/auth") & typeof import("../../src/lib/chain") & typeof import("../../src/lib/backup") & typeof import("../../src/lib/verify")
+  & typeof import("../../src/lib/vault") & typeof import("../../src/lib/inbox") & typeof import("../../src/lib/vcStore") & typeof import("../../src/lib/vcCrypto")
+  & typeof import("../../src/lib/vcBuild") & typeof import("../../src/lib/recoverIssued") & typeof import("../../src/lib/approvalVc")
+  & typeof import("../../src/lib/merkle") & typeof import("../../src/lib/vcid") & typeof import("../../src/lib/vpRequest")
+  & typeof import("../../src/lib/vpAnswer") & typeof import("../../src/lib/recipient") & typeof import("../../src/lib/didProfile");
 let tabs = 0;
 export const openTab = async (): Promise<App> => import("data:text/javascript;base64," + Buffer.from(`${code}\n// the ${++tabs}`).toString("base64"));
 
@@ -107,7 +107,7 @@ const app = await openTab(); // ban rieng cua khung: dich vu gia dung no de kiem
 
 /** Vi moi: co gas, co DID, da ghi danh. */
 export async function account(label = "Ví thử") {
-  const mnemonic = (await import("../src/lib/mnemonic")).newMnemonic();
+  const mnemonic = (await import("../../src/lib/mnemonic")).newMnemonic();
   const w = await app.createWallet({ label, passphrase: PASS, mnemonic });
   await node(`/mint?amount=100000000&address=${w.address}`, {});
   await app.submitEntry(w, app.ENTRY.registerDid, [app.bytesArg(w.did), app.bytesArg("bafkrei" + "a".repeat(52)), "0x" + "11".repeat(32)]);

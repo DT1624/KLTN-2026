@@ -1,11 +1,13 @@
+// PROFILE: strict-fake
+// ORDER: 2
 // BAN KY CUA DANH SACH TRANG THAI (12/12/2026): POST/GET /issuer/status-list/signed va GET /status/{issuer}/{purpose}.
 //
 //   cd tests && MOCK_PORT=4099 API_BASE=http://localhost:4096/api node api/status-signed.mjs
 //
 // Backend chay VERIFY_ONCHAIN=true, CHAIN_FULLNODE=http://localhost:4099/v1 (nhu tx-binding.mjs; hai bo chay lan luot). Fullnode gia
-// la tests/lib/fake-chain-v3.mjs (CO TRANG THAI, goi v3): quyen cap bang cap bang giao dich THAT (approve_issuer / revoke_issuer
+// la tests/fakes/fake-chain-v3.mjs (CO TRANG THAI, goi v3): quyen cap bang cap bang giao dich THAT (approve_issuer / revoke_issuer
 // do root ky), dai bit tao bang anchor_batch (cap lo theo dai) roi revoke_one / suspend_one cua chinh don vi; dem so loi goi moi view.
-// Tai lieu duoc ky bang cai dat doc lap (tests/lib/v2.mjs, GZIP cua Node); ket qua doc lai bang bo kiem ben ngoai
+// Tai lieu duoc ky bang cai dat doc lap (tests/lib/batch-builder.mjs, GZIP cua Node); ket qua doc lai bang bo kiem ben ngoai
 // (tests/lib/external-status-verifier.mjs: chi thu vien mat ma, chi dung tai lieu + khoa cong khai).
 //   A  quyen goi          B  tu choi re, KHONG cham chuoi       C  doi chieu chuoi (bit lech, mat quyen, chuoi loi)
 //   D  phuc vu ban ky     E  thu hoi moi sau khi ky             F  het han, doi khoa, hai muc dich doc lap
@@ -13,8 +15,8 @@ import { Account } from "@aptos-labs/ts-sdk";
 import { gzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { guardBases } from "../lib/guard.mjs";
-import { diSign } from "../lib/v2.mjs";
-import { startFakeChain, hexOf, norm, REAL_PKG } from "../lib/fake-chain-v3.mjs";
+import { diSign } from "../lib/batch-builder.mjs";
+import { startFakeChain, hexOf, norm, REAL_PKG } from "../fakes/fake-chain-v3.mjs";
 import { randomBytes } from "node:crypto";
 import { expandList, readStatus } from "../lib/external-status-verifier.mjs";
 guardBases(["API_BASE"]);

@@ -15,11 +15,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { Socket } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { withClockJump } from "./clock-jump";
+import { withClockJump } from "./support/clock-jump";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { readBatchStatuses, verifyPayload, type ChainViews, type ClientReport } from "../src/lib/verify";
-import { chainReply, fakeViews, newBatch, newIssuer, newWorld, rootKeyOf } from "./fake-views-v3";
+import { chainReply, fakeViews, newBatch, newIssuer, newWorld, rootKeyOf } from "./support/fake-views-v3";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -57,7 +57,7 @@ function scenario(rootVcType = 1, evVcType = 1) {
     rootVcType, root, activeDids: new Set([issuer.address, holder.address]), activeIssuers: new Set([issuer.address]),
     nullDidFor: new Set<string>(),
   };
-  // v3: the gioi gia (tests/fake-views-v3.ts) dung lai moi lan chay tu `world` (de ca bo test co the sua world truoc khi chay).
+  // v3: the gioi gia (frontend/tests/support/fake-views-v3.ts) dung lai moi lan chay tu `world` (de ca bo test co the sua world truoc khi chay).
   const views: ChainViews = new Proxy({} as ChainViews, {
     get: (_t, k) => {
       const fw = newWorld();

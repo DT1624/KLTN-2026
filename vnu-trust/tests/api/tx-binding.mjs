@@ -1,9 +1,11 @@
+// PROFILE: strict-fake
+// ORDER: 1   (ba bo strict-fake dung chung MOT backend, chay theo thu tu nay: tx-binding, status-signed, key-rotation)
 // Kiem thu doi chieu giao dich o che do NGHIEM NGAT bang fullnode GIA CO TRANG THAI -- GOI V3.
 //
 //   cd tests && MOCK_PORT=4099 GO_BASE=http://localhost:4096/api node api/tx-binding.mjs
 //
 // Dich vu Go phai chay voi VERIFY_ONCHAIN=true, CHAIN_FULLNODE=http://localhost:4099/v1, CONTRACT_ADDRESS = goi trong chain.env.
-// Fullnode gia la tests/lib/fake-chain-v3.mjs (tu kiem 24/24 voi JSON that cua localnet): giao dich gia AP HE QUA vao trang thai
+// Fullnode gia la tests/fakes/fake-chain-v3.mjs (tu kiem 24/24 voi JSON that cua localnet): giao dich gia AP HE QUA vao trang thai
 // va quyen/thu tu kiem/ma abort theo hop dong v3; cac view get_identity, get_batch_status, get_overview... doc lai tu trang thai do.
 // Vi sao dung fullnode gia: muon chung minh dich vu tu choi giao dich "that nhung sai tham so" thi phai co giao dich thanh cong
 // do CHINH nguoi dang dang nhap gui -- tren chuoi that dieu do doi gui giao dich (ghi len chuoi).
@@ -21,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { sealInbox, fakeShareBlob } from "../lib/envelope.mjs";
 import { didDoc } from "../lib/did-doc.mjs";
 import { guardBases } from "../lib/guard.mjs";
-import { startFakeChain, hexOf, norm, REAL_PKG } from "../lib/fake-chain-v3.mjs";
+import { startFakeChain, hexOf, norm, REAL_PKG } from "../fakes/fake-chain-v3.mjs";
 import { canonical, sha3, rnd, cidOf, stripProof, leafOf, buildTree, makeCall, errOf, addrOf, newActor, plainVp, randomUUID } from "../lib/v3svc.mjs";
 guardBases(["GO_BASE"], { required: false });
 

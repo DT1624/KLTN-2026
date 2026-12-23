@@ -1,6 +1,6 @@
 // Gói v3, bộ xác minh trong trình duyệt (src/lib/verify.ts) và trạng thái văn bằng trong két (pages/Holder.tsx):
 //   ../tests/node_modules/.bin/tsx tests/verify-v3-check.ts
-// Chuỗi giả CÓ TRẠNG THÁI và ĐẾM lời gọi (tests/fake-views-v3.ts): giới hạn hợp đồng áp như thật (> 16 gốc / gói gọn, > 64 gốc / lời gọi
+// Chuỗi giả CÓ TRẠNG THÁI và ĐẾM lời gọi (frontend/tests/support/fake-views-v3.ts): giới hạn hợp đồng áp như thật (> 16 gốc / gói gọn, > 64 gốc / lời gọi
 // trạng thái ⇒ abort 4005 ⇒ null). Dữ liệu ký là thật (ed25519 thật, cây Merkle thật). Kỳ vọng tính tay từ đặc tả:
 //   - m lô khác nhau ⇒ ⌈m/16⌉ lời gọi get_verify_bundle_multi, KHÔNG phụ thuộc số văn bằng mỗi lô; verify không bao giờ gọi
 //     get_status / getStatusList / hasActiveDid / getBatchStatus.
@@ -13,7 +13,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { BUNDLE_CHUNK, verifyPayload, type ChainViews, type ClientReport } from "../src/lib/verify";
-import { countCalls, fakeViews, newBatch, newIssuer, newWorld, rootKeyOf, type FakeWorld } from "./fake-views-v3";
+import { countCalls, fakeViews, newBatch, newIssuer, newWorld, rootKeyOf, type FakeWorld } from "./support/fake-views-v3";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let pass = 0, fail = 0;
@@ -263,7 +263,7 @@ try {
       if (!url.startsWith(base)) return realFetch(input, init);
       fetchCalls++;
       if (mode === "slow-fail") { await new Promise((ok) => setTimeout(ok, 2300)); throw new TypeError("Failed to fetch"); }
-      const { chainReply } = await import("./fake-views-v3");
+      const { chainReply } = await import("./support/fake-views-v3");
       const b = JSON.parse(String(init?.body));
       return new Response(JSON.stringify(await chainReply(s.w, b.function, b.arguments)), { status: 200 });
     }) as typeof fetch;

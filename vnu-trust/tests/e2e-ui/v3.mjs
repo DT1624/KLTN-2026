@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { chromium, createHarness, findChrome, UI, OUT, sleep, acceptPending, discloseAll, pickReason, fillRecipientRow, councilCall, readGroups, openPassed } from "./lib.mjs";
-import { ROOT_MNEMONIC, COUNCIL_MNEMONICS } from "./config.mjs";
+import { ROOT_MNEMONIC, COUNCIL_MNEMONICS } from "../fakes/config.mjs";
 import { sqlTest } from "../lib/seed.mjs";
 import { ed25519 } from "../../frontend/node_modules/@noble/curves/ed25519.js";
 

@@ -1,3 +1,4 @@
+// TIER: static   (doi chieu ten ham Move <-> dich vu <-> giao dien; khong can CSDL)
 // Đối chiếu TÊN HÀM giữa hợp đồng Move (gói v3), backend Go và GIAO DIỆN.
 //
 // Vì sao cần: backend cũ từng gọi `vc_registry::issuer_vc` trong khi hợp đồng tên `issue_vc`. Lỗi đó chỉ lộ khi chạy

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# TIER: static   (khong can CSDL, khong chay dot bien)
 """Kiểm neo đột biến: mọi mẫu trong tests/mutation/*.py còn áp được vào mã hiện tại, rồi tự chứng minh bước kiểm
 này ĐỎ khi một neo lệch. Vài giây, không cần CSDL/Docker, không sửa tệp của cây mã (ca lệch làm trên bản sao tạm).
 

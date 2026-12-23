@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# NEEDS: build   (build giao dien 2 lan, ~1 phut, ~1 GB RAM: bo qua o --quick)
 # KIEM DAC TA docs/DESIGN_HOLDER_CUSTODY.md muc E4 (A9): manifest bam cua ban build giao dien.
 #
 #   ./tests/repo/manifest-check.sh

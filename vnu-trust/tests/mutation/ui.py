@@ -111,7 +111,7 @@ MUT = {
                why="loi lay khoa don vi cap => khoa rac (authentic=false) thay vi null (chua kiem duoc)"),
     # 136.2: S4.3 phai co POST ghi lich su 2xx + dong 'Hop le' o /verifier. h1: giao dien khong con goi /record (POST thuong, khong ghi lich su) => S4.3 do.
     "h1": dict(file="frontend/src/pages/Verify.tsx", phase="2", segs="S4-verifier-co-vi", expect=r"HONG S4\.3 ",
-               old='`/verify/share/${encodeURIComponent(t)}${canRecord ? "/record" : ""}`', new='`/verify/share/${encodeURIComponent(t)}${canRecord && false ? "/record" : ""}` /* MUTATION h1 */',
+               old='server = canRecord\n            ? await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}/record`, { vp })', new='server = canRecord && false /* MUTATION h1 */\n            ? await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}/record`, { vp })',
                why="giao dien khong ghi lich su xac minh (khong goi /record)"),
     # 123 (T2/A12): the van bang tinh o verifyView.cardOf. z1: coi 'chua kiem xong' (null) la da xac thuc => the hien 'Don vi cap:' thay 'Don vi cap khai: (chua xac thuc)' (S5.1c2);
     # z2: mo ta khong cong theo xac thuc => chuoi hong van hien '... Nguoi hoc chon tung thuoc tinh ...' (S5.1c2); z3: bo mo ta khoi the => S4.21b do.

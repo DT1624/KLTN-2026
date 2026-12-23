@@ -10,7 +10,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { Socket } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { withClockJump } from "./clock-jump";
+import { withClockJump } from "./support/clock-jump";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sockets = new Set<Socket>();

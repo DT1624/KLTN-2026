@@ -1,0 +1,15 @@
+{
+  "frontend/tests/key-rotation-check.ts": 1,
+  "frontend/tests/pending-scale-check.ts": 7,
+  "tests/api/inbox.mjs": 6,
+  "tests/api/key-rotation.mjs": 1,
+  "tests/api/status-signed.mjs": 5,
+  "tests/api/tx-binding.mjs": 1,
+  "tests/e2e-ui/lib.mjs": 16,
+  "tests/e2e-ui/phase1.mjs": 30,
+  "tests/e2e-ui/phase2.mjs": 50,
+  "tests/e2e-ui/phase3.mjs": 94,
+  "tests/e2e-ui/request.mjs": 31,
+  "tests/e2e-ui/rotate.mjs": 11,
+  "tests/e2e-ui/v3.mjs": 17
+}

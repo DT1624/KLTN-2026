@@ -4,9 +4,9 @@
 // Vector thong diep chung minh: fixtures/rotation-proof-vector.json.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { idb } from "./fake-idb";
+import { idb } from "./support/fake-idb";
 import { rotationProof } from "../../tests/lib/rotation-proof.mjs";
-import { NODE, PASS, PASS2, account, authKey, calls, check, closed, ctl, entities, errOf, finish, here, local, net, node, openTab, tabSession, realFetch, rotations, sleep } from "./rotation-harness";
+import { NODE, PASS, PASS2, account, authKey, calls, check, closed, ctl, entities, errOf, finish, here, local, net, node, openTab, tabSession, realFetch, rotations, sleep } from "./support/rotation-harness";
 
 let app = await openTab();
 const sessionOf = () => {

@@ -9,7 +9,7 @@ import { createProof } from "../src/lib/dataIntegrity";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { buildCredential, emptyRecipient, recipientProblem, vcKindOf, type RecipientForm } from "../src/lib/vcBuild";
 import { fieldLabel } from "../src/lib/vcDisplay";
-import { fakeViews, newBatch, newIssuer, newWorld, rootKeyOf } from "./fake-views-v3";
+import { fakeViews, newBatch, newIssuer, newWorld, rootKeyOf } from "./support/fake-views-v3";
 import { presentationPayload, verifyPayload, type ChainViews, type PresentItem, type SharePayload } from "../src/lib/verify";
 import { attributeNames, credentialContent, disclosedSubject, selectDisclosures } from "../src/lib/selectiveDisclosure";
 import { buildAnswer, requestedNames } from "../src/lib/vpAnswer";
@@ -54,7 +54,7 @@ check("mọi thuộc tính hỏi được đều có nhãn tiếng Việt", REQU
 
 // ---------- chuỗi giả có trạng thái ----------
 const world = { issuerOf: new Map<string, string>(), roots: new Map<string, number>(), index: new Map<string, number>(), revoked: new Set<number>(), down: false, listDown: false, didOk: true as boolean | null };
-// v3: the gioi gia dung lai moi lan goi (tests/fake-views-v3.ts); down / didOk=null => goi gon null; listDown => lat bit sai do dai (doc duoc lo nhung khong doc duoc bit).
+// v3: the gioi gia dung lai moi lan goi (frontend/tests/support/fake-views-v3.ts); down / didOk=null => goi gon null; listDown => lat bit sai do dai (doc duoc lo nhung khong doc duoc bit).
 const views = new Proxy({} as ChainViews, {
   get: (_t, k) => {
     const fw = newWorld();

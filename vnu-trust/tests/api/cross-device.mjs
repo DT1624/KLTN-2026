@@ -1,3 +1,4 @@
+// PROFILE: offline
 // Kiểm thử ĐĂNG NHẬP TRÊN THIẾT BỊ KHÁC.
 //
 // Mô phỏng hai trình duyệt hoàn toàn tách biệt (hai "IndexedDB" riêng, không
@@ -12,7 +13,7 @@ import { sha512 } from "@noble/hashes/sha512";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { ed25519 } from "@noble/curves/ed25519";
 import { webcrypto as crypto } from "node:crypto";
-import { guardBases } from "../../tests/lib/guard.mjs";
+import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
 
 const API = process.env.API_BASE; // bat buoc dat ro (guardBases)

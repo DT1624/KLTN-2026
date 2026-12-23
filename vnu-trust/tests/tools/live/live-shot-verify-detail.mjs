@@ -1,6 +1,6 @@
 // Chup anh trang xac minh theo PHAN TU (khong theo toa do diem anh), cho phu luc khoa luan (giao dien tu commit 7ce687d).
 // CHI DOC: mo lien ket chia se co san, bam "Xac minh" (mac dinh khong gui ban trinh bay len may chu).
-//   cd e2e-ui && node live-shot-verify-detail.mjs
+//   node tests/tools/live/live-shot-verify-detail.mjs
 // Lien ket (chua khoa #k=) chi doc tu tep do live-check.mjs ghi (quyen 600), khong in ra; o nhap lien ket bi che truoc khi chup.
 //   /tmp/live-share-link.txt          van bang con hieu luc  -> ui-05b (chi tiet mot phep), ui-05c (noi dung da xac thuc),
 //                                                               ui-07v + ui-07g (chan nut day du: ket luan, nhom don vi cap)
@@ -8,8 +8,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { chromium } from "playwright-core";
-import { findChrome, openPassed } from "./lib.mjs";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(new URL("../../e2e-ui/package.json", import.meta.url))("playwright-core"); // playwright-core nam o tests/e2e-ui/node_modules
+import { findChrome, openPassed } from "../../e2e-ui/lib.mjs";
 
 const SHOT = process.env.SHOT_DIR ?? "/home/tad/KLTN/KLTN_TranAnhDuong_22028334/figures/screenshots";
 const read = (f) => { try { return fs.readFileSync(path.join(os.tmpdir(), f), "utf8").trim(); } catch { return null; } };

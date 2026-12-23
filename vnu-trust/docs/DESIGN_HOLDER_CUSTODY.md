@@ -516,7 +516,7 @@ xác minh không đăng nhập.
   `credentials` không còn cột holder (`information_schema`); không tuyến nào trả `holder_did`/`holder_address`.
 - Sửa `full-flow`, `e2e`, `tamper-check`, `security-regression` (B8-T3 thay bằng "thẻ sai ⇒ 404"), `tx-binding` (14 phép M-1 chuyển sang kiểm
   cấu trúc tag/ackHash), `strict-mode`, `parity.mjs`, `backend-mutation.py` (đột biến M-1 / reissue-holder thay bằng đột biến kiểm ackHash và
-  kiểm tag trong `assertEnvelope`), `wallet-e2e`.
+  kiểm tag trong `assertEnvelope`), `tests/api/wallet-login.mjs`.
 
 ---
 

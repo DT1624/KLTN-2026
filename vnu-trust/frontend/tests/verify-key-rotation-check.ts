@@ -2,8 +2,8 @@
 //   ../tests/node_modules/.bin/tsx tests/verify-key-rotation-check.ts
 // Van bang, chung thu, neo lo, doi khoa deu la giao dich that len fullnode gia co trang thai (rotation-harness.ts). Gio chuoi duoc day toi
 // vai giay giua cac buoc de moc neo va moc doi khoa khong trung nhau.
-import { ROOT_MNEMONIC } from "../../tests/e2e-ui/config.mjs";
-import { PASS, account, authKey, calls, check, ctl, entities, errOf, finish, net, node, openTab, routes, sleep, withSession } from "./rotation-harness";
+import { ROOT_MNEMONIC } from "../../tests/fakes/config.mjs";
+import { PASS, account, authKey, calls, check, ctl, entities, errOf, finish, net, node, openTab, routes, sleep, withSession } from "./support/rotation-harness";
 import type { ClientReport, SharePayload } from "../src/lib/verify";
 import type { UnlockedWallet } from "../src/lib/wallet";
 import type { VcEnvelope } from "../src/lib/vcCrypto";

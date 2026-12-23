@@ -1,16 +1,44 @@
 #!/usr/bin/env bash
-# Bo test trinh duyet cach ly: Postgres (CSDL vnu_trust_ui) + backend Go :4181 + fullnode gia :4189 + Vite :4180.
-#   ./tests/e2e-ui/run.sh            chay pha 1, ghi tests/e2e-ui/out/report-phase1.json
+# Bo test trinh duyet cach ly: Postgres (CSDL vnu_trust_ui) + backend Go :4181 (+ :4182 han muc dang nhap thap) + fullnode gia :4189 + Vite :4180.
+#   ./tests/e2e-ui/run.sh                  chay moi pha theo tests/e2e-ui/phases.tsv (nguon duy nhat cua danh sach pha)
+#   ./tests/e2e-ui/run.sh --shard E4       chi cac pha cua manh E4 (v3 yc dk; E1 = 1 a2, E2 = 2, E3 = 3) -- CI goi theo manh
+#   ./tests/e2e-ui/run.sh --list           in bang pha, khong chay
+#   PHASES="1 a2" ./tests/e2e-ui/run.sh   chon pha bang bien moi truong (tuong thich ban cu)
+# Moi pha ghi tests/e2e-ui/out/report-phase<id>.json; ma thoat != 0 neu co ca HONG.
 # Don dau ra (trap EXIT): dung tung dich vu theo PID/nhom tien trinh da bat (khong pkill -f), xoa CSDL vnu_trust_ui.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$HERE/../../scripts/lib.sh"   # ROOT, start_svc, stop_svc, wait_up, psql_c, start_db
 set +e   # lib.sh bat -u/pipefail; tu xu ly loi
 
+# --- Bang pha: tests/e2e-ui/phases.tsv (id script runner report needs shard mo ta) ---
+PH_ID=(); PH_SCRIPT=(); PH_RUNNER=(); PH_REPORT=(); PH_NEEDS=(); PH_SHARD=()
+while IFS=$'\t' read -r id script runner report needs shard _; do
+  case "$id" in ""|\#*) continue ;; esac
+  PH_ID+=("$id"); PH_SCRIPT+=("$script"); PH_RUNNER+=("$runner"); PH_REPORT+=("$report"); PH_NEEDS+=("$needs"); PH_SHARD+=("$shard")
+done <"$HERE/phases.tsv"
+[ ${#PH_ID[@]} -gt 0 ] || { echo "phases.tsv rong hoac khong doc duoc"; exit 2; }
+SHARD=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --shard) SHARD="${2:-}"; [ -n "$SHARD" ] || { echo "--shard can ten manh (E1..E4)"; exit 2; }; shift ;;
+    --list) for i in "${!PH_ID[@]}"; do printf '%-4s %-24s %-5s manh %s  %s\n' "${PH_ID[$i]}" "${PH_SCRIPT[$i]}" "${PH_RUNNER[$i]}" "${PH_SHARD[$i]}" "${PH_NEEDS[$i]}"; done; exit 0 ;;
+    *) echo "doi so la: $1 (dung --shard E1..E4 | --list)"; exit 2 ;;
+  esac
+  shift
+done
+if [ -n "$SHARD" ]; then
+  PHASES=""; for i in "${!PH_ID[@]}"; do [ "${PH_SHARD[$i]}" = "$SHARD" ] && PHASES="$PHASES ${PH_ID[$i]}"; done
+  [ -n "$PHASES" ] || { echo "manh '$SHARD' khong co pha nao trong phases.tsv"; exit 2; }
+else PHASES=${PHASES:-"${PH_ID[*]}"}; fi
+for ph in $PHASES; do   # kiem truoc khi bat dich vu: pha la phai bao loi som
+  found=0; for i in "${!PH_ID[@]}"; do [ "${PH_ID[$i]}" = "$ph" ] && found=1; done
+  [ $found = 1 ] || { echo "pha '$ph' khong co trong phases.tsv (co: ${PH_ID[*]})"; exit 2; }
+done
+
 UI_DB=vnu_trust_ui
 [ "$UI_DB" = vnu_trust_ui ] || { echo "ten CSDL sai"; exit 2; }
 OUT="$HERE/out"; mkdir -p "$OUT"
-PORTS_ALL="4180 4181 4182 4183 4184 4185 4186 4187 4188 4189"
 for p in 4180 4181 4189; do
   [ -z "$(port_pid $p)" ] || { echo "cong $p dang bi chiem, dung lai"; exit 2; }
 done
@@ -35,7 +63,7 @@ ok "CSDL $UI_DB da nap luoc do"
 
 # Goi v3: dia chi cua fullnode gia v3 (REAL_PKG, dung theo JSON that o tests/fixtures/v3-chain/world.json), giong scripts/test.sh.
 # KHONG doc chain.env (goi production cu) hay backend-go/.env: dich vu doc dia chi khac thi moi giao dich gia bi tu choi.
-CONTRACT=$(cd "$ROOT/tests" && node --input-type=module -e 'import { REAL_PKG } from "./lib/fake-chain-v3.mjs"; console.log(REAL_PKG)')
+CONTRACT=$(cd "$ROOT/tests" && node --input-type=module -e 'import { REAL_PKG } from "./fakes/fake-chain-v3.mjs"; console.log(REAL_PKG)')
 [[ "$CONTRACT" =~ ^0x[0-9a-f]{64}$ ]] || { echo "khong xac dinh duoc dia chi goi v3 (REAL_PKG): '$CONTRACT'"; exit 1; }
 # Mat khau CSDL: bien moi truong > .env goc (worktree khong co backend-go/.env) > backend-go/.env; giong scripts/test.sh
 if [ -z "${DB_PASSWORD:-}" ]; then
@@ -44,8 +72,8 @@ if [ -z "${DB_PASSWORD:-}" ]; then
 fi
 JWT=$(head -c 48 /dev/urandom | base64 | tr -d '/+=' | head -c 48)
 
-# 1) fullnode gia v3 (engine tests/lib/fake-chain-v3.mjs + tuyen cua giao dien; tsx de import mnemonic.ts). Goc = hoi dong multisig 2/3
-start_svc ui-chain "$ROOT" env CONTRACT_ADDRESS="$CONTRACT" PORT=4189 "$ROOT/tests/node_modules/.bin/tsx" "$HERE/fake-chain-v3-http.mjs"
+# 1) fullnode gia v3 (engine tests/fakes/fake-chain-v3.mjs + tuyen cua giao dien; tsx de import mnemonic.ts). Goc = hoi dong multisig 2/3
+start_svc ui-chain "$ROOT" env CONTRACT_ADDRESS="$CONTRACT" PORT=4189 "$ROOT/tests/node_modules/.bin/tsx" "$ROOT/tests/fakes/fake-chain-v3-http.mjs"
 wait_up "http://127.0.0.1:4189/v1/" "fullnode gia (:4189)" 30 || exit 1
 
 # 2) backend Go (VERIFY_ONCHAIN=true tro vao fullnode gia)
@@ -68,26 +96,23 @@ start_svc ui-vite "$ROOT/frontend" env VITE_API_GO_URL=http://localhost:4181/api
   ./node_modules/.bin/vite --config "$HERE/vite.e2e.config.mjs" --port 4180 --strictPort
 wait_up "http://localhost:4180/" "Vite (:4180)" 60 || exit 1
 
-# 4) kich ban: pha 1, 2, 3 roi a2 (moi pha tu bao cao; exit cua run.sh != 0 neu bat ky ca nao hong)
+# 4) kich ban theo phases.tsv (moi pha tu bao cao; exit cua run.sh != 0 neu bat ky ca nao hong)
 cd "$HERE"
 export CHAIN_BASE=http://127.0.0.1:4189 UI_BASE=http://localhost:4180 CONTRACT_ADDRESS="$CONTRACT"
-PHASES=${PHASES:-"1 2 3 v3 yc a2 dk"}  # v3: hanh vi rieng cua goi v3 (v3.mjs)  # yc: yeu cau xac minh (request.mjs); dk: doi khoa vi (rotate.mjs); a2: A2 (85.6) mac dinh khong POST ban trinh bay; chi can Vite, moi /api bi gia lap
 rc=0
 for ph in $PHASES; do
+  for i in "${!PH_ID[@]}"; do [ "${PH_ID[$i]}" = "$ph" ] && idx=$i; done
+  script=${PH_SCRIPT[$idx]}; runner=${PH_RUNNER[$idx]}; needs=${PH_NEEDS[$idx]}
   rm -f "$OUT/report-phase$ph.json"  # tranh doc bao cao cu
-  if [ "$ph" = 2 ]; then GO2_BASE=http://localhost:4182/api node phase2.mjs
-  elif [ "$ph" = 3 ]; then node phase3.mjs   # 90.6: phan trang, giam goi nen, thu hoi lo >100; du lieu gieo vao CSDL + fullnode gia
-  elif [ "$ph" = yc ]; then node request.mjs
-  elif [ "$ph" = v3 ]; then node v3.mjs
-  elif [ "$ph" = dk ]; then
-    # Backend nho "goi chua co key_history" 10 phut tu cac pha truoc: bat lai. tsx: kich ban doc frontend/src/lib/mnemonic.ts.
-    stop_svc ui-go; start_go || exit 1
-    "$ROOT/tests/node_modules/.bin/tsx" rotate.mjs
-  elif [ "$ph" = a2 ]; then node a2-verify-default.mjs
-  else node phase1.mjs; fi
+  [ "$needs" = restart-go ] && { stop_svc ui-go; start_go || exit 1; }   # backend nho "goi chua co key_history" 10 phut tu cac pha truoc: bat lai
+  [ "$needs" = go2 ] && export GO2_BASE=http://localhost:4182/api
+  case "$runner" in
+    tsx) "$ROOT/tests/node_modules/.bin/tsx" "$script" ;;   # tsx: kich ban doc frontend/src/lib/mnemonic.ts
+    *)   node "$script" ;;
+  esac
   r=$?
-  # phase1/2 luon thoat 0 (ca hong la ket qua). 85.8: exit cua run.sh phai phan anh ca HONG/FATAL; thieu bao cao cung la loi.
-  if [ "$ph" = 1 ] || [ "$ph" = 2 ] || [ "$ph" = 3 ] || [ "$ph" = yc ] || [ "$ph" = v3 ] || [ "$ph" = dk ]; then
+  # Pha co bao cao luon thoat 0 (ca hong la ket qua). 85.8: exit cua run.sh phai phan anh ca HONG/FATAL; thieu bao cao cung la loi.
+  if [ "${PH_REPORT[$idx]}" = 1 ]; then
     bad=$(node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((r.cases||[]).filter(c=>!c.ok).length)}catch(e){console.log("NOREPORT")}' "$OUT/report-phase$ph.json")
     echo "phase$ph: ca hong=$bad"
     if [ "$bad" = NOREPORT ] || [ "$bad" != 0 ]; then [ $r != 0 ] || r=1; fi

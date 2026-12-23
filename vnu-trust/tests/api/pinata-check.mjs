@@ -1,3 +1,4 @@
+// PROFILE: pinata-fake
 // KIEM DAC TA docs/DESIGN_ROLE_UNIFY.md S5: IPFS_PROVIDER=pinata voi may chu Pinata + gateway GIA (co dem goi).
 // Chi con backend Go (bai hoc #7: moi kich ban dung tai khoan RIENG). Bo nay KHONG dung fullnode gia (VERIFY_ONCHAIN=false), nen khong phai doi theo
 // goi v3 (giu nguyen noi dung, chay tren dich vu v3 dat 44/44). Backend phai khoi dong voi:

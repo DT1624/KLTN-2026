@@ -1,9 +1,11 @@
+// PROFILE: strict-fake
+// ORDER: 3
 // DOI KHOA: dang nhap, ghi danh va phien dang nhap sau khi chu vi doi khoa ma giu nguyen dia chi (GOI V3).
 //
 //   cd tests && MOCK_PORT=4099 API_BASE=http://localhost:4096/api node api/key-rotation.mjs
 //
 // Backend chay VERIFY_ONCHAIN=true, CHAIN_FULLNODE=http://localhost:4099/v1, CONTRACT_ADDRESS = goi trong chain.env.
-// Fullnode GIA CO TRANG THAI la tests/lib/fake-chain-v3.mjs: viec doi khoa duoc thuc hien bang giao dich THAT
+// Fullnode GIA CO TRANG THAI la tests/fakes/fake-chain-v3.mjs: viec doi khoa duoc thuc hien bang giao dich THAT
 // `key_history::rotate_key` ap vao trang thai gia (khong chinh tay khoa xac thuc), dang nhap doc khoa hien hanh qua
 // verifier_view::get_identity (1 loi goi, dem 5 s theo dia chi, loi KHONG vao dem). Khoa xac thuc = sha3_256(khoa | 0x00).
 //   A  tai khoan chua doi khoa    B  khoa lo khong dung tiep duoc    C  chuoi im lang    D  ghi danh tai khoan da doi khoa
@@ -17,7 +19,7 @@
 import { Account } from "@aptos-labs/ts-sdk";
 import { readFileSync } from "node:fs";
 import { guardBases } from "../lib/guard.mjs";
-import { startFakeChain, hexOf, norm, REAL_PKG } from "../lib/fake-chain-v3.mjs";
+import { startFakeChain, hexOf, norm, REAL_PKG } from "../fakes/fake-chain-v3.mjs";
 guardBases(["API_BASE"]);
 
 const BASE = process.env.API_BASE;

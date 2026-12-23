@@ -181,7 +181,7 @@ view trả "chưa có lịch sử".
 
 Nơi đúng sẵn, không sửa: `dataIntegrity.ts` (nhận khoá từ bên gọi), `approvalVc.ts` (`did:key` tự mang khoá), dải bit trạng thái, gốc Merkle, hoa văn.
 
-Công cụ kiểm thử phải có trạng thái khoá xác thực: `tests/e2e-ui/fake-chain.mjs` và các fullnode giả trong `frontend/tests/`, `tests/api/`.
+Công cụ kiểm thử phải có trạng thái khoá xác thực: `tests/fakes/fake-chain-v3-http.mjs` và các fullnode giả trong `frontend/tests/support/`, `tests/api/`.
 
 ### Tính năng cùng đợt
 
