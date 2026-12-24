@@ -309,6 +309,10 @@ async function nodeWhenBusy<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+/** Chờ xác nhận mà nút báo quá lượt: hỏi thưa ra (hỏi dồn chỉ kéo dài lúc bị chặn) và cộng quãng đó vào hạn chờ, có trần. */
+const BUSY_POLL_MS = 5000;
+const BUSY_POLL_MAX = 12;
+
 const jsonPost = (body: unknown): RequestInit => ({
   method: "POST",
   headers: { "content-type": "application/json" },
@@ -629,9 +633,11 @@ function assertMultisigExecuted(
  */
 export async function waitForTx(hash: string, timeoutMs = 45_000, via?: { multisig: string }): Promise<TxOutcome> {
   // Đồng hồ đơn điệu: giờ máy bị chỉnh giữa chừng không làm bỏ cuộc sớm (giao dịch vẫn đang chờ) hay chờ mãi.
-  const deadline = performance.now() + timeoutMs;
+  let deadline = performance.now() + timeoutMs;
   let lastTimedOut = false;
+  let busyPolls = 0;
   for (;;) {
+    let limited = false;
     const tx = await node<{
       type: string;
       success?: boolean;
@@ -642,6 +648,7 @@ export async function waitForTx(hash: string, timeoutMs = 45_000, via?: { multis
       payload?: { type?: string; multisig_address?: string };
     }>(`/transactions/by_hash/${hash}`).catch((e) => {
       lastTimedOut = e instanceof ChainTimeout;
+      limited = e instanceof ChainError && e.status === 429;
       return null;
     });
 
@@ -659,7 +666,16 @@ export async function waitForTx(hash: string, timeoutMs = 45_000, via?: { multis
         gasUsed: tx.gas_used ?? "0",
       };
     }
+    if (limited && busyPolls < BUSY_POLL_MAX) {
+      busyPolls++;
+      deadline += BUSY_POLL_MS;
+      await sleep(BUSY_POLL_MS);
+      continue;
+    }
     if (performance.now() > deadline) {
+      if (limited) {
+        throw new ChainError(`Giao dịch ${hash.slice(0, 12)}… đã gửi nhưng nút chuỗi đang giới hạn số lượt gọi nên chưa đọc được kết quả. Đợi khoảng một phút rồi tải lại trang, đừng ký lại.`);
+      }
       if (lastTimedOut) {
         throw new ChainError(`Fullnode không phản hồi khi chờ xác nhận giao dịch ${hash.slice(0, 12)}…`);
       }
