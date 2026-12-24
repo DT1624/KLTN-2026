@@ -1,0 +1,22 @@
+{
+ "_": "Aptos testnet 24/12/2026, gas_used LON NHAT cua giao dich that (gia 100 octas). register_did 20414 = lan HET GAS o tran cu 20000 (thuc thi 178 + luu tru 2023600 octas, gom tao tai khoan moi); muc can doi theo luc SmartTable tach ngan.",
+ "max_gas_used": {
+  "did_registry::register_did": 20414,
+  "authority::approve_issuer": 7626,
+  "vc_anchor::anchor_batch": 5871,
+  "vc_anchor::revoke_root": 9856,
+  "vc_anchor::reissue": 10527,
+  "status_list::revoke_one": 9888,
+  "status_list::suspend_one": 9870,
+  "key_history::rotate_key": 5748,
+  "multisig_account::create_transaction": 9684,
+  "multisig_account::create_transaction_with_hash": 4663,
+  "multisig_account::approve_transaction": 5106,
+  "multisig_account::reject_transaction": 185,
+  "multisig_account::execute_rejected_transaction": 74,
+  "authority::renew_issuer": 155,
+  "authority::revoke_issuer": 153,
+  "authority::suspend_issuer": 143,
+  "did_registry::update_did_document": 84
+ }
+}
