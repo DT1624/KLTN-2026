@@ -40,6 +40,9 @@ type API struct {
 	// Số yêu cầu xác minh còn hạn theo tài khoản (vprequest.go), chỉ trong bộ nhớ.
 	vpOpen vpOpenCount
 
+	// Số đợt ghép mã sinh viên còn hạn theo tài khoản (pairing.go), chỉ trong bộ nhớ.
+	pairOpen pairOpenCount
+
 	// Ví vòi phí giao dịch (gas.go); nil = vòi tắt. main.go gán sau khi qua các rào khởi động.
 	Tap *chain.Tap
 

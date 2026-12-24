@@ -31,6 +31,7 @@ backend-go/internal/handlers/router.go  -> go,api:contract,mut:backend
 backend-go/internal/handlers/batch.go|backend-go/internal/handlers/credential.go|backend-go/internal/handlers/envelope.go -> go,api:full-flow,api:batch-check-audit,api:contract,mut:backend
 backend-go/internal/handlers/inbox.go   -> go,api:inbox,mut:backend
 backend-go/internal/handlers/vprequest.go -> go,api:vp-request,mut:backend
+backend-go/internal/handlers/pairing.go -> go,api:pairing,mut:backend
 backend-go/internal/handlers/status.go  -> go,chain:status-signed,mut:backend
 backend-go/internal/handlers/status_signed.go -> go,chain:status-signed,mut:backend
 backend-go/internal/handlers/vcstatus.go -> go,api:full-flow,mut:backend
@@ -56,8 +57,12 @@ db/migrations/*                         -> api,repo
 frontend/src/*|frontend/tests/*|frontend/tsconfig*.json|frontend/package.json -> tsc
 
 # --- Giao dien: thu vien (frontend/src/lib) ---
-frontend/src/lib/verify.ts              -> ts:verify-check,ts:verify-v3-check,ts:verify-audit85-check,ts:verify-chaindown-check,ts:verify-batch-index-check,ts:verify-bitstring-check,ts:pending-scale-check,ts:did-profile-check,mut:frontend,mut:ui ; SENSITIVE
+frontend/src/lib/verify.ts              -> ts:verify-lang-check,ts:verify-check,ts:verify-v3-check,ts:verify-audit85-check,ts:verify-chaindown-check,ts:verify-batch-index-check,ts:verify-bitstring-check,ts:pending-scale-check,ts:did-profile-check,mut:frontend,mut:ui ; SENSITIVE
 frontend/src/lib/verifyView.ts          -> ts:verify-view-check,ts:selective-disclosure-check,system:2,mut:frontend,mut:ui
+frontend/src/lib/checks.ts              -> ts:verify-lang-check,ts:verify-check,ts:verify-view-check,ts:request-match-check,mut:frontend
+frontend/src/lib/verifyEn.ts            -> ts:verify-lang-check,mut:frontend
+frontend/src/hooks/useLang.tsx          -> ts:verify-lang-check,system:v3,mut:frontend
+frontend/src/hooks/usePairs.ts          -> ts:pairing-check,system:v3
 frontend/src/lib/vcDisplay.ts           -> ts:vc-display-check,ts:verify-view-check,mut:frontend,mut:ui
 frontend/src/lib/merkle.ts              -> ts:merkle-check,ts:inbox-check,ts:vault-check,mut:frontend,mut:ui ; SENSITIVE
 frontend/src/lib/bcs.ts                 -> ts:bcs-check,ts:council-check,abi,mut:frontend,mut:ui ; SENSITIVE
@@ -71,8 +76,9 @@ frontend/src/lib/accountKey.ts          -> ts:session-check,ts:wallet-unify-chec
 frontend/src/lib/wallet.ts              -> ts:wallet-unify-check,ts:wallet-restore,ts:key-rotation-check,ts:session-check,mut:frontend,mut:ui
 frontend/src/lib/mnemonic.ts            -> ts:wallet-restore,ts:wallet-unify-check,ts:key-rotation-check,mut:frontend,mut:ui
 frontend/src/lib/auth.ts                -> ts:wallet-unify-check,ts:session-check,ts:api-session,mut:frontend,mut:ui
-frontend/src/lib/chain.ts               -> ts:chain-timeout-check,ts:multisig-wait-check,ts:vmstatus-check,abi,mut:frontend,mut:ui
+frontend/src/lib/chain.ts               -> ts:tx-busy,ts:chain-timeout-check,ts:multisig-wait-check,ts:vmstatus-check,abi,mut:frontend,mut:ui
 frontend/src/lib/vpRequest.ts           -> ts:vp-request-check,ts:request-match-check,system:yc,mut:frontend,mut:ui
+frontend/src/lib/pairing.ts             -> ts:pairing-check,api:pairing,system:v3,mut:frontend
 frontend/src/lib/vpAnswer.ts            -> ts:vp-request-check,ts:request-match-check,system:yc,mut:frontend,mut:ui
 frontend/src/lib/requestMatch.ts        -> ts:vp-request-check,ts:request-match-check,system:yc,mut:frontend,mut:ui
 frontend/src/lib/vault.ts               -> ts:vault-check,ts:vault-key-check,ts:inbox-check,ts:recover-issued,mut:frontend,mut:ui

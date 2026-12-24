@@ -264,8 +264,8 @@ async function main() {
       c0.issuerLine === null && c0.status === undefined && c0.groups.every((g) => g.s === null) && c0.own.length === 0 && c0.title === "Văn bằng (chưa xác nhận loại trên chuỗi)" && c0.description === null, JSON.stringify(c0));
   }
   { // ownChecksOf thuan: phep scope presentation KHONG tinh vao the du mang vcId (verifyPayload khong sinh, nhung rao nay giu the khong 'tampered' vi ban trinh bay)
-    const ok: ClientCheck = { group: "integrity", name: "Chữ ký của đơn vị cấp", passed: true, detail: "d", scope: "credential", vcId: "v1" };
-    const vpBad: ClientCheck = { group: "integrity", name: "Chữ ký người trình bày", passed: false, detail: "d", scope: "presentation", vcId: "v1" };
+    const ok: ClientCheck = { group: "integrity", id: "issuer-signature", name: "Chữ ký của đơn vị cấp", passed: true, detail: "d", scope: "credential", vcId: "v1" };
+    const vpBad: ClientCheck = { group: "integrity", id: "holder-signature", name: "Chữ ký người trình bày", passed: false, detail: "d", scope: "presentation", vcId: "v1" };
     const rep = { overallValid: false, checks: [ok, vpBad], vcTypeByVcId: { v1: 1 }, anchoredAtByVcId: {}, authenticByVcId: { v1: true }, issuerNameByAddress: {}, statusByVcId: { v1: { state: "valid", label: "Hợp lệ", reason: "" } } } as unknown as ClientReport;
     const c = cardOf(rep, { issuer: "did:vnu:0x1" }, "v1");
     check("ownChecksOf: phep presentation (du co vcId) bi loai khoi the: own = [phep credential], nhom Toan ven = true", c.own.length === 1 && c.own[0]!.name === "Chữ ký của đơn vị cấp" && c.groups[0]!.s === true, JSON.stringify([c.own.map((x) => x.name), c.groups.map((g) => g.s)]));
@@ -319,13 +319,13 @@ async function main() {
     check("goc thu hoi => ca lo 'revoked'; phep batch giu fact thoi diem thu hoi", s.vcs.every((v) => r.statusByVcId[v.id]!.state === "revoked") && f === new Date((ANCHOR + 60) * 1000).toISOString(), `${f} ${JSON.stringify(r.statusByVcId)}`);
   }
   { // phep tham khao sai khong doi trang thai (don vi tin cay false) -- tren ham thuan, ca phep advisory dung truoc
-    const adv: ClientCheck = { group: "validity", name: "Văn bằng chưa bị thu hồi", passed: false, detail: "x", advisory: true, scope: "credential", vcId: "v" };
+    const adv: ClientCheck = { group: "validity", id: "vc-not-revoked", name: "Văn bằng chưa bị thu hồi", passed: false, detail: "x", advisory: true, scope: "credential", vcId: "v" };
     check("statusOf thuan: phep advisory passed=false bi bo qua => valid", statusOf([adv], []).state === "valid");
     const adv2: ClientCheck = { group: "integrity", name: "Chữ ký", passed: false, detail: "x", advisory: true, scope: "credential", vcId: "v" };
     check("statusOf thuan: integrity advisory=false bi bo qua => valid", statusOf([adv2], []).state === "valid");
     // v117 s3a: phep issuer=false cua BAN TRINH BAY (khong vcId) khong the lam VC 'unauthorized' (chi xet phep cua chinh VC); phep do cung
     // khong thuoc nhanh nao khac => valid. verifyPayload hien khong sinh phep issuer khong vcId nen can ca ham thuan.
-    const vpIss: ClientCheck = { group: "issuer", name: "Chữ ký của đơn vị cấp", passed: false, detail: "x", scope: "presentation" };
+    const vpIss: ClientCheck = { group: "issuer", id: "issuer-signature", name: "Chữ ký của đơn vị cấp", passed: false, detail: "x", scope: "presentation" };
     check("statusOf thuan: phep issuer=false cua ban trinh bay khong lam VC 'unauthorized'", statusOf([], [vpIss]).state === "valid", JSON.stringify(statusOf([], [vpIss])));
     check("statusOf thuan: khong co phep nao => valid, reason rong", JSON.stringify(statusOf([], [])) === JSON.stringify({ state: "valid", label: "Hợp lệ", reason: "" }));
   }

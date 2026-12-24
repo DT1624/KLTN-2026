@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { IconCheck, IconCross, IconPause, IconAlert, IconInfo, IconCopy } from "./icons";
+import { useT } from "../hooks/useLang";
 
 const CHIP = "inline-flex items-center gap-1";
 
@@ -55,11 +56,17 @@ export function roleLabel(role: string): string {
   return map[role] ?? role;
 }
 
+const STATUS_LABEL_EN: Record<string, string> = {
+  active: "Valid", suspended: "Suspended", expired: "Expired", revoked: "Revoked", pending: "Pending", unknown: "Status could not be read",
+};
+
 export function StatusBadge({ status }: { status: string }) {
+  const { t } = useT();
+  const label = t(statusLabel(status), STATUS_LABEL_EN[status] ?? status);
   if (status === "active" || status === "suspended" || status === "expired" || status === "revoked") {
-    return <ShapeChip kind={status} label={statusLabel(status)} />;
+    return <ShapeChip kind={status} label={label} />;
   }
-  return <ShapeChip kind="other" label={statusLabel(status)} />;
+  return <ShapeChip kind="other" label={label} />;
 }
 
 export function DidStatusBadge({ status }: { status: string }) {
@@ -199,11 +206,12 @@ export function Spinner({ label = "Đang tải…" }: { label?: string }) {
 
 /** Hiển thị chuỗi dài (địa chỉ, CID, hash) có nút sao chép. */
 export function Mono({ value, truncate = true }: { value: string; truncate?: boolean }) {
+  const { t } = useT();
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   useEffect(() => {
     if (!copied) return;
-    const t = setTimeout(() => setCopied(""), copied === "fail" ? 2000 : 1500);
-    return () => clearTimeout(t);
+    const id = setTimeout(() => setCopied(""), copied === "fail" ? 2000 : 1500);
+    return () => clearTimeout(id);
   }, [copied]);
   const shown = truncate && value.length > 22 ? `${value.slice(0, 10)}…${value.slice(-8)}` : value;
   return (
@@ -213,7 +221,7 @@ export function Mono({ value, truncate = true }: { value: string; truncate?: boo
       <span className={truncate ? "hex" : "hex min-w-0 break-all"} title={value}>{shown}</span>
       <button
         type="button"
-        aria-label={"Sao chép " + value}
+        aria-label={`${t("Sao chép", "Copy")} ${value}`}
         onClick={() => {
           if (!navigator.clipboard?.writeText) { setCopied("fail"); return; }
           navigator.clipboard.writeText(value).then(() => setCopied("ok"), () => setCopied("fail"));
@@ -223,7 +231,7 @@ export function Mono({ value, truncate = true }: { value: string; truncate?: boo
         <IconCopy />
       </button>
       </span>
-      <span aria-live="polite" className="text-sm text-muted">{copied === "ok" ? "Đã chép" : copied === "fail" ? "Không chép được, hãy bôi đen để chép" : ""}</span>
+      <span aria-live="polite" className="text-sm text-muted">{copied === "ok" ? t("Đã chép", "Copied") : copied === "fail" ? t("Không chép được, hãy bôi đen để chép", "Could not copy; select the text instead") : ""}</span>
     </span>
   );
 }

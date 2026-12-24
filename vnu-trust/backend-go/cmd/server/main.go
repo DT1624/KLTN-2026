@@ -141,6 +141,12 @@ func run() error {
 				} else if n > 0 {
 					slog.Info("đã dọn phong bì hộp thư quá hạn", "số", n)
 				}
+				// Ghép mã sinh viên với ví: hộp đã qua cả ân hạn đọc.
+				if n, err := store.PurgeExpiredPairBoxes(ctx); err != nil {
+					slog.Warn("dọn hộp ghép mã sinh viên lỗi", "err", err)
+				} else if n > 0 {
+					slog.Info("đã dọn hộp ghép mã sinh viên quá hạn", "số", n)
+				}
 				// Vòi phí giao dịch: sổ cấp quá 7 ngày (hạn mức chỉ tính trong ngày).
 				if n, err := store.PurgeOldGasDrips(ctx, 7); err != nil {
 					slog.Warn("dọn sổ vòi phí giao dịch lỗi", "err", err)

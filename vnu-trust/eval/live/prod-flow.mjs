@@ -36,6 +36,7 @@ const bundle = async (contents) => import("data:text/javascript;base64," + Buffe
   buildSync({ stdin: { contents, resolveDir: `${REPO}frontend`, loader: "ts" }, bundle: true, format: "esm", platform: "node", write: false, define }).outputFiles[0].text).toString("base64"));
 const V = await bundle('export * from "./src/lib/verify"; export { rotationProofMessage } from "./src/lib/keyRotation";');
 const UI = await bundle('export { buildBatch, splitParts, localBatchProblems, dryCheckParts } from "./src/lib/issueBatch"; export { lookupDirectory } from "./src/lib/vcStore"; export { emptyRecipient, recipientProblem, vcKindOf } from "./src/lib/vcBuild";');
+const RQ = await bundle('export { createRequest, decodeRequest, requestKeys, sealAnswer, openAnswer } from "./src/lib/vpRequest"; export { buildAnswer } from "./src/lib/vpAnswer"; export { matchRequest, askedNames } from "./src/lib/requestMatch"; export { selectDisclosures, attributeNames } from "./src/lib/selectiveDisclosure"; export { verifyPayload, chainViews } from "./src/lib/verify";');
 let apiToken = null;
 Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: { getItem: () => apiToken, setItem() {}, removeItem() {} } });
 
@@ -262,5 +263,29 @@ await step("P11", "doi soat chi muc va nhat ky; tao lien ket chia se", async () 
   }
   writeFileSync(`${process.env.LIVE_HOME}/share.json`, JSON.stringify(links), { mode: 0o600 });
   return `lech 0/${d.d.checked}, nhat ky ${a.d.checked} hang dung`;
+});
+await step("P12", "khang dinh ky san: hoi xep loai tu muc X, tra loi khong lo xep loai that", async () => {
+  const entry = S.entries[2], real = "Giỏi";
+  const names = RQ.attributeNames(entry.plain); ensure(names.filter((n) => n.startsWith("vnu:classificationGte")).length === 4, "van bang thieu muc khang dinh: " + names.join());
+  const issuerKey = (await call("GET", `/entities/by-address/${issuer.address}`, null, null)).d.public_key_hex;
+  const ask = async (value) => {
+    const p = await RQ.createRequest(admin, { types: [1], conditions: [{ field: "classification", op: "gte", value }], ttlSeconds: 900 }, async (b) => (await POST(admin, "/vp-requests", b, [200, 201])).d);
+    const signed = RQ.decodeRequest(p.code), { req } = signed, { epkPriv, readSecret } = RQ.requestKeys(admin, p.seed);
+    const payload = RQ.buildAnswer(holder, [{ vcId: entry.plain.id, plain: entry.plain, meta: entry.meta }], new Map([[issuer.address, issuerKey]]), signed,
+      { select: (it) => RQ.selectDisclosures(it.plain, RQ.askedNames(it.plain, req)) });
+    const blob = await RQ.sealAnswer(payload, req);
+    const a = await call("POST", `/vp-requests/${req.id}/answer`, { blob }, null); ensure([200, 201].includes(a.status), `nop: ${a.status} ${L.errText(a)}`);
+    const again = await call("POST", `/vp-requests/${req.id}/answer`, { blob }, null); ensure(again.status === 409, "nop lan hai phai 409: " + again.status);
+    const r = await call("POST", `/vp-requests/${req.id}/read`, { readSecret }, null); ensure(r.status === 200 && r.d.blob, `doc: ${r.status} ${L.errText(r)}`);
+    const got = await RQ.openAnswer(r.d.blob, req, epkPriv);
+    const shown = got.vp.verifiableCredential.flatMap((v) => RQ.attributeNames(v));
+    ensure(!JSON.stringify(got).includes(real) && shown.length === 1 && shown[0].startsWith("vnu:classificationGte"), "lo nhieu hon muc duoc hoi: " + shown.join());
+    const report = await RQ.verifyPayload(got, RQ.chainViews(), Date.now(), { request: { ...req, receivedAt: Date.now() } });
+    return { ok: report.overallValid, m: RQ.matchRequest(req, report, got.vp) };
+  };
+  const yes = await ask("Khá"), no = await ask("Xuất sắc");
+  ensure(yes.ok === true && yes.m.state === true && yes.m.conditions[0].state === "met", "tu Kha phai dat: " + JSON.stringify(yes.m));
+  ensure(no.ok === true && no.m.state === false && no.m.conditions[0].state === "unmet", "tu Xuat sac phai khong dat: " + JSON.stringify(no.m));
+  return "van bang Gioi: tu Kha = dat, tu Xuat sac = khong dat; tra loi chi mo 1 muc, khong co xep loai that";
 });
 console.log(`\nXONG ${R.steps.length} buoc, ${R.txs.length} giao dich, 429 chuoi: ${L.nodeStats.n429}. Ghi ${OUT}`);

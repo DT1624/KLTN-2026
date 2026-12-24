@@ -14,8 +14,10 @@ const PAGE = 50;
  * chỉ các dòng hợp lệ được đưa vào lô, dòng lỗi hiện kèm lý do để sửa tệp và chọn lại.
  * `existing` = các dòng đã có trong lô (để bắt trùng và tính chỗ còn lại); `onImport` nhận các dòng mới để nối vào.
  */
-export default function CsvImport({ vcType, postgrad, catalog, existing, disabled, onImport }: {
+export default function CsvImport({ vcType, postgrad, catalog, existing, disabled, pairs, onImport }: {
   vcType: number; postgrad: boolean; catalog: CatalogView; existing: RecipientForm[]; disabled?: boolean;
+  /** Bảng ghép mã sinh viên với ví: có thì tệp không cần cột địa chỉ và DID. */
+  pairs?: Map<string, { address: string; did: string }>;
   onImport: (rows: RecipientForm[]) => void;
 }) {
   const fileId = useId();
@@ -28,9 +30,9 @@ export default function CsvImport({ vcType, postgrad, catalog, existing, disable
 
   const result = useMemo(() => {
     if (file === null) return null;
-    const o = { vcType, check: { postgrad, catalog }, existingAddresses: existing.map((r) => r.holderAddress) };
+    const o = { vcType, check: { postgrad, catalog }, existingAddresses: existing.map((r) => r.holderAddress), pairs };
     return "sheets" in file ? parseRecipientRecords(file.sheets[sheet]?.records ?? [], o) : parseRecipientsCsv(file.text, o);
-  }, [file, sheet, vcType, postgrad, catalog, existing]);
+  }, [file, sheet, vcType, postgrad, catalog, existing, pairs]);
 
   const good = result ? result.rows.filter((r) => r.problems.length === 0) : [];
   const room = Math.max(CSV_MAX_ROWS - existing.length, 0);
@@ -92,6 +94,11 @@ export default function CsvImport({ vcType, postgrad, catalog, existing, disable
         Mỗi dòng là một người nhận của loại <strong>{maskLabel(vcType)}</strong>; dòng đầu là tiêu đề cột. Nhận Excel (.xlsx)
         hoặc CSV UTF-8, tối đa {CSV_MAX_ROWS} dòng. Tệp được đọc ngay trên trình duyệt, không gửi lên máy chủ.
       </p>
+      {!!pairs?.size && (
+        <p className="mt-2 text-sm text-muted max-w-prose">
+          Đã có {pairs.size} mã sinh viên ghép với ví: tệp có cột Mã sinh viên thì không cần cột địa chỉ ví và DID, hệ thống tự điền.
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <label htmlFor={fileId} className="sr-only">Chọn tệp Excel hoặc CSV</label>
         <input id={fileId} type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={disabled}

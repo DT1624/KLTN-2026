@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -494,6 +495,28 @@ func TestCORS(t *testing.T) {
 		!strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "Authorization") ||
 		w.Code != 200 || nextCalls != 1 {
 		t.Errorf("origin hop le: %v code=%d", w.Header(), w.Code)
+	}
+	// Moi phuong thuc dang co trong bang tuyen phai duoc cap cho giao dien khac ten mien. 24/12/2026: PUT /api/issuer/majors thieu
+	// trong danh sach nen luu danh muc nganh hong tren production ma moi bo kiem cung nguon van xanh.
+	src, err := os.ReadFile("../handlers/router.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	granted := map[string]bool{}
+	for _, m := range strings.Split(w.Header().Get("Access-Control-Allow-Methods"), ",") {
+		granted[strings.TrimSpace(m)] = true
+	}
+	used := map[string]bool{}
+	for _, m := range regexp.MustCompile(`"([A-Z]+) (?:/|"\+)`).FindAllStringSubmatch(string(src), -1) {
+		used[m[1]] = true
+	}
+	if !used["GET"] || !used["POST"] || !used["PUT"] || !used["DELETE"] {
+		t.Fatalf("khong doc duoc bang tuyen: %v", used)
+	}
+	for m := range used {
+		if !granted[m] {
+			t.Errorf("router co tuyen %s nhung CORS khong cho phep", m)
+		}
 	}
 	// origin la: khong co tieu de CORS (khong phan chieu origin, khong "*")
 	for _, bad := range []string{"https://evil.example", "http://localhost:5173.evil.example", "null", "HTTPS://APP.EXAMPLE", ""} {

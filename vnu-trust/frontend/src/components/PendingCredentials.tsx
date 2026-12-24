@@ -8,6 +8,7 @@ import { chainViews, issuerKeyCandidates, presentationPayload, verifyMany, type 
 import { credentialDescription, credentialTitle, vaultTitle } from "../lib/vcDisplay";
 import { Alert, Badge, Mono, Row, Section, Spinner } from "./ui";
 import CredentialFields from "./CredentialFields";
+import type { CheckId } from "../lib/checks";
 
 type Opened = { plain: Record<string, unknown>; problems: string[] } | { error: string };
 
@@ -21,8 +22,8 @@ const GROUPS: Array<{ id: CheckGroup; title: string }> = [
 const combine = (xs: ClientCheck[]): boolean | null =>
   xs.some((c) => c.passed === false) ? false : xs.length === 0 || xs.some((c) => c.passed === null) ? null : true;
 
-const factOf = (r: ClientReport, name: string, label: string) =>
-  r.checks.find((c) => c.name === name)?.facts?.find((f) => f.label === label)?.value;
+const factOf = (r: ClientReport, id: CheckId, label: string) =>
+  r.checks.find((c) => c.id === id)?.facts?.find((f) => f.label === label)?.value;
 
 const KEY_FAIL_REASON = "Chưa lấy được khoá của đơn vị cấp từ máy chủ; thử kiểm lại.";
 
@@ -266,9 +267,9 @@ export default function PendingCredentials({ wallet, vault, onCount }: {
           const plain = o && "plain" in o ? o.plain : null;
           const st = rep?.statusByVcId?.[r.vcId];
           const validity = rep ? combine(rep.checks.filter((c) => c.group === "validity" && !c.advisory)) : null;
-          const root = rep && factOf(rep, "Gốc Merkle do đơn vị cấp neo trên chuỗi", "Gốc Merkle");
-          const count = rep && factOf(rep, "Gốc Merkle do đơn vị cấp neo trên chuỗi", "Số văn bằng trong lô");
-          const at = rep && factOf(rep, "Gốc Merkle do đơn vị cấp neo trên chuỗi", "Thời điểm neo");
+          const root = rep && factOf(rep, "root-anchored", "Gốc Merkle");
+          const count = rep && factOf(rep, "root-anchored", "Số văn bằng trong lô");
+          const at = rep && factOf(rep, "root-anchored", "Thời điểm neo");
           return (
             <li key={r.vcId} className="sheet p-5">
               <h3 className="text-base font-semibold">

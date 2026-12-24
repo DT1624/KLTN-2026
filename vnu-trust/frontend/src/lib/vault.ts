@@ -119,7 +119,8 @@ export function memoryVaultStore(): VaultStore {
 const DB_NAME = "vnu-trust-vault";
 const STORE = "records";
 
-export function idbVaultStore(): VaultStore {
+/** `dbName`: kho mã hoá khác dùng chung cách lưu này (bảng ghép mã sinh viên, pairing.ts) có CSDL riêng. */
+export function idbVaultStore(dbName: string = DB_NAME): VaultStore {
   let dbp: Promise<IDBDatabase> | null = null;
   const fail = (e?: unknown) => {
     const why = e instanceof Error ? e.message : e ? String(e) : "";
@@ -129,7 +130,7 @@ export function idbVaultStore(): VaultStore {
     if (!dbp) {
       dbp = new Promise<IDBDatabase>((resolve, reject) => {
         try {
-          const req = indexedDB.open(DB_NAME, 1);
+          const req = indexedDB.open(dbName, 1);
           req.onupgradeneeded = () => {
             const db = req.result;
             if (!db.objectStoreNames.contains(STORE)) {

@@ -131,7 +131,7 @@ export function matchRequest(
   req: Pick<VpRequest, "types" | "fields" | "conditions">, report: ClientReport, vp: Record<string, unknown>,
 ): RequestMatch {
   const core = report.checks.filter((c) => c.scope === "presentation" && !c.advisory);
-  const answer = core.find((c) => c.name === "Bản trình bày đáp ứng đúng yêu cầu");
+  const answer = core.find((c) => c.id === "request-answered");
   const others = core.filter((c) => c !== answer);
   // Người trình bày không qua kiểm thì không văn bằng nào được tính, dù bản thân văn bằng là thật.
   const presenter = others.some((c) => c.passed === false) ? false : others.some((c) => c.passed === null) ? null : true;

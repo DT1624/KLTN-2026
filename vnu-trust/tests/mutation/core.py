@@ -96,6 +96,10 @@ NEW = [
      ("unit-Go", "backend-go/internal/config/config.go", "func GasTapChainAllowed(id int) bool { return id == 2 || id == 4 }",
       "func GasTapChainAllowed(id int) bool { return id == 1 || id == 2 || id == 4 }", _GAS_T)),                          # TestGasTapGuards "chain id 1 (mainnet)"
     # 24/12/2026: voi phi giao dich phia giao dien (chain.ts requestGas/ensureGas); ca bat o frontend/tests/unit/gas.test.ts (UT.gas-01..08).
+    # 24/12/2026: nut chuoi 429 tren duong gui giao dich; ca bat o frontend/tests/unit/tx-busy.test.ts (UT.busy-01..05).
+    ("BUSY-ui-no-retry", "A", "ts", ("chain.ts", "unit/tx-busy.test", [("|| attempt >= BUSY_WAIT_MS.length) throw e;", "|| true) throw e;")])),
+    ("BUSY-ui-retry-any-error", "A", "ts", ("chain.ts", "unit/tx-busy.test", [("!(e instanceof ChainError && e.status === 429) || attempt", "attempt")])),
+    ("BUSY-ui-sequence-guess-zero", "A", "ts", ("chain.ts", "unit/tx-busy.test", [('if (e instanceof ChainError && e.status === 404) return "0";', 'return "0";')])),
     ("GAS-ui-409-not-success", "A", "ts", ("chain.ts", "unit/gas.test", [("    if (e.status === 409) return before;\n", "")])),
     ("GAS-ui-503-no-faucet-page", "A", "ts", ("chain.ts", "unit/gas.test", [("throw new ChainError(`${e.message}. Trang faucet: ${FAUCET_PAGE}`);", "throw new ChainError(e.message);")])),
     ("GAS-ui-body-has-recipient", "A", "ts", ("chain.ts", "unit/gas.test", [('("/gas/drip", {});', '("/gas/drip", { to: address });')])),
@@ -109,6 +113,28 @@ NEW = [
     ("SDC-false-is-met", "A", "ts", ("requestMatch.ts", "request-match-check", [("if (claim === true) return", "if (claim !== undefined) return")])),
     ("SDC-ask-real-rank", "A", "ts", ("requestMatch.ts", "request-match-check", [('? thresholdName(need.rank) : "vnu:classification"]', '? "vnu:classification" : "vnu:classification"]')])),
     ("SDC-no-legacy-fallback", "A", "ts", ("requestMatch.ts", "request-match-check", [('? thresholdName(need.rank) : "vnu:classification"]', '? thresholdName(need.rank) : thresholdName(need!.rank)]')])),
+    # 24/12/2026: ghep ma sinh vien voi vi. Dich vu: tests/api/pairing.mjs; giao dien: pairing-check.
+    ("PAIR-answer-twice", "A", "go", ("pair-Go", "backend-go/internal/services/pairing.go", "WHERE id = $1 AND blob IS NULL AND expires_at > now()`", "WHERE id = $1 AND expires_at > now()`", ["tests/api/pairing.mjs"])),
+    ("PAIR-answer-expired", "A", "go", ("pair-Go", "backend-go/internal/services/pairing.go", "WHERE id = $1 AND blob IS NULL AND expires_at > now()`", "WHERE id = $1 AND blob IS NULL`", ["tests/api/pairing.mjs"])),
+    ("PAIR-close-other-batch", "A", "go", ("pair-Go", "backend-go/internal/services/pairing.go", "DELETE FROM pair_boxes WHERE batch_id = $1 AND id = ANY($2)", "DELETE FROM pair_boxes WHERE $1::text <> '' AND id = ANY($2)", ["tests/api/pairing.mjs"])),
+    ("PAIR-batch-race", "A", "go", ("pair-Go", "backend-go/internal/services/pairing.go", "`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`", "`SELECT length($1)`", ["tests/api/pairing.mjs"])),
+    ("PAIR-secret-ignored", "A", "go", ("pair-Go", "backend-go/internal/handlers/pairing.go", "if !ackSecretMatches(secret, want) {", "if false && !ackSecretMatches(secret, want) {", ["tests/api/pairing.mjs"])),
+    ("PAIR-create-any-user", "A", "go", ("pair-Go", "backend-go/internal/handlers/router.go", 'noStore(onchain(a.CreatePairing, "issuer", "issuer"))', "noStore(authed(a.CreatePairing))", ["tests/api/pairing.mjs"])),
+    ("PAIR-sig-ignored", "A", "ts", ("pairing.ts", "pairing-check", [("|| !verifySignature(a.pk, signedClaim(claim), a.sig)) return", "|| false) return")])),
+    ("PAIR-old-key-ok", "A", "ts", ("pairing.ts", "pairing-check", [("else if (addressFromPublicKeyHex(answer.pk) !== c.authKey.toLowerCase())", "else if (false)")])),
+    ("PAIR-chain-down-is-pass", "A", "ts", ("pairing.ts", "pairing-check", [("if (!c || c.unread) { unread++; return; }", "if (!c) { unread++; return; }"), ("if (c.problem !== null) reject(row, c.problem);", "if (c.problem !== null && !c.unread) reject(row, c.problem);"), ("else if (!c.authKey) { unread++; return; }", "else if (!c.authKey) Object.assign(row, { state: \"paired\", address: answer.address, did: answer.did });")])),
+    ("PAIR-close-before-save", "A", "ts", ("pairing.ts", "pairing-check", [("      await save(cur);\n      await api.close(batch.id, { readSecret, ids: close });", "      await api.close(batch.id, { readSecret, ids: close });\n      await save(cur);")])),
+    ("PAIR-link-sig-ignored", "A", "ts", ("pairing.ts", "pairing-check", [("if (!verifySignature(pk, signedLink(link), sig)) return", "if (false) return")])),
+    ("PAIR-link-owner-ignored", "A", "ts", ("pairing.ts", "pairing-check", [("if (addressFromPublicKeyHex(pk) !== authKey.toLowerCase()) return", "if (false) return")])),
+    ("PAIR-conflict-auto-pick", "A", "ts", ("pairing.ts", "pairing-check", [("entries.filter((e) => !clash(e)).map", "entries.map")])),
+    ("PAIR-answer-with-session", "A", "ts", ("../pages/PairWallet.tsx", "unit/api-session.test", [("api.postAnonymous(`/pairings/", "api.post(`/pairings/")])),
+    ("PAIR-csv-wallet-mismatch-ok", "A", "ts", ("csvImport.ts", "pairing-check", [("normAddr(form.holderAddress) !== pair.address)", "false)")])),
+    # 24/12/2026: trang xac minh song ngu; ket luan khong phu thuoc chu hien thi. Ca bat: verify-lang-check.
+    ("LANG-fail-shown-as-pass", "A", "ts", ("verifyEn.ts", "verify-lang-check", [("c.passed === false ? t.fail : t.unknown);", "c.passed === false ? t.fail : \"Chưa rõ\");")])),
+    ("LANG-status-by-name", "A", "ts", ("verify.ts", "verify-lang-check", [('(x.id === "vc-not-revoked" || x.id === "root-not-revoked")', '(x.name === "Văn bằng chưa bị thu hồi" || x.name === "Gốc Merkle chưa bị thu hồi")')])),
+    ("LANG-unknown-lang-en", "A", "ts", ("../hooks/useLang.tsx", "verify-lang-check", [('(x === "vi" || x === "en" ? x : null)', '(x === "vi" ? x : x ? "en" : null)')])),
+    ("LANG-verdict-null-as-genuine", "A", "ts", ("../pages/Verify.tsx", "verify-lang-check", [('"Not fully verified with the blockchain yet")', '"Genuine credential")')])),
+    ("LANG-label-untranslated", "A", "ts", ("../pages/Verify.tsx", "verify-lang-check", [('t("Người xuất trình", "Presenter")', '"Người xuất trình"')])),
     # 24/12/2026: nhap Excel. Ca bat: xlsx-import-check.
     ("XLS-numeric-id-ok", "A", "ts", ("csvImport.ts", "xlsx-import-check", [('colField[c] === "studentId"', 'colField[c] === "holderDid"')])),
     ("XLS-error-cell-ok", "A", "ts", ("csvImport.ts", "xlsx-import-check", [("for (const e of rec.errors ?? [])", "for (const e of [] as { col: number; text: string }[])")])),
