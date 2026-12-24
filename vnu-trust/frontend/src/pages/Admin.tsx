@@ -3,7 +3,9 @@ import { useAuthorityRoot, useMe } from "../hooks/useChain";
 import { TabBar, TabPanel, useTabs, type TabDef } from "../components/Tabs";
 import { useTitle } from "../hooks/useTitle";
 import { ProfileUpdateBanner } from "../components/DidProfileView";
+import ChainAlertBanner from "../components/ChainAlertBanner";
 import OverviewTab from "./admin/OverviewTab";
+import MonitorTab from "./admin/MonitorTab";
 import IssuersTab from "./admin/IssuersTab";
 import IdentitiesTab from "./admin/IdentitiesTab";
 import CredentialsTab from "./admin/CredentialsTab";
@@ -27,6 +29,7 @@ export default function Admin() {
 
   const tabs: TabDef[] = [
     { id: "tong-quan", label: "Tổng quan" },
+    { id: "giam-sat", label: "Giám sát" },
     { id: "cap-bang", label: "Đơn vị cấp bằng" },
     { id: "danh-tinh", label: "Danh tính" },
     { id: "van-bang", label: "Văn bằng" },
@@ -52,10 +55,16 @@ export default function Admin() {
 
       <ProfileUpdateBanner />
 
+      {/* Đích cuộn của ô "Lô lạ" ở tab Giám sát; ẩn khi không có cảnh báo để không thêm khoảng trống. */}
+      <div id="canh-bao" tabIndex={-1} className="empty:hidden">
+        <ChainAlertBanner scope="admin" />
+      </div>
+
       <div className="space-y-6">
         <TabBar tabs={visible} active={active} onSelect={select} />
 
         {active === "tong-quan" && <TabPanel id="tong-quan"><OverviewTab /></TabPanel>}
+        {active === "giam-sat" && <TabPanel id="giam-sat"><MonitorTab /></TabPanel>}
         {active === "cap-bang" && <TabPanel id="cap-bang"><IssuersTab /></TabPanel>}
         {active === "danh-tinh" && <TabPanel id="danh-tinh"><IdentitiesTab /></TabPanel>}
         {active === "van-bang" && <TabPanel id="van-bang"><CredentialsTab /></TabPanel>}

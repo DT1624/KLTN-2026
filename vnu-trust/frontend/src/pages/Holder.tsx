@@ -186,10 +186,12 @@ export default function Holder() {
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMsg, setSyncMsg] = useState<{ tone: "ok" | "warn" | "bad"; text: string } | null>(null);
   const [vaultMsg, setVaultMsg] = useState<{ tone: "bad" | "warn" | "ok"; text: string } | null>(null);
+  const lastSync = useRef(0);
 
   const sync = async () => {
     if (!vault || !wallet || syncing.current) return;
     syncing.current = true;
+    lastSync.current = performance.now();
     setSyncBusy(true);
     try {
       // Văn bằng mới vào ngăn CHỜ NHẬN; người học xem trước, kiểm với chuỗi rồi tự nhận hoặc từ chối.
@@ -217,9 +219,9 @@ export default function Holder() {
   useEffect(() => {
     if (!vault) return;
     void sync();
-    // Tab ẩn thì không đồng bộ; tab hiện lại thì đồng bộ một lần.
+    // Tab ẩn thì không đồng bộ; tab hiện lại thì đồng bộ, nhưng cách lượt trước ít nhất 60 giây.
     const t = setInterval(() => { if (!document.hidden) void sync(); }, SYNC_EVERY_MS);
-    const onVisible = () => { if (!document.hidden) void sync(); };
+    const onVisible = () => { if (!document.hidden && performance.now() - lastSync.current >= 60_000) void sync(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
     // eslint-disable-next-line react-hooks/exhaustive-deps

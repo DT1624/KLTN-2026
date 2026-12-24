@@ -196,7 +196,8 @@ const dayMs = 86_400_000;
 async function verifyTimed(o) {
   const { b: bt, r: it } = await issueBatch(call, API, issuer, holder, 1, o);
   if (it.status !== 201) return { vcId: bt.vcIds[0], issue: it, rep: null };
-  if (o.waitMs) await new Promise((r) => setTimeout(r, o.waitMs));
+  // Cho theo DONG HO TUONG toi khi han da qua it nhat 1,5 s: dong ho WSL co luc lui ~0,6..1,25 s nen cho mot khoang co dinh la khong du.
+  if (o.waitMs) while (Date.now() < Date.parse(o.itemExpiresAt) + 1500) await new Promise((r) => setTimeout(r, 200));
   const vpT = { "@context": ["https://www.w3.org/2018/credentials/v1"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: [bt.docs[0]], created: new Date().toISOString() };
   const sh = await call("POST", "/holder/presentations", { vpId: `urn:uuid:${randomUUID()}`, verifierDid: null, blob: fakeShareBlob(), vpHash: sha3(vpT), proofValue: holder.sign(canon(vpT)), challenge: null, ttlSeconds: 3600 }, holder.token);
   const tk = sh.data?.data?.share?.token;

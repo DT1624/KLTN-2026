@@ -80,7 +80,8 @@ export default function Council() {
   const queue = useQuery({
     queryKey: ["council", "queue", multisig],
     queryFn: () => readQueue(multisig!),
-    enabled: !!multisig && authorized, retry: false, refetchInterval: 20_000,
+    // 20 s: phiếu của thành viên khác phải hiện nhanh, nút Thực thi chờ nó.
+    enabled: !!multisig && authorized, retry: false, refetchInterval: 20_000, refetchIntervalInBackground: false,
   });
 
   // Vào từ liên kết sâu thì mở thẳng thẻ "Tạo đề xuất" (một lần).

@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
 import { WalletProvider } from "./hooks/useWallet";
+import { ApiError } from "./lib/api";
 import { CHAIN } from "./lib/chain";
 import { rosetteSvg } from "./lib/rosette";
 import "@fontsource-variable/inter-tight";
@@ -19,7 +20,12 @@ if (favicon) {
 
 const qc = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 10_000 },
+    queries: {
+      // 429/503 kèm Retry-After đã do api.ts chờ và thử lại; thử thêm ở đây chỉ nhân số lượt gọi lúc đông.
+      retry: (n, e) => n < 1 && !(e instanceof ApiError && (e.status === 429 || e.status === 503) && e.retryAfter !== undefined),
+      refetchOnWindowFocus: false,
+      staleTime: 10_000,
+    },
   },
 });
 

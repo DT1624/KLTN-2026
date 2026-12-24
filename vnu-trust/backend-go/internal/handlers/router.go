@@ -14,12 +14,48 @@ func (a *API) Routes() http.Handler {
 	mux := http.NewServeMux()
 	secret := a.Cfg.JWTSecret
 
-	// Tuyến xác thực bị giới hạn chặt hơn nhiều so với giới hạn chung, để chặn
-	// việc dò địa chỉ và thử chữ ký hàng loạt. Phải khớp backend TypeScript:
-	// 20 yêu cầu mỗi phút cho mỗi địa chỉ IP.
-	authLimiter := middleware.NewRateLimiter(a.Cfg.AuthRateLimit, a.Cfg.AuthRateLimit)
+	lim := a.Cfg.Limits
+	// Tuyến xác thực: xô IP riêng (rộng vì cả trường có thể chung IP) thêm xô theo địa chỉ ví của
+	// challenge (auth.go), để chặn việc dò địa chỉ và thử chữ ký hàng loạt.
+	authBurst := a.Cfg.AuthRateLimit
+	if b := lim.AuthRateBurst; b > 0 && b < authBurst {
+		authBurst = b
+	}
+	authLimiter := middleware.NewRateLimiter(a.Cfg.AuthRateLimit, authBurst)
+	a.challengeLimit = a.newLimiter(lim.AuthAddr)
 	authLimiter.TrustProxyHops = a.Cfg.TrustProxyHops
+	authLimiter.MaxVisitors = a.Cfg.Limits.RateLimitMaxVisitors
 	limited := func(h httpx.Handler) http.Handler { return authLimiter.Wrap(h) }
+
+	// Tuyến công khai phải đọc chuỗi và tuyến ghi danh có hạn mức riêng (limits.go).
+	chainGate := a.newRouteGate(lim.PublicChainRatePerMin, lim.PublicChainBurst, lim.PublicChainTotalPerMin,
+		"Hệ thống đang bận, thử lại sau").totalBurst(lim.PublicChainTotalBurst).
+		limitSlots(lim.PublicChainConcurrency, lim.PublicChainQueue)
+	public := chainGate.wrap
+	const msgRegisterBusy = "Hệ thống đang nhận quá nhiều đăng ký, thử lại sau"
+	registerBurst := lim.RegisterBurst
+	if registerBurst <= 0 || registerBurst > lim.RegisterRatePerMin {
+		registerBurst = lim.RegisterRatePerMin
+	}
+	registerGate := a.newRouteGate(lim.RegisterRatePerMin, registerBurst, lim.RegisterTotalPerMin, msgRegisterBusy)
+
+	// Xô theo tuyến, bọc ngoài cả xác thực. Tuyến đọc rẻ chỉ chịu lớp nền (main.go).
+	perWallet := func(rl *middleware.RateLimiter) func(http.Handler) http.Handler {
+		return func(h http.Handler) http.Handler { return limitBy(rl, a.walletKey, h) }
+	}
+	perIP := func(rl *middleware.RateLimiter) func(http.Handler) http.Handler {
+		return func(h http.Handler) http.Handler { return limitBy(rl, a.ipKey, h) }
+	}
+	ipfsRead := perIP(a.newLimiter(lim.IPFSRead))
+	answer := perIP(a.newLimiter(lim.Answer))
+	shareVerify := perIP(a.newLimiter(lim.ShareVerify))
+	boxRead := a.newLimiter(lim.BoxRead)
+	boxCreate := perWallet(a.newLimiter(lim.BoxCreate))
+	pin := perWallet(a.newLimiter(lim.Pin))
+	presentation := perWallet(a.newLimiter(lim.Presentation))
+	record := perWallet(a.newLimiter(lim.VerifyRecord))
+	write := perWallet(a.newLimiter(lim.Write))
+	items := perWallet(a.newLimiter(lim.Items))
 
 	roleOf := func(ctx context.Context, address string) (string, error) {
 		e, err := a.Store.EntityByAddress(ctx, address)
@@ -69,22 +105,23 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /health", httpx.Handler(a.Health))
 	mux.Handle("GET /api/health", httpx.Handler(a.Health))
 	mux.Handle("GET /api/stats", httpx.Handler(a.Stats))
-	mux.Handle("GET /api/lookup", httpx.Handler(a.Lookup))
+	mux.Handle("GET /api/lookup", public(a.Lookup))
 	// Gói v2: danh sách trạng thái công khai (W3C Bitstring Status List), trả THẲNG tài liệu.
-	mux.Handle("GET /api/status/{issuer}/{purpose}", httpx.Handler(a.StatusList))
-	mux.Handle("GET /api/did/resolve", httpx.Handler(a.ResolveDIDHandler))
-	mux.Handle("GET /api/ipfs/{cid}", httpx.Handler(a.GetIPFS))
-	mux.Handle("GET /api/approvals/{cid}", httpx.Handler(a.GetApproval))
-	mux.Handle("GET /api/did/by-address/{address}", httpx.Handler(a.ResolveDIDByAddressHandler))
+	mux.Handle("GET /api/status/{issuer}/{purpose}", public(a.StatusList))
+	mux.Handle("GET /api/did/resolve", public(a.ResolveDIDHandler))
+	mux.Handle("GET /api/ipfs/{cid}", ipfsRead(httpx.Handler(a.GetIPFS)))
+	mux.Handle("GET /api/approvals/{cid}", ipfsRead(httpx.Handler(a.GetApproval)))
+	mux.Handle("GET /api/did/by-address/{address}", public(a.ResolveDIDByAddressHandler))
 	mux.Handle("GET /api/issuers/{address}/majors", httpx.Handler(a.IssuerMajorsList))
 	mux.Handle("GET /api/catalog/classifications", httpx.Handler(a.Classifications))
-	mux.Handle("POST /api/entities/register", httpx.Handler(a.RegisterEntity))
+	mux.Handle("POST /api/entities/register", registerGate.wrap(
+		dailyTotal(&a.registerQuota, lim.RegisterDailyTotal, msgRegisterBusy, a.RegisterEntity)))
 	mux.Handle("GET /api/entities/by-address/{address}", httpx.Handler(a.EntityByAddressPublic))
 	mux.Handle("POST /api/entities/by-address", httpx.Handler(a.EntitiesByAddressPublic))
 	mux.Handle("POST /api/auth/challenge", limited(a.AuthChallenge))
 	mux.Handle("POST /api/auth/verify", limited(a.AuthVerify))
 	mux.Handle("GET /api/verify/share/{token}", noStore(httpx.Handler(a.OpenShare)))
-	mux.Handle("POST /api/verify/share/{token}", noStore(httpx.Handler(a.VerifyShare)))
+	mux.Handle("POST /api/verify/share/{token}", noStore(shareVerify(httpx.Handler(a.VerifyShare))))
 	// GĐ4 (D3): hộp thư mù — KHÔNG đăng nhập; chỉ nhận thẻ (tag) và bí mật ack, không nhận danh tính.
 	mux.Handle("GET /api/inbox/scan", httpx.Handler(a.InboxScan))
 	mux.Handle("GET /api/inbox/marks", httpx.Handler(a.InboxMarks))
@@ -93,22 +130,24 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/inbox/ack-batch", httpx.Handler(a.InboxAckBatch))
 	mux.Handle("POST /api/inbox/{tag}/ack", httpx.Handler(a.InboxAck))
 	// Yêu cầu xác minh: tạo hộp trả lời cần đăng nhập; nộp một lần và đọc-xong-xoá thì không.
-	mux.Handle("POST "+vpRequestsPath, noStore(authed(a.CreateVPRequest)))
-	mux.Handle("POST "+vpRequestsPath+"/{id}/answer", noStore(httpx.Handler(a.AnswerVPRequest)))
-	mux.Handle("POST "+vpRequestsPath+"/{id}/read", noStore(httpx.Handler(a.ReadVPRequest)))
+	mux.Handle("POST "+vpRequestsPath, boxCreate(noStore(authed(a.CreateVPRequest))))
+	mux.Handle("POST "+vpRequestsPath+"/{id}/answer", noStore(answer(httpx.Handler(a.AnswerVPRequest))))
+	mux.Handle("POST "+vpRequestsPath+"/{id}/read",
+		noStore(limitBy(boxRead, a.boxKey("vp:"), httpx.Handler(a.ReadVPRequest))))
 	// Ghép mã sinh viên với ví: mở đợt cần đơn vị cấp đang hoạt động trên chuỗi; nộp, đọc và đóng hộp thì không đăng nhập
 	// (người học không lộ danh tính, đơn vị cấp chứng minh bằng bí mật đọc của đợt).
-	mux.Handle("POST /api/issuer/pairings", noStore(onchain(a.CreatePairing, "issuer", "issuer")))
-	mux.Handle("POST "+pairingsPath+"/{id}/answer", noStore(httpx.Handler(a.AnswerPairing)))
-	mux.Handle("POST "+pairingsPath+"/{id}/read", noStore(httpx.Handler(a.ReadPairing)))
+	mux.Handle("POST /api/issuer/pairings", boxCreate(noStore(onchain(a.CreatePairing, "issuer", "issuer"))))
+	mux.Handle("POST "+pairingsPath+"/{id}/answer", noStore(answer(httpx.Handler(a.AnswerPairing))))
+	mux.Handle("POST "+pairingsPath+"/{id}/read",
+		noStore(limitBy(boxRead, a.boxKey("pair:"), httpx.Handler(a.ReadPairing))))
 	mux.Handle("POST "+pairingsPath+"/{id}/close", noStore(httpx.Handler(a.ClosePairing)))
 
 	// --- Cần đăng nhập ---
 	mux.Handle("GET /api/auth/me", authed(a.AuthMe))
-	mux.Handle("POST /api/ipfs/pin", authed(a.PinIPFS))
-	mux.Handle("POST /api/did/save", authed(a.SaveDID))
-	mux.Handle("POST /api/did/update", authed(a.UpdateDID))
-	mux.Handle("POST /api/did/self-status", authed(a.SelfDIDStatus))
+	mux.Handle("POST /api/ipfs/pin", pin(authed(a.PinIPFS)))
+	mux.Handle("POST /api/did/save", write(authed(a.SaveDID)))
+	mux.Handle("POST /api/did/update", write(authed(a.UpdateDID)))
+	mux.Handle("POST /api/did/self-status", write(authed(a.SelfDIDStatus)))
 	// Vòi phí giao dịch: người nhận luôn là chính người đăng nhập, không nhận tham số nào.
 	mux.Handle("POST /api/gas/drip", noStore(authed(a.GasDrip)))
 
@@ -116,6 +155,8 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/issuer/stats", role(a.IssuerStats, "issuer"))
 	mux.Handle("GET /api/issuer/credentials", role(a.IssuerCredentials, "issuer"))
 	mux.Handle("GET /api/issuer/batches", role(a.IssuerBatches, "issuer"))
+	// Lô lạ của chính đơn vị và các gốc đã có trong chỉ mục (chỉ đọc CSDL).
+	mux.Handle("GET /api/issuer/chain-alerts", role(a.IssuerChainAlerts, "issuer"))
 	mux.Handle("GET /api/issuer/credentials/{vcId}", role(a.IssuerCredential, "issuer"))
 	mux.Handle("GET /api/issuer/credentials/{vcId}/envelope", role(a.IssuerEnvelope, "issuer"))
 	// Danh mục ngành: thay toàn bộ; đơn vị phải đang hoạt động trên chuỗi.
@@ -127,17 +168,17 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/issuer/status-list/signed", role(a.PublishSignedStatus, "issuer"))
 	// Cấp lô = đăng ký lô (neo gốc Merkle) rồi tải phong bì theo phần; /items/check là kiểm khô của tải
 	// (cùng middleware như tuyến thật, chạy các phép kiểm trước khi ghi).
-	mux.Handle("POST /api/issuer/batches", onchain(a.RegisterBatch, "issuer", "issuer"))
+	mux.Handle("POST /api/issuer/batches", write(onchain(a.RegisterBatch, "issuer", "issuer")))
 	// /batches/check: kiểm khô TIỀN NEO (dải, mặt nạ, chỉ số kế tiếp, gốc, từng mục); không ghi, không chuỗi.
 	mux.Handle("POST /api/issuer/batches/check", onchain(a.CheckBatch, "issuer", "issuer"))
-	mux.Handle("POST /api/issuer/batches/{root}/items", onchain(a.UploadBatchItems, "issuer", "issuer"))
+	mux.Handle("POST /api/issuer/batches/{root}/items", items(onchain(a.UploadBatchItems, "issuer", "issuer")))
 	mux.Handle("POST /api/issuer/batches/{root}/items/check", onchain(a.CheckBatchItems, "issuer", "issuer"))
 	mux.Handle("POST /api/issuer/credentials/{vcId}/reissue/check",
 		onchain(a.CheckReissueCredential, "issuer", "issuer"))
 	mux.Handle("POST /api/issuer/credentials/{vcId}/revoke", role(a.ChangeVCStatus("revoked"), "issuer"))
 	mux.Handle("POST /api/issuer/credentials/{vcId}/suspend", role(a.ChangeVCStatus("suspended"), "issuer"))
 	// C3: cấp lại; P4.2: ví mới của holder; C2: issuer cha xem xét VC của sub-issuer.
-	mux.Handle("POST /api/issuer/credentials/{vcId}/reissue", onchain(a.ReissueCredential, "issuer", "issuer"))
+	mux.Handle("POST /api/issuer/credentials/{vcId}/reissue", write(onchain(a.ReissueCredential, "issuer", "issuer")))
 	mux.Handle("GET /api/issuer/holders/{address}/migration", onchain(a.IssuerHolderMigration, "issuer", "issuer"))
 	mux.Handle("GET /api/issuer/review/{address}/credentials", role(a.ParentReviewCredentials, "issuer"))
 	mux.Handle("POST /api/issuer/review/batch", role(a.ParentBatch, "issuer"))
@@ -151,12 +192,12 @@ func (a *API) Routes() http.Handler {
 	// GĐ4 (D3): /holder/credentials* đã bỏ (rơi vào tuyến 404 cuối); holder đọc văn bằng qua hộp thư.
 	// S3 (DESIGN_ROLE_UNIFY): mọi tài khoản đã đăng nhập đều dùng được.
 	mux.Handle("GET /api/holder/presentations", authed(a.HolderPresentations))
-	mux.Handle("POST /api/holder/presentations", authed(a.CreatePresentation))
+	mux.Handle("POST /api/holder/presentations", presentation(authed(a.CreatePresentation)))
 	mux.Handle("GET /api/holder/shares", authed(a.HolderShares))
 	mux.Handle("DELETE /api/holder/shares/{token}", authed(a.RevokeShare))
 
 	// --- Xác minh (mọi tài khoản đã đăng nhập; lịch sử chỉ của chính mình) ---
-	mux.Handle("POST /api/verify/share/{token}/record", noStore(authed(a.VerifyAndRecord)))
+	mux.Handle("POST /api/verify/share/{token}/record", noStore(shareVerify(record(authed(a.VerifyAndRecord)))))
 	mux.Handle("GET /api/verify/history", authed(a.VerifyHistory))
 
 	// --- Admin ---
@@ -181,9 +222,13 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/admin/audit", staff(a.AdminAudit))
 	// Tình trạng ví vòi phí giao dịch (địa chỉ để nạp thêm, số dư, số lần cấp hôm nay).
 	mux.Handle("GET /api/admin/gas-tap", staff(a.AdminGasTap))
+	// Số liệu giám sát: chỉ con số gộp, không cho trình duyệt hay proxy đệm.
+	mux.Handle("GET /api/admin/metrics", noStore(staff(a.AdminMetrics)))
 	// GĐ5 (E2, E3): đối soát chỉ mục ↔ chuỗi và kiểm chuỗi băm nhật ký — chỉ đọc.
 	mux.Handle("GET /api/admin/audit/verify", staff(a.AdminAuditVerify))
 	mux.Handle("GET /api/admin/reconcile", staff(a.AdminReconcile))
+	// Chiều ngược của đối soát: lô có trên chuỗi mà chỉ mục không có (kết quả quét nền, chỉ đọc CSDL).
+	mux.Handle("GET /api/admin/chain-alerts", staff(a.AdminChainAlerts))
 	// C2/C3/P4.2 (nâng cấp 13/11): xem xét theo lô, nối liên kết cấp lại, chuyển ví.
 	mux.Handle("GET /api/admin/issuers/{address}/credentials", staff(a.AdminIssuerCredentials))
 	mux.Handle("GET /api/admin/issuers/{address}/batches", staff(a.AdminIssuerBatches))

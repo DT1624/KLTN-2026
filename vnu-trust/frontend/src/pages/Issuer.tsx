@@ -25,6 +25,7 @@ import { PAGE_SIZE } from "../lib/pageSize";
 import ReviewPanel from "../components/ReviewPanel";
 import ReasonSelect from "../components/ReasonSelect";
 import { ProfileUpdateBanner } from "../components/DidProfileView";
+import ChainAlertBanner from "../components/ChainAlertBanner";
 import { openRecord, sealCredential } from "../lib/vcStore";
 import { checkRecipient } from "../lib/recipient";
 import { openVault, type VaultBackupFile, type VaultRecord } from "../lib/vault";
@@ -141,6 +142,8 @@ export default function Issuer() {
       )}
 
       <ProfileUpdateBanner />
+
+      <ChainAlertBanner scope="issuer" />
 
       <PendingIndexPanel />
 
@@ -933,15 +936,15 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
       index: async (out) => {
         if (!sent || !wallet) throw new Error("Thiếu dữ liệu cấp lại — thử lại");
         try {
-          const res = await postIndexWithPending<Credential>({
+          // Cất két TRƯỚC khi ghi chỉ mục: ghi hỏng rồi "Ghi lại chỉ mục" không đi qua đây nữa. vaultIssued không ném, chỉ trả cảnh báo.
+          setVaultWarn(await vaultIssued(wallet, old.vc_type, sent.root, out.hash, [sent.item],
+            [{ holderDid: snap.holderDid.trim(), holderAddress: snap.holderAddress.trim() }]));
+          return await postIndexWithPending<Credential>({
             owner: wallet.address,
             path: `/issuer/credentials/${encodeURIComponent(old.vc_id)}/reissue`,
             body: { txHash: out.hash, root: sent.root, vcType: old.vc_type, item: sent.item },
             label: `Cấp lại văn bằng ${old.vc_id}`,
           });
-          setVaultWarn(await vaultIssued(wallet, old.vc_type, sent.root, out.hash, [sent.item],
-            [{ holderDid: snap.holderDid.trim(), holderAddress: snap.holderAddress.trim() }]));
-          return res;
         } finally {
           qc.invalidateQueries({ queryKey: ["issuer"] });
         }
@@ -1008,7 +1011,7 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
             {`Chuỗi vẫn báo chỉ số bắt đầu lệch sau ${MAX_START_RETRY} lần dựng lại — thử cấp lại sau ít phút.`}
           </Alert>
         )}
-        {vaultWarn && tx.step === "done" && <Alert tone="warn" title="Két trên thiết bị">{vaultWarn}</Alert>}
+        {vaultWarn && (tx.step === "done" || tx.step === "error") && <Alert tone="warn" title="Két trên thiết bị">{vaultWarn}</Alert>}
       </div>
     </SignSheet>
   );

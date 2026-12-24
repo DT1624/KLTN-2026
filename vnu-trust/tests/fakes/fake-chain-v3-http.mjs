@@ -289,6 +289,12 @@ export async function startFakeChainV3Http(opts = {}) {
         const a = acct(m[1]); if (!a.exists) return send(res, 404, { message: "Account not found", error_code: "account_not_found" });
         return send(res, 200, { sequence_number: String(seqOf(m[1])), authentication_key: authOf(m[1]) });
       }
+      if (req.method === "GET" && (m = p.match(/^\/accounts\/(0x[0-9a-fA-F]+)\/transactions$/))) {
+        chain.state.calls.set("account_transactions", (chain.state.calls.get("account_transactions") ?? 0) + 1);
+        const q = url.searchParams;
+        for (const k of ["start", "limit"]) if (q.has(k) && !/^\d+$/.test(q.get(k))) return send(res, 400, invalidInput(`${k} phai la so khong am`));
+        return send(res, 200, chain.accountTxs(m[1], q.has("start") ? Number(q.get("start")) : undefined, q.has("limit") ? Number(q.get("limit")) : 25));
+      }
       if (req.method === "GET" && (m = p.match(/^\/accounts\/(0x[0-9a-fA-F]+)\/balance\//))) {
         // Aptos testnet THAT (do 24/12/2026): tai khoan chua co => 200 voi "0" (khong phai 404)
         return send(res, 200, String(acct(m[1]).balance));

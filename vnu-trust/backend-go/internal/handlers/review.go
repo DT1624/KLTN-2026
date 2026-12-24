@@ -216,7 +216,11 @@ func (a *API) ReissueCredential(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if !a.Chain.Offline() {
-		if st := a.Chain.GetStatus(ctx, old.IssuerAddress, *old.StatusIndex); st == nil || !st.Revoked {
+		st, err := a.Chain.GetStatus(ctx, old.IssuerAddress, *old.StatusIndex)
+		if err != nil {
+			return err
+		}
+		if st == nil || !st.Revoked {
 			return httpx.Conflict("Trên chuỗi chỉ số của văn bằng cũ chưa bị thu hồi — giao dịch cấp lại không có hiệu lực")
 		}
 	}
@@ -390,7 +394,10 @@ func (a *API) SelfDIDStatus(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if !a.Chain.Offline() {
-		d := a.Chain.ResolveDIDByOwner(ctx, actor.Address)
+		d, err := a.Chain.ResolveDIDByOwnerStrict(ctx, actor.Address)
+		if err != nil {
+			return err
+		}
 		if d == nil || d.Status != body.Status {
 			st := "không có"
 			if d != nil {

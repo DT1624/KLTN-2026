@@ -106,7 +106,7 @@ func (a *API) CreatePairing(w http.ResponseWriter, r *http.Request) error {
 	ttl, now := time.Duration(body.Days)*24*time.Hour, time.Now()
 	actor, until := middleware.ClaimsFrom(r.Context()).Address, now.Add(ttl)
 	if !a.pairOpen.reserve(actor, now, until) {
-		return &httpx.Error{Status: http.StatusTooManyRequests, Code: "TOO_MANY",
+		return &httpx.Error{Status: http.StatusTooManyRequests, Code: "TOO_MANY", RetryAfter: 60,
 			Message: fmt.Sprintf("Bạn đang mở quá nhiều đợt ghép (tối đa %d), hãy chờ đợt cũ hết hạn", maxOpenPairing)}
 	}
 	expiresAt, err := a.Store.CreatePairBatch(r.Context(), id, readHash, body.IDs, ttl)

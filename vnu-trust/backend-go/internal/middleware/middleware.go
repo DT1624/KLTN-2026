@@ -2,11 +2,15 @@
 package middleware
 
 import (
+	"container/list"
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
+	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -239,6 +243,8 @@ func CORS(allowed []string, next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			// Giao diện khác nguồn chỉ đọc được Retry-After khi được phép rõ.
+			w.Header().Set("Access-Control-Expose-Headers", "Retry-After")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -272,7 +278,7 @@ func Logger(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		slog.Info("request", "method", r.Method, "path", r.URL.Path,
+		slog.Info("request", "method", r.Method, "path", httpx.SafePath(r.URL.Path),
 			"status", rec.status, "ms", time.Since(start).Milliseconds())
 	})
 }
@@ -290,21 +296,31 @@ func (r *statusRecorder) WriteHeader(c int) {
 // RateLimiter giới hạn theo địa chỉ IP, dọn định kỳ để không rò bộ nhớ.
 type RateLimiter struct {
 	mu       sync.Mutex
-	visitors map[string]*visitor
+	visitors map[string]*list.Element
+	order    *list.List // đầu = vừa gặp, cuối = lâu nhất
 	rps      rate.Limit
 	burst    int
 	// TrustProxyHops: số proxy tin cậy đứng trước server, xem ClientIP.
 	TrustProxyHops int
+	// MaxVisitors: trần số IP đang theo dõi, 0 = defaultMaxVisitors. Đầy thì bỏ mục lâu nhất.
+	MaxVisitors int
+	// DiagMax: trần số dòng nhật ký chẩn đoán proxy (proxydiag.go), 0 = tắt.
+	DiagMax int
+	diag    proxyDiag
 }
 
+const defaultMaxVisitors = 50000
+
 type visitor struct {
+	ip      string
 	limiter *rate.Limiter
 	seen    time.Time
 }
 
 func NewRateLimiter(perMinute, burst int) *RateLimiter {
 	rl := &RateLimiter{
-		visitors: map[string]*visitor{},
+		visitors: map[string]*list.Element{},
+		order:    list.New(),
 		rps:      rate.Limit(float64(perMinute) / 60.0),
 		burst:    burst,
 	}
@@ -312,13 +328,28 @@ func NewRateLimiter(perMinute, burst int) *RateLimiter {
 	return rl
 }
 
+// RetryAfterSeconds: số giây để một lượt được nạp lại theo tốc độ perSecond, tối thiểu 1.
+func RetryAfterSeconds(perSecond rate.Limit) int {
+	if perSecond <= 0 {
+		return 60
+	}
+	return max(int(math.Ceil(1/float64(perSecond))), 1)
+}
+
+// RetryAfter: giá trị tiêu đề Retry-After của bộ hạn mức này.
+func (rl *RateLimiter) RetryAfter() int { return RetryAfterSeconds(rl.rps) }
+
+// drop: gọi khi đã giữ rl.mu.
+func (rl *RateLimiter) drop(el *list.Element) {
+	rl.order.Remove(el)
+	delete(rl.visitors, el.Value.(*visitor).ip)
+}
+
 func (rl *RateLimiter) cleanup() {
 	for range time.Tick(time.Minute) {
 		rl.mu.Lock()
-		for ip, v := range rl.visitors {
-			if time.Since(v.seen) > 10*time.Minute {
-				delete(rl.visitors, ip)
-			}
+		for el := rl.order.Back(); el != nil && time.Since(el.Value.(*visitor).seen) > 10*time.Minute; el = rl.order.Back() {
+			rl.drop(el)
 		}
 		rl.mu.Unlock()
 	}
@@ -327,13 +358,56 @@ func (rl *RateLimiter) cleanup() {
 func (rl *RateLimiter) allow(ip string) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
-	v, ok := rl.visitors[ip]
-	if !ok {
-		v = &visitor{limiter: rate.NewLimiter(rl.rps, rl.burst)}
-		rl.visitors[ip] = v
+	el, ok := rl.visitors[ip]
+	if ok {
+		rl.order.MoveToFront(el)
+	} else {
+		limit := rl.MaxVisitors
+		if limit <= 0 {
+			limit = defaultMaxVisitors
+		}
+		for rl.order.Len() >= limit {
+			rl.drop(rl.order.Back())
+		}
+		el = rl.order.PushFront(&visitor{ip: ip, limiter: rate.NewLimiter(rl.rps, rl.burst)})
+		rl.visitors[ip] = el
 	}
+	v := el.Value.(*visitor)
 	v.seen = time.Now()
 	return v.limiter.Allow()
+}
+
+// AllowKey lấy một lượt của khoá bất kỳ (ví, mã hộp…).
+func (rl *RateLimiter) AllowKey(key string) bool { return rl.allow(key) }
+
+// TokenWallet trả địa chỉ ví của token phiên hợp lệ (chỉ kiểm HMAC và hạn, không chạm CSDL); "" nếu không
+// có hoặc sai. Chỉ dùng để chọn xô hạn mức, KHÔNG phải phép xác thực.
+func TokenWallet(r *http.Request, secret string) string {
+	h := r.Header.Get("Authorization")
+	if !strings.HasPrefix(h, "Bearer ") {
+		return ""
+	}
+	c, err := auth.Verify(secret, strings.TrimSpace(strings.TrimPrefix(h, "Bearer ")))
+	if err != nil {
+		return ""
+	}
+	return c.Address
+}
+
+// WalletLimit đứng TRƯỚC lưới IP: ví vượt mức bị chặn mà không tiêu lượt chung của cả mạng. Token sai thì
+// không có xô nào để làm đầy, vẫn chịu lưới IP phía sau. rl == nil = tắt.
+func WalletLimit(rl *RateLimiter, secret string, next http.Handler) http.Handler {
+	if rl == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a := TokenWallet(r, secret); a != "" && !rl.allow(a) {
+			w.Header().Set("Retry-After", strconv.Itoa(rl.RetryAfter()))
+			httpx.Fail(w, http.StatusTooManyRequests, "Quá nhiều yêu cầu, thử lại sau")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Allow dùng cho tuyến phải kiểm hạn mức IP SAU các phép kiểm rẻ hơn (xác thực, thân yêu cầu) thay vì bọc ngoài bằng Wrap.
@@ -343,7 +417,11 @@ func (rl *RateLimiter) Allow(r *http.Request) bool {
 
 func (rl *RateLimiter) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rl.DiagMax > 0 {
+			rl.diag.note(r, rl.TrustProxyHops, rl.DiagMax)
+		}
 		if !rl.allow(ClientIP(r, rl.TrustProxyHops)) {
+			w.Header().Set("Retry-After", strconv.Itoa(rl.RetryAfter()))
 			httpx.Fail(w, http.StatusTooManyRequests, "Quá nhiều yêu cầu, thử lại sau")
 			return
 		}
@@ -355,23 +433,61 @@ func (rl *RateLimiter) Wrap(next http.Handler) http.Handler {
 // nhà, không có proxy). hops = N: tin N proxy đứng trước server và lấy phần tử
 // thứ N tính từ cuối X-Forwarded-For — cùng quy tắc với `trust proxy` của
 // Express. Không lấy phần tử đầu tiên vì client tự ghi được giá trị đó để né
-// hạn mức.
+// hạn mức. IPv6 gộp theo /64 (một thuê bao cầm cả dải); giá trị không phải IP thì
+// dùng địa chỉ kết nối.
 func ClientIP(r *http.Request, hops int) string {
-	if hops > 0 {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			i := len(parts) - hops
-			if i < 0 {
-				i = 0
-			}
-			if ip := strings.TrimSpace(parts[i]); ip != "" {
+	if ClientIPHeader != "" {
+		if v := r.Header.Values(ClientIPHeader); len(v) > 0 {
+			if ip := normalizeIP(v[len(v)-1]); ip != "" {
 				return ip
 			}
 		}
 	}
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+	if hops > 0 {
+		if parts := forwardedParts(r); len(parts) > 0 {
+			if ip := normalizeIP(parts[forwardedIndex(len(parts), hops)]); ip != "" {
+				return ip
+			}
+		}
 	}
-	return ip
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if ip := normalizeIP(host); ip != "" {
+		return ip
+	}
+	return host
+}
+
+// ClientIPHeader (CLIENT_IP_HEADER): tiêu đề mà nhà cung cấp tự đặt IP thật; trống = không đọc.
+// main gán một lần trước khi phục vụ.
+var ClientIPHeader string
+
+// forwardedParts đọc MỌI dòng X-Forwarded-For: proxy có thể thêm dòng mới thay vì nối vào dòng của client.
+func forwardedParts(r *http.Request) []string {
+	v := r.Header.Values("X-Forwarded-For")
+	if len(v) == 0 {
+		return nil
+	}
+	return strings.Split(strings.Join(v, ","), ",")
+}
+
+func forwardedIndex(n, hops int) int { return max(n-hops, 0) }
+
+// normalizeIP trả dạng dùng làm khoá hạn mức ("" nếu không phải IP): IPv4-mapped về IPv4, IPv6 về /64.
+func normalizeIP(s string) string {
+	a, err := netip.ParseAddr(strings.TrimSpace(s))
+	if err != nil {
+		return ""
+	}
+	a = a.Unmap().WithZone("")
+	if a.Is4() {
+		return a.String()
+	}
+	p, err := a.Prefix(64)
+	if err != nil {
+		return ""
+	}
+	return p.String()
 }

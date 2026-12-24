@@ -18,6 +18,7 @@ import { seedRole, sqlTest } from "../lib/seed.mjs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
 import { issueBatch, buildBatch, nextIndex, anchorBody, itemsBody, nextRange, plainVp, fakeTx, rnd, canonical, sha3 } from "../lib/batch-builder.mjs";
 import { didDoc, profileOf, multibaseOf } from "../lib/did-doc.mjs";
+import { signDelegation } from "../lib/delegation-proof.mjs";
 import { guardBases } from "../lib/guard.mjs";
 guardBases(["API_BASE"]);
 
@@ -263,14 +264,22 @@ console.log("\n=== GET /approvals/{cid} (chứng thư phê duyệt đơn vị c�
 {
   const NOAPP = /^Không có chứng thư phê duyệt tại CID này$/;
   const pin = async (json, name) => (await call("POST", "/ipfs/pin", { json, name }, who.admin.token)).data?.data?.cid;
+  // DOI DAC TA (TASK 150.8, F2; docs/API.md "Tran chong goi spam"): chung thu uy quyen chi ghim duoc khi proof do CHINH khoa cua phien ky
+  // (truoc: chung thu khong proof -> 201). Cac ca 201 duoi ky that bang ma ky cua giao dien; ca khong proof giu lai va ky vong 403.
+  const NOTMINE = /^Chỉ ghim được chứng thư uỷ quyền do chính bạn ký$/;
   // JSON lạ không ghim được nữa (137.5 #6A) nên chèn thẳng CSDL để thử tuyến ĐỌC.
   const seed = (doc) => { const c = fakeCidNew(); putObject(c, doc); return c; };
   const issuerAddr = newKey().address;
-  const cred = {
+  const unsigned = {
+    "@context": ["https://www.w3.org/ns/credentials/v2"],
     type: ["VerifiableCredential", "VNUDelegationCredential"], name: "Trường Đại học Công nghệ (kiểm thử hợp đồng)", code: "UET-01",
     issuer: who.admin.did, issuerAddress: who.admin.address, subject: issuerAddr,
     vcTypeMask: 25, expiresAt: 0, approvedAt: "2026-12-05T00:00:00.000Z",
   };
+  const cred = signDelegation(unsigned, who.admin);
+  expect("ghim chứng thư không proof → 403 'do chính bạn ký'", await call("POST", "/ipfs/pin", { json: unsigned, name: "approval" }, who.admin.token), 403, NOTMINE);
+  expect("ghim chứng thư người khác ký → 403", await call("POST", "/ipfs/pin", { json: signDelegation(unsigned, who.issuer), name: "approval" }, who.admin.token), 403, NOTMINE);
+  expect("ghim chứng thư sửa sau khi ký → 403", await call("POST", "/ipfs/pin", { json: { ...cred, vcTypeMask: 31 }, name: "approval" }, who.admin.token), 403, NOTMINE);
   // Đổi đặc tả v3 (KE-HOACH-2026-12-22 M5; API.md /ipfs/pin): bỏ MỌI đường tương thích cũ, kể cả chứng thư JSON phẳng (`type` là chuỗi):
   // không ghim được và không đọc được. Chứng thư chuẩn là VC 2.0 (`type` mảng). (API.md dòng /approvals còn ghi "chuỗi hoặc mảng": cũ, mã là chuẩn.)
   const cid = await pin(cred, "approval");
@@ -291,7 +300,7 @@ console.log("\n=== GET /approvals/{cid} (chứng thư phê duyệt đơn vị c�
   const notype = { name: "thieu type", subject: issuerAddr };
   expect("GET /approvals/{cid} của JSON không có type → 404", await call("GET", `/approvals/${seed(notype)}`), 404, NOAPP);
   // type dạng mảng (VC 2.0): GetApproval nhận cả hai dạng (isDelegationCredential).
-  const arr = { ...cred, type: ["VerifiableCredential", "VNUDelegationCredential"], name: "Dang mang " + randomUUID() };
+  const arr = signDelegation({ ...unsigned, name: "Dang mang " + randomUUID() }, who.admin);
   const arrCid = await pin(arr, "approval-arr");
   check("ghim được chứng thư uỷ quyền có type dạng mảng", /^b[a-z2-7]{58}$/.test(arrCid ?? ""), `cid=${arrCid}`);
   const arrGet = await call("GET", `/approvals/${arrCid}`);
@@ -314,7 +323,11 @@ console.log("\n=== POST /ipfs/pin (chỉ DID Document hoặc chứng thư uỷ q
   const deleg = { type: "VNUDelegationCredential", name: "x " + randomUUID(), subject: u.address };
   // Đổi đặc tả v3: dạng phẳng cũ (type chuỗi) không còn ghim được (trước v3 → 201).
   expect("ghim chứng thư uỷ quyền type chuỗi (dạng cũ, bỏ ở v3) → 400", await pin(deleg), 400, PINMSG);
-  const r3 = await pin({ ...deleg, type: ["VerifiableCredential", "VNUDelegationCredential"] });
+  // DOI DAC TA (TASK 150.8, F2): khong proof -> 403 (truoc 201); phai ky bang khoa cua chinh phien.
+  const delegArr = { "@context": ["https://www.w3.org/ns/credentials/v2"], ...deleg, type: ["VerifiableCredential", "VNUDelegationCredential"], issuer: u.did };
+  expect("ghim chứng thư type mảng không proof → 403", await pin(delegArr), 403, /^Chỉ ghim được chứng thư uỷ quyền do chính bạn ký$/);
+  expect("ghim DID Document của người khác → 403", await pin({ "@context": ["https://www.w3.org/ns/did/v1"], id: who.admin.did }), 403, /^Chỉ ghim được DID Document của chính tài khoản đang đăng nhập$/);
+  const r3 = await pin(signDelegation(delegArr, u));
   check("ghim chứng thư uỷ quyền type dạng mảng → 201", r3.status === 201 && /^b[a-z2-7]{58}$/.test(r3.data?.data?.cid ?? ""), `HTTP ${r3.status} "${msgOf(r3)}"`);
   expect("ghim JSON lạ {hello} → 400 đúng thông điệp", await pin({ hello: "world" }), 400, PINMSG);
   expect("ghim JSON rỗng {} → 400", await pin({}), 400, PINMSG);
@@ -1074,6 +1087,32 @@ console.log("\n=== v3. POST /entities/by-address (tra gộp hồ sơ công khai)
   }
   check("đối chiếu độc lập bằng SQL: role của B trong CSDL = issuer, khoá công khai khớp", dbq3(`SELECT role || ':' || public_key_hex FROM entities WHERE address = '${B.address}'`) === `issuer:${it[1].public_key_hex}`);
   expect("không cần đăng nhập (như tuyến đơn), có token vẫn 200", await BA({ addresses: [A.address] }, A.token), 200);
+}
+
+// Phát hiện lô lạ (docs/API.md "Phát hiện lô lạ"): hợp đồng khi KHÔNG quét (profile offline). Quét thật, cảnh báo, lọc đơn vị:
+// tests/api/chain-watch.mjs.
+console.log("\n=== A1. Cảnh báo lô lạ: quyền, tham số, hình dạng khi không quét ===");
+{
+  const AD = await actor("admin", "Quan tri lo la"), I = await actor("issuer", "Don vi lo la"), H = await actor("holder", "Nguoi hoc lo la");
+  const mine = await issueBatch(call, API, I, H, 2);
+  const a = await call("GET", "/admin/chain-alerts", null, AD.token);
+  check('tuyến quản trị khi không quét: 200, data đúng {items: [], scannedAt: null, status: "offline"}', a.status === 200 && canonical(a.data.data) === canonical({ status: "offline", scannedAt: null, items: [] }), `HTTP ${a.status} ${JSON.stringify(a.data?.data ?? a.data).slice(0, 160)}`);
+  const i = await call("GET", "/issuer/chain-alerts", null, I.token);
+  const d = i.data?.data ?? {};
+  check("tuyến đơn vị: thêm indexedRoots [{root, anchoredAt}] của chính mình ở mọi status", i.status === 200 && JSON.stringify(Object.keys(d).sort()) === '["indexedRoots","items","scannedAt","status"]'
+    && d.status === "offline" && d.items.length === 0 && d.indexedRoots.length === 1 && d.indexedRoots[0].root === mine.b.root
+    && JSON.stringify(Object.keys(d.indexedRoots[0]).sort()) === '["anchoredAt","root"]' && !Number.isNaN(Date.parse(d.indexedRoots[0].anchoredAt)), `HTTP ${i.status} ${JSON.stringify(d).slice(0, 200)}`);
+  const other = await actor("issuer", "Don vi chua cap lo la");
+  const e = await call("GET", "/issuer/chain-alerts", null, other.token);
+  check("đơn vị chưa cấp lô nào: indexedRoots là mảng rỗng, không phải null", e.status === 200 && JSON.stringify(e.data.data.indexedRoots) === "[]", JSON.stringify(e.data?.data));
+  for (const p of ["/admin/chain-alerts", "/issuer/chain-alerts"]) expect(`${p} không đăng nhập → 401`, await call("GET", p), 401);
+  expect("người thường → tuyến quản trị 403", await call("GET", "/admin/chain-alerts", null, H.token), 403);
+  expect("người thường → tuyến đơn vị 403", await call("GET", "/issuer/chain-alerts", null, H.token), 403);
+  expect("đơn vị cấp → tuyến quản trị 403", await call("GET", "/admin/chain-alerts", null, I.token), 403);
+  expect("quản trị viên → tuyến đơn vị 403", await call("GET", "/issuer/chain-alerts", null, AD.token), 403);
+  expect("tham số lạ (quản trị) → 400 'Tham số không được nhận: x'", await call("GET", "/admin/chain-alerts?x=1", null, AD.token), 400, /^Tham số không được nhận: x$/);
+  expect("tham số lạ (đơn vị, cố chọn đơn vị khác) → 400 'Tham số không được nhận: issuer'", await call("GET", `/issuer/chain-alerts?issuer=${other.address}`, null, I.token), 400, /^Tham số không được nhận: issuer$/);
+  expect("quyền kiểm trước tham số: người thường + tham số lạ → 403", await call("GET", "/admin/chain-alerts?x=1", null, H.token), 403);
 }
 
 // Vòi phí giao dịch (docs/API.md "Vòi phí giao dịch"). Profile offline không đặt GAS_TAP_KEY ⇒ vòi tắt: ca 200/409/hạn mức nằm ở

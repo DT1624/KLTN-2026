@@ -74,7 +74,8 @@ export function useAuthorityRoot(enabled = true) {
     queryKey: ["authority", "root", wallet?.address, getBackend().id],
     queryFn: () => api.get<RootSnapshot>("/authority/root"),
     enabled: enabled && Boolean(wallet),
-    staleTime: 10_000,
+    // Root/hội đồng hiếm khi đổi; thao tác ghi liên quan đã làm mới khoá ["authority"].
+    staleTime: 60_000,
   });
 }
 

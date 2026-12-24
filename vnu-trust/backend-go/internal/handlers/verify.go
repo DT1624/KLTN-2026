@@ -409,6 +409,15 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 	// GĐ4 (D4): vcId lấy từ CHÍNH bản trình bày (vp.verifiableCredential[].id), không còn lưu ở VP.
 	if vcList, isList := vpDoc["verifiableCredential"].([]any); !isList || len(vcList) < 1 || len(vcList) > 20 {
 		return nil, httpx.BadRequest("Bản trình bày phải có từ 1 đến 20 văn bằng")
+	} else {
+		// id đi vào báo cáo (và được lưu ở tuyến /record) nên phải có trần.
+		for _, v := range vcList {
+			if m, ok := v.(map[string]any); ok {
+				if id, ok := m["id"].(string); ok && len(id) > maxStoredField {
+					return nil, httpx.BadRequest("id văn bằng: tối đa %d ký tự", maxStoredField)
+				}
+			}
+		}
 	}
 	ids := []string{}
 	holderDID := ""
@@ -708,11 +717,21 @@ func (a *API) VerifyAndRecord(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	c := middleware.ClaimsFrom(r.Context())
+	// Kiểm hạn mức trước khi xác minh (đắt); đếm 24 giờ gần nhất trong CSDL.
+	if max := a.Cfg.Limits.VerifyRecordDailyPerWal; max > 0 {
+		n, err := a.Store.CountVerificationsSince(r.Context(), c.Address, time.Now().Add(-24*time.Hour))
+		if err != nil {
+			return err
+		}
+		if n >= max {
+			return httpx.TooMany(3600, "Bạn đã lưu quá nhiều kết quả xác minh hôm nay (tối đa %d), thử lại sau", max)
+		}
+	}
 	rep, err := a.verify(r, r.PathValue("token"), vpDoc)
 	if err != nil {
 		return err
 	}
-	c := middleware.ClaimsFrom(r.Context())
 	if err := a.Store.SaveVerification(r.Context(), rep.VPID, c.Address, rep.OverallValid, rep); err != nil {
 		return err
 	}

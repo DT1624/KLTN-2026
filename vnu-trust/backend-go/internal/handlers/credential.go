@@ -449,6 +449,15 @@ func (a *API) CreatePresentation(w http.ResponseWriter, r *http.Request) error {
 	if len(body.ProofValue) < 16 {
 		return httpx.BadRequest("proofValue: chữ ký quá ngắn")
 	}
+	// Các trường này được lưu lại nguyên văn: không trần thì mỗi chia sẻ ghi được tới ~2 MB.
+	for _, f := range []struct {
+		name  string
+		value *string
+	}{{"proofValue", &body.ProofValue}, {"verifierDid", body.VerifierDID}, {"challenge", body.Challenge}} {
+		if f.value != nil && len(*f.value) > maxStoredField {
+			return httpx.BadRequest("%s: tối đa %d ký tự", f.name, maxStoredField)
+		}
+	}
 	if body.TTLSeconds == 0 {
 		body.TTLSeconds = 3600
 	}
@@ -466,6 +475,27 @@ func (a *API) CreatePresentation(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
+	lim := a.Cfg.Limits
+	if lim.ShareMaxActivePerWallet > 0 {
+		n, err := a.Store.CountActiveShares(r.Context(), claims.DID)
+		if err != nil {
+			return err
+		}
+		if n >= lim.ShareMaxActivePerWallet {
+			return httpx.TooMany(3600, "Bạn đang có quá nhiều liên kết chia sẻ còn hạn (tối đa %d), hãy thu hồi bớt hoặc chờ hết hạn", lim.ShareMaxActivePerWallet)
+		}
+	}
+	ct, _ := body.Blob["ct"].(string)
+	if lim.ShareMaxTotalBytes > 0 {
+		total, err := a.shareBytes.get(r.Context(), a.Store.ShareBlobBytes)
+		if err != nil {
+			return err
+		}
+		if total+int64(len(ct)) > int64(lim.ShareMaxTotalBytes) {
+			return httpx.Busy(3600, "Kho chia sẻ đang đầy, thử lại sau")
+		}
+	}
+
 	buf := make([]byte, 24)
 	if _, err := rand.Read(buf); err != nil {
 		return err
@@ -481,6 +511,7 @@ func (a *API) CreatePresentation(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	a.shareBytes.add(int64(len(ct)))
 	a.Store.Audit(r.Context(), claims.Address, services.AuditShareCreate, &body.VPID,
 		map[string]any{"ttlSeconds": body.TTLSeconds})
 	httpx.OK(w, http.StatusCreated, map[string]any{

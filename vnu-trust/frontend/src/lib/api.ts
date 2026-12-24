@@ -27,13 +27,52 @@ export const session = {
 };
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  /** `retryAfter`: giây, từ tiêu đề Retry-After khi trình duyệt đọc được (khác nguồn thì máy chủ phải cho phép). */
+  constructor(public readonly status: number, message: string, public readonly retryAfter?: number) {
     super(message);
     this.name = "ApiError";
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, anonymous = false): Promise<T> {
+// Máy chủ bận (429/503 kèm Retry-After) thì tự chờ rồi gọi lại. Chỉ GET và hai POST bị chặn ở cửa trước mọi
+// hệ quả; POST khác (kể cả auth/verify vì nonce dùng một lần) không bao giờ tự gửi lại.
+const RETRIES = 2;
+/** Máy chủ bảo đợi lâu hơn mức này (hạn ngạch ngày, trần theo giờ) thì báo lỗi ngay, gọi lại sớm chỉ tốn lượt. */
+const MAX_WAIT_S = 10;
+const RETRY_POSTS = ["/auth/challenge", "/entities/register"];
+
+let waiting = 0;
+const listeners = new Set<() => void>();
+const bump = (d: number) => { waiting += d; listeners.forEach((f) => f()); };
+
+/** Đang có lời gọi chờ thử lại hay không, để trạng thái tải nói cho người dùng biết. */
+export const retryWait = {
+  active: (): boolean => waiting > 0,
+  subscribe: (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; },
+};
+
+async function request<T>(method: string, path: string, body?: unknown, anonymous = false, retry = true): Promise<T> {
+  const safe = retry && (method === "GET" || (method === "POST" && RETRY_POSTS.includes(path)));
+  let waited = false;
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await send<T>(method, path, body, anonymous);
+      } catch (e) {
+        if (!safe || attempt >= RETRIES || !(e instanceof ApiError) || (e.status !== 429 && e.status !== 503)
+          || !e.retryAfter || e.retryAfter > MAX_WAIT_S) throw e;
+        if (!waited) { waited = true; bump(1); }
+        // Cộng ngẫu nhiên để nhiều máy bị chặn cùng lúc không quay lại cùng lúc.
+        const ms = e.retryAfter * 1000 + Math.random() * 1000;
+        await new Promise((ok) => setTimeout(ok, ms));
+      }
+    }
+  } finally {
+    if (waited) bump(-1);
+  }
+}
+
+async function send<T>(method: string, path: string, body: unknown, anonymous: boolean): Promise<T> {
   const token = anonymous ? null : session.get();
   // Chưa có phiên thì không gọi mạng: tuyến cần đăng nhập chắc chắn trả 401, chỉ tốn một lượt vô ích.
   if (!anonymous && !token) throw new ApiError(401, "Chưa đăng nhập");
@@ -57,7 +96,7 @@ async function request<T>(method: string, path: string, body?: unknown, anonymou
   if (!res.ok) {
     if (res.status === 401 && !anonymous) session.clear();
     const msg = typeof payload === "object" && payload.error ? payload.error : `Lỗi ${res.status}`;
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, Number(res.headers?.get("retry-after")) || undefined);
   }
   return (typeof payload === "object" ? (payload.data as T) : (payload as unknown as T));
 }
@@ -65,7 +104,7 @@ async function request<T>(method: string, path: string, body?: unknown, anonymou
 export const api = {
   get: <T>(p: string) => request<T>("GET", p),
   /** Như `get` nhưng KHÔNG kèm phiên đăng nhập: cho tuyến công khai, để máy chủ không biết tài khoản nào đang tra gì. */
-  getAnonymous: <T>(p: string) => request<T>("GET", p, undefined, true),
+  getAnonymous: <T>(p: string, o?: { retry?: boolean }) => request<T>("GET", p, undefined, true, o?.retry),
   post: <T>(p: string, b?: unknown) => request<T>("POST", p, b),
   /** Như `post` nhưng KHÔNG gửi kèm phiên đăng nhập: dùng cho tuyến mù, để máy chủ không biết tài khoản nào đang gọi. */
   postAnonymous: <T>(p: string, b: unknown) => request<T>("POST", p, b, true),
@@ -186,6 +225,67 @@ export interface ReconcileResponse {
   checked: number;
   drift: Array<{ vcId: string; db: string; chain: string }>;
   unreadable: string[];
+}
+
+/** GET /admin/chain-alerts và /issuer/chain-alerts: lô có trên chuỗi mà dịch vụ không có trong chỉ mục. */
+export type ChainAlertStatus = "ok" | "never_scanned" | "stale" | "failed" | "offline" | "unavailable";
+export interface ChainAlertItem {
+  issuerAddress: string; issuerLabel?: string;
+  /** Dải chỉ số [start, start+count). root/txHash null khi chưa tìm được giao dịch neo. */
+  start: number; count: number;
+  root: string | null; txHash: string | null; anchoredAt: string | null; firstSeen: string;
+}
+export interface IndexedRoot { root: string; anchoredAt: string }
+export interface ChainAlertsResponse {
+  status: ChainAlertStatus;
+  scannedAt: string | null;
+  items: ChainAlertItem[];
+  /** Chỉ ở tuyến đơn vị cấp: các lô của mình theo chỉ mục. */
+  indexedRoots?: IndexedRoot[];
+}
+
+/** GET /admin/metrics?range=…: số đo vận hành theo ô thời gian. */
+export type MetricsRange = "15m" | "1h" | "24h" | "7d" | "30d";
+export interface MetricsPoint {
+  at: string;
+  requests: number; clientErrors: number; limited: number; serverErrors: number;
+  /** null khi ô không có lượt đo. */
+  p50Ms: number | null; p95Ms: number | null;
+  activeWallets: number;
+  chainCalls: number; chainErrors: number;
+}
+/** Số tổng của cả khoảng do máy chủ tính (p50/p95 không tự gộp được ở giao diện). */
+export interface MetricsTotals {
+  requests: number; clientErrors: number; limited: number; serverErrors: number;
+  p50Ms: number | null; p95Ms: number | null;
+  peakWallets: number;
+  chainCalls: number; chainErrors: number;
+}
+export interface MetricsDay {
+  day: string;
+  registered: number; issued: number; revoked: number; verified: number; gasDrips: number;
+}
+export interface MetricsNow {
+  uptimeSec: number;
+  /** calls/errors tính trên 15 phút gần nhất. */
+  chain: { ok: boolean; calls: number; errors: number; lastOkAt: string | null };
+  db: { ok: boolean; sizeBytes: number | null };
+  gasTap: { enabled: boolean; balanceOctas: string | null; dripsLeft: number | null; dripsToday: number; dailyMax: number };
+  /** null = chưa quét được (KHÔNG phải không có lô lạ). */
+  openAlerts: number | null;
+}
+export interface MetricsResponse {
+  status: "ok" | "unavailable";
+  generatedAt: string;
+  bucketMinutes: number;
+  from: string;
+  to: string;
+  /** Mốc có số đo đầu tiên; muộn hơn `from` nghĩa là phần đầu khoảng chưa được đo. */
+  since: string | null;
+  totals: MetricsTotals;
+  points: MetricsPoint[];
+  events: MetricsDay[];
+  now: MetricsNow;
 }
 
 /** GET /admin/audit/verify. */
