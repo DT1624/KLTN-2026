@@ -10,56 +10,53 @@ import (
 // Nhánh khác vai trò CSDL gọi a.Store.UpdateEntityRole (Store = nil ⇒ panic) nên KHÔNG được test
 // ở đây; cần CSDL.
 
-func rolesAPI(t *testing.T, root viewFn, admin, issuer viewFn) *API {
-	a, _ := newChainAPI(t, map[string]viewFn{"get_root_admin": root, "is_active_admin": admin, "is_active_issuer": issuer})
+// rolesAPI: fullnode gia tra get_identity theo dia chi (JSON THAT trong tests/fixtures/v3-chain).
+func rolesAPI(t *testing.T, ident viewFn) *API {
+	a, _ := newChainAPI(t, map[string]viewFn{"get_identity": ident})
 	return a
 }
 
+// Doi ky vong (v3): resolveRole doc MOT lan get_identity (thay get_root_admin + is_active_admin + is_active_issuer).
 func TestResolveRole_ChainFailureKeepsDBRole(t *testing.T) {
-	boom := fixed(500, "x")
-	yes, no := fixed(200, []any{true}), fixed(200, []any{false})
-	cases := []struct {
-		name string
-		a    *API
-	}{
-		{"get_root_admin 500", rolesAPI(t, boom, yes, yes)},
-		{"is_active_admin 500", rolesAPI(t, fixed(200, []any{"0x1"}), boom, yes)},
-		{"is_active_issuer 500 (khong nang len holder/issuer)", rolesAPI(t, fixed(200, []any{"0x1"}), no, boom)},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			// Vai trò CSDL = "admin": lỗi chuỗi KHÔNG được hạ (và không ghi, Store = nil sẽ panic nếu ghi).
-			e := &db.Entity{Address: issuerA, Role: "admin"}
-			if got := c.a.resolveRole(ctx(), e); got != "admin" || e.Role != "admin" {
-				t.Fatalf("got %q / e.Role=%q, mong giu admin", got, e.Role)
-			}
-		})
+	a := rolesAPI(t, fixed(500, map[string]any{"message": "boom"}))
+	// Vai tro CSDL = "admin": loi chuoi KHONG duoc ha (va khong ghi, Store = nil se panic neu ghi).
+	e := &db.Entity{Address: fxAdminAddr, Role: "admin"}
+	if got := a.resolveRole(ctx(), e); got != "admin" || e.Role != "admin" {
+		t.Fatalf("got %q / e.Role=%q, mong giu admin", got, e.Role)
 	}
 }
 
 func TestResolveRole_UnchangedDoesNotWrite(t *testing.T) {
-	yes, no := fixed(200, []any{true}), fixed(200, []any{false})
-	// root: get_root_admin == địa chỉ (so sau chuẩn hoá: "0xa1" ≡ dạng đầy đủ). Không đụng admin/issuer.
-	a := rolesAPI(t, fixed(200, []any{"0xa1"}), no, no)
-	if got := a.resolveRole(ctx(), &db.Entity{Address: issuerA, Role: "root"}); got != "root" {
-		t.Errorf("root: %q", got)
+	a := rolesAPI(t, identityView(t, map[string]string{
+		fxRootAddr:    "v3-chain/view-get_identity-root.json",
+		fxAdminAddr:   "v3-chain/view-get_identity-admin-active.json",
+		fxIssuer1Addr: "v3-chain/view-get_identity-issuer-active.json",
+		fxHolderAddr:  "v3-chain/view-get_identity-nguoi-hoc.json",
+	}))
+	for _, c := range []struct{ addr, role string }{
+		{fxRootAddr, "root"}, {fxAdminAddr, "admin"}, {fxIssuer1Addr, "issuer"}, {fxHolderAddr, "holder"},
+	} {
+		if got := a.resolveRole(ctx(), &db.Entity{Address: c.addr, Role: c.role}); got != c.role {
+			t.Errorf("%s: %q, mong %q (khong ghi CSDL)", c.role, got, c.role)
+		}
 	}
-	// root được ưu tiên trên admin/issuer.
-	a = rolesAPI(t, fixed(200, []any{"0xa1"}), yes, yes)
-	if got := a.resolveRole(ctx(), &db.Entity{Address: issuerA, Role: "root"}); got != "root" {
-		t.Errorf("root uu tien: %q", got)
+}
+
+// Dem loi goi: dang nhap/quyen = DUNG MOT get_identity cho moi lan (dem 5 s trong chain dung chung).
+func TestResolveRole_OneIdentityCallAndCached(t *testing.T) {
+	a, f := newChainAPI(t, map[string]viewFn{"get_identity": fxV3(t, "v3-chain/view-get_identity-admin-active.json")})
+	for i := 0; i < 3; i++ {
+		if got := a.resolveRole(ctx(), &db.Entity{Address: fxAdminAddr, Role: "admin"}); got != "admin" {
+			t.Fatalf("lan %d: %q", i, got)
+		}
 	}
-	a = rolesAPI(t, fixed(200, []any{"0xb2"}), yes, no)
-	if got := a.resolveRole(ctx(), &db.Entity{Address: issuerA, Role: "admin"}); got != "admin" {
-		t.Errorf("admin: %q", got)
+	if n := f.count("get_identity"); n != 1 {
+		t.Fatalf("get_identity %d lan, mong 1 (dem 5 s)", n)
 	}
-	a = rolesAPI(t, fixed(200, []any{"0xb2"}), no, yes)
-	if got := a.resolveRole(ctx(), &db.Entity{Address: issuerA, Role: "issuer"}); got != "issuer" {
-		t.Errorf("issuer: %q", got)
-	}
-	a = rolesAPI(t, fixed(200, []any{"0xb2"}), no, no)
-	if got := a.resolveRole(ctx(), &db.Entity{Address: issuerA, Role: "holder"}); got != "holder" {
-		t.Errorf("holder: %q", got)
+	for _, old := range []string{"get_root_admin", "is_active_admin", "is_active_issuer", "get_role", "get_info"} {
+		if f.count(old) != 0 {
+			t.Errorf("khong duoc goi %s", old)
+		}
 	}
 }
 

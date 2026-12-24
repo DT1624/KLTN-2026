@@ -3,6 +3,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -26,8 +27,29 @@ func ClaimsFrom(ctx context.Context) *auth.Claims {
 	return c
 }
 
-// RequireAuth kiểm JWT và gắn claims vào context.
-func RequireAuth(secret string, next httpx.Handler) httpx.Handler {
+// KeyLookup trả khoá công khai hiện hành của một địa chỉ trong chỉ mục ("" nếu chưa có tài khoản).
+type KeyLookup func(ctx context.Context, address string) (string, error)
+
+// RequireAuth kiểm JWT, đối chiếu khoá của phiên với khoá hiện hành (chủ ví đổi khoá thì phiên mở
+// bằng khoá cũ, kể cả của kẻ lấy được khoá, hết hiệu lực) và gắn claims vào context. Chỉ đọc CSDL.
+func RequireAuth(secret string, keyOf KeyLookup, next httpx.Handler) httpx.Handler {
+	return RequireAuthOnChain(secret, keyOf, nil, next)
+}
+
+// isWriteMethod: tuyến GHI, nơi phiên mang khoá cũ phải bị chặn dù chỉ mục chưa kịp cập nhật.
+func isWriteMethod(m string) bool {
+	switch m {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	}
+	return false
+}
+
+// RequireAuthOnChain như RequireAuth, thêm: với tuyến GHI, khoá của phiên phải còn là auth_key hiện hành
+// trên chuỗi. rotate_key gửi thẳng fullnode không đi qua dịch vụ nên chỉ mục có thể còn khoá cũ; không có
+// bước này, phiên mở bằng khoá cũ (kể cả của kẻ lấy được khoá) vẫn ghi được. Dùng get_identity qua đệm 5 s
+// (cùng nguồn với kiểm quyền on-chain nên không thêm lời gọi). cc == nil hoặc chế độ không nối chuỗi: bỏ qua.
+func RequireAuthOnChain(secret string, keyOf KeyLookup, cc *chain.Client, next httpx.Handler) httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		h := r.Header.Get("Authorization")
 		if !strings.HasPrefix(h, "Bearer ") {
@@ -37,8 +59,38 @@ func RequireAuth(secret string, next httpx.Handler) httpx.Handler {
 		if err != nil {
 			return err
 		}
+		pub, err := keyOf(r.Context(), claims.Address)
+		if err != nil {
+			return err
+		}
+		// Chưa có tài khoản: để handler tự trả lỗi như trước.
+		if pub != "" && !sessionKeyOK(claims, pub) {
+			return httpx.Unauthorized("Khoá của ví đã được đổi, phiên này hết hiệu lực: hãy đăng nhập lại")
+		}
+		if pub != "" && cc != nil && !cc.Offline() && isWriteMethod(r.Method) {
+			id, err := cc.GetIdentity(r.Context(), claims.Address)
+			if err != nil {
+				return err // 502: không đọc được chuỗi thì không coi khoá là còn hiệu lực
+			}
+			if id.HasDID {
+				if len(id.AuthKey) != 66 {
+					return httpx.Upstream("Không đọc được khoá của tài khoản trên chuỗi, thử lại sau")
+				}
+				if auth.DeriveAddress(pub) != strings.ToLower(id.AuthKey) {
+					return httpx.Unauthorized("Khoá của phiên đã bị thay trên chuỗi — hãy đăng nhập lại bằng khoá mới")
+				}
+			}
+		}
 		return next(w, r.WithContext(context.WithValue(r.Context(), claimsKey, claims)))
 	}
+}
+
+// sessionKeyOK: token cấp trước khi có trường kf chỉ còn dùng được với tài khoản chưa từng đổi khoá.
+func sessionKeyOK(c *auth.Claims, currentPub string) bool {
+	if c.KeyFP == "" {
+		return auth.DeriveAddress(currentPub) == c.Address
+	}
+	return c.KeyFP == auth.KeyFingerprint(currentPub)
 }
 
 // RoleLookup trả vai trò hiện hành của một địa chỉ ("" nếu không còn tài khoản).
@@ -69,41 +121,82 @@ func RequireRole(roleOf RoleLookup, next httpx.Handler, roles ...string) httpx.H
 	}
 }
 
-// RoleCacheTTL — P5 (13/11/2026): mọi tuyến admin hỏi is_active_admin ở MỖI yêu cầu (V1),
-// một vòng fullnode mỗi lần; đệm theo địa chỉ trong RoleCacheTTL. Cửa sổ rủi ro: người vừa
-// bị thu hồi quyền ngoài ứng dụng còn đọc được tuyến admin tối đa RoleCacheTTL. Thao tác
-// GHI không bị ảnh hưởng: giao dịch của họ vẫn bị hợp đồng từ chối, và backend vẫn xác minh
-// giao dịch + hỏi lại trạng thái chuỗi (quyết định #19, không đệm). Khớp TypeScript (5 s).
-const RoleCacheTTL = 5 * time.Second
+// Các loại quyền kiểm trên chuỗi (RequireOnChainRole).
+const (
+	KindAdmin   = "admin"   // quản trị viên đang hoạt động (root dạng ví đơn cũng tính)
+	KindIssuer  = "issuer"  // đơn vị cấp đang hoạt động
+	KindCouncil = "council" // thành viên hội đồng: người đăng nhập thuộc owners của tài khoản root
+	KindStaff   = "staff"   // quản trị viên đang hoạt động HOẶC thành viên hội đồng
+)
 
-type roleEntry struct {
-	ok bool
-	at time.Time
-}
-
-var roleCache sync.Map // "kind|địa chỉ" -> roleEntry
-
-// cachedRole KHÔNG đệm lỗi: view lỗi ⇒ trả lỗi 502, lần sau hỏi lại chuỗi.
-func cachedRole(ctx context.Context, cc *chain.Client, kind, addr string) (bool, error) {
-	key := kind + "|" + addr
-	if v, hit := roleCache.Load(key); hit {
-		if e := v.(roleEntry); time.Since(e.at) < RoleCacheTTL {
-			return e.ok, nil
-		}
+// IsCouncil: địa chỉ có phải thành viên hội đồng không, tức thuộc owners(root) đọc từ chuỗi (chủ
+// sở hữu được đệm 5 s trong chain). Root còn là ví đơn (chưa chuyển cho hội đồng, hoặc chế độ không
+// nối chuỗi) thì chính root. Không đọc được hội đồng → lỗi 502, không bao giờ coi là "không có quyền".
+// Quyền root KHÔNG suy từ entities.role: multisig không có khoá nên không có hàng nào.
+func IsCouncil(ctx context.Context, cc *chain.Client, address string) (bool, error) {
+	me, err := chain.NormalizeAddress(address)
+	if err != nil {
+		return false, nil
 	}
-	var ok bool
-	var err error
-	if kind == "admin" {
-		ok, err = cc.IsActiveAdmin(ctx, addr)
-	} else {
-		ok, err = cc.IsActiveIssuer(ctx, addr)
+	rootRaw, err := cc.GetRootAdmin(ctx)
+	if err != nil {
+		return false, err
+	}
+	if rootRaw == "" {
+		return false, nil
+	}
+	root, err := chain.NormalizeAddress(rootRaw)
+	if err != nil {
+		return false, nil
+	}
+	if root == me {
+		return true, nil
+	}
+	if cc.Offline() {
+		return false, nil
+	}
+	owners, err := cc.GetMultisigOwners(ctx, root)
+	if errors.Is(err, chain.ErrNotMultisig) {
+		// Root còn là ví đơn: chỉ chính root là hội đồng (đã xét ở trên), người khác thì không.
+		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	roleCache.Store(key, roleEntry{ok: ok, at: time.Now()})
-	return ok, nil
+	for _, o := range owners {
+		if o == me {
+			return true, nil
+		}
+	}
+	return false, nil
 }
+
+// hasOnChainRole dùng chung đệm get_identity của chain (5 s, không đệm lỗi): một nguồn đệm duy nhất
+// cho đăng nhập, /auth/me và middleware. Lỗi view ⇒ 502, lần sau hỏi lại chuỗi.
+func hasOnChainRole(ctx context.Context, cc *chain.Client, kind, addr string) (bool, error) {
+	if kind == KindCouncil {
+		return IsCouncil(ctx, cc, addr)
+	}
+	id, err := cc.GetIdentity(ctx, addr)
+	if err != nil {
+		return false, err
+	}
+	switch kind {
+	case KindAdmin:
+		return id.AdminActive, nil
+	case KindIssuer:
+		return id.IssuerActive, nil
+	case KindStaff:
+		if id.AdminActive {
+			return true, nil
+		}
+		return IsCouncil(ctx, cc, addr)
+	}
+	return false, nil
+}
+
+// CouncilDeniedMsg: câu 403 duy nhất cho mọi chỗ từ chối "không thuộc hội đồng" (middleware lẫn kiểm trong handler).
+const CouncilDeniedMsg = "Chỉ thành viên hội đồng (root) mới thực hiện được thao tác này"
 
 // RequireOnChainRole kiểm quyền THẬT trên chuỗi, không chỉ dựa vào JWT.
 // JWT chỉ nói người dùng khai là gì; chuỗi mới nói họ thực sự có quyền gì.
@@ -113,13 +206,18 @@ func RequireOnChainRole(cc *chain.Client, kind string, next httpx.Handler) httpx
 		if c == nil {
 			return httpx.Unauthorized("")
 		}
-		ok, err := cachedRole(r.Context(), cc, kind, c.Address)
+		ok, err := hasOnChainRole(r.Context(), cc, kind, c.Address)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			if kind == "admin" {
+			switch kind {
+			case KindAdmin:
 				return httpx.Forbidden("Địa chỉ này không phải admin đang hoạt động trên chuỗi")
+			case KindCouncil:
+				return httpx.Forbidden(CouncilDeniedMsg)
+			case KindStaff:
+				return httpx.Forbidden("Địa chỉ này không phải admin đang hoạt động hay thành viên hội đồng trên chuỗi")
 			}
 			return httpx.Forbidden("Địa chỉ này chưa được cấp quyền issuer trên chuỗi hoặc quyền đã hết hiệu lực")
 		}
@@ -236,6 +334,11 @@ func (rl *RateLimiter) allow(ip string) bool {
 	}
 	v.seen = time.Now()
 	return v.limiter.Allow()
+}
+
+// Allow dùng cho tuyến phải kiểm hạn mức IP SAU các phép kiểm rẻ hơn (xác thực, thân yêu cầu) thay vì bọc ngoài bằng Wrap.
+func (rl *RateLimiter) Allow(r *http.Request) bool {
+	return rl.allow(ClientIP(r, rl.TrustProxyHops))
 }
 
 func (rl *RateLimiter) Wrap(next http.Handler) http.Handler {

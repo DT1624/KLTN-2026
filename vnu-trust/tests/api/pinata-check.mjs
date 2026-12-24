@@ -1,5 +1,7 @@
+// PROFILE: pinata-fake
 // KIEM DAC TA docs/DESIGN_ROLE_UNIFY.md S5: IPFS_PROVIDER=pinata voi may chu Pinata + gateway GIA (co dem goi).
-// Chay tren ca hai backend (moi ben dung tai khoan RIENG, bai hoc #7). Backend phai khoi dong voi:
+// Chi con backend Go (bai hoc #7: moi kich ban dung tai khoan RIENG). Bo nay KHONG dung fullnode gia (VERIFY_ONCHAIN=false), nen khong phai doi theo
+// goi v3 (giu nguyen noi dung, chay tren dich vu v3 dat 44/44). Backend phai khoi dong voi:
 //   IPFS_PROVIDER=pinata PINATA_JWT=fake-jwt-test PINATA_API_URL=http://127.0.0.1:$PINATA_PORT
 //   IPFS_GATEWAY=http://127.0.0.1:$PINATA_PORT/ipfs   (VERIFY_ONCHAIN=false, CSDL test)
 // KHONG goi Pinata that. JWT gia la ASCII: tieu de HTTP khong chua chu co dau (fetch cua Node se nem loi).
@@ -113,7 +115,8 @@ const putObject = (cid, doc) => sql(`INSERT INTO ipfs_objects (cid, content) VAL
 try {
   console.log(`\n=== Pinata gia (S5) tren ${API}, may chu gia :${PORT} ===`);
   const me = await actor();
-  const payload = { hello: "pinata", n: Math.floor(Math.random() * 1e9), nested: { z: 1, a: [1, 2] } };
+  // Dac ta doi (137.5 #6A): /ipfs/pin chi nhan DID Document (id "did:" + @context) hoac chung thu uy quyen; JSON tuy y -> 400.
+  const payload = { "@context": ["https://www.w3.org/ns/did/v1"], id: me.did, hello: "pinata", n: Math.floor(Math.random() * 1e9), nested: { z: 1, a: [1, 2] } };
 
   // --- Ghim ---
   console.log("\n-- Ghim");

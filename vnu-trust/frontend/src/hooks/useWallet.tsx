@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { listKeystores, unlockWallet, updateKeystoreMeta, type StoredKeystore, type UnlockedWallet } from "../lib/wallet";
+import { listKeystores, updateKeystoreMeta, type StoredKeystore, type UnlockedWallet } from "../lib/wallet";
 import { login, logout as doLogout } from "../lib/auth";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, session, type Role } from "../lib/api";
 import { getBackend } from "../lib/backend";
 import { keySession } from "../lib/session";
+import { openVault } from "../lib/vault";
+import { openWallet, sessionKeyStillMain } from "../lib/keyRotation";
 
 /** Tự khoá ví sau khoảng thời gian không thao tác, để máy bỏ quên không bị lợi dụng. */
 const IDLE_LOCK_MS = 15 * 60_000;
@@ -53,7 +55,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const r = await keySession.restore();
-        if (r && session.get() && !openedRef.current) {
+        const usable = r && session.get() && await sessionKeyStillMain(r.wallet.address, r.wallet.publicKeyHex);
+        if (r && usable && !openedRef.current) {
           openedRef.current = true;
           setWallet(r.wallet);
           lastActivity.current = r.expiresAt - IDLE_LOCK_MS;
@@ -75,7 +78,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     void keySession.clear();
     // Ghi đè khoá riêng bằng 0 thay vì chỉ bỏ tham chiếu: closure nào còn giữ
     // đối tượng ví cũ (giao dịch đang dở) cũng không ký được nữa (W-06).
-    setWallet((w) => { w?.keyPair.privateKey.fill(0); return null; });
+    setWallet((w) => {
+      w?.keyPair.privateKey.fill(0);
+      w?.retiredKeys?.forEach((k) => k.privateKey.fill(0));
+      return null;
+    });
     doLogout();
     qc.clear();
     setSeconds(null);
@@ -101,12 +108,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setWallet(synced);
     lastActivity.current = Date.now();
     void keySession.save(synced, Date.now() + IDLE_LOCK_MS).catch(() => undefined);
+    // Ví đã đổi khoá: chuyển nốt két sang khoá đang dùng (lỗi thì lần mở sau làm tiếp, két vẫn đọc được bằng khoá cũ).
+    if (synced.retiredKeys) void openVault(synced).rekey().catch(() => undefined);
     return synced;
   }, [qc]);
 
   const unlock = useCallback(
     async (address: string, passphrase: string) => {
-      const w = await unlockWallet(address, passphrase);
+      const w = await openWallet(address, passphrase);
       return finishUnlock(w);
     },
     [finishUnlock],

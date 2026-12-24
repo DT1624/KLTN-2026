@@ -1,91 +1,41 @@
-// Kiem dac ta 92.2 F3 (03/12/2026) O MUC DAY DAY: verify.ts + chainViews() THAT (bundle bang esbuild) noi voi fullnode GIA CO TRANG THAI
-// qua http (nhu verify-bitstring-check). Dac ta: phep "Chi so thuoc dung lo da neo" (nhom validity, KHONG advisory) doc
-// vc_anchor::get_root_indices(R) MOT lan moi goc (memo), kiem cuc bo statusIndex in indices; view khong tra loi / sai dang => khong dat;
-// KHONG gui chi so van bang cho nut (moi doi so cua moi loi goi /view duoc quet: khong co chi so nao; khong goi get_status / index_in_root).
-// Ky vong KHONG lay tu san pham: fullnode gia dem request /view theo ten ham, chi so chon ngoai khoang 0..2 (purpose) de khong va cham.
+// Gói v3: phép "Chỉ số trạng thái hợp lệ" = chỉ số nằm trong DẢI [start, start+count) của lô đã neo (hợp đồng v3 đã bỏ get_root_indices).
 //   ../tests/node_modules/.bin/tsx tests/verify-batch-index-check.ts
+// verifyPayload + chainViews() THẬT (bundle bằng esbuild) nối fullnode GIẢ CÓ TRẠNG THÁI ở mức fetch (frontend/tests/support/fake-views-v3.ts, chainReply:
+// trả JSON đúng dạng chuỗi như tests/fixtures/v3-chain). Kỳ vọng KHÔNG lấy từ sản phẩm: quét mọi lời gọi /view mà fullnode giả nhận được
+// (tên hàm + đối số) để chứng minh fullnode không thấy chỉ số văn bằng, và đếm lời gọi theo công thức ⌈m/16⌉.
 import { buildSync } from "esbuild";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
+import { chainReply, newBatch, newIssuer, newWorld, rootKeyOf, type FakeWorld } from "./support/fake-views-v3";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SIZE = 16384;
 const NOW = Date.now();
 const iso = (ms: number) => new Date(ms).toISOString();
 
-// ---------- fullnode gia co trang thai ----------
-type Mode = "ok" | "short" | "nothex" | "http500";
-interface Lists { revoked: Uint8Array; suspended: Uint8Array; used: Uint8Array }
-const chainState = new Map<string, Lists>(); // issuer -> dai bit
-const roots = new Map<string, { issuer: string; vcType: number; indices: number[] }>();
-const activeDids = new Set<string>(), activeIssuers = new Set<string>();
+let world: FakeWorld = newWorld();
 let calls: Array<{ fn: string; args: unknown[] }> = [];
-let mode: Record<number, Mode> = {}; // purpose -> che do loi
-let gri_mode: "ok" | "http500" | "scalar" | "junk" = "ok"; // che do cua get_root_indices
-// Dung bit theo dac ta: byte i/8, mask 0x80 >> (i%8). Viet doc lap voi san pham.
-const setBit = (b: Uint8Array, i: number) => { b[i >> 3]! |= 0x80 >> (i % 8); };
-const getBit = (b: Uint8Array, i: number) => ((b[i >> 3]! & (0x80 >> (i % 8))) !== 0);
-const hex = (b: Uint8Array) => "0x" + Buffer.from(b).toString("hex");
-// 116 (A1): get_info cua fullnode gia. CID dang CIDv1 hop le; vector<u8> = "0x"+hex(utf8). Hash tra CHU HOA de phu duong ha thuong.
-const APPROVAL_CID = "b" + "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwxyz".slice(0, 58);
-const APPROVAL_HASH_UP = "0x" + "AB12CD34".repeat(8);
-const listsOf = (a: string): Lists => chainState.get(a) ?? { revoked: new Uint8Array(SIZE), suspended: new Uint8Array(SIZE), used: new Uint8Array(SIZE) };
-
-const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-  let body = "";
-  req.on("data", (c) => (body += c));
-  req.on("end", () => {
-    res.setHeader("content-type", "application/json");
-    if (req.url !== "/view" || req.method !== "POST") { res.statusCode = 404; return void res.end(JSON.stringify({ message: "khong co" })); }
-    const { function: fn, arguments: args } = JSON.parse(body) as { function: string; arguments: unknown[] };
-    const name = fn.split("::").pop()!;
-    calls.push({ fn: name, args });
-    const out = (v: unknown) => res.end(JSON.stringify(v));
-    if (name === "get_root") { const r = roots.get(String(args[0])); return out(r ? [true, r.issuer, r.vcType, "2", "1", false, "0"] : [false, "0x0", 0, "0", "0", false, "0"]); }
-    // 92.8: da bo handler get_root_indices tra OK dat TRUOC handler nay (no chan, lam gri_mode khong bao gio co hieu luc).
-    // vector<u64> => mang chuoi trong mang ket qua cua fullnode. Goc chua neo => [].
-    if (name === "get_root_indices") {
-      if (gri_mode === "http500") { res.statusCode = 500; return out({ message: "loi gia lap" }); }
-      if (gri_mode === "scalar") return out(["123"]);
-      if (gri_mode === "junk") return out([["1234", "khong-phai-so", "131000"]]);
-      return out([(roots.get(String(args[0]))?.indices ?? []).map(String)]);
-    }
-    if (name === "has_active_did") return out([activeDids.has(String(args[0]))]);
-    if (name === "is_active_issuer") return out([activeIssuers.has(String(args[0]))]);
-    if (name === "get_info") {
-      // (approved_by, vc_type_mask, cid vector<u8>, hash vector<u8>, expires_at, status) nhu hop dong; chi don vi co vai tro
-      return out([ "0x" + "1".repeat(64), "7", "0x" + Buffer.from(APPROVAL_CID, "utf8").toString("hex"), APPROVAL_HASH_UP, "0", 1 ]);
-    }
-    if (name === "get_status") {
-      const l = listsOf(String(args[0])), i = Number(args[1]);
-      return out([getBit(l.used, i), getBit(l.revoked, i), getBit(l.suspended, i)]);
-    }
-    if (name === "get_status_list") {
-      const p = Number(args[1]), m = mode[p] ?? "ok";
-      if (m === "http500") { res.statusCode = 500; return out({ message: "loi gia lap" }); }
-      const l = listsOf(String(args[0]));
-      const b = p === 0 ? l.revoked : p === 1 ? l.suspended : l.used;
-      if (m === "short") return out([hex(b.slice(0, SIZE - 1))]);
-      if (m === "nothex") return out(["0xzz" + "ab".repeat(8)]);
-      return out([hex(b)]);
-    }
-    res.statusCode = 404; out({ message: "ham la: " + name });
-  });
-});
-await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+type Mode = "ok" | "http500" | "scalar" | "junk";
+let mode: Mode = "ok";
+const base = "http://127.0.0.1:4096/v1";
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = String(input?.url ?? input);
+  if (!url.startsWith(base)) return realFetch(input, init);
+  const b = JSON.parse(String(init?.body)) as { function: string; arguments: unknown[] };
+  calls.push({ fn: b.function.split("::").slice(1).join("::"), args: b.arguments });
+  if (mode === "http500") return new Response(JSON.stringify({ message: "loi gia lap" }), { status: 500 });
+  if (mode === "scalar") return new Response(JSON.stringify(["123"]), { status: 200 });
+  if (mode === "junk") return new Response(JSON.stringify([{ roots: "x", issuers: 1 }]), { status: 200 });
+  const j = await chainReply(world, b.function, b.arguments);
+  return new Response(JSON.stringify(j ?? { message: "khong co" }), { status: j ? 200 : 404 });
+}) as typeof fetch;
 
 const bundled = buildSync({
-  entryPoints: [resolve(here, "../src/lib/verify.ts")],
-  bundle: true, format: "esm", platform: "node", write: false,
-  define: { "import.meta.env": JSON.stringify({
-    VITE_CHAIN_FULLNODE: base, VITE_CHAIN_FAUCET: base,
-    VITE_CONTRACT_ADDRESS: "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e",
-  }) },
+  entryPoints: [resolve(here, "../src/lib/verify.ts")], bundle: true, format: "esm", platform: "node", write: false,
+  define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CONTRACT_ADDRESS: "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01" }) },
 }).outputFiles[0].text;
 const V = (await import("data:text/javascript;base64," + Buffer.from(bundled).toString("base64"))) as Record<string, any>;
 
@@ -94,7 +44,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (ok) pass++; else fail++;
   console.log(`${ok ? "DAT " : "LOI "} ${name}${!ok && detail ? "  -> " + detail : ""}`);
 };
-
 
 function mkWallet(): UnlockedWallet {
   const priv = ed25519.utils.randomPrivateKey();
@@ -114,120 +63,118 @@ const buildVc = (issuer: UnlockedWallet, holderDid: string, idx: number) => {
   };
 };
 const IDX_NAME = "Chỉ số trạng thái hợp lệ";
-const IDXS = [1234, 1500, 131000]; // ngoai 0..2 (purpose) va khong trung 1 ky tu hex cua dia chi bang cach so khop NGUYEN doi so
-interface Built { payload: any; vcs: any[]; issuer: UnlockedWallet; root: string; proofs: string[][]; holder: UnlockedWallet }
-/** Mot lo cua mot issuer: chain luu indices = onChainIndices (mac dinh = IDXS). */
-function setup(onChainIndices: number[] = IDXS): Built {
-  chainState.clear(); roots.clear(); activeDids.clear(); activeIssuers.clear(); calls = []; mode = {};
-  const issuer = mkWallet(), holder = mkWallet(); activeDids.add(holder.address); activeDids.add(issuer.address); activeIssuers.add(issuer.address);
-  const l: Lists = { revoked: new Uint8Array(SIZE), suspended: new Uint8Array(SIZE), used: new Uint8Array(SIZE) };
-  for (const i of IDXS) setBit(l.used, i);
-  chainState.set(issuer.address, l);
+const START = 1234, IDXS = [START, START + 1, START + 2]; // lô liên tục 1234..1236
+interface Built { payload: any; vcs: any[]; issuer: UnlockedWallet; root: string; holder: UnlockedWallet }
+/** Một lô của một đơn vị, văn bằng ở IDXS; trên chuỗi lô là [start, start+count). */
+function setup(start = START, count = 3): Built {
+  world = newWorld(); calls = []; mode = "ok"; V.resetChainBreaker();
+  const issuer = mkWallet(), holder = mkWallet();
   const vcs = IDXS.map((i) => buildVc(issuer, holder.did, i));
   const { root, proofs } = buildTree(vcs.map((v) => leafOf(sha3_256Hex(v))));
-  roots.set(root, { issuer: issuer.address, vcType: 1, indices: onChainIndices });
+  world.batches.set(rootKeyOf(root), newBatch({ issuer: issuer.address, vcType: 1, start, count }));
+  world.issuers.set(issuer.address, newIssuer());
   const evidence = vcs.map((v, k) => ({ vcId: v.id, issuerAddress: issuer.address, issuerPublicKeyHex: issuer.publicKeyHex, vcType: 1, statusIndex: IDXS[k], merkleRoot: root, merkleProof: proofs[k]!, proofValue: signMessage(issuer, canonicalize(v)) }));
   const vp = { "@context": ["https://www.w3.org/ns/credentials/v1"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: vcs, created: iso(NOW) };
   const payload = { v: 2, vp, holderProof: signMessage(holder, canonicalize(vp)), holderPublicKeyHex: holder.publicKeyHex, evidence };
-  return { payload, vcs, issuer, root, proofs, holder };
+  return { payload, vcs, issuer, root, holder };
 }
 const verify = async (payload: any) => V.verifyPayload(payload, V.chainViews(), NOW) as Promise<{ overallValid: boolean | null; checks: any[] }>;
 const idxChecks = (r: any) => r.checks.filter((c: any) => c.name === IDX_NAME);
 const cnt = (fn: string) => calls.filter((c) => c.fn === fn).length;
+const FORBIDDEN = ["get_status", "get_status_list", "has_active_did", "is_active_issuer", "get_root", "get_root_indices", "index_in_root", "get_info", "get_role"];
 
-// ---------- W1. hop le: 3 van bang cung goc ----------
-{
-  const b = setup(); const r = await verify(b.payload);
-  const c = idxChecks(r);
-  check("W1 3 van bang cung goc, chi so nam trong lo => 3 phep 'Chi so thuoc dung lo da neo' (validity, khong advisory), tat ca passed=true",
-    c.length === 3 && c.every((x: any) => x.group === "validity" && x.advisory !== true && x.passed === true), JSON.stringify(c));
-  check("W1 hop le => overallValid=true", r.overallValid === true, String(r.overallValid));
-  check("W1 DUNG 1 loi goi get_root_indices cho 3 van bang cung goc (memo theo goc)", cnt("get_root_indices") === 1, `${cnt("get_root_indices")}`);
-  const gri = calls.find((x) => x.fn === "get_root_indices");
-  check("W1 loi goi do chi mang dung 1 doi so: goc 0x+64 hex (khong chi so)", !!gri && gri.args.length === 1 && gri.args[0] === b.root, JSON.stringify(gri));
-  const leaks = calls.filter((c) => c.args.some((a) => IDXS.map(String).includes(String(a))));
-  check("W1 KHONG loi goi /view nao mang chi so van bang (1234/1500/131000) lam doi so, duoi bat ky dang nao", leaks.length === 0, JSON.stringify(leaks));
-  const leaks2 = calls.filter((c) => JSON.stringify(c.args).match(/1234|1500|131000/) && !JSON.stringify(c.args).startsWith('["0x'));
-  check("W1 quet chuoi JSON cua moi doi so: khong chua so chi so", leaks2.length === 0, JSON.stringify(leaks2));
-  check("W1 khong goi get_status / index_in_root", cnt("get_status") === 0 && cnt("index_in_root") === 0, `get_status=${cnt("get_status")} index_in_root=${cnt("index_in_root")}`);
-}
-
-// ---------- W2. chi so ngoai lo ----------
-{
-  const b = setup([1234, 1500]); // lo tren chuoi KHONG co 131000
-  const r = await verify(b.payload); const c = idxChecks(r);
-  const bad = c.filter((x: any) => x.passed === false);
-  check("W2 chi so 131000 ngoai lo => dung 1 phep passed=false gan vcId cua van bang thu 3", bad.length === 1 && bad[0].vcId === b.vcs[2].id, JSON.stringify(c));
-  check("W2 => overallValid=false", r.overallValid === false, String(r.overallValid));
-  // Vong 116: phep advisory "Ten don vi cap da duoc phe duyet" can getApprovalDoc (dich vu /approvals/<cid>), duoi tsx khong co backend
-  // => null co chu dich; no la phep tham khao phu thuoc dich vu, ngoai pham vi bo nay (ca rieng W2b khang dinh no).
-  const NAME_CHECK = "Tên đơn vị cấp đã được phê duyệt";
-  const other = r.checks.filter((x: any) => x.passed !== true && x.name !== IDX_NAME && x.name !== NAME_CHECK);
-  check("W2 hong DUNG LY DO: moi phep khac deu dat (tru phep ten don vi, xem W2b)", other.length === 0, JSON.stringify(other));
-  // W2b: get_info tra loi, nhung khong tai duoc chung thu => null, advisory, KHONG lam hong overall; facts mang CID/bam theo chuoi.
-  const nm = r.checks.filter((x: any) => x.name === NAME_CHECK);
-  check("W2b phep ten don vi: moi van bang 1 phep, advisory, passed=null, thong diep 'Khong tai duoc chung thu phe duyet'",
-    nm.length === 3 && nm.every((x: any) => x.advisory === true && x.passed === null && x.detail === "Không tải được chứng thư phê duyệt để đối chiếu."), JSON.stringify(nm));
-  const f0 = nm[0]?.facts ?? [];
-  const fv = (l: string) => f0.find((f: any) => f.label === l)?.value;
-  check("W2b facts 'CID chung thu' = dung chuoi CID da ma hoa hex (giai hex->utf8 cua chainViews that)", fv("CID chứng thư") === APPROVAL_CID, JSON.stringify(f0));
-  check("W2b facts 'Bam chung thu (theo chuoi)' ha thuong", fv("Băm chứng thư (theo chuỗi)") === APPROVAL_HASH_UP.toLowerCase(), JSON.stringify(f0));
-  check("W2b get_info duoc hoi, moi dia chi DUNG 1 lan (memo)", cnt("get_info") === 1, `${cnt("get_info")}`);
-}
-
-// ---------- W3. view loi / sai dang => khong dat ----------
-{
-  for (const [label, how] of [["http500", "http500"], ["tra khong phai mang", "scalar"], ["mang chua phan tu khong phai so", "junk"]] as const) {
-    const b = setup(); gri_mode = how;
-    const r = await verify(b.payload); gri_mode = "ok"; const c = idxChecks(r);
-    check(`W3 get_root_indices ${label} => moi phep chi so passed khac true, overallValid khac true`, c.length === 3 && c.every((x: any) => x.passed !== true) && r.overallValid !== true, `overall=${r.overallValid} ${JSON.stringify(c.map((x: any) => x.passed))}`);
-    check(`W3 get_root_indices ${label} => chi phep chi so khong dat; khong phep khac nao bi chuyen thanh false`, r.checks.filter((x: any) => x.passed === false && x.name !== IDX_NAME).length === 0, JSON.stringify(r.checks.filter((x: any) => x.passed === false && x.name !== IDX_NAME)));
+try {
+  // ---------- W1. hợp lệ: 3 văn bằng cùng gốc, lô liên tục ----------
+  {
+    const b = setup(); const r = await verify(b.payload);
+    const c = idxChecks(r);
+    check("W1 3 văn bằng cùng gốc, chỉ số trong dải ⇒ 3 phép 'Chỉ số trạng thái hợp lệ' (validity, không advisory), đều passed=true",
+      c.length === 3 && c.every((x: any) => x.group === "validity" && x.advisory !== true && x.passed === true), JSON.stringify(c));
+    check("W1 hợp lệ ⇒ overallValid=true", r.overallValid === true, String(r.overallValid));
+    check("W1 ĐÚNG 1 lời gọi tới fullnode (get_verify_bundle_multi) cho 3 văn bằng cùng gốc", calls.length === 1 && calls[0]!.fn === "verifier_view::get_verify_bundle_multi", JSON.stringify(calls.map((c) => c.fn)));
+    check("W1 lời gọi mang đúng 2 đối số: địa chỉ người giữ + danh sách gốc (đúng 1 gốc), không chỉ số", calls[0]!.args.length === 2 && calls[0]!.args[0] === b.holder.address && JSON.stringify(calls[0]!.args[1]) === JSON.stringify([b.root]), JSON.stringify(calls[0]));
+    const leaks = calls.filter((c) => JSON.stringify(c.args).match(new RegExp(IDXS.join("|"))));
+    check("W1 KHÔNG lời gọi /view nào mang chỉ số văn bằng (1234/1235/1236) trong đối số, dưới bất kỳ dạng nào", leaks.length === 0, JSON.stringify(leaks));
+    check("W1 không gọi hàm v2 nào (get_status, get_status_list, has_active_did, is_active_issuer, get_root, get_root_indices, get_info, get_role)", FORBIDDEN.every((f) => !calls.some((c) => c.fn.endsWith("::" + f) || c.fn === f)), JSON.stringify(calls.map((c) => c.fn)));
   }
-}
 
-// ---------- W4. tan cong M-1/B2: la cu neo lai vao goc moi voi chi so moi ----------
-{
-  const b = setup();
-  // Chi giu VC thu nhat (chi so 1234, bit used, chua thu hoi), dua vao goc R2 co la phu; chuoi noi R2 co chi so MOI [9999]; R1 van la lo cu.
-  const extra = leafOf("0x" + "ef".repeat(32));
-  const r2 = buildTree([leafOf(sha3_256Hex(b.vcs[0])), extra]);
-  const ev0 = { ...b.payload.evidence[0], merkleRoot: r2.root, merkleProof: r2.proofs[0] };
-  const vp = { ...b.payload.vp, verifiableCredential: [b.vcs[0]] };
-  const payload = { ...b.payload, vp, evidence: [ev0], holderProof: signMessage(b.holder, canonicalize(vp)) };
-  roots.set(r2.root, { issuer: b.issuer.address, vcType: 1, indices: [9999] });
-  calls = [];
-  const r = await verify(payload);
-  const failed = r.checks.filter((x: any) => x.passed !== true && !x.advisory);
-  check("W4 la cu neo lai vao goc moi (chi so moi [9999], chi so van bang 1234 khong thuoc) => overallValid=false", r.overallValid === false, String(r.overallValid));
-  check("W4 hong DUNG phep 'Chi so thuoc dung lo da neo' (merkle, chu ky, goc, bit deu dat)", failed.length === 1 && failed[0].name === IDX_NAME && failed[0].passed === false, JSON.stringify(failed));
-  check("W4 goc R2 duoc hoi dung 1 lan get_root_indices", cnt("get_root_indices") === 1, `${cnt("get_root_indices")}`);
-}
+  // ---------- W2. biên lô: start=4, count=3 ⇒ trong dải: 4,5,6; ngoài: 3, 7 ----------
+  for (const [i, want] of [[3, false], [4, true], [5, true], [6, true], [7, false]] as const) {
+    const issuer = mkWallet(), holder = mkWallet();
+    world = newWorld(); calls = []; mode = "ok"; V.resetChainBreaker();
+    const vc = buildVc(issuer, holder.did, i);
+    const t = buildTree([leafOf(sha3_256Hex(vc))]);
+    world.batches.set(rootKeyOf(t.root), newBatch({ issuer: issuer.address, vcType: 1, start: 4, count: 3 }));
+    world.issuers.set(issuer.address, newIssuer());
+    const vp = { "@context": ["https://www.w3.org/ns/credentials/v1"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: [vc], created: iso(NOW) };
+    const ev = [{ vcId: vc.id, issuerAddress: issuer.address, issuerPublicKeyHex: issuer.publicKeyHex, vcType: 1, statusIndex: i, merkleRoot: t.root, merkleProof: t.proofs[0]!, proofValue: signMessage(issuer, canonicalize(vc)) }];
+    const r = await verify({ v: 2, vp, holderProof: signMessage(holder, canonicalize(vp)), holderPublicKeyHex: holder.publicKeyHex, evidence: ev });
+    const c = idxChecks(r)[0];
+    check(`W2 lô start=4 count=3, chỉ số ${i} ${want ? "TRONG" : "NGOÀI"} dải ⇒ phép chỉ số passed=${want}; overallValid=${want ? "true" : "false"}`,
+      c?.passed === want && r.overallValid === want, `${JSON.stringify(c)} overall=${r.overallValid}`);
+  }
 
-// ---------- W5. nhieu goc ----------
-{
-  const b = setup();
-  const vc2 = buildVc(b.issuer, b.holder.did, 2222); setBit(chainState.get(b.issuer.address)!.used, 2222);
-  const t2 = buildTree([leafOf(sha3_256Hex(vc2))]);
-  roots.set(t2.root, { issuer: b.issuer.address, vcType: 1, indices: [2222] });
-  const vp = { ...b.payload.vp, verifiableCredential: [...b.vcs, vc2] };
-  const ev2 = { vcId: vc2.id, issuerAddress: b.issuer.address, issuerPublicKeyHex: b.issuer.publicKeyHex, vcType: 1, statusIndex: 2222, merkleRoot: t2.root, merkleProof: t2.proofs[0]!, proofValue: signMessage(b.issuer, canonicalize(vc2)) };
-  const payload = { ...b.payload, vp, evidence: [...b.payload.evidence, ev2], holderProof: signMessage(b.holder, canonicalize(vp)) };
-  calls = [];
-  const r = await verify(payload);
-  check("W5 4 van bang thuoc 2 goc => DUNG 2 loi goi get_root_indices, hop le", cnt("get_root_indices") === 2 && r.overallValid === true, `n=${cnt("get_root_indices")} overall=${r.overallValid}`);
-}
+  // ---------- W3. chuỗi lỗi / trả sai dạng ⇒ không đạt ----------
+  for (const [label, how] of [["HTTP 500", "http500"], ["trả không phải gói (mảng 1 chuỗi)", "scalar"], ["gói thiếu trường (roots/issuers sai kiểu)", "junk"]] as const) {
+    const b = setup(); mode = how as Mode;
+    const r = await verify(b.payload); const c = idxChecks(r);
+    check(`W3 get_verify_bundle_multi ${label} ⇒ mọi phép chỉ số passed khác true, overallValid khác true`, c.length === 3 && c.every((x: any) => x.passed !== true) && r.overallValid !== true, `overall=${r.overallValid} ${JSON.stringify(c.map((x: any) => x.passed))}`);
+    check(`W3 get_verify_bundle_multi ${label} ⇒ không phép nào bị chuyển thành false chỉ vì chuỗi lỗi`, r.checks.filter((x: any) => x.passed === false).length === 0, JSON.stringify(r.checks.filter((x: any) => x.passed === false).map((x: any) => x.name)));
+  }
 
-// ---------- W6 (92.8). Memo theo goc o CHINH verify.ts (khong dua vao memo cua chainViews()): bao views.getRootIndices bang lop boc dem. ----------
-{
-  const b = setup();
-  let n = 0; const args: string[] = [];
-  const real = V.chainViews();
-  const counting = { ...real, getRootIndices: (root: string) => { n++; args.push(root); return real.getRootIndices(root); } };
-  const r = await V.verifyPayload(b.payload, counting, NOW) as { overallValid: boolean | null };
-  check("W6 verify.ts tu memo theo goc: 3 van bang cung goc => views.getRootIndices duoc goi DUNG 1 lan (khong dua vao memo cua chain.ts)", n === 1 && r.overallValid === true, `n=${n} overall=${r.overallValid}`);
-  check("W6 lan goi duy nhat chi mang goc (khong chi so)", args.length === 1 && args[0] === b.root, JSON.stringify(args));
-}
+  // ---------- W4. tấn công M-1/B2: lá cũ neo lại vào gốc mới có dải khác ----------
+  {
+    const b = setup();
+    const extra = leafOf("0x" + "ef".repeat(32));
+    const r2 = buildTree([leafOf(sha3_256Hex(b.vcs[0])), extra]);
+    const ev0 = { ...b.payload.evidence[0], merkleRoot: r2.root, merkleProof: r2.proofs[0] };
+    const vp = { ...b.payload.vp, verifiableCredential: [b.vcs[0]] };
+    const payload = { ...b.payload, vp, evidence: [ev0], holderProof: signMessage(b.holder, canonicalize(vp)) };
+    world.batches.set(rootKeyOf(r2.root), newBatch({ issuer: b.issuer.address, vcType: 1, start: 9999, count: 2 })); // R2 là lô khác: 9999..10000
+    calls = [];
+    const r = await verify(payload);
+    const failed = r.checks.filter((x: any) => x.passed === false && !x.advisory);
+    check("W4 lá cũ neo lại vào gốc mới (dải 9999..10000, chỉ số văn bằng 1234 ngoài) ⇒ overallValid=false", r.overallValid === false, String(r.overallValid));
+    check("W4 hỏng ĐÚNG phép 'Chỉ số trạng thái hợp lệ' (Merkle, chữ ký, gốc đều đạt)", failed.length === 1 && failed[0].name === IDX_NAME, JSON.stringify(failed.map((x: any) => x.name)));
+    check("W4 gốc R2 được hỏi trong ĐÚNG 1 lời gọi gói gọn", cnt("verifier_view::get_verify_bundle_multi") === 1 && calls.length === 1, JSON.stringify(calls.map((c) => c.fn)));
+  }
 
+  // ---------- W5. nhiều gốc ----------
+  {
+    const b = setup();
+    const vc2 = buildVc(b.issuer, b.holder.did, 2222);
+    const t2 = buildTree([leafOf(sha3_256Hex(vc2))]);
+    world.batches.set(rootKeyOf(t2.root), newBatch({ issuer: b.issuer.address, vcType: 1, start: 2222, count: 1 }));
+    const vp = { ...b.payload.vp, verifiableCredential: [...b.vcs, vc2] };
+    const ev2 = { vcId: vc2.id, issuerAddress: b.issuer.address, issuerPublicKeyHex: b.issuer.publicKeyHex, vcType: 1, statusIndex: 2222, merkleRoot: t2.root, merkleProof: t2.proofs[0]!, proofValue: signMessage(b.issuer, canonicalize(vc2)) };
+    const payload = { ...b.payload, vp, evidence: [...b.payload.evidence, ev2], holderProof: signMessage(b.holder, canonicalize(vp)) };
+    calls = [];
+    const r = await verify(payload);
+    check("W5 4 văn bằng thuộc 2 gốc ⇒ ĐÚNG 1 lời gọi gói gọn (2 gốc <= 16), mang đủ 2 gốc, hợp lệ",
+      cnt("verifier_view::get_verify_bundle_multi") === 1 && calls.length === 1 && (calls[0]!.args[1] as string[]).length === 2 && r.overallValid === true, `calls=${calls.length} overall=${r.overallValid}`);
+  }
+
+  // ---------- W6. verify.ts tự gom theo gốc (không dựa vào đệm của chain.ts): bọc views bằng bộ đếm ----------
+  {
+    const b = setup();
+    let n = 0; const args: unknown[][] = [];
+    const real = V.chainViews();
+    const counting = { ...real, getBundleMulti: (h: string, roots: string[]) => { n++; args.push([h, roots]); return real.getBundleMulti(h, roots); } };
+    const r = await V.verifyPayload(b.payload, counting, NOW) as { overallValid: boolean | null };
+    check("W6 verify.ts gom theo gốc: 3 văn bằng cùng gốc ⇒ views.getBundleMulti gọi ĐÚNG 1 lần (không dựa vào đệm của chain.ts)", n === 1 && r.overallValid === true, `n=${n} overall=${r.overallValid}`);
+    check("W6 lần gọi duy nhất mang địa chỉ người giữ (chuẩn hoá) và đúng 1 gốc, không chỉ số", args.length === 1 && args[0]![0] === b.holder.address && JSON.stringify(args[0]![1]) === JSON.stringify([b.root]), JSON.stringify(args));
+  }
+
+  // ---------- W7. gốc sai dạng ⇒ không gửi gốc đó lên chuỗi ----------
+  {
+    const b = setup(); const p = JSON.parse(JSON.stringify(b.payload));
+    p.evidence = p.evidence.map((e: any) => ({ ...e, merkleRoot: "xyz" + e.merkleRoot.slice(3) }));
+    calls = [];
+    const r = await verify(p);
+    const sent = calls.flatMap((c) => (Array.isArray(c.args[1]) ? (c.args[1] as string[]) : []));
+    check("W7 gốc Merkle sai dạng (không phải 0x + 64 hex) ⇒ không gốc nào được gửi lên chuỗi; kết luận không đạt", sent.length === 0 && r.overallValid !== true, `sent=${JSON.stringify(sent)} overall=${r.overallValid}`);
+  }
+} catch (e) { console.log("LOI  ngoai le:", (e as Error)?.stack ?? e); fail++; }
+globalThis.fetch = realFetch;
 console.log(`\n${pass}/${pass + fail} ${fail === 0 ? "DAT" : "LOI"}`);
-server.close();
 process.exit(fail === 0 ? 0 : 1);

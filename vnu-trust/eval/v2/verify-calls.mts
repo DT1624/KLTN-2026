@@ -13,6 +13,8 @@
  *   cd frontend && ../tests/node_modules/.bin/tsx ../eval/v2/verify-calls.mts [--out <tệp>]
  * Đầu ra: JSON {formula, note, cells[], controls[]}; mặc định ghi
  *   /home/tad/KLTN/KLTN_TranAnhDuong_22028334/data/eval-v2/verify-calls.json
+ * Lưu ý: chứng thư phê duyệt nay là VC 2.0 có chữ ký (buildApprovalVc, did:key) thay cho dạng phẳng cũ, nên đầu ra
+ * chạy lại KHÔNG so trực tiếp với data/eval-v2/verify-calls.json cũ (dựng bằng dạng phẳng).
  * Thoát mã 1 nếu có ô thường mà ok=false hoặc overallValid !== true. JSON không chứa ngày giờ.
  */
 import { createRequire } from "node:module";
@@ -21,6 +23,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { addressFromPublicKeyHex, sha3_256Hex, type UnlockedWallet } from "../../frontend/src/lib/wallet";
 import { createProof } from "../../frontend/src/lib/dataIntegrity";
+import { buildApprovalVc } from "../../frontend/src/lib/approvalVc";
 import { buildTree, leafOf } from "../../frontend/src/lib/merkle";
 import { verifyPayload, type ChainViews } from "../../frontend/src/lib/verify";
 
@@ -103,13 +106,14 @@ async function run(o: Opts) {
   const info = new Map<string, { approvedBy: string; vcTypeMask: number; cid: string; hash: string; expiresAt: number; status: number }>();
   const docs = new Map<string, Record<string, unknown>>();
   issuers.forEach((iss, u) => {
-    const doc: Record<string, unknown> = {
-      type: "VNUDelegationCredential", name: `Don vi cap ${u + 1}`, code: `DV-${u + 1}`,
-      issuer: admin.did, issuerAddress: admin.address, subject: iss.address,
-      vcTypeMask: 25, expiresAt: 0, approvedAt: "2026-12-05T01:02:03.000Z",
-    };
+    // Chứng thư VC 2.0 có chữ ký, khoá nhúng dạng did:key (tự chứng thực): verify.ts không gọi getDidKey cho
+    // người phê duyệt nên ChainViews giả không cần getDidKey và số đếm theo công thức không đổi.
+    const { doc, hash } = buildApprovalVc({
+      wallet: admin, subjectAddress: iss.address, subjectDid: iss.did, vcTypeMask: 25, expiresAt: 0,
+      name: `Don vi cap ${u + 1}`, code: `DV-${u + 1}`, approvedAt: "2026-12-05T01:02:03.000Z",
+    });
     const cid = "b" + u.toString(16).padStart(2, "0").repeat(29);
-    info.set(iss.address.toLowerCase(), { approvedBy: admin.address, vcTypeMask: 25, cid, hash: sha3_256Hex(doc), expiresAt: 0, status: 1 });
+    info.set(iss.address.toLowerCase(), { approvedBy: admin.address, vcTypeMask: 25, cid, hash, expiresAt: 0, status: 1 });
     docs.set(cid, doc);
   });
   const activeDids = new Set([holder.address, ...issuers.map((i) => i.address)].map((a) => a.toLowerCase()));

@@ -1,81 +1,23 @@
-// Kiem dac ta "xac minh doc dai bit, khong lo chi so" (verify.ts + chain.ts), TASK 75.1.
+// Gói v3: bộ xác minh đọc trạng thái bằng get_verify_bundle_multi (người giữ + <= 16 gốc) và get_batch_status (<= 64 gốc).
 //   ../tests/node_modules/.bin/tsx tests/verify-bitstring-check.ts
-// Dac ta: voi moi issuer trong luot xac minh, doc get_status_list(issuer, purpose) voi purpose 0 thu hoi, 1 tam ngung,
-// 2 da dung (status_list.move: tra DUNG 16384 byte, chi so i = byte i/8, mask 0x80 >> (i%8)). Moi (issuer, purpose)
-// DUNG MOT lan moi luot xac minh du co k van bang; KHONG goi get_status lan nao (get_status lo chi so cho fullnode).
-// Dai sai do dai / khong phai hex / loi goi => null => ba muc trang thai la null, KHONG BAO GIO dat (quyet dinh #5).
-// Ky vong KHONG lay tu ket qua ham cua san pham: fullnode GIA CO TRANG THAI that (http), dem request /view theo ten
-// ham; bitstring dung doc lap trong test. verifyPayload + chainViews that duoc bundle bang esbuild (nhu chain-timeout-check).
+// (Thay bản v2 đọc cả dải 16 KB get_status_list; tệp giữ tên để scripts/test.sh không đổi.)
+// Nguồn kỳ vọng ĐỘC LẬP: JSON thật do chuỗi cục bộ v3 trả về (tests/fixtures/v3-chain/view-get_*.json). chainViews() THẬT (bundle bằng esbuild)
+// đọc JSON đó qua fullnode giả ở mức fetch; giá trị mong đợi (bit, dải, cờ) tính TAY từ byte hex của fixture (0xb0 = 1011_0000, ...),
+// không lấy từ kết quả của mã sản phẩm.
+//
+// Bit MSB-first: bit j của lô = byte (j >> 3), mặt nạ 0x80 >> (j & 7); chỉ số của lô = start + j.
 import { buildSync } from "esbuild";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ed25519 } from "@noble/curves/ed25519";
-import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
-import { buildTree, leafOf } from "../src/lib/merkle";
+import type { BatchStatus } from "../src/lib/verify";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SIZE = 16384;
-const NOW = Date.now();
-const iso = (ms: number) => new Date(ms).toISOString();
-
-// ---------- fullnode gia co trang thai ----------
-type Mode = "ok" | "short" | "nothex" | "http500";
-interface Lists { revoked: Uint8Array; suspended: Uint8Array; used: Uint8Array }
-const chainState = new Map<string, Lists>(); // issuer -> dai bit
-const roots = new Map<string, { issuer: string; vcType: number; indices: number[] }>();
-const activeDids = new Set<string>(), activeIssuers = new Set<string>();
-let calls: Array<{ fn: string; args: unknown[] }> = [];
-let mode: Record<number, Mode> = {}; // purpose -> che do loi
-// Dung bit theo dac ta: byte i/8, mask 0x80 >> (i%8). Viet doc lap voi san pham.
-const setBit = (b: Uint8Array, i: number) => { b[i >> 3]! |= 0x80 >> (i % 8); };
-const getBit = (b: Uint8Array, i: number) => ((b[i >> 3]! & (0x80 >> (i % 8))) !== 0);
-const hex = (b: Uint8Array) => "0x" + Buffer.from(b).toString("hex");
-const listsOf = (a: string): Lists => chainState.get(a) ?? { revoked: new Uint8Array(SIZE), suspended: new Uint8Array(SIZE), used: new Uint8Array(SIZE) };
-
-const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-  let body = "";
-  req.on("data", (c) => (body += c));
-  req.on("end", () => {
-    res.setHeader("content-type", "application/json");
-    if (req.url !== "/view" || req.method !== "POST") { res.statusCode = 404; return void res.end(JSON.stringify({ message: "khong co" })); }
-    const { function: fn, arguments: args } = JSON.parse(body) as { function: string; arguments: unknown[] };
-    const name = fn.split("::").pop()!;
-    calls.push({ fn: name, args });
-    const out = (v: unknown) => res.end(JSON.stringify(v));
-    if (name === "get_root") { const r = roots.get(String(args[0])); return out(r ? [true, r.issuer, r.vcType, "2", "1", false, "0"] : [false, "0x0", 0, "0", "0", false, "0"]); }
-    // 92.2 (F3): get_root_indices(root) tra ca danh sach chi so cua lo (vector<u64> = mang chuoi); goc la => [].
-    if (name === "get_root_indices") return out([(roots.get(String(args[0]))?.indices ?? []).map(String)]);
-    if (name === "has_active_did") return out([activeDids.has(String(args[0]))]);
-    if (name === "is_active_issuer") return out([activeIssuers.has(String(args[0]))]);
-    if (name === "get_status") {
-      const l = listsOf(String(args[0])), i = Number(args[1]);
-      return out([getBit(l.used, i), getBit(l.revoked, i), getBit(l.suspended, i)]);
-    }
-    if (name === "get_status_list") {
-      const p = Number(args[1]), m = mode[p] ?? "ok";
-      if (m === "http500") { res.statusCode = 500; return out({ message: "loi gia lap" }); }
-      const l = listsOf(String(args[0]));
-      const b = p === 0 ? l.revoked : p === 1 ? l.suspended : l.used;
-      if (m === "short") return out([hex(b.slice(0, SIZE - 1))]);
-      if (m === "nothex") return out(["0xzz" + "ab".repeat(8)]);
-      return out([hex(b)]);
-    }
-    res.statusCode = 404; out({ message: "ham la: " + name });
-  });
-});
-await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-
-const bundled = buildSync({
-  entryPoints: [resolve(here, "../src/lib/verify.ts")],
-  bundle: true, format: "esm", platform: "node", write: false,
-  define: { "import.meta.env": JSON.stringify({
-    VITE_CHAIN_FULLNODE: base, VITE_CHAIN_FAUCET: base,
-    VITE_CONTRACT_ADDRESS: "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e",
-  }) },
-}).outputFiles[0].text;
-const V = (await import("data:text/javascript;base64," + Buffer.from(bundled).toString("base64"))) as Record<string, any>;
+const FX = resolve(here, "../../tests/fixtures/v3-chain");
+const fx = (n: string) => JSON.parse(readFileSync(resolve(FX, n), "utf8")) as { request: { function: string; arguments: unknown[] }; http_status: number; response: any };
+const fxBatch = fx("view-get_batch_status-thu-hoi-tam-ngung-tam-giu-va-goc-la.json");
+const fxBundle = fx("view-get_verify_bundle_multi-2-goc-cung-don-vi-1-goc-khac.json");
+const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -83,135 +25,157 @@ const check = (name: string, ok: boolean, detail = "") => {
   console.log(`${ok ? "DAT " : "LOI "} ${name}${!ok && detail ? "  -> " + detail : ""}`);
 };
 
-// ---------- du lieu that ----------
-function mkWallet(): UnlockedWallet {
-  const priv = ed25519.utils.randomPrivateKey();
-  const pubHex = "0x" + Buffer.from(ed25519.getPublicKey(priv)).toString("hex");
-  const address = addressFromPublicKeyHex(pubHex);
-  return { address, publicKeyHex: pubHex, did: `did:vnu:${address}`, role: "issuer", label: "x", keyPair: { privateKey: priv, publicKeyHex: pubHex, address } } as UnlockedWallet;
-}
-const buildVc = (issuer: UnlockedWallet, holderDid: string, idx: number) => {
-  const list = (p: string) => `https://api.example.test/api/status/${issuer.address}/${p}`;
-  const entry = (p: "revocation" | "suspension") => ({ id: `${list(p)}#${idx}`, type: "BitstringStatusListEntry", statusPurpose: p, statusListIndex: String(idx), statusListCredential: list(p) });
-  return {
-    "@context": ["https://www.w3.org/ns/credentials/v2", { vnu: "https://vnu.edu.vn/credentials/v2#" }],
-    id: `urn:uuid:${crypto.randomUUID()}`, type: ["VerifiableCredential", "VNUDegreeCredential"], issuer: issuer.did,
-    validFrom: iso(NOW - 86_400_000),
-    credentialSubject: { id: holderDid, "vnu:fullName": "Nguyen Van A", "vnu:major": "CNTT", "vnu:studentId": "22028334" },
-    credentialStatus: [entry("revocation"), entry("suspension")],
-  };
+// ---- fullnode giả ở mức fetch: mỗi lời gọi /view được ghi lại, phản hồi do `reply` quyết định ----
+const base = "http://127.0.0.1:4097/v1";
+const realFetch = globalThis.fetch;
+let calls: Array<{ fn: string; args: unknown[] }> = [];
+let reply: (fn: string, args: unknown[]) => { status: number; body: unknown } = () => ({ status: 404, body: { message: "khong co" } });
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = String(input?.url ?? input);
+  if (!url.startsWith(base)) return realFetch(input, init);
+  const b = JSON.parse(String(init?.body));
+  const fn = String(b.function).split("::").slice(1).join("::");
+  calls.push({ fn, args: b.arguments });
+  const r = reply(fn, b.arguments);
+  return new Response(JSON.stringify(r.body), { status: r.status, headers: { "content-type": "application/json" } });
+}) as typeof fetch;
+
+const bundled = buildSync({
+  entryPoints: [resolve(here, "../src/lib/verify.ts")], bundle: true, format: "esm", platform: "node", write: false,
+  define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CONTRACT_ADDRESS: "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01" }) },
+}).outputFiles[0].text;
+const V = (await import("data:text/javascript;base64," + Buffer.from(bundled).toString("base64"))) as typeof import("../src/lib/verify");
+const fresh = () => { V.resetChainBreaker(); calls = []; return V.chainViews(); };
+const serve = (batch?: unknown, bundle?: unknown) => {
+  reply = (fn) => fn === "verifier_view::get_batch_status" ? { status: 200, body: batch ?? fxBatch.response }
+    : fn === "verifier_view::get_verify_bundle_multi" ? { status: 200, body: bundle ?? fxBundle.response } : { status: 404, body: { message: "khong co" } };
 };
-interface Spec { issuer: UnlockedWallet; indices: number[]; revoked?: number[]; suspended?: number[]; unused?: number[] }
-/** Dung trang thai chuoi + payload cho cac issuer; moi issuer mot lo Merkle rieng (>= 2 van bang). */
-function setup(specs: Spec[]) {
-  chainState.clear(); roots.clear(); activeDids.clear(); activeIssuers.clear(); calls = []; mode = {};
-  const holder = mkWallet(); activeDids.add(holder.address);
-  const vcs: any[] = [], evidence: any[] = [], idxOf = new Map<string, { issuer: string; idx: number }>();
-  for (const sp of specs) {
-    const l: Lists = { revoked: new Uint8Array(SIZE), suspended: new Uint8Array(SIZE), used: new Uint8Array(SIZE) };
-    for (const i of sp.indices) if (!(sp.unused ?? []).includes(i)) setBit(l.used, i);
-    for (const i of sp.revoked ?? []) setBit(l.revoked, i);
-    for (const i of sp.suspended ?? []) setBit(l.suspended, i);
-    chainState.set(sp.issuer.address, l);
-    activeDids.add(sp.issuer.address); activeIssuers.add(sp.issuer.address);
-    const mine = sp.indices.map((i) => buildVc(sp.issuer, holder.did, i));
-    const { root, proofs } = buildTree(mine.map((v) => leafOf(sha3_256Hex(v))));
-    roots.set(root, { issuer: sp.issuer.address, vcType: 1, indices: sp.indices });
-    mine.forEach((v, k) => {
-      vcs.push(v); idxOf.set(v.id, { issuer: sp.issuer.address, idx: sp.indices[k]! });
-      evidence.push({ vcId: v.id, issuerAddress: sp.issuer.address, issuerPublicKeyHex: sp.issuer.publicKeyHex, vcType: 1,
-        statusIndex: sp.indices[k], merkleRoot: root, merkleProof: proofs[k]!, proofValue: signMessage(sp.issuer, canonicalize(v)) });
-    });
+const ROOTS4 = fxBatch.request.arguments[0] as string[];
+
+try {
+  // ===== A. get_batch_status thật: giải mã trường, bit MSB-first, biên lô =====
+  serve();
+  const bs = (await fresh().getBatchStatus(ROOTS4))!;
+  check("A0 JSON thật 4 gốc => 4 phần tử đúng thứ tự đầu vào", Array.isArray(bs) && bs.length === 4);
+  const [b1, b2, b3, b4] = bs as [BatchStatus, BatchStatus, BatchStatus, BatchStatus];
+  check("A1 lô 1: exists, start 0, count 4, đang tạm giữ (held), chưa thu hồi cả lô", b1.exists && b1.start === 0 && b1.count === 4 && b1.held === true && b1.revoked === false);
+  check("A1 lô 1: lát bit 1 byte mỗi loại (ceil(4/8)); thu hồi 0xb0, tạm ngưng 0x40", b1.revokedBits?.length === 1 && b1.revokedBits[0] === 0xb0 && b1.suspendedBits?.length === 1 && b1.suspendedBits[0] === 0x40);
+  // 0xb0 = 1011_0000: chỉ số 0, 2, 3 thu hồi; 0x40 = 0100_0000: chỉ số 1 tạm ngưng.  (tính tay)
+  const want1: Array<[number, boolean, boolean]> = [[0, true, false], [1, false, true], [2, true, false], [3, true, false]];
+  check("A2 lô 1: bit từng chỉ số đúng bảng tính tay (MSB-first): 0,2,3 thu hồi; 1 tạm ngưng", want1.every(([i, r, s]) => {
+    const x = V.bitsAt(b1, i); return x !== null && x.revoked === r && x.suspended === s;
+  }), JSON.stringify([0, 1, 2, 3].map((i) => V.bitsAt(b1, i))));
+  check("A2 lô 1: chỉ số ngoài dải (4, -1) ⇒ null, inBatch=false", V.bitsAt(b1, 4) === null && V.bitsAt(b1, -1) === null && !V.inBatch(b1, 4) && !V.inBatch(b1, -1));
+  check("A3 lô 2 (start 4, count 3): inBatch đúng biên: 3 ngoài, 4..6 trong, 7 ngoài", [3, 4, 5, 6, 7].map((i) => V.inBatch(b2, i)).join() === "false,true,true,true,false");
+  check("A3 lô 2: chỉ số 4 và 6 đọc được (không thu hồi, không tạm ngưng); 3 và 7 ⇒ null",
+    [4, 6].every((i) => { const x = V.bitsAt(b2, i); return x !== null && !x.revoked && !x.suspended; }) && V.bitsAt(b2, 3) === null && V.bitsAt(b2, 7) === null);
+  check("A4 lô 3 (start 8, count 2): cả lô bị thu hồi (revoked) và bit 0xc0 ⇒ chỉ số 8, 9 thu hồi, 10 ngoài lô", b3.start === 8 && b3.count === 2 && b3.revoked === true && V.bitsAt(b3, 8)?.revoked === true && V.bitsAt(b3, 9)?.revoked === true && V.bitsAt(b3, 10) === null);
+  check("A5 gốc lạ: exists=false, count 0, không chỉ số nào thuộc lô", b4.exists === false && b4.count === 0 && !V.inBatch(b4, 0) && V.bitsAt(b4, 0) === null);
+  check("A6 u64 dạng chuỗi được đổi sang số; địa chỉ người neo giữ nguyên", typeof b1.anchoredAt === "number" && b1.anchoredAt === 1797929038 && b1.issuer === fxBatch.response[0][0].issuer);
+
+  // ===== B. get_verify_bundle_multi thật =====
+  serve();
+  const holder = fxBundle.request.arguments[0] as string;
+  const bm = (await fresh().getBundleMulti(holder, fxBundle.request.arguments[1] as string[]))!;
+  check("B0 JSON thật: 3 gốc, 2 đơn vị cấp", !!bm && bm.roots.length === 3 && bm.issuers.length === 2);
+  check("B1 người giữ: DID hoạt động, khoá xác thực = địa chỉ (chưa đổi khoá), key_state 0", bm.holderDidActive === true && bm.holderAuthKey === holder && bm.holderKeyState === 0);
+  check("B2 gốc 1 trong gói gọn = lô tạm giữ (held), bit đúng như get_batch_status", bm.roots[0]!.batch.held === true && bm.roots[0]!.batch.revokedBits?.[0] === 0xb0);
+  check("B3 khoá đơn vị lúc neo: chưa có lịch sử, trạng thái 1; cửa sổ bất tín nhiệm: không (hợp lệ khi neo)", bm.roots.every((r) => r.issuerKeyHasHistory === false && r.issuerKeyStatus === 1 && r.validAtAnchor === true));
+  check("B3 windowIndex u64::MAX giữ dạng chuỗi (không mất chính xác)", bm.roots[0]!.windowIndex === "18446744073709551615");
+  const raw = fxBundle.response[0].issuers[0];
+  const i0 = bm.issuers[0]!;
+  check("B4 đơn vị cấp: roleExists/active/didActive, mặt nạ loại 3, CID & băm chứng thư rỗng ('0x' ⇒ ''), kế nhiệm rỗng ('0x0' ⇒ ''), 0 cửa sổ",
+    i0.roleExists === raw.role_exists && i0.active === raw.active && i0.didActive === raw.did_active && i0.vcTypeMask === 3 && i0.delegationCid === "" && i0.delegationHash === "" && i0.successor === "" && i0.windowCount === 0, JSON.stringify(i0));
+  check("B4 đơn vị cấp: địa chỉ chuẩn hoá 0x + 64 hex, trùng JSON thật", i0.issuer === raw.issuer && i0.approvedBy === raw.approved_by, `${i0.issuer} ${i0.approvedBy}`);
+  check("B5 một lời gọi duy nhất tới fullnode, đúng tên hàm và đối số (người giữ + gốc)", calls.length === 1 && calls[0]!.fn === "verifier_view::get_verify_bundle_multi" && calls[0]!.args.length === 2);
+
+  // ===== C. Hỏng ⇒ null (không bao giờ coi là còn hiệu lực) =====
+  const batchWith = (f: (a: any[]) => void) => { const r = clone(fxBatch.response); f(r[0]); return r; };
+  const bundleWith = (f: (b: any) => void) => { const r = clone(fxBundle.response); f(r[0]); return r; };
+  const bsNull = async (label: string, body: unknown, status = 200) => {
+    reply = () => ({ status, body }); const r = await fresh().getBatchStatus(ROOTS4); check(`C1 get_batch_status ${label} ⇒ null`, r === null, JSON.stringify(r)?.slice(0, 120));
+  };
+  await bsNull("trả 3 phần tử cho 4 gốc", batchWith((a) => a.pop()));
+  await bsNull("trả 5 phần tử cho 4 gốc", batchWith((a) => a.push(clone(a[0]))));
+  await bsNull("exists là chuỗi 'true'", batchWith((a) => { a[0].exists = "true"; }));
+  await bsNull("thiếu held", batchWith((a) => { delete a[1].held; }));
+  await bsNull("count không phải số", batchWith((a) => { a[0].count = "abc"; }));
+  await bsNull("start âm", batchWith((a) => { a[0].start = "-1"; }));
+  await bsNull("thiếu issuer", batchWith((a) => { delete a[0].issuer; }));
+  await bsNull("phần tử là null", batchWith((a) => { a[2] = null; }));
+  await bsNull("kết quả không phải mảng lô", [{}]);
+  await bsNull("HTTP 500", { message: "loi" }, 500);
+  await bsNull("HTTP 400 abort 4005 (quá lớn)", { message: "Move abort in 0x4d18::verifier_view: E_RESULT_TOO_LARGE(0xfa5)", error_code: "invalid_input", vm_error_code: null }, 400);
+  const bgNull = async (label: string, body: unknown, status = 200) => {
+    reply = () => ({ status, body }); const r = await fresh().getBundleMulti(holder, fxBundle.request.arguments[1] as string[]); check(`C2 get_verify_bundle_multi ${label} ⇒ null`, r === null, JSON.stringify(r)?.slice(0, 120));
+  };
+  await bgNull("roots.length lệch (2 cho 3 gốc)", bundleWith((b) => b.roots.pop()));
+  await bgNull("roots.length lệch (4 cho 3 gốc)", bundleWith((b) => b.roots.push(clone(b.roots[0]))));
+  await bgNull("thiếu holder_auth_key", bundleWith((b) => { delete b.holder_auth_key; }));
+  await bgNull("holder_auth_key không phải 32 byte", bundleWith((b) => { b.holder_auth_key = "0x1234"; }));
+  await bgNull("holder_did_active không phải boolean", bundleWith((b) => { b.holder_did_active = 1; }));
+  await bgNull("issuer_key_status = 3 (ngoài 0..2)", bundleWith((b) => { b.roots[0].issuer_key_status = 3; }));
+  await bgNull("valid_at_anchor thiếu", bundleWith((b) => { delete b.roots[1].valid_at_anchor; }));
+  await bgNull("window_index không phải số", bundleWith((b) => { b.roots[0].window_index = "x"; }));
+  await bgNull("lô trong gói hỏng (exists là số)", bundleWith((b) => { b.roots[2].batch.exists = 1; }));
+  await bgNull("đơn vị thiếu role_exists", bundleWith((b) => { delete b.issuers[0].role_exists; }));
+  await bgNull("đơn vị windows không phải mảng", bundleWith((b) => { b.issuers[0].windows = "none"; }));
+  await bgNull("HTTP 500", { message: "loi" }, 500);
+  await bgNull("HTTP 429", { message: "rate limited" }, 429);
+  {
+    // chainViews KHÔNG tự lọc gốc sai dạng (việc đó của verifyPayload/readBatchStatuses qua rootKey); gửi lên thì chuỗi báo lỗi / trả sai số phần tử ⇒ null.
+    serve(); const r = await fresh().getBundleMulti(holder, ["0x1234"]);
+    check("C3 gốc 2 byte gửi thẳng cho chainViews: chuỗi trả 3 phần tử cho 1 gốc ⇒ null (sai số phần tử)", r === null, JSON.stringify(r)?.slice(0, 100));
   }
-  const vp = { "@context": ["https://www.w3.org/ns/credentials/v1"], type: ["VerifiablePresentation"], holder: holder.did, verifiableCredential: vcs, created: iso(NOW) };
-  const payload = { v: 2, vp, holderProof: signMessage(holder, canonicalize(vp)), holderPublicKeyHex: holder.publicKeyHex, evidence };
-  return { payload, vcs };
-}
-const N_USED = "Chỉ số trạng thái hợp lệ", N_REV = "Văn bằng chưa bị thu hồi", N_SUS = "Văn bằng không bị tạm ngưng";
-const cnt = (fn: string) => calls.filter((c) => c.fn === fn).length;
-const listCalls = (issuer?: string) => calls.filter((c) => c.fn === "get_status_list" && (!issuer || String(c.args[0]).toLowerCase() === issuer.toLowerCase()));
-const purposeCount = (issuer: string, p: number) => listCalls(issuer).filter((c) => Number(c.args[1]) === p).length;
-const pass_ = (r: any, vcId: string, name: string) => r.checks.find((c: any) => c.vcId === vcId && c.name === name)?.passed;
-const verify = async (payload: any) => V.verifyPayload(payload, V.chainViews(), NOW) as Promise<{ overallValid: boolean | null; checks: any[] }>;
 
-// ---------- A. mot issuer, k=4 van bang o cac bien ----------
-{
-  const A = mkWallet(), idx = [0, 7, 8, 131071];
-  const { payload, vcs } = setup([{ issuer: A, indices: idx, revoked: [8], suspended: [7] }]);
-  const r = await verify(payload);
-  check("A1 k=4 van bang: KHONG goi get_status lan nao", cnt("get_status") === 0, `get_status goi ${cnt("get_status")} lan (lo chi so cho fullnode)`);
-  for (const p of [0, 1, 2]) check(`A2 get_status_list(A, ${p}) dung 1 lan`, purposeCount(A.address, p) === 1, `${purposeCount(A.address, p)} lan`);
-  check("A3 tong 3 loi goi get_status_list", listCalls().length === 3, `${listCalls().length}`);
-  check("A4 doi so purpose la so (u8), khong phai chuoi", listCalls().every((c) => typeof c.args[1] === "number"), JSON.stringify(listCalls().map((c) => c.args)));
-  idx.forEach((i, k) => {
-    const id = vcs[k].id;
-    check(`A5 chi so ${i}: da cap = true`, pass_(r, id, N_USED) === true, String(pass_(r, id, N_USED)));
-    check(`A6 chi so ${i}: chua thu hoi = ${i !== 8}`, pass_(r, id, N_REV) === (i !== 8), String(pass_(r, id, N_REV)));
-    check(`A7 chi so ${i}: khong tam ngung = ${i !== 7}`, pass_(r, id, N_SUS) === (i !== 7), String(pass_(r, id, N_SUS)));
-  });
-  check("A8 co van bang bi thu hoi/tam ngung => overallValid=false", r.overallValid === false, String(r.overallValid));
-}
-
-// ---------- B. chi so chua cap => used=false ----------
-{
-  const A = mkWallet();
-  const { payload, vcs } = setup([{ issuer: A, indices: [3, 4], unused: [4] }]);
-  const r = await verify(payload);
-  check("B1 chi so chua cap: 'da cap' = false", pass_(r, vcs[1].id, N_USED) === false, String(pass_(r, vcs[1].id, N_USED)));
-  check("B2 chi so da cap ben canh: true", pass_(r, vcs[0].id, N_USED) === true, String(pass_(r, vcs[0].id, N_USED)));
-  check("B3 khong goi get_status", cnt("get_status") === 0, `${cnt("get_status")}`);
-}
-
-// ---------- C. hai issuer ----------
-{
-  const A = mkWallet(), B = mkWallet();
-  const { payload, vcs } = setup([
-    { issuer: A, indices: [0, 8], revoked: [0] },
-    { issuer: B, indices: [0, 9] }, // B khong thu hoi chi so 0, du A co
-  ]);
-  const r = await verify(payload);
-  check("C1 khong goi get_status", cnt("get_status") === 0, `${cnt("get_status")}`);
-  for (const [n, who] of [["A", A], ["B", B]] as const)
-    for (const p of [0, 1, 2]) check(`C2 get_status_list(${n}, ${p}) dung 1 lan`, purposeCount(who.address, p) === 1, `${purposeCount(who.address, p)}`);
-  check("C3 tong 6 loi goi get_status_list", listCalls().length === 6, `${listCalls().length}`);
-  check("C4 A[0] bi thu hoi", pass_(r, vcs[0].id, N_REV) === false, String(pass_(r, vcs[0].id, N_REV)));
-  check("C5 A[8] khong bi thu hoi", pass_(r, vcs[1].id, N_REV) === true, String(pass_(r, vcs[1].id, N_REV)));
-  check("C6 B[0] KHONG bi thu hoi (dai bit rieng theo issuer)", pass_(r, vcs[2].id, N_REV) === true, String(pass_(r, vcs[2].id, N_REV)));
-  check("C7 B[9] da cap", pass_(r, vcs[3].id, N_USED) === true, String(pass_(r, vcs[3].id, N_USED)));
-}
-
-// ---------- D. dai bit loi => null, khong bao gio dat ----------
-for (const m of ["short", "nothex", "http500"] as const) {
-  for (const p of [0, 1, 2]) {
-    const A = mkWallet();
-    const { payload, vcs } = setup([{ issuer: A, indices: [1, 2] }]);
-    mode = { [p]: m };
-    const r = await verify(payload);
-    const tri = vcs.flatMap((v) => [N_USED, N_REV, N_SUS].map((n) => pass_(r, v.id, n)));
-    check(`D ${m} o purpose ${p}: ca ba muc trang thai moi van bang = null`, tri.every((x) => x === null), JSON.stringify(tri));
-    check(`D ${m} o purpose ${p}: overallValid khong bao gio true`, r.overallValid !== true, String(r.overallValid));
-    check(`D ${m} o purpose ${p}: khong quay ve get_status`, cnt("get_status") === 0, `${cnt("get_status")} (lo chi so)`);
+  // ===== D. Lát bit sai ⇒ KHÔNG ném, nhưng bit không đọc được (null), không bao giờ coi là sạch =====
+  const lo = async (f: (a: any[]) => void) => { reply = () => ({ status: 200, body: batchWith(f) }); return (await fresh().getBatchStatus(ROOTS4))!; };
+  {
+    const r = await lo((a) => { a[0].revoked_bits = "0xb000"; }); // 2 byte cho count 4
+    check("D1 lát thu hồi dài 2 byte cho lô 4 chỉ số ⇒ lô vẫn đọc được nhưng revokedBits=null và bitsAt=null (không coi là sạch)", r[0]!.exists && r[0]!.revokedBits === null && V.bitsAt(r[0]!, 0) === null);
+    const r2 = await lo((a) => { a[0].suspended_bits = "0x"; }); // 0 byte
+    check("D2 lát tạm ngưng rỗng cho lô có chỉ số ⇒ suspendedBits=null, bitsAt=null", r2[0]!.suspendedBits === null && V.bitsAt(r2[0]!, 1) === null);
+    const r3 = await lo((a) => { a[0].revoked_bits = "0xzz"; });
+    check("D3 lát không phải hex ⇒ revokedBits=null, bitsAt=null", r3[0]!.revokedBits === null && V.bitsAt(r3[0]!, 0) === null);
+    const r4 = await lo((a) => { a[1].revoked_bits = "0x0000"; }); // lô 2 count 3 => 1 byte
+    check("D4 lát dài 2 byte cho lô 3 chỉ số ⇒ bitsAt=null (độ dài phải đúng ceil(count/8)=1)", V.bitsAt(r4[1]!, 4) === null);
+    const r5 = await lo((a) => { a[0].count = "9"; }); // count 9 => cần 2 byte, lát 1 byte
+    check("D5 count 9 nhưng lát chỉ 1 byte ⇒ bitsAt=null", V.bitsAt(r5[0]!, 0) === null);
+    check("D6 lô chưa neo (count 0) có lát rỗng hợp lệ (ceil(0/8)=0)", (await lo(() => {}))[3]!.revokedBits?.length === 0);
   }
-}
 
-// ---------- E. statusReader (124.3B, k3): ChainViews GIA dem getStatusList, moi (issuer, purpose) DUNG MOT lan trong doi reader ----------
-{
-  const got: Array<[string, number]> = [];
-  const mk = (bits: number[]) => { const b = new Uint8Array(SIZE); for (const i of bits) b[i >> 3]! |= 0x80 >> (i % 8); return b; };
-  const lists: Record<number, Uint8Array> = { 0: mk([5]), 1: mk([6]), 2: mk([5, 6, 1000]) }; // 0 thu hoi, 1 tam ngung, 2 da dung
-  const views = { getStatusList: async (a: string, p: number) => { got.push([a, p]); return lists[p]!; } };
-  const rd = V.statusReader(views);
-  const A = "0x" + "ab".repeat(32), B = "0x" + "cd".repeat(32);
-  const r5 = await rd(A, 5), r6 = await rd(A.toUpperCase().replace("0X", "0x"), 6), r1000 = await rd(A, 1000);
-  check("E (k3) doc 3 chi so cung don vi (ke ca dia chi viet hoa): dung 3 loi goi getStatusList (purpose 0,1,2 moi cai 1 lan)", got.length === 3 && [0, 1, 2].every((p) => got.filter((g) => g[1] === p).length === 1), JSON.stringify(got));
-  const rB = await rd(B, 5);
-  check("E (k3) them don vi thu hai: them dung 3 loi goi (tong 6)", got.length === 6 && got.filter((g) => g[0] === B).length === 3, `tong=${got.length}`);
-  check("E (k3) gia tri bit dung doc lap: 5 = used+revoked, 6 = used+suspended, 1000 = used", r5?.used === true && r5.revoked === true && r5.suspended === false
-    && r6?.used === true && r6.revoked === false && r6.suspended === true && r1000?.used === true && !r1000.revoked && !r1000.suspended && rB?.revoked === true, JSON.stringify([r5, r6, r1000, rB]));
-  const [x, y] = await Promise.all([rd(A, 5), rd(A, 6)]);
-  check("E (k3) doc song song 2 chi so cung don vi da co trong bo nho: khong them loi goi", got.length === 6 && x?.used === true && y?.used === true, `tong=${got.length}`);
-}
-
+  // ===== E. readBatchStatuses: ceil(m/64) lời gọi, bỏ trùng, gốc sai dạng không gọi =====
+  {
+    const root = (k: number) => "0x" + k.toString(16).padStart(64, "0");
+    const world = (a: unknown[]) => (a[0] as string[]).map(() => clone(fxBatch.response[0][3])); // gốc lạ (exists=false)
+    reply = (fn, args) => fn === "verifier_view::get_batch_status" ? { status: 200, body: [world(args)] } : { status: 404, body: {} };
+    for (const [m, want] of [[1, 1], [63, 1], [64, 1], [65, 2], [128, 2], [129, 3]] as const) {
+      const roots = Array.from({ length: m }, (_, i) => root(i + 1));
+      calls = []; V.resetChainBreaker();
+      const out = await V.readBatchStatuses(V.chainViews(), roots);
+      check(`E1 m=${m} gốc khác nhau ⇒ ${want} lời gọi get_batch_status, mỗi lời gọi <= 64 gốc, đủ ${m} kết quả`,
+        calls.length === want && calls.every((c) => (c.args[0] as string[]).length <= 64) && out.size === m && [...out.values()].every((b) => b !== null), `calls=${calls.length} size=${out.size}`);
+    }
+    calls = []; V.resetChainBreaker();
+    const dup = await V.readBatchStatuses(V.chainViews(), [root(1), root(1).toUpperCase().replace("0X", "0x"), root(1)]);
+    check("E2 cùng một gốc lặp (cả viết HOA) ⇒ 1 lời gọi, 1 khoá", calls.length === 1 && (calls[0]!.args[0] as string[]).length === 1 && dup.size === 1, JSON.stringify(calls));
+    calls = []; V.resetChainBreaker();
+    const junk = await V.readBatchStatuses(V.chainViews(), ["khong-phai-goc", root(2)]);
+    check("E3 gốc sai dạng ⇒ null cho gốc đó, không gửi lên chuỗi; gốc đúng vẫn được hỏi", junk.get("khong-phai-goc") === null && (calls[0]!.args[0] as string[]).length === 1 && junk.get(root(2)) !== null);
+    // Một cụm hỏng, cụm kia tốt: chỉ gốc của cụm hỏng thành null
+    const many = Array.from({ length: 70 }, (_, i) => root(i + 1));
+    let n = 0;
+    reply = (fn, args) => fn === "verifier_view::get_batch_status" ? (++n === 2 ? { status: 500, body: { message: "x" } } : { status: 200, body: [world(args)] }) : { status: 404, body: {} };
+    V.resetChainBreaker();
+    const part = await V.readBatchStatuses(V.chainViews(), many);
+    const nul = [...part.values()].filter((b) => b === null).length;
+    check("E4 một trong hai cụm lỗi ⇒ chỉ các gốc của cụm đó là null (6 hoặc 64), cụm kia vẫn đọc được", (nul === 6 || nul === 64) && part.size === 70, `null=${nul}`);
+    reply = (fn, args) => fn === "verifier_view::get_batch_status" ? { status: 200, body: [world(args).slice(1)] } : { status: 404, body: {} }; // trả thiếu phần tử
+    V.resetChainBreaker();
+    const short = await V.readBatchStatuses(V.chainViews(), [root(1), root(2), root(3)]);
+    check("E5 chuỗi trả thiếu phần tử ⇒ MỌI gốc của cụm là null (không đoán theo vị trí)", [...short.values()].every((b) => b === null) && short.size === 3);
+  }
+} catch (e) { console.log("LOI  ngoai le:", (e as Error)?.stack ?? e); fail++; }
+globalThis.fetch = realFetch;
 console.log(`\n${pass}/${pass + fail} ${fail === 0 ? "DAT" : "LOI"}`);
-server.close();
 process.exit(fail === 0 ? 0 : 1);

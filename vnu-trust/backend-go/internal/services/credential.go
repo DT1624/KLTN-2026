@@ -183,19 +183,22 @@ func (s *Store) VCsByIssuer(ctx context.Context, did, status, merkleRoot string,
 	return s.listVCsPage(ctx, where, limit, offset, args...)
 }
 
-// BatchGroup là một lô (cùng gốc Merkle) của một đơn vị cấp, chưa kèm số đếm theo trạng thái.
+// BatchGroup là một lô (bảng vc_batches) của một đơn vị cấp, chưa kèm số đếm theo trạng thái.
+// Count là số văn bằng ĐÃ ĐĂNG KÝ của lô (item_count), Received là số đã tải phong bì (hàng credentials).
 type BatchGroup struct {
-	MerkleRoot   string    `json:"merkleRoot"`
-	VCType       int       `json:"vcType"`
-	Label        string    `json:"label"`
-	Count        int       `json:"count"`
-	IssuedAt     time.Time `json:"issuedAt"`
-	AnchorTxHash *string   `json:"anchorTxHash"`
-	SampleVCID   string    `json:"sampleVcId"`
+	MerkleRoot   string  `json:"merkleRoot"`
+	VCType       int     `json:"vcType"`
+	Label        string  `json:"label"`
+	Start        int     `json:"start"`
+	Count        int     `json:"count"`
+	Received     int     `json:"received"`
+	IssuedAt     string  `json:"issuedAt"` // ISO 8601, 3 chữ số mili giây, UTC (không phụ thuộc múi giờ máy chủ)
+	AnchorTxHash *string `json:"anchorTxHash"`
+	SampleVCID   *string `json:"sampleVcId"`
 }
 
 // BatchGroups: một trang lô của đơn vị cấp (byAddress: khoá là địa chỉ, ngược lại là DID), mới nhất
-// trước, kèm tổng số lô. Hàng không có gốc Merkle (gói cũ) bị bỏ.
+// trước (theo thời điểm neo), kèm tổng số lô. Lô chưa tải mục nào vẫn hiện (received = 0).
 func (s *Store) BatchGroups(ctx context.Context, byAddress bool, key string, limit, offset int) ([]BatchGroup, int, error) {
 	col := "issuer_did"
 	if byAddress {
@@ -203,14 +206,15 @@ func (s *Store) BatchGroups(ctx context.Context, byAddress bool, key string, lim
 	}
 	var total int
 	if err := s.DB.Pool.QueryRow(ctx,
-		`SELECT count(DISTINCT merkle_root) FROM credentials WHERE `+col+` = $1 AND merkle_root IS NOT NULL`,
-		key).Scan(&total); err != nil {
+		`SELECT count(*) FROM vc_batches WHERE `+col+` = $1`, key).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.DB.Pool.Query(ctx,
-		`SELECT merkle_root, min(vc_type), count(*), min(issued_at), min(anchor_tx_hash), min(vc_id)
-		   FROM credentials WHERE `+col+` = $1 AND merkle_root IS NOT NULL
-		  GROUP BY merkle_root ORDER BY min(issued_at) DESC, merkle_root LIMIT $2 OFFSET $3`,
+		`SELECT b.merkle_root, b.vc_type, b.start_index, b.item_count, count(c.id), b.anchored_at,
+		        b.anchor_tx_hash, min(c.vc_id)
+		   FROM vc_batches b LEFT JOIN credentials c ON c.merkle_root = b.merkle_root
+		  WHERE b.`+col+` = $1
+		  GROUP BY b.merkle_root ORDER BY b.anchored_at DESC, b.merkle_root LIMIT $2 OFFSET $3`,
 		key, limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -219,17 +223,36 @@ func (s *Store) BatchGroups(ctx context.Context, byAddress bool, key string, lim
 	out := []BatchGroup{}
 	for rows.Next() {
 		var g BatchGroup
-		if err := rows.Scan(&g.MerkleRoot, &g.VCType, &g.Count, &g.IssuedAt, &g.AnchorTxHash, &g.SampleVCID); err != nil {
+		var at time.Time
+		if err := rows.Scan(&g.MerkleRoot, &g.VCType, &g.Start, &g.Count, &g.Received, &at,
+			&g.AnchorTxHash, &g.SampleVCID); err != nil {
 			return nil, 0, err
 		}
+		g.IssuedAt = at.UTC().Format("2006-01-02T15:04:05.000Z")
 		out = append(out, g)
 	}
 	return out, total, rows.Err()
 }
 
-// VCsOfRoots: mọi văn bằng của các lô trong trang (MỘT truy vấn) — đầu vào của số đếm theo trạng thái.
-func (s *Store) VCsOfRoots(ctx context.Context, roots []string) ([]db.Credential, error) {
-	return s.listVCsOrdered(ctx, "merkle_root = ANY($1)", "vc_id", roots)
+// BatchVCStates: các văn bằng đã tải của các lô trong trang (MỘT truy vấn, chỉ vài cột đủ tính trạng
+// thái hiệu lực, không kéo bằng chứng Merkle) — đầu vào của số đếm theo trạng thái.
+func (s *Store) BatchVCStates(ctx context.Context, roots []string) ([]db.Credential, error) {
+	rows, err := s.DB.Pool.Query(ctx,
+		`SELECT vc_id, issuer_address, status, expires_at, status_index, merkle_root
+		   FROM credentials WHERE merkle_root = ANY($1) ORDER BY vc_id`, roots)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []db.Credential{}
+	for rows.Next() {
+		var c db.Credential
+		if err := rows.Scan(&c.VCID, &c.IssuerAddress, &c.Status, &c.ExpiresAt, &c.StatusIndex, &c.MerkleRoot); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // UnclaimedCount: số văn bằng của đơn vị cấp còn phong bì chưa được người học nhận (delivered_at
@@ -243,7 +266,7 @@ func (s *Store) UnclaimedCount(ctx context.Context, issuerDID string) (int, erro
 	return n, err
 }
 
-// SaveVCItem là một văn bằng trong lô cấp (gói v2): chuỗi chỉ biết gốc Merkle và chỉ số;
+// SaveVCItem là một văn bằng trong phần tải của lô: chuỗi chỉ biết gốc Merkle và chỉ số;
 // phong bì mã hoá đi THẲNG trong thân yêu cầu và lưu ở bảng vc_envelopes.
 type SaveVCItem struct {
 	VCID                    string
@@ -256,19 +279,11 @@ type SaveVCItem struct {
 	ExpiresAt               *time.Time
 }
 
-// SaveVCBatchInput là một lô văn bằng của MỘT issuer, MỘT gốc Merkle, MỘT giao dịch neo.
-type SaveVCBatchInput struct {
-	IssuerDID, IssuerAddress string
-	VCType                   int
-	Root, TxHash             string
-	Items                    []SaveVCItem
-}
+const errVCDuplicate = "Văn bằng, chỉ số trạng thái hoặc hộp thư này đã được ghi nhận"
 
-const errVCDuplicate = "Văn bằng, chỉ số trạng thái hoặc gốc Merkle này đã được ghi nhận"
-
-// insertVC chèn một văn bằng và phong bì của nó (trong giao dịch tx). replacesVCID chỉ dùng
-// khi cấp lại. anchor_tx_hash = tx_hash: giao dịch neo chính là giao dịch cấp.
-func insertVC(ctx context.Context, tx pgx.Tx, in SaveVCBatchInput, it SaveVCItem, replacesVCID *string) (*db.Credential, error) {
+// insertVC chèn một văn bằng và phong bì của nó vào lô b (trong giao dịch tx). replacesVCID chỉ dùng
+// khi cấp lại. anchor_tx_hash = tx_hash: giao dịch neo của lô chính là giao dịch cấp.
+func insertVC(ctx context.Context, tx pgx.Tx, b *db.VCBatch, it SaveVCItem, replacesVCID *string) (*db.Credential, error) {
 	proof, err := json.Marshal(it.MerkleProof)
 	if err != nil {
 		return nil, err
@@ -284,9 +299,9 @@ func insertVC(ctx context.Context, tx pgx.Tx, in SaveVCBatchInput, it SaveVCItem
 		    status_index, merkle_root, merkle_proof)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11,$12,$13::jsonb)
 		 RETURNING `+vcCols,
-		it.VCID, in.IssuerDID, in.IssuerAddress, in.VCType, it.ContentHash,
-		it.ProofValue, it.IssuedAt, it.ExpiresAt, in.TxHash, replacesVCID,
-		it.StatusIndex, in.Root, string(proof)))
+		it.VCID, b.IssuerDID, b.IssuerAddress, b.VCType, it.ContentHash,
+		it.ProofValue, it.IssuedAt, it.ExpiresAt, b.AnchorTxHash, replacesVCID,
+		it.StatusIndex, b.MerkleRoot, string(proof)))
 	if err != nil {
 		return nil, err
 	}
@@ -298,11 +313,12 @@ func insertVC(ctx context.Context, tx pgx.Tx, in SaveVCBatchInput, it SaveVCItem
 	return c, nil
 }
 
-// SaveVCBatch ghi cả lô trong MỘT giao dịch CSDL. Trùng khoá (UNIQUE: vc_id, chỉ số, gốc) → 409.
-func (s *Store) SaveVCBatch(ctx context.Context, in SaveVCBatchInput) error {
+// SaveBatchItems ghi một phần của lô (các mục MỚI) trong MỘT giao dịch CSDL. Trùng khoá (UNIQUE: vc_id,
+// chỉ số, thẻ hộp thư) → 409: hai lượt tải song song cùng một mục không ghi đôi.
+func (s *Store) SaveBatchItems(ctx context.Context, b *db.VCBatch, items []SaveVCItem) error {
 	err := pgx.BeginFunc(ctx, s.DB.Pool, func(tx pgx.Tx) error {
-		for _, it := range in.Items {
-			if _, err := insertVC(ctx, tx, in, it, nil); err != nil {
+		for _, it := range items {
+			if _, err := insertVC(ctx, tx, b, it, nil); err != nil {
 				return err
 			}
 		}
@@ -314,105 +330,40 @@ func (s *Store) SaveVCBatch(ctx context.Context, in SaveVCBatchInput) error {
 	return err
 }
 
-// FirstExistingVCID trả vc_id đầu tiên đã có trong CSDL, hoặc "" nếu không có cái nào.
-func (s *Store) FirstExistingVCID(ctx context.Context, ids []string) (string, error) {
-	var id string
-	err := s.DB.Pool.QueryRow(ctx, `SELECT vc_id FROM credentials WHERE vc_id = ANY($1) LIMIT 1`, ids).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return id, err
+// ItemRef là một văn bằng đã tải, đủ để so với mục đang tải lại: cùng (gốc, chỉ số, vcId, contentHash)
+// thì tải lại không đổi gì.
+type ItemRef struct {
+	VCID, MerkleRoot, ContentHash string
+	StatusIndex                   int
 }
 
-// MerkleRootRecorded: gốc này đã được ghi nhận cho một lô nào chưa.
-func (s *Store) MerkleRootRecorded(ctx context.Context, root string) (bool, error) {
-	var one int
-	err := s.DB.Pool.QueryRow(ctx, `SELECT 1 FROM credentials WHERE merkle_root = $1 LIMIT 1`, root).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-// CountByMerkleRoot: số văn bằng trong chỉ mục cùng một gốc Merkle (lô).
-func (s *Store) CountByMerkleRoot(ctx context.Context, root string) (int, error) {
-	var n int
-	err := s.DB.Pool.QueryRow(ctx, `SELECT count(*) FROM credentials WHERE merkle_root = $1`, root).Scan(&n)
-	return n, err
-}
-
-// UsedStatusIndex trả một chỉ số (trong số `indices`) đã cấp cho văn bằng của issuer này.
-func (s *Store) UsedStatusIndex(ctx context.Context, issuer string, indices []int) (int, bool, error) {
-	var idx int
-	err := s.DB.Pool.QueryRow(ctx,
-		`SELECT status_index FROM credentials WHERE issuer_address = $1 AND status_index = ANY($2) LIMIT 1`,
-		issuer, indices).Scan(&idx)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, nil
-	}
-	return idx, err == nil, err
-}
-
-// ExistingVCIDs trả tập các vcId (trong số `ids`) đã được ghi nhận. Chỉ đọc.
-func (s *Store) ExistingVCIDs(ctx context.Context, ids []string) (map[string]bool, error) {
-	rows, err := s.DB.Pool.Query(ctx, `SELECT vc_id FROM credentials WHERE vc_id = ANY($1)`, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out[id] = true
-	}
-	return out, rows.Err()
-}
-
-// UsedStatusIndexes trả tập các chỉ số (trong số `indices`) đã cấp cho văn bằng của issuer này. Chỉ đọc.
-func (s *Store) UsedStatusIndexes(ctx context.Context, issuer string, indices []int) (map[int]bool, error) {
+// ItemRefs trả các văn bằng đã tải trùng vcId (toàn hệ thống) hoặc trùng chỉ số của đơn vị này. Chỉ đọc.
+func (s *Store) ItemRefs(ctx context.Context, issuer string, ids []string, idxs []int) (byID map[string]ItemRef, byIndex map[int]ItemRef, err error) {
 	rows, err := s.DB.Pool.Query(ctx,
-		`SELECT status_index FROM credentials WHERE issuer_address = $1 AND status_index = ANY($2)`,
-		issuer, indices)
+		`SELECT vc_id, merkle_root, content_hash, status_index, issuer_address FROM credentials
+		  WHERE vc_id = ANY($1) OR (issuer_address = $2 AND status_index = ANY($3))`, ids, issuer, idxs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	out := map[int]bool{}
+	byID, byIndex = map[string]ItemRef{}, map[int]ItemRef{}
 	for rows.Next() {
-		var i int
-		if err := rows.Scan(&i); err != nil {
-			return nil, err
+		var r ItemRef
+		var owner string
+		if err := rows.Scan(&r.VCID, &r.MerkleRoot, &r.ContentHash, &r.StatusIndex, &owner); err != nil {
+			return nil, nil, err
 		}
-		out[i] = true
+		byID[r.VCID] = r
+		if owner == issuer {
+			byIndex[r.StatusIndex] = r
+		}
 	}
-	return out, rows.Err()
+	return byID, byIndex, rows.Err()
 }
 
-// IndexedVCs là mọi văn bằng có chỉ số trạng thái (gói v2) — đầu vào của đối soát. Chỉ đọc.
+// IndexedVCs là mọi văn bằng đã tải (mỗi hàng đều có chỉ số trạng thái) — đầu vào của đối soát. Chỉ đọc.
 func (s *Store) IndexedVCs(ctx context.Context) ([]db.Credential, error) {
 	return s.listVCsOrdered(ctx, "status_index IS NOT NULL", "id")
-}
-
-// StatusIndexesOf là mọi status_index của issuer đã ghi trong CSDL.
-func (s *Store) StatusIndexesOf(ctx context.Context, issuer string) ([]int, error) {
-	rows, err := s.DB.Pool.Query(ctx,
-		`SELECT status_index FROM credentials WHERE issuer_address = $1 AND status_index IS NOT NULL`, issuer)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []int{}
-	for rows.Next() {
-		var i int
-		if err := rows.Scan(&i); err != nil {
-			return nil, err
-		}
-		out = append(out, i)
-	}
-	return out, rows.Err()
 }
 
 // EnvelopeFor là phong bì mã hoá của văn bằng, chỉ cho issuer CỦA văn bằng đó (so DID).

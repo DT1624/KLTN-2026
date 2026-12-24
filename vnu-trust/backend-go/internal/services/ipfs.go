@@ -106,7 +106,7 @@ func (s *IPFS) PinJSON(ctx context.Context, content any, name string) (*PinResul
 
 	if s.cfg.IPFSProvider == "mock" {
 		// Dùng bản tuần tự hoá TẤT ĐỊNH chứ không phải json.Marshal, để CID sinh
-		// ra trùng với backend TypeScript cho cùng một nội dung.
+		// ra giống nhau cho cùng một nội dung (không phụ thuộc thứ tự khoá).
 		cid := mockCID([]byte(auth.CanonicalJSON(content)))
 		s.mu.Lock()
 		s.mock[cid] = content

@@ -3,8 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { useWallet } from "../../hooks/useWallet";
 import { useAuthorityRoot, useChainTx } from "../../hooks/useChain";
-import { ENTRY, bytesArg, hashArg, u64Arg } from "../../lib/chain";
-import { sha3_256Hex } from "../../lib/wallet";
+import { ENTRY, bytesArg, hashArg, u64Arg, reasonBody } from "../../lib/chain";
+import ReasonSelect from "../../components/ReasonSelect";
+import TrustWindows from "../../components/TrustWindows";
+import CouncilNote from "../../components/CouncilNote";
+import { buildApprovalVc } from "../../lib/approvalVc";
+import { normAddress } from "../../lib/didProfile";
 import { VC_TYPES, maskLabel } from "../../lib/constants";
 import { Section, Alert, Mono, Field } from "../../components/ui";
 import TxProgress, { SignSheet } from "../../components/ChainTx";
@@ -19,7 +23,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
  *
  * Quy tắc lấy thẳng từ `authority::approve_issuer`:
  *  - root và admin đang hoạt động đều phê duyệt được;
- *  - riêng **bit uỷ quyền** (`VC_TYPE_DELEGATION`) chỉ root mới cấp được;
+ *  - riêng **bit uỷ quyền** (`VC_TYPE_DELEGATION`) chỉ root (v3: Hội đồng) mới cấp được; `isRoot` dưới đây chỉ đúng khi root còn là ví đơn;
  *  - địa chỉ được cấp phải có DID còn hoạt động và không đang là admin;
  *  - issuer từng bị thu hồi thì phê duyệt lại được, bản ghi cũ giữ làm vết kiểm toán.
  */
@@ -76,19 +80,13 @@ function ApproveIssuerCard() {
         // nhận hash rỗng khi không (F-01). Ghim trong mọi trường hợp cho một
         // đường mã duy nhất — đổi lại còn có bản ghi kiểm toán của chính lần
         // phê duyệt này, thay vì một trường rỗng không nói lên điều gì.
-        const doc = {
-          type: "VNUDelegationCredential",
-          issuer: wallet?.did ?? "",
-          issuerAddress: wallet?.address ?? "",
-          subject: address.trim(),
-          vcTypeMask: mask,
-          expiresAt: expiresUnix,
+        if (!wallet) throw new Error("Chưa mở ví.");
+        // Chứng thư là VC 2.0 do chính ví này ký; băm neo trên chuỗi là băm của bản đủ proof.
+        const { doc, hash } = buildApprovalVc({
+          wallet, subjectAddress: address.trim(), subjectDid: `did:vnu:${address.trim()}`,
+          vcTypeMask: mask, expiresAt: expiresUnix, name: name.trim(), code: code.trim(),
           approvedAt: new Date().toISOString(),
-          name: name.trim(),
-          // Mã rỗng thì không có khoá `code` (tuần tự hoá tất định).
-          ...(code.trim() ? { code: code.trim() } : {}),
-        };
-        const hash = sha3_256Hex(doc);
+        });
         const { cid } = await api.post<{ cid: string }>("/ipfs/pin", {
           json: doc,
           name: `delegation-${address.trim().slice(0, 10)}`,
@@ -123,7 +121,7 @@ function ApproveIssuerCard() {
         <Alert tone="info" title="Điều kiện phê duyệt">
           Địa chỉ được duyệt phải <strong>đã đăng ký DID và DID còn hoạt động</strong>, và{" "}
           <strong>không đang là quản trị viên</strong>. Quyền “Chứng chỉ uỷ quyền” cho phép đơn vị
-          đó cấp quyền tiếp cho đơn vị con, và <strong>chỉ quản trị gốc</strong> giao được quyền này.
+          đó cấp quyền tiếp cho đơn vị con, và <strong>chỉ Hội đồng gốc</strong> giao được quyền này.
         </Alert>
       </div>
 
@@ -148,12 +146,12 @@ function ApproveIssuerCard() {
                       <input type="checkbox" disabled={locked} checked={(mask & t.bit) !== 0}
                         onChange={(e) => setMask((m) => (e.target.checked ? m | t.bit : m & ~t.bit))} />
                       {t.label}
-                      {t.rootOnly && <span className="text-sm text-muted">(chỉ quản trị gốc)</span>}
+                      {t.rootOnly && <span className="text-sm text-muted">(chỉ Hội đồng)</span>}
                     </label>
                     {locked && (
-                      <p className="text-sm text-muted ml-6">
-                        Chỉ quản trị gốc mới giao được quyền uỷ quyền lại.
-                      </p>
+                      <div className="ml-6">
+                        <CouncilNote>Quyền uỷ quyền lại cho phép đơn vị cấp quyền tiếp cho đơn vị con.</CouncilNote>
+                      </div>
                     )}
                   </li>
                 );
@@ -181,9 +179,6 @@ function ApproveIssuerCard() {
 
 type IssuerStatus = "suspended" | "active" | "revoked";
 
-/** Tên hiển thị của một dòng; đơn vị chưa ghi danh trong ứng dụng thì dùng địa chỉ. */
-const nameOf = (r: RosterRole) => (r.registered && r.label ? r.label : r.address);
-
 function okTitle(s: IssuerStatus): string {
   if (s === "suspended") return "Đã tạm ngưng đơn vị";
   if (s === "active") return "Đã kích hoạt lại đơn vị";
@@ -191,6 +186,9 @@ function okTitle(s: IssuerStatus): string {
 }
 
 /** Bảng issuer kèm ba thao tác đổi trạng thái, mỗi thao tác là một giao dịch tự ký. */
+/** Tên hiển thị của một dòng; đơn vị chưa ghi danh trong ứng dụng thì dùng địa chỉ. */
+const nameOf = (r: RosterRole) => (r.registered && r.label ? r.label : r.address);
+
 function IssuerTable({ q, status, onStatus, page, onPage }: {
   q: UseQueryResult<RosterPage<RosterRole>>;
   status: string;
@@ -201,7 +199,7 @@ function IssuerTable({ q, status, onStatus, page, onPage }: {
   const qc = useQueryClient();
   const tx = useChainTx();
   const [target, setTarget] = useState<RosterRole | null>(null);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<number | null>(null);
   const [lastStatus, setLastStatus] = useState<IssuerStatus>("suspended");
   const [renewing, setRenewing] = useState<RosterRole | null>(null);
   const [newExpiry, setNewExpiry] = useState("");
@@ -230,22 +228,22 @@ function IssuerTable({ q, status, onStatus, page, onPage }: {
   };
 
   const change = (status: IssuerStatus) => {
-    if (!target) return;
+    if (!target || reason === null) return;
+    const code = reason;
     setLastWasRenew(false);
     setLastStatus(status);
     const fn =
       status === "suspended" ? ENTRY.suspendIssuer
         : status === "active" ? ENTRY.reactivateIssuer
           : ENTRY.revokeIssuer;
-    void tx.run({
-      fn,
-      args: [target.address, bytesArg(reason.trim())],
+    void tx.runDetailed({
+      fn, args: [target.address, code],
       index: async (out) => {
         const r = await api.post(
           `/admin/authority/issuers/${encodeURIComponent(target.address)}/status`,
-          { status, reason: reason.trim(), txHash: out.hash },
+          { status, ...reasonBody(code), txHash: out.hash },
         );
-        setTarget(null); setReason("");
+        setTarget(null); setReason(null);
         qc.invalidateQueries({ queryKey: ["admin"] });
         return r;
       },
@@ -260,7 +258,7 @@ function IssuerTable({ q, status, onStatus, page, onPage }: {
           <>
             <button type="button" className="btn-secondary"
               aria-label={`Đổi trạng thái của ${nameOf(r)}`}
-              onClick={() => { setTarget(r); setReason(""); setRenewing(null); tx.reset(); }}>
+              onClick={() => { setTarget(r); setReason(null); setRenewing(null); tx.reset(); }}>
               Đổi trạng thái
             </button>{" "}
             <button type="button" className="btn-secondary"
@@ -301,20 +299,19 @@ function IssuerTable({ q, status, onStatus, page, onPage }: {
                 <p>Đổi trạng thái của <strong>{nameOf(target)}</strong></p>
                 <Mono value={target.address} />
               </div>
-              <Field label="Lý do (ghi vào nhật ký kiểm toán)" value={reason} onChange={setReason}
-                placeholder="Tạm ngưng do rà soát hồ sơ" />
+              <ReasonSelect label="Lý do (ghi mã lên chuỗi và vào nhật ký kiểm toán)" value={reason} onChange={setReason} />
               <div className="flex flex-wrap gap-3">
                 <button className="btn-secondary" type="button"
-                  disabled={reason.trim().length < 2 || tx.busy}
+                  disabled={reason === null || tx.busy}
                   onClick={() => change("suspended")}>Ký và tạm ngưng</button>
                 <button className="btn-primary" type="button"
-                  disabled={reason.trim().length < 2 || tx.busy}
+                  disabled={reason === null || tx.busy}
                   onClick={() => change("active")}>Ký và kích hoạt lại</button>
                 <button className="btn-danger" type="button"
-                  disabled={reason.trim().length < 2 || tx.busy}
+                  disabled={reason === null || tx.busy}
                   onClick={() => change("revoked")}>Ký và thu hồi quyền</button>
                 <button className="btn-quiet" type="button"
-                  onClick={() => { setTarget(null); setReason(""); }}>Đóng</button>
+                  onClick={() => { setTarget(null); setReason(null); }}>Đóng</button>
               </div>
               <p className="text-sm text-muted">
                 Thu hồi là vĩnh viễn với bản ghi hiện tại, nhưng địa chỉ vẫn được phê duyệt lại sau
@@ -323,6 +320,8 @@ function IssuerTable({ q, status, onStatus, page, onPage }: {
             </div>
             <div className="mt-4"><TxProgress tx={tx} okTitle={title()} /></div>
           </SignSheet>
+          <TrustWindows issuer={target.address} label={nameOf(target)}
+            knownName={(a) => q.data?.items.find((r) => r.registered && r.label && normAddress(r.address) === a)?.label} />
         </div>
       ) : (
         <div className="mt-4"><TxProgress tx={tx} okTitle={title()} /></div>

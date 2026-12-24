@@ -5,27 +5,33 @@ import QRCode from "qrcode";
 import { api, type Credential, type EffectiveStatus, type ShareToken } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
 import { useTitle } from "../hooks/useTitle";
+import { openPlains, usePickedPlains } from "../hooks/usePickedPlains";
 import { sha3_256Hex } from "../lib/wallet";
-import { openRecord, sealPresentation, type OpenedCredential } from "../lib/vcStore";
-import { openVault, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
+import { directoryKey, openRecord, sealPresentation, type OpenedCredential } from "../lib/vcStore";
+import { openVault, vaultIdentityKey, type VaultBackupFile, type VaultMeta, type VaultRecord } from "../lib/vault";
 import { syncInbox, reackAll, getEscrow, setEscrow } from "../lib/inbox";
 import { downloadVaultBackup } from "../lib/backup";
-import { chainViews, presentationPayload, statusReader, statusRetryDelay, STATUS_RETRY_MS, type ChainViews, type SharePayload } from "../lib/verify";
+import { MAX_DOMAIN_LEN } from "../lib/dataIntegrity";
+import { bitsAt, chainViews, inBatch, issuerKeyCandidates, newChallenge, presentationPayload, readBatchStatuses, resetChainBreaker, rootKey, statusRetryDelay, STATUS_RETRY_MS, type BatchStatus, type ChainViews, type IssuerKeys, type SharePayload } from "../lib/verify";
 import { vaultTitle } from "../lib/vcDisplay";
+import { isSelective, selectDisclosures } from "../lib/selectiveDisclosure";
 import { buildShareLink, shareQrFileName } from "../lib/qrShare";
+import { REQUEST_PATH } from "../lib/vpRequest";
 import { explorerTxUrl } from "../lib/chain";
 import { Section, Ledger, StatusBadge, Alert, Spinner, Empty, Mono, Badge } from "../components/ui";
 import { SplitPane } from "../components/Tabs";
 import Rosette from "../components/Rosette";
 import Pager from "../components/Pager";
 import PendingCredentials from "../components/PendingCredentials";
+import { setPrintJob, type PrintItem } from "./PrintCredential";
+import DisclosurePicker from "../components/DisclosurePicker";
 import { PAGE_SIZE } from "../lib/pageSize";
 
 /** Hộp thư được kiểm lại mỗi 5 phút khi trang đang mở. */
 const SYNC_EVERY_MS = 5 * 60_000;
 
 /** Máy chủ từ chối bản trình bày quá 20 văn bằng. */
-const MAX_SHARE_VCS = 20;
+export const MAX_SHARE_VCS = 20;
 
 /** Số văn bằng mỗi trang trong két. */
 const VAULT_PAGE = PAGE_SIZE;
@@ -33,12 +39,11 @@ const VAULT_PAGE = PAGE_SIZE;
 /** Số liên kết chia sẻ mỗi trang (limit gửi lên máy chủ). */
 const SHARES_PAGE = PAGE_SIZE;
 
-/** Khoá công khai của các đơn vị cấp (danh bạ công khai). Không tin máy chủ: verify.ts kiểm khoá dẫn ra đúng địa chỉ. */
-async function issuerKeysOf(addrs: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+/** Khoá công khai của các đơn vị cấp (danh bạ công khai, kèm khoá cũ theo chuỗi). Không tin máy chủ: verify.ts kiểm khoá với chuỗi. */
+export async function issuerKeysOf(addrs: string[]): Promise<IssuerKeys> {
+  const out: IssuerKeys = new Map();
   for (const addr of new Set(addrs)) {
-    const e = await api.get<{ public_key_hex: string }>(`/entities/by-address/${addr}`);
-    out.set(addr, e.public_key_hex);
+    out.set(addr, await issuerKeyCandidates(addr, await directoryKey(addr)));
   }
   return out;
 }
@@ -57,20 +62,35 @@ function credentialOfRecord(r: VaultRecord, st: EffectiveStatus): Credential {
 }
 
 /**
- * Trạng thái hiệu lực của một văn bằng trong két, hỏi thẳng chuỗi (getRoot + dải bit trạng thái).
- * Đọc cả dải bit (không đọc theo chỉ số) nên fullnode không biết văn bằng nào đang được kiểm;
- * `readStatus` dùng chung cho cả két trong một lần làm mới (đệm theo đơn vị cấp).
- * Chuỗi không trả lời (null) ⇒ "unknown", không bao giờ coi là còn hiệu lực.
+ * Trạng thái hiệu lực của một văn bằng trong két từ trạng thái lô đã đọc (`batches`, khoá = `rootKey`): thu hồi / tạm ngưng
+ * là bit (chỉ số - start) trong lát của CHÍNH lô, lô bị tạm giữ ⇒ tạm ngưng. Chuỗi không trả lời (không có lô, lát sai
+ * độ dài) hoặc chỉ số ngoài dải lô ⇒ "unknown", không bao giờ coi là còn hiệu lực.
  */
-async function statusOfMeta(m: VaultMeta, views: ChainViews, readStatus: ReturnType<typeof statusReader>): Promise<EffectiveStatus> {
+export function statusOfMeta(m: VaultMeta, batches: Map<string, BatchStatus | null>): EffectiveStatus {
   if (!m.merkleRoot || m.statusIndex == null) return "unknown";
-  const [root, bit] = await Promise.all([views.getRoot(m.merkleRoot), readStatus(m.issuerAddress, m.statusIndex)]);
-  if (!root || !bit) return "unknown";
-  if (!root.exists || root.revoked || bit.revoked) return "revoked";
-  if (!bit.used) return "unknown";
-  if (bit.suspended) return "suspended";
+  const b = batches.get(rootKey(m.merkleRoot) ?? "");
+  if (!b) return "unknown";
+  // Lô không có trên chuỗi là chưa biết (không phải thu hồi): không gán nhãn "thu hồi" khi chuỗi không xác nhận.
+  if (!b.exists) return "unknown";
+  if (b.revoked) return "revoked";
+  if (!inBatch(b, m.statusIndex)) return "unknown";
+  const bit = bitsAt(b, m.statusIndex);
+  if (!bit) return "unknown";
+  if (bit.revoked) return "revoked";
+  if (b.held || bit.suspended) return "suspended";
   if (m.expiresAt && new Date(m.expiresAt).getTime() <= Date.now()) return "expired";
   return "active";
+}
+
+/**
+ * Trạng thái cả một danh sách văn bằng bằng ⌈m/64⌉ lời gọi get_batch_status cho m lô khác nhau (không theo từng văn bằng,
+ * không đọc cả dải bit 16 KB của đơn vị cấp; fullnode chỉ thấy các gốc, không biết chỉ số nào được hỏi).
+ */
+export async function statusesOfRecords(
+  rs: ReadonlyArray<{ vcId: string; meta: VaultMeta }>, views: Pick<ChainViews, "getBatchStatus">,
+): Promise<Map<string, EffectiveStatus>> {
+  const batches = await readBatchStatuses(views, rs.flatMap((r) => (r.meta.merkleRoot ? [r.meta.merkleRoot] : [])));
+  return new Map(rs.map((r) => [r.vcId, statusOfMeta(r.meta, batches)] as const));
 }
 
 export default function Holder() {
@@ -79,7 +99,10 @@ export default function Holder() {
   const qc = useQueryClient();
   const [pendingCount, setPendingCount] = useState(0);
   const [picked, setPicked] = useState<string[]>([]);
+  // Thuộc tính được tiết lộ theo từng văn bằng đã chọn; mặc định KHÔNG lộ thuộc tính nào.
+  const [disclose, setDisclose] = useState<Record<string, string[]>>({});
   const [ttl, setTtl] = useState(3600);
+  const [audience, setAudience] = useState("");
   const [qr, setQr] = useState<{ url: string; link: string; expiresAt: string; token: string } | null>(null);
   const [copyMsg, setCopyMsg] = useState("");
   const linkRef = useRef<HTMLInputElement>(null);
@@ -89,11 +112,18 @@ export default function Holder() {
   const shares = useQuery({
     queryKey: ["holder", "shares", sharePage],
     queryFn: () => api.get<ShareToken[]>(`/holder/shares?limit=${SHARES_PAGE}&offset=${sharePage * SHARES_PAGE}`),
+    enabled: !!wallet,
   });
 
   // GĐ4: danh sách văn bằng CHỈ đến từ két trên thiết bị. Máy chủ không biết văn bằng nào của ai;
   // văn bằng mới về qua hộp thư mù (syncInbox) rồi mới vào két.
-  const vault = useMemo(() => (wallet ? openVault(wallet) : null), [wallet]);
+  // Phụ thuộc theo khoá định danh, không theo tham chiếu ví: /auth/me đổi role/did làm ví đổi tham chiếu
+  // và hộp thư bị quét lại. Ví mới nhất qua ref để đổi khoá vẫn mở két bằng khoá hiện hành.
+  const walletRef = useRef(wallet);
+  walletRef.current = wallet;
+  const vaultKey = vaultIdentityKey(wallet);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const vault = useMemo(() => (walletRef.current ? openVault(walletRef.current) : null), [vaultKey]);
   const local = useQuery({
     queryKey: ["vault", "holder", wallet?.address],
     queryFn: () => vault!.list("holder"),
@@ -130,14 +160,8 @@ export default function Holder() {
   const statuses = useQuery({
     queryKey: ["holder", "status", curPage, ids],
     queryFn: async () => {
-      const views = chainViews();
-      const readStatus = statusReader(views);
-      const out = new Map<string, EffectiveStatus>();
-      await Promise.all(pageRecords.map(async (r) => {
-        try { out.set(r.vcId, await statusOfMeta(r.meta, views, readStatus)); }
-        catch { out.set(r.vcId, "unknown"); }
-      }));
-      return out;
+      try { return await statusesOfRecords(pageRecords, chainViews()); }
+      catch { return new Map<string, EffectiveStatus>(pageRecords.map((r) => [r.vcId, "unknown"] as const)); }
     },
     enabled: pageRecords.length > 0, staleTime: 30_000,
     // Chuỗi không trả lời (429, treo) hay chỉ số chưa ghi nhận ⇒ tự hỏi lại vài lần, giãn cách; không coi là còn hiệu lực.
@@ -199,7 +223,7 @@ export default function Holder() {
     document.addEventListener("visibilitychange", onVisible);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vault]);
+  }, [vaultKey]);
 
   const toggleEscrow = async (on: boolean) => {
     if (!wallet || !vault) return;
@@ -292,32 +316,33 @@ export default function Holder() {
     </Section>
   );
 
+  const selectedRecords = records.filter((r) => picked.includes(r.vcId));
+  // Chưa hiện đủ phần chọn thuộc tính của mọi văn bằng (`ready`) thì chưa cho tạo liên kết.
+  const pickedPlains = usePickedPlains(selectedRecords, wallet, MAX_SHARE_VCS);
+
+  // Văn bằng giấu được thuộc tính mà chưa chọn thuộc tính nào: vẫn cho tạo, nhưng người nhận sẽ không thấy nội dung.
+  const contentless = selectedRecords.filter((r) => {
+    const plain = pickedPlains.plains?.get(r.vcId);
+    return plain && isSelective(plain) && !disclose[r.vcId]?.length;
+  }).length;
+
   const share = useMutation({
     mutationFn: async () => {
       if (!wallet) throw new Error("Ví chưa mở");
       if (picked.length > MAX_SHARE_VCS) throw new Error(`Mỗi lần chia sẻ tối đa ${MAX_SHARE_VCS} văn bằng`);
-      const selected = records.filter((r) => picked.includes(r.vcId));
-
-      // Văn bằng đã chọn ở trang khác chưa có trong `opened`: giải mã theo yêu cầu.
-      const plains = new Map<string, Record<string, unknown>>();
-      for (const r of selected) {
-        let plain = plainOf(r.vcId);
-        if (!plain) {
-          try {
-            const o = await openRecord(r, wallet);
-            if (o.problems.length === 0) plain = o.plain;
-          } catch { /* báo lỗi bên dưới */ }
-        }
-        if (!plain) throw new Error(`Chưa giải mã được (hoặc văn bằng lỗi): ${r.vcId}`);
-        plains.set(r.vcId, plain);
-      }
+      const selected = selectedRecords;
+      const plains = await openPlains(selected, wallet);
 
       // Khoá công khai của từng đơn vị cấp, để người xác minh tự kiểm chữ ký trong trình duyệt.
       // Không cần tin máy chủ: verify.ts kiểm khoá này phải dẫn ra đúng địa chỉ đơn vị cấp.
       const issuerKeys = await issuerKeysOf(selected.map((r) => r.meta.issuerAddress));
       // Ký ngay trong trình duyệt — khoá riêng không rời khỏi máy. Bằng chứng lấy từ két, không từ máy chủ.
+      // "Dành cho" nằm trong proof của bản trình bày (do người học ký) cùng mã dùng một lần; để trống thì liên kết không ghi người nhận.
+      const domain = audience.trim();
       const payload: SharePayload = presentationPayload(
-        wallet, selected.map((r) => ({ vcId: r.vcId, plain: plains.get(r.vcId)!, meta: r.meta })), issuerKeys);
+        // Két giữ đủ mục; bản chia sẻ chỉ mang thuộc tính đã chọn, và bỏ mục TRƯỚC khi ký bản trình bày.
+        wallet, selected.map((r) => ({ vcId: r.vcId, plain: selectDisclosures(plains.get(r.vcId)!, disclose[r.vcId] ?? []), meta: r.meta })), issuerKeys,
+        undefined, domain !== "" ? { domain, challenge: newChallenge() } : undefined);
       const vp = payload.vp;
       const proofValue = payload.holderProof;
       const vpHash = sha3_256Hex(vp);
@@ -328,6 +353,7 @@ export default function Holder() {
         "/holder/presentations",
         {
           vpId: `urn:uuid:${crypto.randomUUID()}`,
+          // Giữ null: máy chủ mù, không được biết bên nhận; "dành cho" chỉ nằm trong bản đã mã hoá.
           verifierDid: null,
           blob,
           vpHash,
@@ -336,7 +362,13 @@ export default function Holder() {
           ttlSeconds: ttl,
         },
       );
-      return { ...res, key };
+      // Phần đưa ra bản in = đúng phần đã chọn tiết lộ trong liên kết, không lộ thêm.
+      const items: PrintItem[] = selected.map((r) => ({
+        title: vaultTitle(plains.get(r.vcId)!, r.meta.vcType),
+        plain: selectDisclosures(plains.get(r.vcId)!, disclose[r.vcId] ?? []) as Record<string, unknown>,
+        status: statusOf(r.vcId),
+      }));
+      return { ...res, key, items };
     },
     onSuccess: async (res) => {
       // Trình duyệt KHÔNG gửi phần sau dấu # lên máy chủ — khoá giải mã chỉ đi theo liên kết.
@@ -345,8 +377,10 @@ export default function Holder() {
         url: await QRCode.toDataURL(link, { width: 320, margin: 1 }), link,
         expiresAt: res.share.expiresAt, token: res.share.token,
       });
+      setPrintJob({ link, expiresAt: res.share.expiresAt, items: res.items });
       setCopyMsg("");
       setPicked([]);
+      setDisclose({});
       setErr("");
       qc.invalidateQueries({ queryKey: ["holder", "shares"] });
     },
@@ -394,6 +428,16 @@ export default function Holder() {
               {picked.map((id) => <Rosette key={id} seed={id} size={40} title="Hoa văn đối chiếu" />)}
             </div>
           </div>
+          <div className="max-h-[60vh] space-y-4 overflow-y-auto">
+          {selectedRecords.map((r) => {
+            const plain = pickedPlains.plains?.get(r.vcId);
+            return plain && (
+              <DisclosurePicker key={r.vcId} vc={plain} title={vaultTitle(plain, r.meta.vcType)} selected={disclose[r.vcId] ?? []}
+                onChange={(names) => setDisclose((d) => ({ ...d, [r.vcId]: names }))} />
+            );
+          })}
+          </div>
+          {pickedPlains.error && <Alert tone="bad">{pickedPlains.error}</Alert>}
           <div>
             <label className="label" htmlFor="ttl">Thời hạn</label>
             <select id="ttl" className="input" value={ttl} onChange={(e) => setTtl(Number(e.target.value))}>
@@ -403,10 +447,19 @@ export default function Holder() {
               <option value={604800}>7 ngày</option>
             </select>
           </div>
+          <div>
+            <label className="label" htmlFor="audience">Dành cho (DID hoặc tên bên xác minh, tuỳ chọn)</label>
+            <input id="audience" className="input" type="text" maxLength={MAX_DOMAIN_LEN} value={audience}
+              onChange={(e) => setAudience(e.target.value)} autoComplete="off" />
+            <p className="text-muted mt-1">Để trống: liên kết không ghi người nhận.</p>
+          </div>
           {picked.length > MAX_SHARE_VCS && (
             <Alert tone="bad">Mỗi lần chia sẻ tối đa {MAX_SHARE_VCS} văn bằng</Alert>
           )}
-          <button className="btn-primary" disabled={share.isPending || picked.length > MAX_SHARE_VCS} onClick={() => share.mutate()}>
+          {contentless > 0 && (
+            <Alert tone="warn">{contentless} văn bằng chưa chọn thuộc tính nào: người nhận chỉ thấy loại văn bằng, đơn vị cấp và hiệu lực, không thấy họ tên.</Alert>
+          )}
+          <button className="btn-primary" disabled={share.isPending || !pickedPlains.ready || picked.length > MAX_SHARE_VCS} onClick={() => share.mutate()}>
             {share.isPending ? "Đang tạo…" : "Tạo liên kết chia sẻ"}
           </button>
         </div>
@@ -442,6 +495,7 @@ export default function Holder() {
               Sao chép liên kết
             </button>
             <a className="btn-secondary" href={qr.url} download={shareQrFileName(qr.token)}>Tải mã QR</a>
+            <Link className="btn-secondary" to="/holder/print">In văn bằng</Link>
           </div>
           <p aria-live="polite" className="text-sm text-muted">{copyMsg}</p>
         </div>
@@ -457,6 +511,7 @@ export default function Holder() {
           {records.length} văn bằng trên thiết bị này
           {records.length > 0 && `, ${active.length} còn hiệu lực trong trang đang xem`}.
         </p>
+        <p className="mt-2"><Link className="link" to={REQUEST_PATH}>Trả lời yêu cầu xác minh</Link></p>
       </header>
 
       {wallet && vault && <PendingCredentials wallet={wallet} vault={vault} onCount={setPendingCount} />}
@@ -491,8 +546,11 @@ export default function Holder() {
                     <div className="pt-1">
                       <label>
                         <input type="checkbox" className="w-5 h-5" disabled={!selectable} checked={isPicked}
-                          onChange={(e) => setPicked((p) =>
-                            e.target.checked ? [...p, c.vc_id] : p.filter((x) => x !== c.vc_id))} />
+                          onChange={(e) => {
+                            const on = e.target.checked;
+                            setPicked((p) => (on ? [...p, c.vc_id] : p.filter((x) => x !== c.vc_id)));
+                            if (!on) setDisclose(({ [c.vc_id]: _gone, ...rest }) => rest);
+                          }} />
                         <span className="sr-only">
                           {selectable ? "Chọn để chia sẻ" : "Chưa chia sẻ được khi văn bằng chưa còn hiệu lực"}
                         </span>
@@ -523,7 +581,7 @@ export default function Holder() {
                                   ? `Nút chuỗi chưa trả lời (không phải là còn hiệu lực). Tự hỏi lại sau ít giây (tối đa ${STATUS_RETRY_MS.length} lần).`
                                   : "Nút chuỗi không trả lời lúc này (không phải là còn hiệu lực)."}
                           {!statuses.isFetching && c.merkle_root && c.status_index != null && (
-                            <> <button type="button" className="link" onClick={() => void statuses.refetch()}>Kiểm lại trạng thái</button></>
+                            <> <button type="button" className="link" onClick={() => { resetChainBreaker(); void statuses.refetch(); }}>Kiểm lại trạng thái</button></>
                           )}
                         </p>
                       )}

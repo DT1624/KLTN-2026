@@ -1,9 +1,8 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
-	"sync"
-
 	"time"
 
 	"github.com/vnu-trust/backend-go/internal/chain"
@@ -36,76 +35,59 @@ func (a *API) IssuerDelegation(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	allowed, err := a.Chain.CanDelegate(ctx, me)
+	// Một lời gọi get_identity cho quyền uỷ quyền, mặt nạ và hạn của chính mình.
+	id, err := a.Chain.GetIdentity(ctx, me)
 	if err != nil {
 		return err
-	}
-	mask, expires := 0, int64(0)
-	if info := a.Chain.RoleInfo(ctx, me); info != nil {
-		mask, expires = info.VCTypeMask, info.ExpiresAt
 	}
 	targets, err := a.Store.AuditTargets(ctx, me, services.AuditApproveIssuer)
 	if err != nil {
 		return err
 	}
-	// P5: trước đây hỏi chuỗi TUẦN TỰ 2 lần mỗi sub-issuer; nay song song (trần 8), hai
-	// câu hỏi của cùng địa chỉ chạy cùng lúc, thứ tự kết quả giữ nguyên — giống bản TS.
-	found := make([]*subIssuer, len(targets))
-	foundErr := make([]error, len(targets))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 8)
+	// Một lời gọi get_roles cho mỗi cụm 64 đơn vị (số lời gọi không tăng theo số đơn vị con); cha nằm
+	// ngay trong bản ghi, không hỏi get_delegator từng địa chỉ.
 	for i, t := range targets {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(i int, t string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			var parent string
-			var parentErr error
-			var info *chain.OnChainRole
-			var inner sync.WaitGroup
-			inner.Add(2)
-			go func() { defer inner.Done(); parent, parentErr = a.Chain.GetDelegator(ctx, t) }()
-			go func() { defer inner.Done(); info = a.Chain.RoleInfo(ctx, t) }()
-			inner.Wait()
-			if parentErr != nil {
-				foundErr[i] = parentErr
-				return
-			}
-			if parent != me {
-				return // đã được root/admin cấp lại
-			}
-			item := subIssuer{Address: t, Status: "unknown"}
-			if info != nil {
-				item.VCTypeMask, item.ExpiresAt, item.Status = info.VCTypeMask, info.ExpiresAt, info.Status
-			}
-			if e, _ := a.Store.EntityByAddress(ctx, t); e != nil {
-				label := e.Label
-				item.Label = &label
-			}
-			found[i] = &item
-		}(i, t)
-	}
-	wg.Wait()
-	for _, fe := range foundErr {
-		if fe != nil {
-			return fe
+		if targets[i], err = chain.NormalizeAddress(t); err != nil {
+			return err
 		}
+	}
+	briefs, err := a.Chain.GetRoles(ctx, targets)
+	if err != nil {
+		return err
 	}
 	subs := []subIssuer{}
-	for _, s := range found {
-		if s != nil {
-			subs = append(subs, *s)
+	for i, t := range targets {
+		b := briefs[i]
+		if b.Parent != me {
+			continue // đã được root/admin cấp lại
 		}
+		item := subIssuer{Address: t, Status: "unknown"}
+		if b.Exists {
+			item.VCTypeMask, item.ExpiresAt, item.Status = b.VCTypeMask, b.ExpiresAt, b.Status
+		}
+		if e, _ := a.Store.EntityByAddress(ctx, t); e != nil {
+			label := e.Label
+			item.Label = &label
+		}
+		subs = append(subs, item)
 	}
 	httpx.OK(w, http.StatusOK, map[string]any{
-		"canDelegate":   allowed,
-		"delegableMask": mask &^ delegationBit,
-		"expiresAt":     expires,
+		"canDelegate":   id.CanDelegate,
+		"delegableMask": id.VCTypeMask &^ delegationBit,
+		"expiresAt":     id.ExpiresAt,
 		"subIssuers":    subs,
 		"source":        a.chainSource(),
 	})
 	return nil
+}
+
+// parentOf trả đơn vị cấp đã uỷ quyền cho một đơn vị (bản ghi get_roles), "" nếu do quản trị viên/root cấp.
+func (a *API) parentOf(ctx context.Context, address string) (string, error) {
+	rows, err := a.Chain.GetRoles(ctx, []string{address})
+	if err != nil {
+		return "", err
+	}
+	return rows[0].Parent, nil
 }
 
 // ApproveSubIssuer — issuer uỷ quyền cấp sub-issuer (approve_issuer do issuer ký).
@@ -142,17 +124,17 @@ func (a *API) ApproveSubIssuer(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Thứ tự khớp TypeScript (approveSubIssuer → approveIssuer): quyền uỷ quyền
 	// trước, hạn ở tương lai sau.
-	allowed, err := a.Chain.CanDelegate(r.Context(), actor.Address)
+	id, err := a.Chain.GetIdentity(r.Context(), actor.Address)
 	if err != nil {
 		return err
 	}
-	if !allowed {
+	if !id.CanDelegate {
 		return httpx.Forbidden("Quyền issuer của bạn không có bit uỷ quyền, hoặc đã hết hiệu lực")
 	}
 	if body.ExpiresAt != 0 && body.ExpiresAt <= time.Now().Unix() {
 		return httpx.BadRequest("Thời điểm hết hạn phải ở tương lai (0 = vĩnh viễn)")
 	}
-	res, err := a.approveIssuer(r, actor, address, body.VCTypeMask, body.ExpiresAt, txHash)
+	res, err := a.approveIssuer(r, actor, txSelf, address, body.VCTypeMask, body.ExpiresAt, txHash)
 	if err != nil {
 		return err
 	}
@@ -174,7 +156,7 @@ func (a *API) SubIssuerStatus(w http.ResponseWriter, r *http.Request) error {
 	if body.Status != "suspended" && body.Status != "revoked" {
 		return httpx.BadRequest("status: phải là suspended hoặc revoked")
 	}
-	reason, err := validReason(body.Reason)
+	code, err := parseReasonCode(body.reasonCodeField)
 	if err != nil {
 		return err
 	}
@@ -193,14 +175,14 @@ func (a *API) SubIssuerStatus(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	parent, err := a.Chain.GetDelegator(r.Context(), address)
+	parent, err := a.parentOf(r.Context(), address)
 	if err != nil {
 		return err
 	}
 	if parent != me {
 		return httpx.Forbidden("Địa chỉ này không phải sub-issuer do bạn cấp")
 	}
-	res, err := a.setIssuerStatus(r, actor, address, body.Status, reason, txHash)
+	res, err := a.setIssuerStatus(r, actor, txSelf, address, body.Status, code, txHash)
 	if err != nil {
 		return err
 	}
@@ -229,14 +211,14 @@ func (a *API) SubIssuerRenew(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	parent, err := a.Chain.GetDelegator(r.Context(), address)
+	parent, err := a.parentOf(r.Context(), address)
 	if err != nil {
 		return err
 	}
 	if parent != me {
 		return httpx.Forbidden("Địa chỉ này không phải sub-issuer do bạn cấp")
 	}
-	res, err := a.renewIssuer(r, actor, address, expiresAt, txHash)
+	res, err := a.renewIssuer(r, actor, txSelf, address, expiresAt, txHash)
 	if err != nil {
 		return err
 	}
@@ -255,7 +237,7 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		return err
 	}
-	reason, err := validReason(body.Reason)
+	code, err := parseReasonCode(body.reasonCodeField)
 	if err != nil {
 		return err
 	}
@@ -264,13 +246,14 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var expectedFn, action string
+	mode := txStaff
 	switch body.Status {
 	case "suspended":
-		expectedFn, action = a.Chain.EntryAdminSuspendDID(), services.AuditDIDSuspend
+		expectedFn, action = a.Chain.EntrySuspendDID(), services.AuditDIDSuspend
 	case "active":
-		expectedFn, action = a.Chain.EntryAdminReactivateDID(), services.AuditDIDReactivate
+		expectedFn, action = a.Chain.EntryReactivateDID(), services.AuditDIDReactivate
 	case "revoked":
-		expectedFn, action = a.Chain.EntryAdminRevokeDID(), services.AuditDIDRevoke
+		expectedFn, action, mode = a.Chain.EntryRevokeDID(), services.AuditDIDRevoke, txCouncil
 	default:
 		return httpx.BadRequest("status: phải là suspended, active hoặc revoked")
 	}
@@ -279,8 +262,8 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx := r.Context()
-	// D1: chuyển DID sang revoked chỉ root; 403 sau kiểm hình dạng, trước xác minh giao dịch.
-	if body.Status == "revoked" {
+	// D1: chuyển DID sang revoked chỉ root (hội đồng); 403 sau kiểm hình dạng, trước xác minh giao dịch.
+	if mode == txCouncil {
 		if err := a.assertRootAuthority(ctx, actor); err != nil {
 			return err
 		}
@@ -294,8 +277,8 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 			return httpx.Forbidden("Chỉ root mới tác động được lên DID của admin khác")
 		}
 	}
-	args := []chain.Arg{chain.ArgAddress(address), chain.ArgBytes(chain.UTF8ToHex(reason))}
-	if _, err := a.Chain.VerifyTransactionArgs(ctx, txHash, expectedFn, actor.Address, args); err != nil {
+	args := []chain.Arg{chain.ArgAddress(address), chain.ArgU8(code)}
+	if err := a.verifyAuthorityTx(ctx, actor, mode, txHash, expectedFn, args); err != nil {
 		return err
 	}
 	// Chống phát lại: DID trên chuỗi hiện tại phải đúng trạng thái sắp ghi.
@@ -322,7 +305,7 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 		}
 		appRole = &role
 	}
-	a.Store.Audit(ctx, actor.Address, action, &address, map[string]any{"reason": reason, "txHash": txHash})
+	a.Store.Audit(ctx, actor.Address, action, &address, map[string]any{"reason": reasonAudit(code), "txHash": txHash})
 	httpx.OK(w, http.StatusOK, map[string]any{
 		"address":            address,
 		"txHash":             txHash,

@@ -77,7 +77,9 @@ func newBP(t *testing.T, mutate func(doc map[string]any, vc *db.Credential)) *bp
 		issuer: &db.Entity{Address: issuerA, PublicKeyHex: hex.EncodeToString(pub)}}
 }
 
-func (f *bpFixture) problem() string { return bindingProblem(f.doc, f.vc, f.issuer, f.holder) }
+func (f *bpFixture) problem() string {
+	return bindingProblem(f.doc, f.vc, issuerKeysAt(f.issuer, nil, "", 0), f.holder)
+}
 
 func TestBindingProblem_Valid(t *testing.T) {
 	if p := newBP(t, nil).problem(); p != "" {

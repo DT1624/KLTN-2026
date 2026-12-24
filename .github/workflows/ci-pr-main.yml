@@ -1,0 +1,110 @@
+# CI T2 (PR vào main): static + unit + api + system (E1..E4) + đột biến lõi theo diff + chuỗi thật (chỉ báo cáo).
+# KHÔNG lọc `paths` ở cấp workflow: workflow bị lọc thì KHÔNG tạo check nào, PR chỉ đổi tài liệu sẽ kẹt "Expected — waiting for status"
+# nếu đã bật Required checks. Thay vào đó: job `plan` (rẻ, git diff) quyết có cần chạy nặng không; job nặng có `if:`; job `ket-qua`
+# LUÔN chạy và tổng hợp, nên mọi PR đều có đúng một kết quả.
+#
+# REQUIRED CHECK DUY NHẤT (Settings > Branches > main > Require status checks): `ket-qua`
+#   (thay cho các tên cũ "T2 / static", "T2 / unit", "T2 / api", "T2 / system (E1..E4)", "dot-bien-loi / dot-bien-move|go|ts|ui":
+#    các tên đó không còn bắt buộc; job con bị bỏ qua khi PR chỉ đổi tài liệu nên bắt buộc từng tên sẽ làm PR tài liệu kẹt).
+#   `ket-qua` đỏ khi: có job nặng đỏ/bị huỷ; hoặc `plan` báo cần chạy mà job nặng không thành công. Xanh khi: mọi job nặng xanh,
+#   hoặc PR không đổi gì ngoài tài liệu/khoá luận (job nặng bỏ qua có chủ đích).
+# Không deploy. Đột biến: tests/mutation/core.py --files <diff so với origin/main>, chỉ loại mã có mục (job `chon` của _dot-bien.yml).
+name: CI PR vào main
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-pr-main-${{ github.head_ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      chay: ${{ steps.p.outputs.chay }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Cần chạy nặng khi diff có tệp trong vnu-trust/ (trừ *.md) hoặc đổi .github/workflows/. Khoá luận, tài liệu: không.
+      - name: git diff có/không vnu-trust
+        id: p
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          files=$(git diff --name-only "origin/$BASE_REF"...HEAD)
+          echo "$files"
+          relevant=$(grep -E '^(vnu-trust/|\.github/workflows/)' <<<"$files" | grep -vE '^vnu-trust/.*\.md$' || true)
+          if [ -n "$relevant" ]; then
+            echo "chay=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "chay=false" >> "$GITHUB_OUTPUT"
+            echo "PR không đổi mã/kiểm thử/CI: bỏ qua các job nặng" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  kiem-thu:
+    name: T2
+    needs: plan
+    if: ${{ needs.plan.outputs.chay == 'true' }}
+    uses: ./.github/workflows/_kiem-thu.yml
+    with:
+      chay_system: true
+
+  dot-bien-loi:
+    name: dot-bien-loi
+    needs: plan
+    if: ${{ needs.plan.outputs.chay == 'true' }}
+    uses: ./.github/workflows/_dot-bien.yml
+    with:
+      tat_ca: false
+      so_voi: origin/main
+
+  # Chưa chạy chuỗi thật: chế độ nghiêm ngặt (strict-live) cần gói v3 ĐÃ PUBLISH trên testnet; gói hiện có (production/dev) là bản cũ,
+  # chạy sẽ đỏ vì lý do sai. Bật chạy thật khi có gói v3 (bộ `// NEEDS: network` + SKIP_LIVE_CHAIN=0). Không nằm trong `ket-qua`.
+  khoi-chuoi-that:
+    name: khoi-chuoi-that
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Chỉ báo cáo
+        run: |
+          {
+            echo "### khoi-chuoi-that: bỏ qua có chủ đích"
+            echo "Chế độ nghiêm ngặt cần gói v3 đã publish trên testnet; chưa có nên chưa chạy bộ NEEDS: network."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Required check duy nhất. `if: always()` để chạy cả khi job nặng đỏ/bị bỏ qua; kết quả `skipped` chỉ chấp nhận khi plan nói không cần chạy.
+  ket-qua:
+    name: ket-qua
+    needs: [plan, kiem-thu, dot-bien-loi]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Tổng hợp
+        env:
+          PLAN: ${{ needs.plan.result }}
+          CHAY: ${{ needs.plan.outputs.chay }}
+          KIEM_THU: ${{ needs.kiem-thu.result }}
+          DOT_BIEN: ${{ needs.dot-bien-loi.result }}
+        run: |
+          set -uo pipefail
+          echo "plan=$PLAN chay=$CHAY kiem-thu(T2)=$KIEM_THU dot-bien-loi=$DOT_BIEN"
+          [ "$PLAN" = success ] || { echo "::error::job plan không thành công ($PLAN)"; exit 1; }
+          if [ "$CHAY" = true ]; then
+            [ "$KIEM_THU" = success ] || { echo "::error::kiểm thử (T2) không thành công: $KIEM_THU"; exit 1; }
+            [ "$DOT_BIEN" = success ] || { echo "::error::đột biến lõi không thành công: $DOT_BIEN"; exit 1; }
+            echo "Mọi job nặng xanh."
+          else
+            echo "PR chỉ đổi tài liệu/khoá luận: job nặng bỏ qua có chủ đích (kiem-thu=$KIEM_THU dot-bien-loi=$DOT_BIEN)."
+            [ "$KIEM_THU" != failure ] && [ "$DOT_BIEN" != failure ] || exit 1
+          fi

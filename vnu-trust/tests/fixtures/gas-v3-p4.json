@@ -1,0 +1,1317 @@
+{
+  "package": "0xc04ab3b8208579fea316852c3f447d5e8e2f329234adb149a9c8ddb68494a47f",
+  "gas_unit_price": 100,
+  "rounds": 3,
+  "notes": {
+    "can_be_executed sau create (accept_root)": false,
+    "root sau accept_root = multisig dau": true,
+    "can_be_executed sau create (grant_admin)": false,
+    "can_be_executed sau create (grant_admin, khong approve)": false,
+    "thuc thi khong phe duyet truoc (nguoi thuc thi la chu thu hai)": "THANH CONG (phieu cua nguoi thuc thi duoc tinh)",
+    "ObjectCore.owner sau transfer = multisig": true,
+    "can_be_executed sau create (object::transfer ve chu goc)": false,
+    "ObjectCore.owner sau transfer ve = ve goc": true
+  },
+  "summary": {
+    "revoke_root lo 1024 khoi 0, BANG RONG (khoi revoked dau tien)": {
+      "n": 3,
+      "median": 999,
+      "min": 999,
+      "max": 1000,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 96880,
+        "min": 96880,
+        "max": 96880
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 26,
+        "min": 26,
+        "max": 26
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    },
+    "revoke_root lo 1024 khoi 1, bang DA CO khoi 0 (khoi moi)": {
+      "n": 3,
+      "median": 140,
+      "min": 140,
+      "max": 140,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 10960,
+        "min": 10960,
+        "max": 10960
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 26,
+        "min": 26,
+        "max": 26
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    },
+    "revoke_root lo 1024 khoi 2, bang DA CO khoi 0,1 (khoi moi)": {
+      "n": 3,
+      "median": 140,
+      "min": 140,
+      "max": 140,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 10960,
+        "min": 10960,
+        "max": 10960
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 26,
+        "min": 26,
+        "max": 26
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    },
+    "revoke_root lo 1024 khoi 0 DA CO (lo ke tiep cung khoi)": {
+      "n": 3,
+      "median": 28,
+      "min": 28,
+      "max": 29,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 24,
+        "min": 24,
+        "max": 24
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    },
+    "multisig: create_with_owners_then_remove_bootstrapper (3 chu, nguong 2)": {
+      "n": 3,
+      "median": 1204,
+      "min": 1204,
+      "max": 1695,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 119160,
+        "min": 119160,
+        "max": 168320
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 7,
+        "min": 7,
+        "max": 8
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    },
+    "authority::propose_root (truc tiep, root hien tai)": {
+      "n": 1,
+      "median": 9,
+      "min": 9,
+      "max": 9,
+      "storage_fee_octas": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "storage_refund_octas": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 1,
+        "median": 7,
+        "min": 7,
+        "max": 7
+      },
+      "io_gas_units": {
+        "n": 1,
+        "median": 3,
+        "min": 3,
+        "max": 3
+      }
+    },
+    "multisig: create_transaction (accept_root, 57 byte)": {
+      "n": 1,
+      "median": 969,
+      "min": 969,
+      "max": 969,
+      "storage_fee_octas": {
+        "n": 1,
+        "median": 96120,
+        "min": 96120,
+        "max": 96120
+      },
+      "storage_refund_octas": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 1,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      },
+      "io_gas_units": {
+        "n": 1,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      }
+    },
+    "multisig: approve_transaction (accept_root)": {
+      "n": 1,
+      "median": 512,
+      "min": 512,
+      "max": 512,
+      "storage_fee_octas": {
+        "n": 1,
+        "median": 50480,
+        "min": 50480,
+        "max": 50480
+      },
+      "storage_refund_octas": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 1,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      },
+      "io_gas_units": {
+        "n": 1,
+        "median": 3,
+        "min": 3,
+        "max": 3
+      }
+    },
+    "multisig: thuc thi bao ngoai (accept_root)": {
+      "n": 1,
+      "median": 503,
+      "min": 503,
+      "max": 503,
+      "storage_fee_octas": {
+        "n": 1,
+        "median": 49160,
+        "min": 49160,
+        "max": 49160
+      },
+      "storage_refund_octas": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 1,
+        "median": 9,
+        "min": 9,
+        "max": 9
+      },
+      "io_gas_units": {
+        "n": 1,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      }
+    },
+    "multisig: create_transaction (grant_admin, 90 byte)": {
+      "n": 3,
+      "median": 490,
+      "min": 490,
+      "max": 490,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 48280,
+        "min": 48280,
+        "max": 48280
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      }
+    },
+    "multisig: approve_transaction (grant_admin)": {
+      "n": 3,
+      "median": 20,
+      "min": 20,
+      "max": 20,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 1320,
+        "min": 1320,
+        "max": 1320
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 2,
+        "min": 2,
+        "max": 2
+      }
+    },
+    "multisig: thuc thi bao ngoai (grant_admin)": {
+      "n": 3,
+      "median": 86,
+      "min": 85,
+      "max": 86,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 6880,
+        "min": 6880,
+        "max": 6880
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 13,
+        "min": 13,
+        "max": 13
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    },
+    "multisig: create_transaction (grant_admin, khong approve, 90 byte)": {
+      "n": 1,
+      "median": 490,
+      "min": 490,
+      "max": 490,
+      "storage_fee_octas": {
+        "n": 1,
+        "median": 48280,
+        "min": 48280,
+        "max": 48280
+      },
+      "storage_refund_octas": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 1,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      },
+      "io_gas_units": {
+        "n": 1,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      }
+    },
+    "multisig: thuc thi bao ngoai KHONG phe duyet truoc (grant_admin, khong approve)": {
+      "n": 1,
+      "median": 86,
+      "min": 86,
+      "max": 86,
+      "storage_fee_octas": {
+        "n": 1,
+        "median": 6880,
+        "min": 6880,
+        "max": 6880
+      },
+      "storage_refund_octas": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 1,
+        "median": 13,
+        "min": 13,
+        "max": 13
+      },
+      "io_gas_units": {
+        "n": 1,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      }
+    },
+    "multisig: create_transaction (de bi tu choi)": {
+      "n": 3,
+      "median": 490,
+      "min": 490,
+      "max": 490,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 48280,
+        "min": 48280,
+        "max": 48280
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      }
+    },
+    "multisig: reject_transaction": {
+      "n": 3,
+      "median": 20,
+      "min": 20,
+      "max": 20,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 1320,
+        "min": 1320,
+        "max": 1320
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 2,
+        "min": 2,
+        "max": 2
+      }
+    },
+    "multisig: reject_transaction (phieu thu hai)": {
+      "n": 3,
+      "median": 20,
+      "min": 20,
+      "max": 20,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 1320,
+        "min": 1320,
+        "max": 1320
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 2,
+        "min": 2,
+        "max": 2
+      }
+    },
+    "multisig: execute_rejected_transaction": {
+      "n": 3,
+      "median": 8,
+      "min": 8,
+      "max": 8,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 50920,
+        "min": 50920,
+        "max": 50920
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 6,
+        "min": 6,
+        "max": 6
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 3,
+        "min": 3,
+        "max": 3
+      }
+    },
+    "object::transfer goi -> multisig (truc tiep, chu goi)": {
+      "n": 3,
+      "median": 5,
+      "min": 5,
+      "max": 5,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 2,
+        "min": 2,
+        "max": 2
+      }
+    },
+    "multisig: create_transaction (object::transfer ve chu goc, 169 byte)": {
+      "n": 3,
+      "median": 522,
+      "min": 522,
+      "max": 522,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 51480,
+        "min": 51480,
+        "max": 51480
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      }
+    },
+    "multisig: approve_transaction (object::transfer ve chu goc)": {
+      "n": 3,
+      "median": 20,
+      "min": 20,
+      "max": 20,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 1320,
+        "min": 1320,
+        "max": 1320
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 2,
+        "min": 2,
+        "max": 2
+      }
+    },
+    "multisig: thuc thi bao ngoai (object::transfer ve chu goc)": {
+      "n": 3,
+      "median": 7,
+      "min": 7,
+      "max": 7,
+      "storage_fee_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "storage_refund_octas": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "execution_gas_units": {
+        "n": 3,
+        "median": 5,
+        "min": 5,
+        "max": 5
+      },
+      "io_gas_units": {
+        "n": 3,
+        "median": 2,
+        "min": 2,
+        "max": 2
+      }
+    }
+  },
+  "raw": {
+    "revoke_root lo 1024 khoi 0, BANG RONG (khoi revoked dau tien)": [
+      {
+        "hash": "0xc494781c39a915274f2e580c6d575d1d2022971147c457f8c726102d7160e9ca",
+        "gas_used": 999,
+        "fee": {
+          "execution": 26,
+          "io": 5,
+          "storage_fee_octas": 96880,
+          "storage_refund_octas": 0,
+          "total_charge": 999
+        }
+      },
+      {
+        "hash": "0x3d4a0bb3f281285d9fd4b158586c52f648f801ec4403f759b38ef229a3b6fb99",
+        "gas_used": 999,
+        "fee": {
+          "execution": 26,
+          "io": 5,
+          "storage_fee_octas": 96880,
+          "storage_refund_octas": 0,
+          "total_charge": 999
+        }
+      },
+      {
+        "hash": "0x37dcfba6e64b24d2e2b04d3aad337021f06ebd06815c899e873f5d513ba3eb89",
+        "gas_used": 1000,
+        "fee": {
+          "execution": 26,
+          "io": 5,
+          "storage_fee_octas": 96880,
+          "storage_refund_octas": 0,
+          "total_charge": 1000
+        }
+      }
+    ],
+    "revoke_root lo 1024 khoi 1, bang DA CO khoi 0 (khoi moi)": [
+      {
+        "hash": "0x77158af22965b5df8aa1b0921b964ef702a4ff38899a8c4a0af386aa6126ea72",
+        "gas_used": 140,
+        "fee": {
+          "execution": 26,
+          "io": 5,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 140
+        }
+      },
+      {
+        "hash": "0xa483ce25bfea9d56b4e6370f04c33f2479aa0609816064d7386183a5f8f780d6",
+        "gas_used": 140,
+        "fee": {
+          "execution": 26,
+          "io": 5,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 140
+        }
+      },
+      {
+        "hash": "0xe238af1aae0152de15aad2e67c5f5a41c3b8dd4125cf3b4de026f5158b44aaa3",
+        "gas_used": 140,
+        "fee": {
+          "execution": 26,
+          "io": 5,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 140
+        }
+      }
+    ],
+    "revoke_root lo 1024 khoi 2, bang DA CO khoi 0,1 (khoi moi)": [
+      {
+        "hash": "0xa03de09dff3653c7781bdf3f7c3cd5f3b12fd63e21f4f76d09221abe33299f58",
+        "gas_used": 140,
+        "fee": {
+          "execution": 26,
+          "io": 5,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 140
+        }
+      },
+      {
+        "hash": "0xc3d3b059bc64075344d44fec11d1ad8ad27160bac6686e55b2a091651e6f084d",
+        "gas_used": 140,
+        "fee": {
+          "execution": 26,
+          "io": 5,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 140
+        }
+      },
+      {
+        "hash": "0xc8f84295df0ed6c6b63d27a723de92a41b5f32cff31b5807fe0722c230336ce1",
+        "gas_used": 140,
+        "fee": {
+          "execution": 26,
+          "io": 5,
+          "storage_fee_octas": 10960,
+          "storage_refund_octas": 0,
+          "total_charge": 140
+        }
+      }
+    ],
+    "revoke_root lo 1024 khoi 0 DA CO (lo ke tiep cung khoi)": [
+      {
+        "hash": "0x0c416d9e07cd4ca2f7910a41bc3238c12ca7f2776483403c23814c34231f9bd1",
+        "gas_used": 28,
+        "fee": {
+          "execution": 24,
+          "io": 5,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 28
+        }
+      },
+      {
+        "hash": "0x93f79a1e160eb5347c874df7b974e4a3313750a22fef69b7ae320e1cc50ce874",
+        "gas_used": 28,
+        "fee": {
+          "execution": 24,
+          "io": 5,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 28
+        }
+      },
+      {
+        "hash": "0xf71755e31c0389213fb3aa2f73e62648fedc810bbdf7d30b4c4f313ec6be79f7",
+        "gas_used": 29,
+        "fee": {
+          "execution": 24,
+          "io": 5,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 29
+        }
+      }
+    ],
+    "multisig: create_with_owners_then_remove_bootstrapper (3 chu, nguong 2)": [
+      {
+        "hash": "0x5637650b05fba58583c657b6bac131835d78be266820035213fb07b5a3d3e375",
+        "gas_used": 1695,
+        "fee": {
+          "execution": 8,
+          "io": 5,
+          "storage_fee_octas": 168320,
+          "storage_refund_octas": 0,
+          "total_charge": 1695
+        }
+      },
+      {
+        "hash": "0xbee9b06e0e83be3d42cce64c5220653697c5bd1474bed4dd9242b32b629d57cc",
+        "gas_used": 1204,
+        "fee": {
+          "execution": 7,
+          "io": 5,
+          "storage_fee_octas": 119160,
+          "storage_refund_octas": 0,
+          "total_charge": 1204
+        }
+      },
+      {
+        "hash": "0x6b0057714750185bffc26aef0f749189ec323ac15d309640422f4793ef91ff9e",
+        "gas_used": 1204,
+        "fee": {
+          "execution": 7,
+          "io": 5,
+          "storage_fee_octas": 119160,
+          "storage_refund_octas": 0,
+          "total_charge": 1204
+        }
+      }
+    ],
+    "authority::propose_root (truc tiep, root hien tai)": [
+      {
+        "hash": "0xf1db6481a704ff5a8149b8eca394f1b07e760efadf8711408e8c983238935a41",
+        "gas_used": 9,
+        "fee": {
+          "execution": 7,
+          "io": 3,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 9
+        }
+      }
+    ],
+    "multisig: create_transaction (accept_root, 57 byte)": [
+      {
+        "hash": "0x2de6c828af3105462d1fc1e3f5aeac3222e917247bb3db9c6f02ebf9c128e108",
+        "gas_used": 969,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 96120,
+          "storage_refund_octas": 0,
+          "total_charge": 969
+        }
+      }
+    ],
+    "multisig: approve_transaction (accept_root)": [
+      {
+        "hash": "0x74bd6e0a58b8d0e12cbe3fb4162a6d09f633fd44db52512303e5a68ddf89e418",
+        "gas_used": 512,
+        "fee": {
+          "execution": 5,
+          "io": 3,
+          "storage_fee_octas": 50480,
+          "storage_refund_octas": 0,
+          "total_charge": 512
+        }
+      }
+    ],
+    "multisig: thuc thi bao ngoai (accept_root)": [
+      {
+        "hash": "0x6dc34f0d251ebe504f677ea302bec19752cbcb0f18667508ccc9312e2b228b92",
+        "gas_used": 503,
+        "fee": {
+          "execution": 9,
+          "io": 4,
+          "storage_fee_octas": 49160,
+          "storage_refund_octas": 0,
+          "total_charge": 503
+        }
+      }
+    ],
+    "multisig: create_transaction (grant_admin, 90 byte)": [
+      {
+        "hash": "0x7ee9e94b315dd273b3a2e4c542db7df2851ca0882ada702221602ce13f093170",
+        "gas_used": 490,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 48280,
+          "storage_refund_octas": 0,
+          "total_charge": 490
+        }
+      },
+      {
+        "hash": "0x94b8e4cfb845294f1b47d40182a6bd28c3c41b589d27a3af4a9f847baa0e2e54",
+        "gas_used": 490,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 48280,
+          "storage_refund_octas": 0,
+          "total_charge": 490
+        }
+      },
+      {
+        "hash": "0xc94f20dd3f8bb53edd05cf18a822bca71de822daa8d13fb3863edda186ce0b46",
+        "gas_used": 490,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 48280,
+          "storage_refund_octas": 0,
+          "total_charge": 490
+        }
+      }
+    ],
+    "multisig: approve_transaction (grant_admin)": [
+      {
+        "hash": "0xc278ede00fd236e945069e442932b7663e25eb07c2dc2541aaff9703eed06888",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      },
+      {
+        "hash": "0x83e6493728561d85ba9f8e51059301bc7a37baa99f411ae761b89459b15b2148",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      },
+      {
+        "hash": "0x2012c89751b87d3b3a90551c5a50c82449ca3e7e164a1b5a5ea0c12d69c2ed4e",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      }
+    ],
+    "multisig: thuc thi bao ngoai (grant_admin)": [
+      {
+        "hash": "0x0682e0f90d6714e93d371c7353fb5843231bcf287142f0701d9f7580014d3196",
+        "gas_used": 85,
+        "fee": {
+          "execution": 13,
+          "io": 5,
+          "storage_fee_octas": 6880,
+          "storage_refund_octas": 0,
+          "total_charge": 85
+        }
+      },
+      {
+        "hash": "0xa116431c59e724225bfc9c7063ac569ee5bc7c6969134712093659f0ba155e10",
+        "gas_used": 86,
+        "fee": {
+          "execution": 13,
+          "io": 5,
+          "storage_fee_octas": 6880,
+          "storage_refund_octas": 0,
+          "total_charge": 86
+        }
+      },
+      {
+        "hash": "0xf1808734192ebefad4261ca4e2282a56e5042f0c5ebb0377e41408f1a225e8e4",
+        "gas_used": 86,
+        "fee": {
+          "execution": 13,
+          "io": 5,
+          "storage_fee_octas": 6880,
+          "storage_refund_octas": 0,
+          "total_charge": 86
+        }
+      }
+    ],
+    "multisig: create_transaction (grant_admin, khong approve, 90 byte)": [
+      {
+        "hash": "0x4dfd281bee068cbc0f7071b34a97ab4e52c3927a8021147fdae5f15d6abb4aad",
+        "gas_used": 490,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 48280,
+          "storage_refund_octas": 0,
+          "total_charge": 490
+        }
+      }
+    ],
+    "multisig: thuc thi bao ngoai KHONG phe duyet truoc (grant_admin, khong approve)": [
+      {
+        "hash": "0x0128f241c8ea42fdb23ec6e52320d2449d5cf03c72d9364c214a5514e1b2a5fa",
+        "gas_used": 86,
+        "fee": {
+          "execution": 13,
+          "io": 5,
+          "storage_fee_octas": 6880,
+          "storage_refund_octas": 0,
+          "total_charge": 86
+        }
+      }
+    ],
+    "multisig: create_transaction (de bi tu choi)": [
+      {
+        "hash": "0x6eb06184887aaba6c5b9481835226072f2037577535af2b07ccdbffd5760013a",
+        "gas_used": 490,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 48280,
+          "storage_refund_octas": 0,
+          "total_charge": 490
+        }
+      },
+      {
+        "hash": "0x067210490dd7d236f84ed7a8ce2600804ea5404f161ccc70ed56674d96c0434b",
+        "gas_used": 490,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 48280,
+          "storage_refund_octas": 0,
+          "total_charge": 490
+        }
+      },
+      {
+        "hash": "0x5bf2148fcf7ab4c0b7cd9cc23e13e524efc74240e255df92eab92dac3d3f8788",
+        "gas_used": 490,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 48280,
+          "storage_refund_octas": 0,
+          "total_charge": 490
+        }
+      }
+    ],
+    "multisig: reject_transaction": [
+      {
+        "hash": "0x410740da01213abec37f2efbd71c3ee101c95fe0b0c5fd37733505d2d1a0d046",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      },
+      {
+        "hash": "0x121e5411d05e4bb998c1abc77155d5558864c3e32f12572f63052245582a7cd5",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      },
+      {
+        "hash": "0x4f625e9c228751759c483fd614498a10984b1d69c491f91e82b4b64e754cb1a5",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      }
+    ],
+    "multisig: reject_transaction (phieu thu hai)": [
+      {
+        "hash": "0xcffee4d396bc4f963f37c2dce7f6a5c03a5ce31128cbbceb0505af2e60a3aab6",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      },
+      {
+        "hash": "0x82e37e03b2cbb246869d61f66dadac99aec84626b77742455bee52a3a27460b7",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      },
+      {
+        "hash": "0xa5d23d03f7c3d98d841e6efc5c039f8fc1c09dff99f8b25c628445fa6a70db44",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      }
+    ],
+    "multisig: execute_rejected_transaction": [
+      {
+        "hash": "0x0a22383e2c72a43c979b7724b3f60ec2dd0919a3e363aa9846ada3bfb4d0c63f",
+        "gas_used": 8,
+        "fee": {
+          "execution": 6,
+          "io": 3,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 50920,
+          "total_charge": 8
+        }
+      },
+      {
+        "hash": "0x1cd805567a8cfe5b8ca91fa85d24d652db591287239f4a8b151ec0c0df1f00ae",
+        "gas_used": 8,
+        "fee": {
+          "execution": 6,
+          "io": 3,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 50920,
+          "total_charge": 8
+        }
+      },
+      {
+        "hash": "0x4cff286f00c6ac271f94aeb206f5aac14b78966aa5c0be8e7e93a118877735a0",
+        "gas_used": 8,
+        "fee": {
+          "execution": 6,
+          "io": 3,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 50920,
+          "total_charge": 8
+        }
+      }
+    ],
+    "object::transfer goi -> multisig (truc tiep, chu goi)": [
+      {
+        "hash": "0x6a5eb493c4cee72e5e10b68008877ba72516c66e7ecc15f48c1d68680cd5355f",
+        "gas_used": 5,
+        "fee": {
+          "execution": 4,
+          "io": 2,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 5
+        }
+      },
+      {
+        "hash": "0x77363b3a55e081dbd76e85808fea2ffc53ef2d1698f861281732f22aa635e7d8",
+        "gas_used": 5,
+        "fee": {
+          "execution": 4,
+          "io": 2,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 5
+        }
+      },
+      {
+        "hash": "0x523fa7c75a7c5ac89ff43e85618610759150813852916647689643e7de042fd1",
+        "gas_used": 5,
+        "fee": {
+          "execution": 4,
+          "io": 2,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 5
+        }
+      }
+    ],
+    "multisig: create_transaction (object::transfer ve chu goc, 169 byte)": [
+      {
+        "hash": "0xb44e52e1f63e4fb7f632cb6043e57ee4b6088fc28517a32a957d62e2db9b2c20",
+        "gas_used": 522,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 51480,
+          "storage_refund_octas": 0,
+          "total_charge": 522
+        }
+      },
+      {
+        "hash": "0xe3ce46aedd736df24fdd125f69f157104ba7666006affb944c71e12e0afcddab",
+        "gas_used": 522,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 51480,
+          "storage_refund_octas": 0,
+          "total_charge": 522
+        }
+      },
+      {
+        "hash": "0xfce9394d3386fdd298880f7ac2d034a77efeb2db738e269eb112185b12f18327",
+        "gas_used": 522,
+        "fee": {
+          "execution": 4,
+          "io": 4,
+          "storage_fee_octas": 51480,
+          "storage_refund_octas": 0,
+          "total_charge": 522
+        }
+      }
+    ],
+    "multisig: approve_transaction (object::transfer ve chu goc)": [
+      {
+        "hash": "0xa7d7d6f0195ad3133e9adc861897bef2441acb0a0ddc4531795d892efe49faa3",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      },
+      {
+        "hash": "0x68eda79bd78167c25cfb59226dc9b1c3fe51a77af68610773ced927c5949c0ce",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      },
+      {
+        "hash": "0x8449202b4985d4bbc054cc0fe6fa8e81a380bd842f5517d3a398af45c78420ac",
+        "gas_used": 20,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 1320,
+          "storage_refund_octas": 0,
+          "total_charge": 20
+        }
+      }
+    ],
+    "multisig: thuc thi bao ngoai (object::transfer ve chu goc)": [
+      {
+        "hash": "0x6b9a976ec965c720446fb8719834f2bf616161479ecbcef81d0369e44471a116",
+        "gas_used": 7,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 7
+        }
+      },
+      {
+        "hash": "0xc22f5cf937d0612b24a1fd8f7ec809f97c536d64b6983bdd0c2c7d668fd539c5",
+        "gas_used": 7,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 7
+        }
+      },
+      {
+        "hash": "0x61ca6d6a189e51cde9186ebb3c96d0b5cd44ca7e37eae3c03e9e3cd2ea96633d",
+        "gas_used": 7,
+        "fee": {
+          "execution": 5,
+          "io": 2,
+          "storage_fee_octas": 0,
+          "storage_refund_octas": 0,
+          "total_charge": 7
+        }
+      }
+    ]
+  }
+}

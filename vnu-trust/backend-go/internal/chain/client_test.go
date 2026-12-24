@@ -48,3 +48,25 @@ func TestUTF8ToHexRoundTrip(t *testing.T) {
 		t.Errorf("UTF8ToHex(abc) = %s", got)
 	}
 }
+
+// ArgU8: fullnode trả u8 dạng số JSON (khác u64 dạng chuỗi); chấp nhận cả chuỗi thập phân,
+// từ chối giá trị khác và kiểu khác.
+func TestArgMatchesU8(t *testing.T) {
+	want := ArgU8(4)
+	if want.Kind != "u8" || want.Val != "4" {
+		t.Fatalf("ArgU8(4) = %+v", want)
+	}
+	for _, ok := range []any{float64(4), "4"} {
+		if !argMatches(ok, want) {
+			t.Errorf("argMatches(%#v, u8 4) lẽ ra true", ok)
+		}
+	}
+	for _, bad := range []any{float64(5), float64(0), float64(4.5), "5", "04", "", true, nil, []any{float64(4)}, map[string]any{}} {
+		if argMatches(bad, want) {
+			t.Errorf("argMatches(%#v, u8 4) lẽ ra false", bad)
+		}
+	}
+	if !argMatches(float64(0), ArgU8(0)) || argMatches(float64(1), ArgU8(0)) {
+		t.Error("u8 0 so sai")
+	}
+}

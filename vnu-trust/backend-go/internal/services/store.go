@@ -4,6 +4,7 @@ package services
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,7 +13,11 @@ import (
 	"github.com/vnu-trust/backend-go/internal/httpx"
 )
 
-type Store struct{ DB *db.DB }
+type Store struct {
+	DB *db.DB
+	// vpEmpty: chắc chắn không còn hộp trả lời yêu cầu xác minh nào (vprequest.go), khỏi hỏi CSDL mỗi phút.
+	vpEmpty atomic.Bool
+}
 
 func NewStore(d *db.DB) *Store { return &Store{DB: d} }
 
@@ -40,6 +45,25 @@ func scanEntity(row pgx.Row) (*db.Entity, error) {
 func (s *Store) EntityByAddress(ctx context.Context, address string) (*db.Entity, error) {
 	return scanEntity(s.DB.Pool.QueryRow(ctx,
 		`SELECT `+entityCols+` FROM entities WHERE address = $1`, address))
+}
+
+// EntitiesByAddresses tra nhiều địa chỉ (đã chuẩn hoá) bằng MỘT truy vấn; địa chỉ không có thì vắng trong map.
+func (s *Store) EntitiesByAddresses(ctx context.Context, addrs []string) (map[string]*db.Entity, error) {
+	rows, err := s.DB.Pool.Query(ctx,
+		`SELECT `+entityCols+` FROM entities WHERE address = ANY($1)`, addrs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]*db.Entity, len(addrs))
+	for rows.Next() {
+		e, err := scanEntity(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[e.Address] = e
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) EntityByDID(ctx context.Context, did string) (*db.Entity, error) {
@@ -88,6 +112,13 @@ func (s *Store) UpdateEntityRole(ctx context.Context, address, role string) (str
 		return "", err
 	}
 	return out, nil
+}
+
+// UpdateEntityKey ghi khoá công khai mới sau khi chuỗi xác nhận đó là khoá hiện hành của địa chỉ.
+func (s *Store) UpdateEntityKey(ctx context.Context, address, publicKeyHex string) error {
+	_, err := s.DB.Pool.Exec(ctx,
+		`UPDATE entities SET public_key_hex = $2, updated_at = now() WHERE address = $1`, address, publicKeyHex)
+	return err
 }
 
 // DemoteOtherRoots hạ mọi hàng role='root' khác xuống 'holder'. Chuỗi chỉ giữ

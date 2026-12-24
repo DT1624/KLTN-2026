@@ -18,7 +18,7 @@ import AuditTab from "./admin/AuditTab";
  * nguy hiểm nằm ngay cạnh nhau.
  *
  * Nay mỗi việc một tab, tab ghi vào URL (`?tab=…`) để gửi được đường dẫn thẳng
- * tới đúng mục. Thao tác chỉ-root nằm ở màn hình riêng `/root`.
+ * tới đúng mục. Thao tác chỉ-root (v3: Hội đồng) nằm ở màn hình riêng; các nút ở đây chỉ dẫn sang đó.
  */
 export default function Admin() {
   useTitle("Quản trị");
@@ -41,12 +41,12 @@ export default function Admin() {
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Quản trị</h1>
           <p className="text-muted mt-2 max-w-prose">
             {me.data?.onChain.isActiveAdmin
-              ? "Ví của bạn ký mọi thao tác quản trị."
+              ? "Ví của bạn ký các thao tác quản trị; việc không hoàn tác được (thu hồi văn bằng, DID, quản trị viên) do Hội đồng quyết định."
               : "Đối chiếu dữ liệu ứng dụng với quyền thật trên chuỗi."}
           </p>
         </div>
-        {root.data?.callerIsRoot && (
-          <Link className="btn-secondary" to="/root">Quản trị gốc</Link>
+        {(root.data?.isOwner || root.data?.callerIsRoot) && (
+          <Link className="btn-secondary" to="/council">Hội đồng</Link>
         )}
       </header>
 

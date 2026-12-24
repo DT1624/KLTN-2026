@@ -20,8 +20,10 @@ set -a; . ./chain.env; set +a
 : "${CONTRACT_ADDRESS:?chain.env thiếu CONTRACT_ADDRESS}"
 : "${CHAIN_FULLNODE:?chain.env thiếu CHAIN_FULLNODE}"
 : "${CHAIN_ID:?chain.env thiếu CHAIN_ID}"
-: "${CHAIN_FAUCET:?chain.env thiếu CHAIN_FAUCET}"
-: "${CHAIN_EXPLORER:=https://explorer.movementnetwork.xyz/txn}"
+[[ $CONTRACT_ADDRESS =~ ^0x[0-9a-fA-F]{1,64}$ ]] || { echo "LỖI: chain.env có CONTRACT_ADDRESS=$CONTRACT_ADDRESS (chưa publish trên Aptos testnet?). Từ chối đồng bộ." >&2; exit 1; }
+# Aptos testnet không có faucet API: CHAIN_FAUCET tuỳ chọn (rỗng = không có).
+: "${CHAIN_FAUCET:=}"
+: "${CHAIN_EXPLORER:=https://explorer.aptoslabs.com/txn}"
 
 # put <tệp> <khoá> <giá trị> — có thì sửa tại chỗ, chưa có thì thêm vào cuối.
 put() {

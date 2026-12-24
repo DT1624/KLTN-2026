@@ -15,6 +15,7 @@ import (
 	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/config"
 	"github.com/vnu-trust/backend-go/internal/httpx"
+	"github.com/vnu-trust/backend-go/internal/middleware"
 	"github.com/vnu-trust/backend-go/internal/services"
 )
 
@@ -35,6 +36,16 @@ type API struct {
 	// Danh sách vai trò / DID đọc từ chuỗi (roster.go), dựng lười.
 	rosterOnce sync.Once
 	roster     *snapshotCache
+
+	// Số yêu cầu xác minh còn hạn theo tài khoản (vprequest.go), chỉ trong bộ nhớ.
+	vpOpen vpOpenCount
+
+	// Ví vòi phí giao dịch (gas.go); nil = vòi tắt. main.go gán sau khi qua các rào khởi động.
+	Tap *chain.Tap
+
+	// Hạn mức IP trong bộ nhớ của POST /gas/drip, dựng lười.
+	gasOnce    sync.Once
+	gasLimiter *middleware.RateLimiter
 }
 
 func New(cfg *config.Config, st *services.Store, cc *chain.Client, ip *services.IPFS) *API {
@@ -88,6 +99,12 @@ func (a *API) Health(w http.ResponseWriter, _ *http.Request) error {
 		"status":        "ok",
 		"backend":       "go",
 		"verifyOnChain": a.Cfg.VerifyOnChain,
+		// Công khai để giao diện biết có xin được phí giao dịch không; cố ý KHÔNG có địa chỉ ví vòi.
+		"gasTap": map[string]any{
+			"enabled":         a.Tap != nil,
+			"amountOctas":     a.Cfg.GasTapAmountOctas,
+			"minBalanceOctas": a.Cfg.GasTapMinBalanceOctas,
+		},
 	})
 	return nil
 }
@@ -106,7 +123,15 @@ func (a *API) Stats(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (a *API) computeStats(ctx context.Context) (map[string]any, error) {
-	admins, issuers := a.Chain.AuthorityStats(ctx)
+	// Một lời gọi get_overview (bộ đếm O(1) theo trạng thái) thay đếm riêng, get_root_admin, root_count và
+	// toàn bộ ảnh chụp danh sách: số đếm không còn phụ thuộc số mục.
+	ov, err := a.Chain.GetOverview(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// admins/issuers = tổng ba trạng thái (active + suspended + revoked); active* = đang hoạt động.
+	admins := int(ov.AdminActive + ov.AdminSuspended + ov.AdminRevoked)
+	issuers := int(ov.IssuerActive + ov.IssuerSuspended + ov.IssuerRevoked)
 
 	// Chế độ VERIFY_ONCHAIN=false không gọi fullnode: không có chuỗi thì không
 	// có ledger version, và không nên tốn một vòng mạng cho mỗi lần xem trang chủ.
@@ -124,49 +149,29 @@ func (a *API) computeStats(ctx context.Context) (map[string]any, error) {
 	// Trả null (không phải chuỗi rỗng) khi chưa đọc được root admin, để khớp
 	// đúng backend TypeScript — đây là loại lệch mà bộ parity từng bắt được.
 	var rootAdmin any
-	s, err := a.Chain.GetRootAdmin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if s != "" {
-		rootAdmin = s
+	if ov.Root != "" {
+		rootAdmin = ov.Root
 	}
 
-	// Gói v2: chuỗi không đếm văn bằng toàn cục. credentials là số văn bằng trong CHỈ MỤC
-	// (luôn "db-index"); batches là số gốc Merkle đã neo (root_count; offline đếm chỉ mục).
+	// Chuỗi không đếm văn bằng toàn cục. credentials là số văn bằng trong CHỈ MỤC
+	// (luôn "db-index"); batches là số gốc Merkle đã neo (batch_count; offline đếm chỉ mục).
 	credentials := a.Store.CredentialCount(ctx)
-	batches, err := a.Chain.RootCount(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	// Vòng 140: admins/issuers ở trên là số TỪNG được cấp (authority::stats, không giảm khi thu hồi);
-	// thêm số ĐANG hoạt động đọc từ danh sách trên chuỗi. null = không đọc được (không bịa 0).
-	var activeAdmins, activeIssuers, activeDids any
-	if s := a.rosterSummary(ctx, "admins", rosterStatsMaxAge); s != nil {
-		activeAdmins = s["active"]
-	}
-	if s := a.rosterSummary(ctx, "issuers", rosterStatsMaxAge); s != nil {
-		activeIssuers = s["active"]
-	}
-	if s := a.rosterSummary(ctx, "dids", rosterStatsMaxAge); s != nil {
-		activeDids = s["active"]
-	}
 
 	return map[string]any{
 		"admins":            admins,
 		"issuers":           issuers,
-		"activeAdmins":      activeAdmins,
-		"activeIssuers":     activeIssuers,
-		"activeDids":        activeDids,
-		"dids":              a.Chain.TotalDIDs(ctx),
+		"activeAdmins":      ov.AdminActive,
+		"activeIssuers":     ov.IssuerActive,
+		"activeDids":        ov.DIDActive,
+		"dids":              ov.DIDActive + ov.DIDSuspended + ov.DIDRevoked,
 		"credentials":       credentials,
 		"credentialsSource": "db-index",
-		"batches":           batches,
+		"batches":           ov.BatchCount,
 		"batchesSource":     a.chainSource(),
 		"chainId":           chainID,
 		"ledgerVersion":     ledgerVersion,
 		"rootAdmin":         rootAdmin,
+		"rosterVersion":     ov.RosterVersion,
 		"contract":          a.Cfg.ContractAddress,
 	}, nil
 }
@@ -213,11 +218,24 @@ func (a *API) GetApproval(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	obj, ok := v.(map[string]any)
-	if !ok || obj["type"] != "VNUDelegationCredential" {
+	if !ok || !isDelegationCredential(obj) {
 		return httpx.NotFound(notFound)
 	}
 	httpx.OK(w, http.StatusOK, v)
 	return nil
+}
+
+// isDelegationCredential: `type` là mảng có phần tử "VNUDelegationCredential" (VC 2.0). Gói v3 không còn đọc
+// dạng JSON phẳng cũ (`type` là chuỗi).
+func isDelegationCredential(obj map[string]any) bool {
+	if t, ok := obj["type"].([]any); ok {
+		for _, e := range t {
+			if s, ok := e.(string); ok && s == "VNUDelegationCredential" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *API) PinIPFS(w http.ResponseWriter, r *http.Request) error {
@@ -239,6 +257,11 @@ func (a *API) PinIPFS(w http.ResponseWriter, r *http.Request) error {
 	// ipfs_objects (hoặc tiêu hạn mức Pinata) — S-07.
 	if n := len(auth.CanonicalJSON(body.JSON)); n > maxPinBytes {
 		return httpx.TooLarge("Nội dung ghim %d byte, vượt giới hạn %d byte", n, maxPinBytes)
+	}
+	// Chỉ DID Document hoặc chứng thư uỷ quyền: không biến kho ghim thành chỗ chứa JSON tuỳ ý
+	// (văn bằng dạng rõ, dữ liệu cá nhân). Kiểm sau các kiểm hình dạng và kích thước (rẻ trước).
+	if !isPublicPinned(body.JSON) && !isDelegationCredential(body.JSON) {
+		return httpx.BadRequest("Chỉ ghim DID Document hoặc chứng thư uỷ quyền")
 	}
 	res, err := a.IPFS.PinJSON(r.Context(), body.JSON, body.Name)
 	if err != nil {

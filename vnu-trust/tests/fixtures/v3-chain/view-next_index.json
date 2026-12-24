@@ -1,0 +1,12 @@
+{
+  "request": {
+    "function": "status_list::next_index",
+    "arguments": [
+      "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3"
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    "10"
+  ]
+}

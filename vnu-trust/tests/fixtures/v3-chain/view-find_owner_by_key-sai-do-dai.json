@@ -1,0 +1,14 @@
+{
+  "request": {
+    "function": "key_history::find_owner_by_key",
+    "arguments": [
+      "0x1234"
+    ]
+  },
+  "http_status": 400,
+  "response": {
+    "message": "Failed to execute function: VMError { major_status: ABORTED, sub_status: Some(2020), message: Some(\"0xc04ab3b8208579fea316852c3f447d5e8e2f329234adb149a9c8ddb68494a47f::key_history::find_owner_by_key at offset 46\"), exec_state: Some(ExecutionState { stack_trace: [] }), location: Module(ModuleId { address: c04ab3b8208579fea316852c3f447d5e8e2f329234adb149a9c8ddb68494a47f, name: Identifier(\"key_history\") }), indices: [], offsets: [(FunctionDefinitionIndex(7), 46)] }",
+    "error_code": "invalid_input",
+    "vm_error_code": null
+  }
+}

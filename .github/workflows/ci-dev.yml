@@ -1,0 +1,28 @@
+# CI T1 (nhánh phát triển): bộ NHANH = static + unit + api. Không e2e, không đột biến, KHÔNG BAO GIỜ deploy.
+#   push vào mọi nhánh khác main (dev, feat/**, ...) và pull_request vào dev.
+# Bộ lọc paths giới hạn CI vào mã vnu-trust/ và các workflow (khoá luận, *.md không kích hoạt).
+# PR vào main chạy ci-pr-main.yml (T2: thêm hệ thống + đột biến theo diff). Lịch sử tầng: vnu-trust/docs/KE-HOACH-KIEM-THU-TANG.md mục 6.
+name: CI nhánh dev
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["vnu-trust/**", "!vnu-trust/**/*.md", ".github/workflows/**"]
+  pull_request:
+    branches: [dev]
+    paths: ["vnu-trust/**", "!vnu-trust/**/*.md", ".github/workflows/**"]
+
+# Huỷ lượt cũ cùng nhánh; push và PR của cùng một nhánh dùng chung nhóm để không chạy đôi.
+concurrency:
+  group: ci-dev-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  kiem-thu:
+    name: T1
+    uses: ./.github/workflows/_kiem-thu.yml
+    with:
+      chay_system: false

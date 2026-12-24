@@ -7,42 +7,9 @@
 //  2. DID dựng lại theo vai trò HIỆN TẠI thay vì DID máy chủ đã ghi danh: holder
 //     được phong issuer khôi phục ví thì mang DID sai.
 //
-// IndexedDB giả trong bộ nhớ: wallet.ts chỉ dùng open / một object store /
-// get / put / getAll / delete, nên không cần thêm phụ thuộc nào.
+// IndexedDB giả: fake-idb.ts.
 
-type Req = { result?: unknown; error?: unknown; onsuccess?: () => void; onerror?: () => void; onupgradeneeded?: () => void };
-const stores = new Map<string, Map<string, unknown>>();
-const later = (f: () => void) => setTimeout(f, 0);
-const request = (run: () => unknown): Req => {
-  const r: Req = {};
-  later(() => { r.result = run(); r.onsuccess?.(); });
-  return r;
-};
-(globalThis as { indexedDB?: unknown }).indexedDB = {
-  open() {
-    const db = {
-      objectStoreNames: { contains: (n: string) => stores.has(n) },
-      createObjectStore: (n: string) => { stores.set(n, new Map()); },
-      transaction: (n: string) => {
-        const s = stores.get(n)!;
-        const t: { oncomplete?: () => void; objectStore: () => unknown } = {
-          objectStore: () => ({
-            get: (k: string) => request(() => structuredClone(s.get(k))),
-            getAll: () => request(() => [...s.values()].map((v) => structuredClone(v))),
-            put: (v: { address: string }) => request(() => { s.set(v.address, structuredClone(v)); return v.address; }),
-            delete: (k: string) => request(() => { s.delete(k); }),
-          }),
-        };
-        later(() => later(() => t.oncomplete?.()));
-        return t;
-      },
-      close() {},
-    };
-    const r: Req = {};
-    later(() => { r.result = db; if (!stores.size) r.onupgradeneeded?.(); r.onsuccess?.(); });
-    return r;
-  },
-};
+import "./support/fake-idb";
 
 const { createWallet, restoreFromMnemonic, unlockWallet, listKeystores } = await import("../src/lib/wallet");
 const { newMnemonic } = await import("../src/lib/mnemonic");

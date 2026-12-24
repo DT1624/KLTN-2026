@@ -55,7 +55,10 @@ for (let i = 0; i < N; i++) {
   built.push({ vcId, idx, issuedAt, vc, contentHash, proofValue, sealed, legacy });
 }
 const { root, proofs } = buildTree(built.map((b) => leafOf(b.contentHash)));
-const rows: string[] = [];
+const rows: string[] = [
+  // v3: credentials.merkle_root tham chieu vc_batches (khoa ngoai); dai chi so cua lo = [START, START+N)
+  `INSERT INTO vc_batches (merkle_root, issuer_address, issuer_did, vc_type, start_index, item_count, anchor_tx_hash, anchored_at) VALUES (${q(root)}, ${q(issuer.address)}, ${q(issuer.did)}, ${VC_TYPE}, ${START}, ${N}, '0x' || repeat('ab', 32), now());`,
+];
 for (let i = 0; i < built.length; i++) {
   const b = built[i];
   // tu kiem: cat vao ket bo nho cua holder (checkCredential + verifyProof)

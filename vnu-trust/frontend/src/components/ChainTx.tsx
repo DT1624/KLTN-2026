@@ -42,7 +42,7 @@ export function SignSheet({ tx, phase, className = "", children }: {
 
 const STEPS: { step: TxStep; label: string; optional: boolean }[] = [
   { step: "preparing", label: "Chuẩn bị dữ liệu", optional: true },
-  { step: "gas", label: "Kiểm tra phí giao dịch", optional: true },
+  { step: "gas", label: "Kiểm tra / xin phí giao dịch", optional: true },
   { step: "signing", label: "Ký bằng khoá trong ví", optional: false },
   { step: "waiting", label: "Chờ chuỗi xác nhận", optional: false },
   { step: "indexing", label: "Ghi vào chỉ mục", optional: false },

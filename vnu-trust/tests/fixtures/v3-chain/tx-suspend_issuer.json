@@ -1,0 +1,303 @@
+{
+  "request": {
+    "function": "authority::suspend_issuer",
+    "arguments": [
+      "0x4c0bb11a3a71faae14cf3310d3ae70cae00abf7ad96af8accf1fd11ab6fbded8",
+      0
+    ],
+    "sender_role": "admin1"
+  },
+  "http_status": 200,
+  "response": {
+    "version": "171",
+    "hash": "0xb0394d6976f651c84a795d3be0610b30954f2005b39e9f8a153651016d76d40c",
+    "state_change_hash": "0xd9674847b33f1f792be4d5f924772373d98d3f566d63d10fbbcc166ad3761814",
+    "event_root_hash": "0xa47d6fa267720c33d3abb5d5871370063b12ba3e1a056ef43e23b733ee43b987",
+    "state_checkpoint_hash": null,
+    "gas_used": "16",
+    "success": true,
+    "vm_status": "Executed successfully",
+    "accumulator_root_hash": "0x399a80af8827df3ebd0cab8e20d00e8b556f38dd306ebc53219ecdc8b9c8003d",
+    "changes": [
+      {
+        "address": "0x975b461453e8c36ba66937eaf7f874f7d6a9b26d65e89389304bd1bfee94809",
+        "state_key_hash": "0x6247e2a8fcad43d9b9ef64d42b261043f2d6fdae4e5630a060b04b94a0e58b61",
+        "data": {
+          "type": "0x1::fungible_asset::FungibleStore",
+          "data": {
+            "balance": "5144400",
+            "frozen": false,
+            "metadata": {
+              "inner": "0xa"
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0x975b461453e8c36ba66937eaf7f874f7d6a9b26d65e89389304bd1bfee94809",
+        "state_key_hash": "0x6247e2a8fcad43d9b9ef64d42b261043f2d6fdae4e5630a060b04b94a0e58b61",
+        "data": {
+          "type": "0x1::object::ObjectCore",
+          "data": {
+            "allow_ungated_transfer": false,
+            "guid_creation_num": "1125899906842625",
+            "owner": "0x9bb809cb154a393546da38ff08bc927679e77ecdb59dab49029315b54644e40e",
+            "transfer_events": {
+              "counter": "0",
+              "guid": {
+                "id": {
+                  "addr": "0x975b461453e8c36ba66937eaf7f874f7d6a9b26d65e89389304bd1bfee94809",
+                  "creation_num": "1125899906842624"
+                }
+              }
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0x759d71e122513bfaf1a42f6d2e463583802fdb213d95528b4457ac94e3b112ab",
+        "state_key_hash": "0x0a0e346d67af0b2a56b7b0864b0ba6ab0ffe583375bf305766f62dfb16852a45",
+        "data": {
+          "type": "0x1::fungible_asset::FungibleStore",
+          "data": {
+            "balance": "99999931000",
+            "frozen": false,
+            "metadata": {
+              "inner": "0xa"
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0x759d71e122513bfaf1a42f6d2e463583802fdb213d95528b4457ac94e3b112ab",
+        "state_key_hash": "0x0a0e346d67af0b2a56b7b0864b0ba6ab0ffe583375bf305766f62dfb16852a45",
+        "data": {
+          "type": "0x1::object::ObjectCore",
+          "data": {
+            "allow_ungated_transfer": false,
+            "guid_creation_num": "1125899906842625",
+            "owner": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+            "transfer_events": {
+              "counter": "0",
+              "guid": {
+                "id": {
+                  "addr": "0x759d71e122513bfaf1a42f6d2e463583802fdb213d95528b4457ac94e3b112ab",
+                  "creation_num": "1125899906842624"
+                }
+              }
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986",
+        "state_key_hash": "0x8df0baa66f060092308b4825dc868a6a8a914aba37135542cb24198005701a81",
+        "data": {
+          "type": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::authority::Authority",
+          "data": {
+            "admin_by_status": [
+              "0",
+              "2",
+              "0",
+              "1"
+            ],
+            "admins": {
+              "buckets": {
+                "inner": {
+                  "handle": "0x1b92311d2c4330b5a799b9cdba45ca9ea5123ff20a580815ead6880ff302c0ab"
+                },
+                "length": "2"
+              },
+              "level": 1,
+              "num_buckets": "2",
+              "size": "3",
+              "split_load_threshold": 75,
+              "target_bucket_size": "21"
+            },
+            "issuer_by_status": [
+              "0",
+              "4",
+              "0",
+              "1"
+            ],
+            "issuers": {
+              "buckets": {
+                "inner": {
+                  "handle": "0x958af46d89ce3bda961019557361589137d055d5d65fdc8a9dd25c83366e3816"
+                },
+                "length": "2"
+              },
+              "level": 1,
+              "num_buckets": "2",
+              "size": "5",
+              "split_load_threshold": 75,
+              "target_bucket_size": "21"
+            },
+            "next_role_id": "8",
+            "parent_role_of": {
+              "buckets": {
+                "inner": {
+                  "handle": "0xf1e019862bd888acd1109fa8638ca9a3333d3a3869751d86f76524574ad75f88"
+                },
+                "length": "2"
+              },
+              "level": 1,
+              "num_buckets": "2",
+              "size": "1",
+              "split_load_threshold": 75,
+              "target_bucket_size": "21"
+            },
+            "pending_root": "0x0",
+            "roles": {
+              "buckets": {
+                "inner": {
+                  "handle": "0xaf48f4dc38b4b32790944f7d9a3c6ccf66ccded5b50b39f880ce0ccfe8b7b313"
+                },
+                "length": "2"
+              },
+              "level": 1,
+              "num_buckets": "2",
+              "size": "8",
+              "split_load_threshold": 75,
+              "target_bucket_size": "8"
+            },
+            "root_admin": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+            "roster_version": "12"
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+        "state_key_hash": "0x277a4c63105236f55e5149fbee04bffbd638bb1cf7c84eeecbacee084d157aa4",
+        "data": {
+          "type": "0x1::account::Account",
+          "data": {
+            "authentication_key": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+            "coin_register_events": {
+              "counter": "0",
+              "guid": {
+                "id": {
+                  "addr": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+                  "creation_num": "0"
+                }
+              }
+            },
+            "guid_creation_num": "2",
+            "key_rotation_events": {
+              "counter": "0",
+              "guid": {
+                "id": {
+                  "addr": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+                  "creation_num": "1"
+                }
+              }
+            },
+            "rotation_capability_offer": {
+              "for": {
+                "vec": []
+              }
+            },
+            "sequence_number": "2",
+            "signer_capability_offer": {
+              "for": {
+                "vec": []
+              }
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "state_key_hash": "0x55847ecd3a74bddb3403ef4492e9f03efb2a980cd4cbe3ef2bf02f66246f0058",
+        "handle": "0xaf48f4dc38b4b32790944f7d9a3c6ccf66ccded5b50b39f880ce0ccfe8b7b313",
+        "key": "0x0000000000000000",
+        "value": "0x055e5f1094a6c5048001000000000000004231e3f5c507f6c8b4a927b12d8bec8ba2fe46dd570986c130406597fecd8d7901000000000000004a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc558122654c382a6b0000000000000000000000000000000000000000000003004c382a6b000000007a9c672e0558b8c50300000000000000efc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c301000000000000004a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc558122654d382a6b0000000003000000000000000000000000000000000001004d382a6b0000000010662d0142dee7b704000000000000004c0bb11a3a71faae14cf3310d3ae70cae00abf7ad96af8accf1fd11ab6fbded801000000000000004a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc558122654d382a6b0000000003000000000000000000000000000000000003004e382a6b0000000004229b77f1e898c80500000000000000d353b3e0059eff859e9ac515bfeeafb99abb9cc95ada733aabdf6f91e4c09c3a01000000000000004a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc558122654e382a6b0000000003000000000000000000000000000000000001004e382a6b00000000f02bf67e3a51eab60700000000000000f520937fe000626686fc4838777521e1bee639e2ff4743ffb89e386247cfe3d8010000000000000073968ccdd256d16faeb6526cc1d430eaf28f6ee68e8d59d0d7bd45463bbbf17c4e382a6b0000000001000000000000003b6261666b72656963656366663365626a67746d6d693264646d7173347974727377616e34347971686d6f63746578796f7a656e797a7a6f66636f6d200909090909090909090909090909090909090909090909090909090909090909000000000000000001004e382a6b00000000",
+        "data": null,
+        "type": "write_table_item"
+      }
+    ],
+    "sender": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+    "sequence_number": "1",
+    "max_gas_amount": "2000000",
+    "gas_unit_price": "100",
+    "expiration_timestamp_secs": "1797929158",
+    "payload": {
+      "function": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::authority::suspend_issuer",
+      "type_arguments": [],
+      "arguments": [
+        "0x4c0bb11a3a71faae14cf3310d3ae70cae00abf7ad96af8accf1fd11ab6fbded8",
+        0
+      ],
+      "type": "entry_function_payload"
+    },
+    "signature": {
+      "public_key": "0xa5acdae82aef72c34b4aa8405bced37d6edc6fffa2a019d82d1964fdc7097dde",
+      "signature": "0x6fdf7344c03610c7835b937db62202307747e9d5a75cfd259722b47897be58f494f3669ff46d37553c7592d49bbc6d50f4ed7e97c9c01365c5346f06870f4508",
+      "type": "ed25519_signature"
+    },
+    "replay_protection_nonce": null,
+    "events": [
+      {
+        "guid": {
+          "creation_number": "0",
+          "account_address": "0x0"
+        },
+        "sequence_number": "0",
+        "type": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::authority::IssuerStatusChangedEvent",
+        "data": {
+          "at": "1797929038",
+          "by": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+          "issuer": "0x4c0bb11a3a71faae14cf3310d3ae70cae00abf7ad96af8accf1fd11ab6fbded8",
+          "new_status": 3,
+          "reason_code": 0
+        }
+      },
+      {
+        "guid": {
+          "creation_number": "0",
+          "account_address": "0x0"
+        },
+        "sequence_number": "0",
+        "type": "0x1::fungible_asset::Withdraw",
+        "data": {
+          "amount": "1600",
+          "store": "0x759d71e122513bfaf1a42f6d2e463583802fdb213d95528b4457ac94e3b112ab"
+        }
+      },
+      {
+        "guid": {
+          "creation_number": "0",
+          "account_address": "0x0"
+        },
+        "sequence_number": "0",
+        "type": "0x1::fungible_asset::Deposit",
+        "data": {
+          "amount": "1600",
+          "store": "0x975b461453e8c36ba66937eaf7f874f7d6a9b26d65e89389304bd1bfee94809"
+        }
+      },
+      {
+        "guid": {
+          "creation_number": "0",
+          "account_address": "0x0"
+        },
+        "sequence_number": "0",
+        "type": "0x1::transaction_fee::FeeStatement",
+        "data": {
+          "execution_gas_units": "12",
+          "io_gas_units": "4",
+          "storage_fee_octas": "0",
+          "storage_fee_refund_octas": "0",
+          "total_charge_gas_units": "16"
+        }
+      }
+    ],
+    "timestamp": "1797929038692724",
+    "type": "user_transaction"
+  }
+}

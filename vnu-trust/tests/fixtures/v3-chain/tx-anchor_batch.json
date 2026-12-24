@@ -1,0 +1,285 @@
+{
+  "request": {
+    "function": "vc_anchor::anchor_batch",
+    "arguments": [
+      "0x83e241b309f4da531a5da40e493f0f51a2afd837f0df0f15572d72f0876b95b9",
+      "1",
+      "0",
+      "4"
+    ],
+    "sender_role": "issuer1"
+  },
+  "http_status": 200,
+  "response": {
+    "version": "176",
+    "hash": "0xe1c772faf01823db18a408385aedad01e8c46ba4e52f187d21b59ff6ef34ff95",
+    "state_change_hash": "0x6f04c5ae732223f01ebc42833ec1c55d20c0fee4f02ad2f272db4ece68e1be5f",
+    "event_root_hash": "0x90beaf4fbcb1bb7f707573f2a308aece9cdd67d2ac221b8f0375b7ab69fa6f2b",
+    "state_checkpoint_hash": null,
+    "gas_used": "111",
+    "success": true,
+    "vm_status": "Executed successfully",
+    "accumulator_root_hash": "0x4009b3d33412932678187c580a0f759e62e163f478a5eb74fdd422e6cbe1871e",
+    "changes": [
+      {
+        "address": "0x975b461453e8c36ba66937eaf7f874f7d6a9b26d65e89389304bd1bfee94809",
+        "state_key_hash": "0x6247e2a8fcad43d9b9ef64d42b261043f2d6fdae4e5630a060b04b94a0e58b61",
+        "data": {
+          "type": "0x1::fungible_asset::FungibleStore",
+          "data": {
+            "balance": "5155500",
+            "frozen": false,
+            "metadata": {
+              "inner": "0xa"
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0x975b461453e8c36ba66937eaf7f874f7d6a9b26d65e89389304bd1bfee94809",
+        "state_key_hash": "0x6247e2a8fcad43d9b9ef64d42b261043f2d6fdae4e5630a060b04b94a0e58b61",
+        "data": {
+          "type": "0x1::object::ObjectCore",
+          "data": {
+            "allow_ungated_transfer": false,
+            "guid_creation_num": "1125899906842625",
+            "owner": "0x9bb809cb154a393546da38ff08bc927679e77ecdb59dab49029315b54644e40e",
+            "transfer_events": {
+              "counter": "0",
+              "guid": {
+                "id": {
+                  "addr": "0x975b461453e8c36ba66937eaf7f874f7d6a9b26d65e89389304bd1bfee94809",
+                  "creation_num": "1125899906842624"
+                }
+              }
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986",
+        "state_key_hash": "0xd8be16db36c31f73ad0117c3237bc68ad745d46adcae8a4e253bfd667219acaa",
+        "data": {
+          "type": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::vc_anchor::AnchorRegistry",
+          "data": {
+            "root_count": "1",
+            "roots": {
+              "buckets": {
+                "inner": {
+                  "handle": "0x65e5414750f8522c6484bbd8e7553a35ad4070801d0bcb25ef526640d81f9ae6"
+                },
+                "length": "2"
+              },
+              "level": 1,
+              "num_buckets": "2",
+              "size": "1",
+              "split_load_threshold": 75,
+              "target_bucket_size": "6"
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986",
+        "state_key_hash": "0xd50d74fcce43dd55119040529639859176add58b6d02fdf1667fa112f2ee586e",
+        "data": {
+          "type": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::status_list::StatusRegistry",
+          "data": {
+            "lists": {
+              "buckets": {
+                "inner": {
+                  "handle": "0x8b216110235d0c6d9686e7d835d231fda5b00ada217779373d4ca237a7e49ff7"
+                },
+                "length": "2"
+              },
+              "level": 1,
+              "num_buckets": "2",
+              "size": "1",
+              "split_load_threshold": 75,
+              "target_bucket_size": "12"
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0xd1844b5ce76c58f8017691672ae60d7faa36d472ddde5dc35053e87807b83279",
+        "state_key_hash": "0x784b2cea5e5b0b82b6a1674ea9ee37f75d195efc17bd96aa465b6018db3a21a8",
+        "data": {
+          "type": "0x1::fungible_asset::FungibleStore",
+          "data": {
+            "balance": "99999868500",
+            "frozen": false,
+            "metadata": {
+              "inner": "0xa"
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0xd1844b5ce76c58f8017691672ae60d7faa36d472ddde5dc35053e87807b83279",
+        "state_key_hash": "0x784b2cea5e5b0b82b6a1674ea9ee37f75d195efc17bd96aa465b6018db3a21a8",
+        "data": {
+          "type": "0x1::object::ObjectCore",
+          "data": {
+            "allow_ungated_transfer": false,
+            "guid_creation_num": "1125899906842625",
+            "owner": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+            "transfer_events": {
+              "counter": "0",
+              "guid": {
+                "id": {
+                  "addr": "0xd1844b5ce76c58f8017691672ae60d7faa36d472ddde5dc35053e87807b83279",
+                  "creation_num": "1125899906842624"
+                }
+              }
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "address": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+        "state_key_hash": "0x08fa4295711fc97fad51d3f560f55aba732861a722e1ca41f46b1f1db2c8ac86",
+        "data": {
+          "type": "0x1::account::Account",
+          "data": {
+            "authentication_key": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+            "coin_register_events": {
+              "counter": "0",
+              "guid": {
+                "id": {
+                  "addr": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+                  "creation_num": "0"
+                }
+              }
+            },
+            "guid_creation_num": "2",
+            "key_rotation_events": {
+              "counter": "0",
+              "guid": {
+                "id": {
+                  "addr": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+                  "creation_num": "1"
+                }
+              }
+            },
+            "rotation_capability_offer": {
+              "for": {
+                "vec": []
+              }
+            },
+            "sequence_number": "2",
+            "signer_capability_offer": {
+              "for": {
+                "vec": []
+              }
+            }
+          }
+        },
+        "type": "write_resource"
+      },
+      {
+        "state_key_hash": "0x327827a3950e1a95fcebeca0fb34a7fdcae6340c701ce7f10b313dfc39c7f203",
+        "handle": "0x65e5414750f8522c6484bbd8e7553a35ad4070801d0bcb25ef526640d81f9ae6",
+        "key": "0x0000000000000000",
+        "value": "0x01b6ad5651263a65562083e241b309f4da531a5da40e493f0f51a2afd837f0df0f15572d72f0876b95b9efc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c30100000000000000000000000000000004000000000000004e382a6b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "data": null,
+        "type": "write_table_item"
+      },
+      {
+        "state_key_hash": "0x9119060d0781c79f51be2a042fa6e9b92e67d6f5aee0af65253860e93dcd2f0d",
+        "handle": "0x8b216110235d0c6d9686e7d835d231fda5b00ada217779373d4ca237a7e49ff7",
+        "key": "0x0100000000000000",
+        "value": "0x01e5028b718a36a789efc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3040000000000000000000000000000000000000000000000000001000000000000004e382a6b00000000",
+        "data": null,
+        "type": "write_table_item"
+      }
+    ],
+    "sender": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+    "sequence_number": "1",
+    "max_gas_amount": "2000000",
+    "gas_unit_price": "100",
+    "expiration_timestamp_secs": "1797929159",
+    "payload": {
+      "function": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::vc_anchor::anchor_batch",
+      "type_arguments": [],
+      "arguments": [
+        "0x83e241b309f4da531a5da40e493f0f51a2afd837f0df0f15572d72f0876b95b9",
+        "1",
+        "0",
+        "4"
+      ],
+      "type": "entry_function_payload"
+    },
+    "signature": {
+      "public_key": "0xc7a254ec948b269e00cae641621b862acd2b3abeb2618e9eb05681c96f9de239",
+      "signature": "0x9c5d6dd9e04addc6b9592a2f42ebaf07296e829205a23d7476c30e8fd653b98c5d194593c201dba0ddadad697d3c868653f3a245b6a94a7a317b542007b0bf0a",
+      "type": "ed25519_signature"
+    },
+    "replay_protection_nonce": null,
+    "events": [
+      {
+        "guid": {
+          "creation_number": "0",
+          "account_address": "0x0"
+        },
+        "sequence_number": "0",
+        "type": "0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::vc_anchor::VCBatchAnchoredEvent",
+        "data": {
+          "at": "1797929038",
+          "count": "4",
+          "issuer": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+          "root": "0x83e241b309f4da531a5da40e493f0f51a2afd837f0df0f15572d72f0876b95b9",
+          "start": "0",
+          "vc_type": "1"
+        }
+      },
+      {
+        "guid": {
+          "creation_number": "0",
+          "account_address": "0x0"
+        },
+        "sequence_number": "0",
+        "type": "0x1::fungible_asset::Withdraw",
+        "data": {
+          "amount": "11100",
+          "store": "0xd1844b5ce76c58f8017691672ae60d7faa36d472ddde5dc35053e87807b83279"
+        }
+      },
+      {
+        "guid": {
+          "creation_number": "0",
+          "account_address": "0x0"
+        },
+        "sequence_number": "0",
+        "type": "0x1::fungible_asset::Deposit",
+        "data": {
+          "amount": "11100",
+          "store": "0x975b461453e8c36ba66937eaf7f874f7d6a9b26d65e89389304bd1bfee94809"
+        }
+      },
+      {
+        "guid": {
+          "creation_number": "0",
+          "account_address": "0x0"
+        },
+        "sequence_number": "0",
+        "type": "0x1::transaction_fee::FeeStatement",
+        "data": {
+          "execution_gas_units": "15",
+          "io_gas_units": "6",
+          "storage_fee_octas": "9160",
+          "storage_fee_refund_octas": "0",
+          "total_charge_gas_units": "111"
+        }
+      }
+    ],
+    "timestamp": "1797929038944764",
+    "type": "user_transaction"
+  }
+}

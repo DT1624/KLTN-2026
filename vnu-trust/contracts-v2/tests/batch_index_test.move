@@ -1,69 +1,110 @@
-// Dac ta 03/12/2026 (C1): view get_root_indices(root): vector<u64> thay index_in_root.
-// Ly do: hoi tung chi so lam lo van bang cu the cho nut day du; tra ca danh sach
-// thi khong. Tep rieng vi goi ham chua ton tai (se do bien dich o ban cu).
-// Thay cho cac ca index_in_root cu (cung kich ban, ky vong doi tu bool sang vector).
+// Dac ta v3 (THIET-KE-V3 muc 3.2): RootRecord co kich thuoc co dinh {issuer, vc_type, start, count,...};
+// chi so cua lo la dai lien tuc [start, start + count) bat dau tai next_index luc neo.
+// Tep nay thay cho get_root_indices (v2, da bo): doc dai bang vc_anchor::get_root.
 #[test_only]
 module vnu::batch_index_test {
-    use std::vector;
     use vnu::errors;
     use vnu::status_list;
     use vnu::vc_anchor;
     use vnu::test_utils as t;
 
-    #[test]
-    fun root_indices_exact_order_and_unknown_root_is_empty() {
-        let root = t::setup();
-        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
-        t::anchor_many(&i, t::bachelor(), 1, vector[3, 5, 9]);
-        // Dung thu tu da neo, du ba phan tu, khong co chi so khac.
-        assert!(vc_anchor::get_root_indices(t::hash(1)) == vector[3, 5, 9], 0);
-        // Goc chua neo -> [] (khong abort).
-        assert!(vector::is_empty(&vc_anchor::get_root_indices(t::hash(77))), 1);
-    }
-
-    // Doi 03/12/2026: ca cu "giu thu tu nguoi goi, khong sap xep" truyen lo {9,2,131071,0}
-    // trai bat bien cua status_list::assert_batch (chi so phai tang ngat, E_INVALID_BATCH).
-    // Supervisor quyet GIU hop dong: lo hop le luon tang ngat, nen get_root_indices tra
-    // dung danh sach tang ngat, cach quang, gom ca bien 0 va 131071; lo khong tang ngat abort.
-    #[test]
-    fun root_indices_strictly_increasing_gapped_batch_with_bounds() {
-        let root = t::setup();
-        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
-        t::anchor_many(&i, t::bachelor(), 1, vector[0, 2, 9, 131071]);
-        assert!(vc_anchor::get_root_indices(t::hash(1)) == vector[0, 2, 9, 131071], 0);
+    /// (start, count) cua goc, doc tu get_root.
+    fun range_of(root: vector<u8>): (u64, u64) {
+        let (_, _, _, start, count, _, _, _, _, _) = vc_anchor::get_root(root);
+        (start, count)
     }
 
     #[test]
-    #[expected_failure(abort_code = errors::E_INVALID_BATCH, location = status_list)]
-    fun root_indices_non_increasing_batch_aborts() {
+    fun root_range_exact_and_unknown_root_is_all_default() {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
-        t::anchor_many(&i, t::bachelor(), 1, vector[9, 2, 131071, 0]);
+        t::anchor_n(&i, t::bachelor(), 1, 3);
+        let (start, count) = range_of(t::hash(1));
+        assert!(start == 0 && count == 3, 0);
+        // Goc chua neo -> bo mac dinh, khong abort.
+        let (found, who, ty, s, c, at, rev, rat, rby, rc) = vc_anchor::get_root(t::hash(77));
+        assert!(!found && who == @0x0 && ty == 0 && s == 0 && c == 0 && at == 0, 1);
+        assert!(!rev && rat == 0 && rby == @0x0 && rc == 0, 2);
     }
 
     #[test]
-    fun reissue_root_has_exactly_one_index() {
+    fun consecutive_batches_get_contiguous_ranges_and_next_index_follows() {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
-        t::anchor_many(&i, t::bachelor(), 1, vector[0, 1]);
-        vc_anchor::reissue(&i, t::hash(9), t::bachelor(), 5, t::issuer1_addr(), 0);
-        assert!(vc_anchor::get_root_indices(t::hash(9)) == vector[5], 0);
-        // Lo goc khong bi anh huong.
-        assert!(vc_anchor::get_root_indices(t::hash(1)) == vector[0, 1], 1);
+        t::anchor_n(&i, t::bachelor(), 1, 3);
+        t::anchor_n(&i, t::bachelor(), 2, 5);
+        t::anchor_n(&i, t::bachelor(), 3, 1);
+        let (s1, c1) = range_of(t::hash(1));
+        let (s2, c2) = range_of(t::hash(2));
+        let (s3, c3) = range_of(t::hash(3));
+        assert!(s1 == 0 && c1 == 3, 0);
+        assert!(s2 == 3 && c2 == 5, 1);
+        assert!(s3 == 8 && c3 == 1, 2);
+        assert!(status_list::next_index(t::issuer1_addr()) == 9, 3);
     }
 
     #[test]
-    fun indices_survive_root_revoke_and_new_root_lists_only_its_own() {
+    fun ranges_are_per_issuer_not_global() {
+        let root = t::setup();
+        let i1 = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        let i2 = t::issuer(&root, t::issuer2_addr(), t::bachelor(), 0);
+        t::anchor_n(&i1, t::bachelor(), 1, 4);
+        t::anchor_n(&i2, t::bachelor(), 2, 2);
+        let (s2, c2) = range_of(t::hash(2));
+        assert!(s2 == 0 && c2 == 2, 0);
+        assert!(status_list::next_index(t::issuer1_addr()) == 4, 1);
+        assert!(status_list::next_index(t::issuer2_addr()) == 2, 2);
+    }
+
+    #[test]
+    fun reissue_root_has_exactly_one_index_at_next_index() {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
-        t::anchor_many(&i, t::bachelor(), 1, vector[0, 1, 2]);
-        vc_anchor::admin_revoke_root(&root, t::hash(1), b"fraud");
-        // Lo A van nho danh sach chi so cua no sau khi bi thu hoi.
-        assert!(vc_anchor::get_root_indices(t::hash(1)) == vector[0, 1, 2], 0);
-        // Neo lai la cu (chi so 0..2 da dung) vao goc moi: chi so 0 khong duoc
-        // lap lai (E_INDEX_USED) nen goc moi chi mang chi so moi.
-        t::anchor(&i, t::bachelor(), 2, 3);
-        assert!(vc_anchor::get_root_indices(t::hash(2)) == vector[3], 1);
-        assert!(vc_anchor::get_root_indices(t::hash(1)) == vector[0, 1, 2], 2);
+        t::anchor_n(&i, t::bachelor(), 1, 2);
+        vc_anchor::reissue(&i, t::hash(9), t::bachelor(), 2, t::issuer1_addr(), 0);
+        let (s, c) = range_of(t::hash(9));
+        assert!(s == 2 && c == 1, 0);
+        // Lo goc khong bi anh huong; next_index = 3.
+        let (s1, c1) = range_of(t::hash(1));
+        assert!(s1 == 0 && c1 == 2, 1);
+        assert!(status_list::next_index(t::issuer1_addr()) == 3, 2);
+    }
+
+    #[test]
+    fun range_survives_root_revoke_and_next_batch_continues_after_it() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        t::anchor_n(&i, t::bachelor(), 1, 3);
+        vc_anchor::revoke_root(&root, t::hash(1), 4);
+        let (s1, c1) = range_of(t::hash(1));
+        assert!(s1 == 0 && c1 == 3, 0);
+        // Chi so khong bao gio duoc dung lai: lo ke tiep bat dau o 3.
+        t::anchor(&i, t::bachelor(), 2);
+        let (s2, c2) = range_of(t::hash(2));
+        assert!(s2 == 3 && c2 == 1, 1);
+    }
+
+    #[test]
+    fun last_valid_index_can_be_anchored_and_next_index_reaches_list_size() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        let k = 0;
+        while (k < 127) { status_list::allocate_for_test(t::issuer1_addr(), k * 1024, 1024); k = k + 1; };
+        status_list::allocate_for_test(t::issuer1_addr(), 127 * 1024, 1023);
+        assert!(status_list::next_index(t::issuer1_addr()) == 131071, 0);
+        t::anchor(&i, t::bachelor(), 1);
+        let (s, c) = range_of(t::hash(1));
+        assert!(s == 131071 && c == 1, 1);
+        assert!(status_list::next_index(t::issuer1_addr()) == 131072, 2);
+    }
+
+    #[test]
+    #[expected_failure(abort_code = errors::E_INDEX_OUT_OF_RANGE, location = status_list)]
+    fun list_full_rejects_any_further_index() {
+        let root = t::setup();
+        let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
+        let k = 0;
+        while (k < 128) { status_list::allocate_for_test(t::issuer1_addr(), k * 1024, 1024); k = k + 1; };
+        t::anchor(&i, t::bachelor(), 1);
     }
 }

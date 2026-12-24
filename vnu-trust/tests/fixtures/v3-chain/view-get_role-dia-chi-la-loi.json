@@ -1,0 +1,14 @@
+{
+  "request": {
+    "function": "authority::get_role",
+    "arguments": [
+      "0xba449da5ba702c1eb999926c93a482db1203a49df1ad3120c7d6b87b73f99fd4"
+    ]
+  },
+  "http_status": 400,
+  "response": {
+    "message": "Failed to execute function: VMError { major_status: ABORTED, sub_status: Some(2006), message: Some(\"0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::authority::get_role at offset 60\"), exec_state: Some(ExecutionState { stack_trace: [] }), location: Module(ModuleId { address: a955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986, name: Identifier(\"authority\") }), indices: [], offsets: [(FunctionDefinitionIndex(21), 60)] }",
+    "error_code": "invalid_input",
+    "vm_error_code": null
+  }
+}

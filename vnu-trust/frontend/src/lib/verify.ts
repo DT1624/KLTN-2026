@@ -11,10 +11,13 @@
  */
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, verifySignature, type UnlockedWallet } from "./wallet";
 import { createProof, stripProof, verifyProof as verifyDI } from "./dataIntegrity";
+import { checkDisclosures, credentialContent, stripDisclosures } from "./selectiveDisclosure";
 import { leafOf, verifyProof } from "./merkle";
-import { approvalDocProblem } from "./didProfile";
-import { maskLabel } from "./constants";
+import { approvalCheckWithCouncil, approverPastKeys, keyFromVerificationMethod } from "./didProfile";
+import { approvalNameOf } from "./approvalVc";
+import { maskLabel, reasonLabel } from "./constants";
 import { hexToBytes } from "./bcs";
+import { checkAnswer, type AnswerContext } from "./vpRequest";
 
 export interface SharePayload {
   v: 2;
@@ -43,30 +46,46 @@ export interface PresentItem {
   };
 }
 
+/** Mã dùng một lần cho bản trình bày: 16 byte ngẫu nhiên, base64url không đệm (22 ký tự). */
+export function newChallenge(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 /**
  * Dựng bản trình bày do CHÍNH ví này ký, kèm bằng chứng lấy từ két (không từ máy chủ). Dùng cho chia sẻ,
  * và để người học tự chạy `verifyPayload` trên văn bằng đang chờ nhận. `issuerKeys`: khoá công khai theo địa
- * chỉ đơn vị cấp (lấy từ danh bạ; verifyPayload tự kiểm khoá dẫn ra đúng địa chỉ nên không cần tin nguồn).
+ * chỉ đơn vị cấp (`issuerKeyCandidates`; verifyPayload tự kiểm khoá với chuỗi nên không cần tin nguồn). Đơn vị đã đổi khoá
+ * thì có nhiều khoá: mỗi văn bằng đi kèm đúng khoá đã ký nó, bên xác minh mới là nơi xét khoá đó có hiệu lực lúc neo.
  */
+export type IssuerKeys = Map<string, string | readonly string[]>;
+
 export function presentationPayload(
-  wallet: UnlockedWallet, items: PresentItem[], issuerKeys: Map<string, string>, created: string = new Date().toISOString(),
+  wallet: UnlockedWallet, items: PresentItem[], issuerKeys: IssuerKeys, created: string = new Date().toISOString(),
+  audience?: { domain?: string; challenge?: string },
 ): SharePayload {
+  const signerOf = (x: PresentItem): string => {
+    const k = issuerKeys.get(x.meta.issuerAddress) ?? "";
+    return typeof k === "string" ? k : k.find((y) => issuerSignatureProblem(x.plain, y, x.meta.proofValue) === null) ?? k[0] ?? "";
+  };
   // VP mới: @context credentials/v2, không còn "created" ở thân (thời điểm nằm trong proof), proof authentication.
   const vp = createProof({
     "@context": ["https://www.w3.org/ns/credentials/v2"],
     type: ["VerifiablePresentation"],
     holder: wallet.did,
     verifiableCredential: items.map((x) => x.plain),
-  }, { wallet, purpose: "authentication", created });
+  }, { wallet, purpose: "authentication", created, domain: audience?.domain, challenge: audience?.challenge });
   return {
     v: 2,
     vp,
     holderProof: (vp.proof as { proofValue: string }).proofValue,
     holderPublicKeyHex: wallet.publicKeyHex,
-    evidence: items.map(({ vcId, plain, meta: m }) => ({
+    evidence: items.map(({ vcId, plain, meta: m }, i) => ({
       vcId: typeof plain.id === "string" ? plain.id : vcId,
       issuerAddress: m.issuerAddress,
-      issuerPublicKeyHex: issuerKeys.get(m.issuerAddress) ?? "",
+      issuerPublicKeyHex: signerOf(items[i]!),
       vcType: m.vcType,
       statusIndex: m.statusIndex ?? -1,
       merkleRoot: m.merkleRoot ?? "",
@@ -76,24 +95,141 @@ export function presentationPayload(
   };
 }
 
+/** Chữ ký đơn vị cấp trên văn bằng với đúng khoá này: null = đúng, còn lại là lý do ("" khi bản cũ không nêu được lý do). */
+function issuerSignatureProblem(vc: Record<string, unknown>, publicKeyHex: string, proofValue: string): string | null {
+  try {
+    // VC có "proof" ⇒ BẮT BUỘC Data Integrity và evidence.proofValue phải trùng proof.proofValue.
+    if (isObj(vc.proof) && vc.proof.type === "DataIntegrityProof") {
+      const r = verifyDI(stripDisclosures(vc), publicKeyHex, { purpose: "assertionMethod", controllerDid: typeof vc.issuer === "string" ? vc.issuer : "" });
+      if (!r.ok) return r.reason ?? "";
+      return proofValue === vc.proof.proofValue ? null : "proofValue trong bằng chứng không trùng proof.proofValue của văn bằng.";
+    }
+    return verifySignature(publicKeyHex, canonicalize(credentialContent(vc)), proofValue) ? null : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Các khoá mà đơn vị cấp có thể đã ký văn bằng: khoá hiện hành theo danh bạ, thêm các khoá cũ theo chuỗi. Chỉ hỏi chuỗi khi khoá
+ * danh bạ không suy ra địa chỉ, tức là đơn vị đã đổi khoá. Không đọc được lịch sử ⇒ ném lỗi, không dựng bản trình bày sai khoá.
+ */
+export async function issuerKeyCandidates(
+  address: string, directoryKey: string, views: Pick<ChainViews, "getKeyHistory"> = chainViews(),
+): Promise<string[]> {
+  if (normAddr(addressFromPublicKeyHex(directoryKey)) === normAddr(address)) return [directoryKey];
+  const past = (await views.getKeyHistory?.(address)) ?? null;
+  if (past === null) throw new Error("Không đọc được lịch sử khoá của đơn vị cấp trên chuỗi, thử lại sau");
+  return [...new Set([directoryKey.toLowerCase(), ...past])];
+}
+
+/** Trạng thái một lô (verifier_view::BatchStatus): bản ghi neo, tạm giữ gốc và lát bit CHỈ phủ dải của lô. */
+export interface BatchStatus {
+  exists: boolean; issuer: string; vcType: number; start: number; count: number; anchoredAt: number;
+  revoked: boolean; revokedAt: number; revokedBy: string; reasonCode: number;
+  held: boolean; heldBy: string; heldAt: number; heldReason: number;
+  /**
+   * ceil(count/8) byte, bit j = chỉ số start+j, bit cao trước (MSB-first). null = sai dạng hoặc sai độ dài
+   * ⇒ không đọc được, không bao giờ coi là "chưa thu hồi".
+   */
+  revokedBits: Uint8Array | null;
+  suspendedBits: Uint8Array | null;
+}
+
+/** Một gốc trong get_verify_bundle_multi: lô + cửa sổ bất tín nhiệm và khoá của đơn vị cấp tại thời điểm neo. */
+export interface RootBundle {
+  batch: BatchStatus;
+  /** true = thời điểm neo KHÔNG nằm trong cửa sổ bất tín nhiệm; gốc chưa neo ⇒ true (không dùng). */
+  validAtAnchor: boolean;
+  /** u64 dạng chuỗi (gốc chưa neo hoặc không khớp: 18446744073709551615). */
+  windowIndex: string;
+  /** false = khoá suy ra địa chỉ (chưa có lịch sử đổi khoá). */
+  issuerKeyHasHistory: boolean;
+  /** Khoá của đơn vị cấp lúc neo: 0 không biết, 1 chắc chắn, 2 không chắc (đổi khoá ngoài hệ thống). */
+  issuerKeyStatus: 0 | 1 | 2;
+  /** Khoá công khai (hex 0x) lúc neo; "0x" khi không có lịch sử hoặc không biết. */
+  issuerKey: string;
+}
+
+/** Một đơn vị cấp trong get_verify_bundle_multi (mỗi đơn vị một lần, chỉ đơn vị của gốc ĐÃ neo). */
+export interface IssuerBundleInfo {
+  issuer: string;
+  didActive: boolean;
+  roleExists: boolean;
+  /** Đang cấp được ngay lúc này (authority::is_active_issuer). */
+  active: boolean;
+  roleStatus: number;
+  vcTypeMask: number;
+  expiresAt: number;
+  approvedBy: string;
+  parent: string;
+  /** Chứng thư uỷ quyền; null khi không giải mã được UTF-8 (phép tên ⇒ chưa kiểm được). "" = chưa có. */
+  delegationCid: string | null;
+  /** Băm chứng thư; "" khi chưa có. */
+  delegationHash: string;
+  windowCount: number;
+  /** Đơn vị kế nhiệm bước đầu; "" nếu không có. */
+  successor: string;
+}
+
+/** verifier_view::get_verify_bundle_multi: người giữ + tối đa 16 gốc (`roots` đúng thứ tự đầu vào) + đơn vị cấp của chúng. */
+export interface VerifyBundleMulti {
+  holderDidActive: boolean;
+  holderKeyState: number;
+  /** Khoá xác thực hiện hành của người giữ = SHA3-256(khoá đang dùng ‖ 0x00), dạng 0x + 64 hex thường. */
+  holderAuthKey: string;
+  roots: RootBundle[];
+  issuers: IssuerBundleInfo[];
+}
+
+/** authority::get_role: bản ghi vai trò của một địa chỉ (phê duyệt đơn vị cấp). */
+export interface RoleInfo { approvedBy: string; vcTypeMask: number; cid: string; hash: string; expiresAt: number; status: number }
+
+/** verifier_view::get_identity (phần bên hỏi cần): DID, quyền cấp, khoá xác thực hiện hành. */
+export interface IdentityInfo { didActive: boolean; issuerActive: boolean; authKey: string }
+
+/**
+ * Giới hạn mỗi lời gọi (vượt ⇒ chuỗi abort 4005): bên gọi tự chia cụm, `getBundleMulti`/`getBatchStatus` không chia hộ.
+ * m lô ⇒ ⌈m/16⌉ lời gọi gói gọn + ⌈m/64⌉ lời gọi trạng thái, không phụ thuộc số văn bằng.
+ */
+export const BUNDLE_CHUNK = 16;
+export const BATCH_CHUNK = 64;
+export const chunked = <T,>(xs: readonly T[], n: number): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+  return out;
+};
+
+/** Gốc Merkle chuẩn hoá (thường, có 0x, 64 hex); sai dạng ⇒ null. */
+export const rootKey = (r: unknown): string | null =>
+  typeof r === "string" && /^(0x)?[0-9a-fA-F]{64}$/.test(r) ? "0x" + r.replace(/^0x/, "").toLowerCase() : null;
+
 export interface ChainViews {
-  getRoot(root: string): Promise<{
-    exists: boolean; issuer: string; vcType: number; revoked: boolean; anchoredAt?: number;
-    /** Số văn bằng trong lô và thời điểm thu hồi gốc (giây Unix, 0 = chưa); cùng lời gọi get_root, chỉ để hiển thị. */
-    count?: number; revokedAt?: number;
-  } | null>;
-  /** Cả dải bit trạng thái (16384 byte) của đơn vị cấp; purpose 0 thu hồi, 1 tạm ngưng, 2 đã dùng. */
-  getStatusList(issuer: string, purpose: 0 | 1 | 2): Promise<Uint8Array | null>;
-  hasActiveDid(address: string): Promise<boolean | null>;
-  isActiveIssuer(address: string): Promise<boolean | null>;
-  /** Mọi chỉ số trạng thái của một lô đã neo (vc_anchor::get_root_indices); gốc chưa neo ⇒ []; không đọc được ⇒ null. Đối số chỉ có gốc. */
-  getRootIndices(root: string): Promise<number[] | null>;
-  /** authority::get_info của một địa chỉ (phê duyệt đơn vị cấp); không đọc được ⇒ null. Tuỳ chọn: thiếu thì bỏ phép kiểm tên. */
-  getIssuerInfo?(address: string): Promise<{
-    approvedBy: string; vcTypeMask: number; cid: string; hash: string; expiresAt: number; status: number;
-  } | null>;
+  /** Gói gọn cho bên xác minh: người giữ + ≤ 16 gốc (đã chuẩn hoá, `roots` rỗng vẫn trả thông tin người giữ); null ⇒ không đọc được. */
+  getBundleMulti(holder: string, roots: string[]): Promise<VerifyBundleMulti | null>;
+  /** Trạng thái ≤ 64 lô, đúng thứ tự đầu vào, gốc chưa neo ⇒ exists=false; null ⇒ không đọc được. */
+  getBatchStatus(roots: string[]): Promise<BatchStatus[] | null>;
+  /** Mọi khoá (hex thường) một địa chỉ từng dùng theo key_history; [] = chưa đổi lần nào; null ⇒ không đọc được. Tuỳ chọn. */
+  getKeyHistory?(address: string): Promise<string[] | null>;
+  /** Một lời gọi cho DID + quyền cấp + khoá hiện hành (tra bên hỏi). null ⇒ không đọc được. Tuỳ chọn. */
+  getIdentity?(address: string): Promise<IdentityInfo | null>;
+  /** authority::get_role của một địa chỉ; không có vai trò hoặc không đọc được ⇒ null. Tuỳ chọn. */
+  getIssuerInfo?(address: string): Promise<RoleInfo | null>;
+  /** trust_window::get_successor: địa chỉ kế nhiệm, "" nếu không có. Chỉ để theo các bước kế nhiệm sau bước đầu (bước đầu nằm trong gói gọn). Tuỳ chọn. */
+  getSuccessor?(issuer: string): Promise<string | null>;
   /** Chứng thư phê duyệt (GET /api/approvals/{cid}); 404 ⇒ { missing: true }; lỗi khác ⇒ null. Tuỳ chọn. */
   getApprovalDoc?(cid: string): Promise<{ doc: Record<string, unknown> } | { missing: true } | null>;
+  /** Khoá công khai (hex) trong DID Document của một địa chỉ (GET /api/did/by-address); không lấy được ⇒ null. Tuỳ chọn: thiếu thì chứng thư dạng VC mới ở trạng thái "chưa kiểm được". */
+  getDidKey?(address: string): Promise<string | null>;
+  /**
+   * Thành viên hiện tại của tài khoản multisig (view `owners`, địa chỉ chuẩn hoá). "single" = chuỗi trả ĐÚNG lỗi "không phải multisig"
+   * (ví đơn); mọi lỗi khác ⇒ null (không đọc được). Chỉ hỏi khi chứng thư phê duyệt do khoá không thuộc `approvedBy` ký. Tuỳ chọn.
+   */
+  getMultisigOwners?(address: string): Promise<string[] | "single" | null>;
+  /** Không dùng trong xác minh; cho các trang khác (Issuer, danh sách trạng thái có chữ ký). */
+  hasActiveDid?(address: string): Promise<boolean | null>;
+  /** Cả dải bit 16384 byte của đơn vị cấp (purpose 0 thu hồi, 1 tạm ngưng); chỉ để ký danh sách trạng thái. */
+  getStatusList?(issuer: string, purpose: 0 | 1): Promise<Uint8Array | null>;
 }
 
 export type CheckGroup = "integrity" | "issuer" | "validity";
@@ -160,7 +296,8 @@ export function statusOf(own: ClientCheck[], vp: ClientCheck[]): VcStatus {
   let c = pick((x) => x.group === "integrity" && x.passed === false);
   if (c) return res("tampered", "Bị sửa hoặc bằng chứng sai", c);
   c = ownC.find((x) => x.group === "issuer" && x.passed === false);
-  if (c) return res("unauthorized", "Không do đơn vị có quyền cấp", c);
+  // Neo trong cửa sổ bất tín nhiệm: cùng trạng thái "unauthorized", nhãn nói rõ lý do.
+  if (c) return res("unauthorized", c.code === "issuer-untrusted-window" ? "Đơn vị cấp không được tin cậy khi cấp" : "Không do đơn vị có quyền cấp", c);
   c = pick((x) => (x.group === "integrity" || x.group === "issuer") && x.passed === null);
   if (c) return res("unknown", "Chưa kiểm được với chuỗi", c);
   c = pick(named("Văn bằng cấp cho đúng người giữ", false));
@@ -169,10 +306,14 @@ export function statusOf(own: ClientCheck[], vp: ClientCheck[]): VcStatus {
   if (c) return res("revoked", "Đã bị thu hồi", c);
   c = pick(named("Văn bằng không bị tạm ngưng", false));
   if (c) return res("suspended", "Đang bị tạm ngưng", c);
+  c = pick((x) => x.passed === false && x.code === "root-held");
+  if (c) return res("suspended", "Lô đang tạm ngưng", c);
   c = pick((x) => x.passed === false && x.code === "expired");
   if (c) return res("expired", "Đã hết hạn", c);
   c = pick((x) => x.passed === false && x.code === "not-yet-valid");
   if (c) return res("not-yet-valid", "Chưa tới ngày hiệu lực", c);
+  c = pick((x) => x.passed === false && x.code === "request-mismatch");
+  if (c) return res("invalid", "Không trả lời đúng yêu cầu", c);
   c = pick((x) => x.group === "validity" && x.passed === false);
   if (c) return res("invalid", "Không còn hiệu lực", c);
   c = pick((x) => x.group === "validity" && x.passed === null);
@@ -222,30 +363,45 @@ const mergeParts = (
   return { passed: true, detail: okDetail };
 };
 
+/** Chỉ số nằm trong dải [start, start+count) của lô đã neo (lô chưa neo: count = 0 nên không có chỉ số nào). */
+export function inBatch(b: BatchStatus, index: number): boolean {
+  return b.exists && Number.isInteger(index) && index >= b.start && index < b.start + b.count;
+}
+
 /**
- * Đọc trạng thái (đã dùng / thu hồi / tạm ngưng) của một chỉ số bằng CẢ dải bit của đơn vị cấp
- * (không đọc theo chỉ số, nên fullnode không biết chỉ số nào đang được kiểm). Mỗi (đơn vị cấp, purpose)
- * chỉ một lời gọi trong đời reader. Bất kỳ dải nào không đọc được, hoặc chỉ số ngoài [0,131071] ⇒ null.
+ * Thu hồi / tạm ngưng của một chỉ số, đọc từ lát bit của CHÍNH lô (bit index-start, MSB-first). Chỉ số ngoài lô, hoặc lát
+ * sai độ dài ≠ ceil(count/8) ⇒ null (không đọc được, không bao giờ là "sạch"). Gọi `inBatch` trước để phân biệt hai trường hợp.
  */
-export function statusReader(
-  views: ChainViews,
-): (issuer: string, index: number) => Promise<{ used: boolean; revoked: boolean; suspended: boolean } | null> {
-  const MAX_INDEX = 131071;
-  const listCache = new Map<string, Promise<Uint8Array | null>>();
-  const getList = (a: string, purpose: 0 | 1 | 2) => {
-    const k = `${a.toLowerCase()}|${purpose}`;
-    let v = listCache.get(k);
-    if (!v) listCache.set(k, (v = views.getStatusList(a, purpose).catch(() => null)));
-    return v;
-  };
-  const bitAt = (b: Uint8Array, i: number): boolean => (b[i >> 3]! & (0x80 >> (i & 7))) !== 0;
-  return async (issuer, index) => {
-    const [lRev, lSus, lUsed] = await Promise.all([getList(issuer, 0), getList(issuer, 1), getList(issuer, 2)]);
-    const idxValid = Number.isInteger(index) && index >= 0 && index <= MAX_INDEX;
-    return lRev && lSus && lUsed && idxValid && lRev.length > index >> 3 && lSus.length > index >> 3 && lUsed.length > index >> 3
-      ? { used: bitAt(lUsed, index), revoked: bitAt(lRev, index), suspended: bitAt(lSus, index) }
-      : null;
-  };
+export function bitsAt(b: BatchStatus, index: number): { revoked: boolean; suspended: boolean } | null {
+  if (!inBatch(b, index)) return null;
+  const n = Math.ceil(b.count / 8);
+  const rev = b.revokedBits, sus = b.suspendedBits;
+  if (!rev || !sus || rev.length !== n || sus.length !== n) return null;
+  const j = index - b.start;
+  const at = (x: Uint8Array) => (x[j >> 3]! & (0x80 >> (j & 7))) !== 0;
+  return { revoked: at(rev), suspended: at(sus) };
+}
+
+/**
+ * Trạng thái các lô theo gốc Merkle (khoá chuẩn hoá bằng `rootKey`): ⌈m/64⌉ lời gọi cho m gốc khác nhau, không phụ thuộc số
+ * văn bằng. Gốc sai dạng, cụm không đọc được hoặc trả sai số phần tử ⇒ null cho các gốc đó (không bao giờ là "còn hiệu lực").
+ */
+export async function readBatchStatuses(
+  views: Pick<ChainViews, "getBatchStatus">, roots: readonly string[],
+): Promise<Map<string, BatchStatus | null>> {
+  const out = new Map<string, BatchStatus | null>();
+  const keys: string[] = [];
+  for (const r of roots) {
+    const k = rootKey(r);
+    if (k === null) out.set(String(r).toLowerCase(), null);
+    else if (!out.has(k)) { out.set(k, null); keys.push(k); }
+  }
+  await Promise.all(chunked(keys, BATCH_CHUNK).map(async (c) => {
+    const r = await views.getBatchStatus(c).catch(() => null);
+    if (r === null || !Array.isArray(r) || r.length !== c.length) return;
+    c.forEach((k, i) => out.set(k, r[i] ?? null));
+  }));
+  return out;
 }
 
 /**
@@ -259,7 +415,10 @@ export function statusRetryDelay(unknown: number, fetches: number): number | fal
   return STATUS_RETRY_MS[fetches - 1]!;
 }
 
-export async function verifyPayload(p: SharePayload, views: ChainViews, now: number = Date.now()): Promise<ClientReport> {
+export async function verifyPayload(
+  p: SharePayload, views: ChainViews, now: number = Date.now(),
+  ctx?: { verifierDid?: string; seenChallenges?: Map<string, number> | Set<string>; request?: AnswerContext },
+): Promise<ClientReport> {
   const checks: ClientCheck[] = [];
   const vcTypeByVcId: Record<string, number> = {};
   const anchoredAtByVcId: Record<string, number> = {};
@@ -289,50 +448,94 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
   };
 
   // Gọi view an toàn: ném lỗi cũng coi là null (chuỗi không trả lời).
-  const rootCache = new Map<string, Promise<Awaited<ReturnType<ChainViews["getRoot"]>>>>();
-  const indicesCache = new Map<string, Promise<number[] | null>>();
-  const didCache = new Map<string, Promise<boolean | null>>();
-  const issuerCache = new Map<string, Promise<boolean | null>>();
-  const safe = <T>(f: () => Promise<T | null>): Promise<T | null> => f().catch(() => null);
-  const getRoot = (r: string) => {
-    let v = rootCache.get(r);
-    if (!v) rootCache.set(r, (v = safe(() => views.getRoot(r))));
-    return v;
+  const safe = <T>(f: () => Promise<T | null>): Promise<T | null> => Promise.resolve().then(f).catch(() => null);
+
+  const vp = isObj(p?.vp) ? p.vp : {};
+  const holderDid = typeof vp.holder === "string" ? vp.holder : "";
+  const holderAddr = didAddress(holderDid);
+  const vcs: unknown[] = Array.isArray(vp.verifiableCredential) ? vp.verifiableCredential : [];
+  const evs: unknown[] = Array.isArray(p?.evidence) ? p.evidence : [];
+
+  // Gói gọn (verifier_view::get_verify_bundle_multi): ⌈m/16⌉ lời gọi cho m gốc KHÁC NHAU của cả bản trình bày (kể cả khi
+  // có nhiều văn bằng mỗi lô), mỗi cụm trả luôn người giữ, đơn vị cấp, lát bit của lô, cửa sổ và khoá lúc neo. Mọi phép bên dưới
+  // chỉ đọc từ đây, không gọi thêm view. Cụm không đọc được ⇒ các gốc trong cụm thiếu ⇒ phép liên quan là null (không bao giờ đạt).
+  const ADDR_RE = /^0x[0-9a-f]{64}$/;
+  const bundleOf = new Map<string, RootBundle>();
+  const issuerOf = new Map<string, IssuerBundleInfo>();
+  // Khoá xác thực hiện hành của người giữ: null = chưa đọc được; undefined = DID người giữ không cho ra địa chỉ dùng được.
+  let holderAuth: string | null | undefined;
+  let holderDidActive: boolean | null = null;
+  if (ADDR_RE.test(holderAddr)) {
+    holderAuth = null;
+    const roots = [...new Set(evs.flatMap((e) => { const k = isObj(e) ? rootKey(e.merkleRoot) : null; return k === null ? [] : [k]; }))];
+    const parts = chunked(roots, BUNDLE_CHUNK);
+    if (parts.length === 0) parts.push([]); // không có gốc nào vẫn cần khoá hiện hành của người giữ
+    const got = await Promise.all(parts.map((c) => safe(() => views.getBundleMulti(holderAddr, c))));
+    for (let i = 0; i < parts.length; i++) {
+      const r = got[i];
+      if (!r || r.roots.length !== parts[i]!.length) continue;
+      if (holderAuth === null) { holderAuth = r.holderAuthKey; holderDidActive = r.holderDidActive; }
+      parts[i]!.forEach((k, j) => bundleOf.set(k, r.roots[j]!));
+      for (const is of r.issuers) issuerOf.set(normAddr(is.issuer), is);
+    }
+  }
+  // Gói của một gốc; null = chuỗi không trả lời (hoặc gốc sai dạng).
+  const rootOf = (r: unknown): RootBundle | null => {
+    const k = rootKey(r);
+    return k === null ? null : bundleOf.get(k) ?? null;
   };
-  const getIndices = (r: string) => {
-    let v = indicesCache.get(r);
-    if (!v) indicesCache.set(r, (v = safe(async () => views.getRootIndices(r))));
-    return v;
-  };
-  const hasDid = (a: string) => {
-    let v = didCache.get(a);
-    if (!v) didCache.set(a, (v = safe(() => views.hasActiveDid(a))));
-    return v;
-  };
-  const isIssuer = (a: string) => {
-    let v = issuerCache.get(a);
-    if (!v) issuerCache.set(a, (v = safe(() => views.isActiveIssuer(a))));
+
+  // Theo chuỗi kế nhiệm tối đa 5 bước, dừng khi lặp hoặc hết; bước đầu lấy từ gói gọn, các bước sau (hiếm) hỏi getSuccessor
+  // nếu có. Đơn vị không có trong gói ⇒ null; lỗi giữa chừng ⇒ phần đã biết.
+  const successorCache = new Map<string, Promise<string[] | null>>();
+  const getSuccessors = (a: string) => {
+    let v = successorCache.get(a);
+    if (!v) {
+      successorCache.set(a, (v = safe(async () => {
+        const info = issuerOf.get(a);
+        if (!info) return null;
+        const out: string[] = [];
+        const seen = new Set<string>([a]);
+        let next = info.successor;
+        for (let i = 0; i < 5; i++) {
+          const n = normAddr(next);
+          if (next === "" || /^0x0*$/.test(n) || seen.has(n)) break;
+          seen.add(n);
+          out.push(n);
+          if (i === 4 || !views.getSuccessor) break;
+          const r = await views.getSuccessor(n).catch(() => null);
+          if (r === null) break;
+          next = r;
+        }
+        return out;
+      })));
+    }
     return v;
   };
 
-  // Đệm theo địa chỉ (get_info) và theo CID (chứng thư phê duyệt): mỗi thứ chỉ hỏi một lần trong lượt xác minh.
-  const infoCache = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getIssuerInfo"]>>>>>();
+  // Đệm theo CID (chứng thư phê duyệt): mỗi thứ chỉ hỏi một lần trong lượt xác minh.
   const docCache = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getApprovalDoc"]>>>>>();
-  const getInfo = (a: string) => {
-    let v = infoCache.get(a);
-    if (!v) infoCache.set(a, (v = safe(async () => views.getIssuerInfo!(a))));
-    return v;
-  };
   const getDoc = (cid: string) => {
     let v = docCache.get(cid);
     if (!v) docCache.set(cid, (v = safe(async () => views.getApprovalDoc!(cid))));
     return v;
   };
+  const keyCache = new Map<string, Promise<string | null>>();
+  const getKey = (a: string) => {
+    let v = keyCache.get(a);
+    if (!v) keyCache.set(a, (v = safe(async () => views.getDidKey!(a))));
+    return v;
+  };
   const issuerNameByAddress: Record<string, { name: string; code?: string }> = {};
   // Phép kiểm tên theo đúng thứ tự quyết định của đặc tả; chỉ đơn vị đạt mới vào issuerNameByAddress.
-  const checkIssuerName = async (addr: string): Promise<{ passed: boolean | null; detail: string; facts: CheckFact[] }> => {
-    const info = await getInfo(addr);
-    if (info === null) return { passed: null, detail: "Không đọc được chuỗi để kiểm chứng thư phê duyệt đơn vị cấp.", facts: [] };
+  const FORMER_SIGNER = "Người ký chứng thư không thuộc hội đồng phê duyệt hiện tại";
+  const checkIssuerName = async (addr: string): Promise<{ passed: boolean | null; detail: string; facts: CheckFact[]; code?: string }> => {
+    const bi = issuerOf.get(addr);
+    // Chưa có vai trò, hoặc chứng thư không giải mã được ⇒ chưa kiểm được (như get_info cũ).
+    if (!bi || !bi.roleExists || bi.delegationCid === null) {
+      return { passed: null, detail: "Không đọc được chuỗi để kiểm chứng thư phê duyệt đơn vị cấp.", facts: [] };
+    }
+    const info = { cid: bi.delegationCid, hash: bi.delegationHash, approvedBy: bi.approvedBy };
     const idFacts = [...txt("CID chứng thư", info.cid), ...hex("Băm chứng thư (theo chuỗi)", info.hash)];
     const bad = (detail: string) => ({ passed: false as const, detail, facts: idFacts });
     if (info.cid === "" || info.hash === "") return bad("Đơn vị cấp chưa có chứng thư phê duyệt ghi tên trên chuỗi.");
@@ -340,30 +543,37 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     if (d === null) return { passed: null, detail: "Không tải được chứng thư phê duyệt để đối chiếu.", facts: idFacts };
     if ("missing" in d) return bad("Không tìm thấy chứng thư phê duyệt có băm đã neo trên chuỗi.");
     const doc = d.doc;
-    const problem = approvalDocProblem(doc, addr, { hash: info.hash, approvedBy: info.approvedBy });
-    if (problem) return bad(problem);
-    const name = (doc.name as string).trim();
-    const code = typeof doc.code === "string" && doc.code.trim() !== "" ? doc.code.trim() : undefined;
+    // Dạng VC mới có chữ ký: cần khoá của người phê duyệt (tự chứng thực qua địa chỉ suy từ khoá). Không lấy được ⇒ null.
+    let approverKey: string | undefined;
+    const proofVm = isObj(doc.proof) ? doc.proof.verificationMethod : undefined;
+    const selfCertified = typeof proofVm === "string" && proofVm.startsWith("did:key:");
+    // Chứng thư did:key tự mang khoá trong proof: không cần DID của người phê duyệt, không gọi getDidKey.
+    if (Array.isArray(doc.type) && !selfCertified) {
+      const k = views.getDidKey ? await getKey(info.approvedBy) : null;
+      if (k === null) return { passed: null, detail: "Không lấy được khoá của người phê duyệt để kiểm chữ ký chứng thư.", facts: idFacts };
+      approverKey = k;
+    }
+    const past = await approverPastKeys(doc, info.approvedBy, approverKey, views);
+    if (past === null) return { passed: null, detail: "Không đọc được lịch sử khoá của người phê duyệt để kiểm chứng thư.", facts: idFacts };
+    // Người phê duyệt có thể là hội đồng (multisig): chỉ hỏi thành viên khi khoá ký không thuộc approvedBy (ví đơn không tốn thêm lời gọi).
+    const r = await approvalCheckWithCouncil(doc, addr, { hash: info.hash, approvedBy: info.approvedBy }, approverKey, past, views);
+    if (r.unread) return { passed: null, detail: "Không đọc được thành viên hội đồng phê duyệt để kiểm người ký chứng thư.", facts: idFacts };
+    if (r.problem) return bad(r.problem);
+    const { name: nm, code } = approvalNameOf(doc);
+    const name = nm ?? "";
     issuerNameByAddress[addr] = code ? { name, code } : { name };
     return {
       passed: true,
-      detail: `Chứng thư phê duyệt khớp bản băm trên chuỗi: ${name}${code ? ` (${code})` : ""}.`,
+      detail: `Chứng thư phê duyệt khớp bản băm trên chuỗi: ${name}${code ? ` (${code})` : ""}.${r.formerSigner ? ` ${FORMER_SIGNER}.` : ""}`,
+      // Người ký đã rời hội đồng: vẫn đạt (chứng thư ký lúc họ còn trong hội đồng) nhưng nêu cảnh báo, đánh mã để giao diện/kiểm thử nhận ra.
+      ...(r.formerSigner ? { code: "approver-left-council" } : {}),
       facts: [
         ...txt("Tên đơn vị", name), ...txt("Mã đơn vị", code),
-        ...hex("Người phê duyệt (theo chuỗi)", info.approvedBy), ...time("Thời điểm phê duyệt", doc.approvedAt),
+        ...hex("Người phê duyệt (theo chuỗi)", info.approvedBy), ...time("Thời điểm phê duyệt", doc.approvedAt ?? doc.validFrom),
         ...idFacts,
       ],
     };
   };
-
-  // Một reader cho cả lượt xác minh: đệm dải bit theo (đơn vị cấp, purpose).
-  const readStatus = statusReader(views);
-
-  const vp = isObj(p?.vp) ? p.vp : {};
-  const holderDid = typeof vp.holder === "string" ? vp.holder : "";
-  const holderAddr = didAddress(holderDid);
-  const vcs: unknown[] = Array.isArray(vp.verifiableCredential) ? vp.verifiableCredential : [];
-  const evs: unknown[] = Array.isArray(p?.evidence) ? p.evidence : [];
 
   // ---------- người giữ văn bằng ----------
   // VP có "proof" ⇒ BẮT BUỘC đường Data Integrity (không rơi về đường cũ); không có ⇒ chữ ký tách rời cũ.
@@ -387,19 +597,27 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
   } catch {
     holderKeyAddr = "";
   }
-  const holderKeyOk = holderKeyAddr !== "" && holderKeyAddr === holderAddr;
+  // Người trình bày ký "bây giờ" nên chỉ khoá HIỆN HÀNH trên chuỗi được tính: khoá cũ có thể đã lộ.
+  const holderKeyOk = holderKeyAddr === "" ? false : holderAuth === null ? null : holderKeyAddr === (holderAuth ?? holderAddr);
   const holderCheck = mergeParts([
     {
       ok: holderSigOk,
       bad: vpHasProof && holderSigWhy ? `Chữ ký người trình bày không đạt: ${holderSigWhy}` : "Chữ ký người trình bày không khớp nội dung bản trình bày.",
     },
-    { ok: holderKeyOk, bad: "Khoá công khai không khớp DID người trình bày." },
+    {
+      ok: holderKeyOk,
+      bad: holderAuth && holderAuth !== holderAddr
+        ? "Khoá ký không phải khoá hiện hành của người trình bày: họ đã đổi khoá, cần tạo lại bản trình bày."
+        : "Khoá công khai không khớp DID người trình bày.",
+      unknown: "Không đọc được chuỗi để kiểm khoá hiện hành của người trình bày.",
+    },
   ], "Chữ ký đúng và khoá khớp DID người trình bày.");
   add("integrity", "Chữ ký người trình bày", holderCheck.passed, holderCheck.detail,
     { facts: [
       ...hex("Khoá công khai người giữ", p?.holderPublicKeyHex), ...txt("Thuật toán chữ ký", "Ed25519"),
       ...txt("Dạng chữ ký", vpHasProof ? DI_LABEL : LEGACY_LABEL),
       ...hex("Địa chỉ suy ra từ khoá", holderKeyAddr), ...hex("Địa chỉ trong DID", holderAddr),
+      ...(holderAuth && holderAuth !== holderAddr ? hex("Khoá xác thực hiện hành (theo chuỗi)", holderAuth) : []),
     ] });
 
   const structCheck = mergeParts([
@@ -409,12 +627,43 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
   add("integrity", "Cấu trúc bản trình bày", structCheck.passed, structCheck.detail);
 
   // DID người trình bày còn hoạt động (một lần cho cả bản trình bày)
-  if (holderAddr) {
-    const t = triState(await hasDid(holderAddr), "DID người trình bày đang hoạt động trên chuỗi.",
+  if (ADDR_RE.test(holderAddr)) {
+    const t = triState(holderDidActive, "DID người trình bày đang hoạt động trên chuỗi.",
       "DID người trình bày không còn hoạt động trên chuỗi.", "Không đọc được chuỗi để kiểm DID người trình bày.");
     add("validity", "DID người trình bày còn hoạt động", t.passed, t.detail, { facts: hex("DID người giữ", holderDid) });
   } else {
     add("validity", "DID người trình bày còn hoạt động", false, "Không rút được địa chỉ từ DID người trình bày.");
+  }
+
+  // "Dành cho" và mã dùng một lần: chỉ để tham khảo (advisory), không vào kết luận. Chữ ký đã phủ cả hai;
+  // bản chuyển tiếp vẫn đúng chữ ký nên đây chỉ là cảnh báo, không phải bằng chứng chống chuyển tiếp.
+  if (vpHasProof) {
+    const pr = vp.proof as Record<string, unknown>;
+    const domain = typeof pr.domain === "string" && pr.domain !== "" ? pr.domain : "";
+    const challenge = typeof pr.challenge === "string" && pr.challenge !== "" ? pr.challenge : "";
+    if (domain !== "" && /^did:/.test(domain) && ctx?.verifierDid) {
+      const same = domain.toLowerCase() === ctx.verifierDid.toLowerCase();
+      add("validity", "Bản trình bày dành cho bên xác minh này", same,
+        same ? `Bản trình bày ghi dành cho ${domain}.` : `Bản trình bày ghi dành cho ${domain}, không phải DID của bạn.`,
+        same ? { advisory: true } : { advisory: true, code: "audience-mismatch" });
+    }
+    if (challenge !== "" && ctx?.seenChallenges) {
+      const seen = ctx.seenChallenges instanceof Map ? ctx.seenChallenges.get(challenge) : ctx.seenChallenges.has(challenge) ? 0 : undefined;
+      const reused = seen !== undefined;
+      add("validity", "Mã dùng một lần chưa được dùng", !reused,
+        reused
+          ? `Mã này đã được xác minh trên thiết bị này${seen ? ` lúc ${new Date(seen).toISOString()}` : ""}.`
+          : "Mã dùng một lần chưa từng thấy trên thiết bị này.",
+        reused ? { advisory: true, code: "challenge-reused" } : { advisory: true });
+    }
+  }
+
+  // Đang mở trả lời cho yêu cầu của chính bên xác minh: phép CHÍNH (khác hai phép tham khảo ở trên).
+  if (ctx?.request) {
+    // Chưa kiểm được khoá người trình bày với chuỗi thì phép này cũng chưa kiểm được, không phải là trả lời sai.
+    const r = checkAnswer(vp, vpHasProof && holderCheck.passed !== false, ctx.request, now);
+    if (r.passed && holderCheck.passed === null) add("validity", "Bản trình bày đáp ứng đúng yêu cầu", null, holderCheck.detail);
+    else add("validity", "Bản trình bày đáp ứng đúng yêu cầu", r.passed, r.detail, r.passed ? {} : { code: "request-mismatch" });
   }
 
   // ---------- từng văn bằng ----------
@@ -434,7 +683,7 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
     let merkleOk = false;
     let contentHash = "";
     try {
-      contentHash = sha3_256Hex(stripProof(vc));
+      contentHash = sha3_256Hex(credentialContent(vc));
       merkleOk = verifyProof(leafOf(contentHash), e.merkleProof, e.merkleRoot);
     } catch {
       merkleOk = false;
@@ -450,30 +699,21 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
         ...(Array.isArray(e.merkleProof) ? txt("Số tầng bằng chứng", e.merkleProof.length) : []),
       ] });
 
+    // Các mục thuộc tính nằm ngoài phần băm và ký của văn bằng nên phải khớp danh sách băm đã ký (phép CHÍNH).
+    const sd = checkDisclosures(vc);
+    if (sd.selective || sd.problem) {
+      add("integrity", "Thuộc tính được tiết lộ khớp văn bằng", sd.problem === null,
+        sd.problem ?? `Mọi thuộc tính được tiết lộ khớp băm đơn vị cấp đã ký; ${sd.hidden} thuộc tính không được tiết lộ.`,
+        { ...ex, facts: sd.problem ? [] : [...txt("Số thuộc tính được tiết lộ", sd.disclosed), ...txt("Số thuộc tính không được tiết lộ", sd.hidden)] });
+    }
+
     // issuer
     const issuerAddr = normAddr(e.issuerAddress);
     // Phạm vi để giao diện gộp: theo đơn vị cấp, theo lô (gốc Merkle + đơn vị).
     const exI = { ...ex, scope: "issuer" as const, scopeKey: issuerAddr };
     const exB = { ...ex, scope: "batch" as const, scopeKey: `${String(e.merkleRoot).toLowerCase()}|${issuerAddr}` };
-    // VC có "proof" ⇒ BẮT BUỘC Data Integrity và evidence.proofValue phải trùng proof.proofValue.
     const vcHasProof = isObj(vc.proof) && vc.proof.type === "DataIntegrityProof";
-    let sigWhy = "";
-    const sigOk = (() => {
-      try {
-        if (vcHasProof) {
-          const r = verifyDI(vc, e.issuerPublicKeyHex, { purpose: "assertionMethod", controllerDid: typeof vc.issuer === "string" ? vc.issuer : "" });
-          if (!r.ok) { sigWhy = r.reason ?? ""; return false; }
-          if (e.proofValue !== (vc.proof as Record<string, unknown>).proofValue) {
-            sigWhy = "proofValue trong bằng chứng không trùng proof.proofValue của văn bằng.";
-            return false;
-          }
-          return true;
-        }
-        return verifySignature(e.issuerPublicKeyHex, canonicalize(stripProof(vc)), e.proofValue);
-      } catch {
-        return false;
-      }
-    })();
+    const sigWhy = issuerSignatureProblem(vc, e.issuerPublicKeyHex, e.proofValue);
     let keyAddr = "";
     try {
       keyAddr = normAddr(addressFromPublicKeyHex(e.issuerPublicKeyHex));
@@ -481,11 +721,42 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
       keyAddr = "";
     }
     const vcIssuerAddr = didAddress(vc.issuer);
-    const issuerAddrOk = keyAddr !== "" && keyAddr === issuerAddr && issuerAddr === vcIssuerAddr;
+    // Khoá đơn vị cấp xét tại THỜI ĐIỂM NEO (họ có thể đã đổi khoá sau đó), theo khoá lúc neo mà gói gọn trả về.
+    // Chưa có lịch sử: khoá phải suy ra địa chỉ. Có lịch sử: khoá phải đúng khoá lúc neo (chắc chắn hoặc "không chắc" + cảnh báo).
+    // Gốc chưa neo thì không có mốc thời gian: địa chỉ suy từ khoá. Chuỗi không trả lời ⇒ null.
+    const rb = rootOf(e.merkleRoot);
+    const root = rb === null ? null : rb.batch;
+    const keyHex = (k: unknown) => (typeof k === "string" ? k.toLowerCase().replace(/^0x/, "") : "");
+    let keyOk: boolean | null;
+    let keyUncertain = false;
+    if (keyAddr === "" || issuerAddr !== vcIssuerAddr) keyOk = false;
+    else if (rb === null) keyOk = null;
+    else if (!rb.batch.exists) keyOk = keyAddr === issuerAddr;
+    else if (!rb.issuerKeyHasHistory) {
+      keyOk = keyAddr === issuerAddr;
+      keyUncertain = keyOk && rb.issuerKeyStatus === 2;
+      // Đổi khoá NGOÀI key_history (xoay auth key bằng framework) rồi neo: chuỗi trả (không lịch sử, status 2, khoá []).
+      // Khoá ký không suy ra địa chỉ thì so với auth key HIỆN HÀNH của đơn vị (chỉ nhánh hiếm này, +1 lời gọi): khớp ⇒ đạt
+      // kèm cảnh báo "issuer-key-uncertain"; lệch ⇒ không đạt; không đọc được ⇒ chưa kiểm được (null). Status 1 thì giữ: phải suy ra địa chỉ.
+      if (!keyOk && rb.issuerKeyStatus === 2 && views.getIdentity) {
+        const id = await safe(() => views.getIdentity!(issuerAddr));
+        if (id === null) keyOk = null;
+        else if (normAddr(id.authKey) === keyAddr) { keyOk = true; keyUncertain = true; }
+      }
+    } else {
+      keyOk = rb.issuerKeyStatus !== 0 && keyHex(rb.issuerKey) !== "" && keyHex(rb.issuerKey) === keyHex(e.issuerPublicKeyHex);
+      keyUncertain = keyOk && rb.issuerKeyStatus === 2;
+    }
     const sigCheck = mergeParts([
-      { ok: sigOk, bad: sigWhy ? `Chữ ký đơn vị cấp không đạt: ${sigWhy}` : "Chữ ký đơn vị cấp không khớp nội dung văn bằng." },
-      { ok: issuerAddrOk, bad: "Khoá đơn vị cấp không khớp địa chỉ trong bằng chứng hoặc văn bằng." },
-    ], "Chữ ký đúng và khoá khớp địa chỉ đơn vị cấp.");
+      { ok: sigWhy === null, bad: sigWhy ? `Chữ ký đơn vị cấp không đạt: ${sigWhy}` : "Chữ ký đơn vị cấp không khớp nội dung văn bằng." },
+      {
+        ok: keyOk,
+        bad: rb !== null && rb.batch.exists && rb.issuerKeyHasHistory && keyAddr === issuerAddr && issuerAddr === vcIssuerAddr
+          ? "Khoá ký không phải khoá của đơn vị cấp tại thời điểm neo: đơn vị đã đổi khoá trước đó."
+          : "Khoá đơn vị cấp không khớp địa chỉ trong bằng chứng hoặc văn bằng.",
+        unknown: "Không đọc được chuỗi để kiểm khoá của đơn vị cấp tại thời điểm neo.",
+      },
+    ], keyAddr === issuerAddr ? "Chữ ký đúng và khoá khớp địa chỉ đơn vị cấp." : "Chữ ký đúng và khoá là khoá của đơn vị cấp tại thời điểm neo.");
     add("issuer", "Chữ ký của đơn vị cấp", sigCheck.passed, sigCheck.detail,
       { ...ex, facts: [
         ...hex("Khoá công khai đơn vị cấp", e.issuerPublicKeyHex), ...txt("Thuật toán chữ ký", "Ed25519"),
@@ -493,8 +764,12 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
         ...hex("Địa chỉ suy ra từ khoá", keyAddr), ...hex("Địa chỉ trong bằng chứng", issuerAddr),
         ...hex("Địa chỉ trong DID đơn vị cấp", vcIssuerAddr),
       ] });
+    if (keyUncertain && sigCheck.passed) {
+      add("issuer", "Thời điểm dùng khoá của đơn vị cấp được ghi nhận", false,
+        "Đơn vị cấp từng đổi khoá ngoài hệ thống nên không chắc khoá này còn dùng lúc neo. Gốc Merkle vẫn do đúng địa chỉ của đơn vị neo.",
+        { ...exI, advisory: true, code: "issuer-key-uncertain" });
+    }
 
-    const root = await getRoot(e.merkleRoot);
     let anchoredByIssuer = false;
     if (root === null) {
       const d = "Không đọc được chuỗi để kiểm gốc Merkle.";
@@ -509,7 +784,7 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
       add("issuer", "Gốc Merkle do đơn vị cấp neo trên chuỗi", who,
         who ? "Gốc Merkle đã được đơn vị cấp neo trên chuỗi." : "Gốc Merkle do một địa chỉ khác neo, không phải đơn vị cấp ghi trong văn bằng.",
         { ...exB, facts: [
-          ...hex("Gốc Merkle", e.merkleRoot), ...(Number(root.count) > 0 ? txt("Số văn bằng trong lô", Number(root.count)) : []),
+          ...hex("Gốc Merkle", e.merkleRoot), ...(root.count > 0 ? txt("Số văn bằng trong lô", root.count) : []),
           ...hex("Người neo (theo chuỗi)", normAddr(root.issuer)), ...time("Thời điểm neo", root.anchoredAt),
         ] });
       const types = Array.isArray(vc.type) ? vc.type : [];
@@ -528,19 +803,40 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
         ] });
     }
 
+    // Cửa sổ bất tín nhiệm tại thời điểm neo (phép CHÍNH), đọc từ gói gọn; chỉ khi gốc đã neo và có mốc thời gian.
+    // Chuỗi không trả lời ⇒ phép Gốc/Loại ở trên đã là null, không thêm phép này.
+    if (issuerAddr && rb !== null && rb.batch.exists && rb.batch.anchoredAt > 0) {
+      const w = rb.validAtAnchor;
+      add("issuer", "Đơn vị cấp không nằm trong cửa sổ bất tín nhiệm khi neo", w,
+        w ? "Thời điểm neo gốc Merkle không nằm trong cửa sổ bất tín nhiệm nào của đơn vị cấp."
+          : "Gốc Merkle được neo trong một cửa sổ bất tín nhiệm của đơn vị cấp: đơn vị không được tin cậy lúc cấp.",
+        { ...exB, ...(w ? {} : { code: "issuer-untrusted-window" }), facts: time("Thời điểm neo", rb.batch.anchoredAt) });
+    }
+
     if (issuerAddr) {
-      const didActive = await hasDid(issuerAddr);
-      const trusted = await isIssuer(issuerAddr);
-      const t = mergeParts([
-        { ok: trusted, bad: "Đơn vị cấp đã bị tạm ngưng hoặc thu hồi quyền; văn bằng đã cấp trước đó vẫn có thể còn hiệu lực.", unknown: "Không đọc được chuỗi để kiểm đơn vị cấp." },
-        { ok: didActive, bad: "DID đơn vị cấp không còn hoạt động trên chuỗi; văn bằng đã neo trước đó vẫn có thể hợp lệ.", unknown: "Không đọc được chuỗi để kiểm đơn vị cấp." },
-      ], "Đơn vị cấp còn quyền và DID còn hoạt động.");
-      add("issuer", "Đơn vị cấp còn được tin cậy", t.passed, t.detail, { advisory: true, ...exI });
-      // Tên đơn vị: chỉ hỏi get_info khi gốc do đúng địa chỉ này neo (địa chỉ chưa từng có vai trò thì view abort,
-      // sẽ bị hiểu nhầm là chuỗi hỏng). Là phép tham khảo: tên do chứng thư phê duyệt khai, không quyết định tính hợp lệ.
-      if (anchoredByIssuer && typeof views.getIssuerInfo === "function" && typeof views.getApprovalDoc === "function") {
+      // Thông tin đơn vị chỉ có trong gói gọn khi gốc đã neo (do chính địa chỉ này neo): thiếu ⇒ không có gì để nói về họ.
+      const bi = issuerOf.get(issuerAddr);
+      const didActive = bi ? bi.didActive : rb === null ? null : false;
+      const trusted = bi ? bi.active : rb === null ? null : false;
+      // Đơn vị kế nhiệm (tham khảo): chỉ thêm dữ kiện, không ảnh hưởng kết luận.
+      const succ = bi ? await getSuccessors(issuerAddr) : null;
+      const t = bi || rb === null
+        ? mergeParts([
+          { ok: trusted, bad: "Đơn vị cấp đã bị tạm ngưng hoặc thu hồi quyền; văn bằng đã cấp trước đó vẫn có thể còn hiệu lực.", unknown: "Không đọc được chuỗi để kiểm đơn vị cấp." },
+          { ok: didActive, bad: "DID đơn vị cấp không còn hoạt động trên chuỗi; văn bằng đã neo trước đó vẫn có thể hợp lệ.", unknown: "Không đọc được chuỗi để kiểm đơn vị cấp." },
+        ], "Đơn vị cấp còn quyền và DID còn hoạt động.")
+        : { passed: false as boolean | null, detail: "Không có thông tin đơn vị cấp trên chuỗi: gốc Merkle chưa neo hoặc do địa chỉ khác neo." };
+      add("issuer", "Đơn vị cấp còn được tin cậy", t.passed, t.detail, {
+        advisory: true, ...exI,
+        ...(succ && succ.length > 0
+          ? { facts: succ.map((s, k): CheckFact => ({ label: k === 0 ? "Đơn vị kế nhiệm" : "Kế nhiệm tiếp theo", value: s, kind: "hex" })) }
+          : {}),
+      });
+      // Tên đơn vị: chỉ kiểm khi gốc do đúng địa chỉ này neo (khi đó gói gọn có thông tin đơn vị). Là phép tham khảo:
+      // tên do chứng thư phê duyệt khai, không quyết định tính hợp lệ.
+      if (anchoredByIssuer && typeof views.getApprovalDoc === "function") {
         const n = await checkIssuerName(issuerAddr);
-        add("issuer", "Tên đơn vị cấp đã được phê duyệt", n.passed, n.detail, { advisory: true, ...exI, facts: n.facts });
+        add("issuer", "Tên đơn vị cấp đã được phê duyệt", n.passed, n.detail, { advisory: true, ...exI, facts: n.facts, ...(n.code ? { code: n.code } : {}) });
       }
     } else {
       add("issuer", "Đơn vị cấp còn được tin cậy", false, "Không rút được địa chỉ đơn vị cấp.", ex);
@@ -555,25 +851,48 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
         { ...exB, facts: root.exists && root.revoked ? time("Thời điểm thu hồi", root.revokedAt) : [] });
     }
 
+    // Gốc Merkle bị tạm giữ (root_hold, từ gói gọn): phép CHÍNH. Chuỗi không trả lời ⇒ null;
+    // gốc không có trên chuỗi thì phép khác đã báo, không thêm.
+    if (root === null) {
+      add("validity", "Gốc Merkle không bị tạm ngưng", null, "Không đọc được chuỗi để kiểm tạm ngưng gốc Merkle.", exB);
+    } else if (root.exists) {
+      const reason = reasonLabel(root.heldReason);
+      add("validity", "Gốc Merkle không bị tạm ngưng", !root.held,
+        root.held
+          ? `Gốc Merkle đang bị tạm ngưng${root.heldAt > 0 ? ` từ ${new Date(root.heldAt * 1000).toISOString()}` : ""}, lý do: ${reason}.`
+          : "Gốc Merkle không bị tạm ngưng.",
+        { ...exB,
+          ...(root.held ? { code: "root-held" } : {}),
+          facts: root.held
+            ? [...time("Thời điểm tạm ngưng", root.heldAt), ...hex("Người tạm ngưng (theo chuỗi)", normAddr(root.heldBy)), ...txt("Lý do", reason)]
+            : [] });
+    }
+
     const sIdx = Number(e.statusIndex);
-    const st = await readStatus(issuerAddr, sIdx);
-    // Chỉ số phải thuộc đúng lô đã neo: đọc cả danh sách chỉ số của gốc (không gửi chỉ số nào cho nút), kiểm cục bộ.
-    const rootIdx = await getIndices(e.merkleRoot);
+    // Chỉ số phải nằm trong dải [start, start+count) của lô đã neo; thu hồi / tạm ngưng đọc từ lát bit của chính lô (bit sIdx-start).
+    const inRange = root === null ? null : inBatch(root, sIdx);
+    const st = root !== null && inRange ? bitsAt(root, sIdx) : null;
     const cs = Array.isArray(vc.credentialStatus) ? vc.credentialStatus : [];
     const idxOk = cs.length > 0 && cs.every((s) => isObj(s) && Number(s.statusListIndex) === Number(e.statusIndex));
     const idxCheck = mergeParts([
-      { ok: st === null ? null : st.used, bad: "Chỉ số trạng thái chưa từng được cấp trên chuỗi.", unknown: "Không đọc được chuỗi để kiểm chỉ số trạng thái." },
-      { ok: rootIdx === null ? null : rootIdx.includes(sIdx), bad: "Chỉ số trạng thái không thuộc lô đã neo.", unknown: "Không đọc được chuỗi để kiểm chỉ số trạng thái." },
+      { ok: inRange, bad: "Chỉ số trạng thái không thuộc lô đã neo.", unknown: "Không đọc được chuỗi để kiểm chỉ số trạng thái." },
       { ok: idxOk, bad: "Chỉ số trạng thái trong văn bằng khác bằng chứng, hoặc văn bằng thiếu thông tin trạng thái." },
-    ], "Chỉ số trạng thái đã được cấp, thuộc lô đã neo và khớp bằng chứng.");
+    ], "Chỉ số trạng thái thuộc lô đã neo và khớp bằng chứng.");
     add("validity", "Chỉ số trạng thái hợp lệ", idxCheck.passed, idxCheck.detail,
       { ...ex, facts: [
         ...txt("Chỉ số trạng thái", Number.isInteger(sIdx) ? sIdx : undefined),
-        ...(rootIdx === null ? [] : txt("Số chỉ số của lô (theo chuỗi)", rootIdx.length)),
+        ...(root !== null && root.exists && root.count > 0
+          ? [...txt("Số chỉ số của lô (theo chuỗi)", root.count), ...txt("Dải chỉ số của lô", `${root.start}-${root.start + root.count - 1}`)]
+          : []),
       ] });
 
-    if (st === null) {
-      const d = "Không đọc được chuỗi để kiểm trạng thái văn bằng.";
+    // Gốc chưa neo: các phép trên đã không đạt, không có lát bit để đọc nên không thêm hai phép dưới.
+    if (root !== null && !root.exists) {
+      // không thêm phép nào
+    } else if (st === null) {
+      const d = root !== null && inRange === false
+        ? "Chỉ số trạng thái nằm ngoài lô đã neo nên không đọc được trạng thái."
+        : "Không đọc được chuỗi để kiểm trạng thái văn bằng.";
       add("validity", "Văn bằng chưa bị thu hồi", null, d, ex);
       add("validity", "Văn bằng không bị tạm ngưng", null, d, ex);
     } else {
@@ -629,8 +948,6 @@ export async function verifyPayload(p: SharePayload, views: ChainViews, now: num
   return { overallValid, checks, vcTypeByVcId, anchoredAtByVcId, authenticByVcId, issuerNameByAddress, statusByVcId };
 }
 
-const toU = (x: unknown): number => Number(x);
-
 /**
  * Xác minh nhiều bản trình bày độc lập, dùng chung một ChainViews. Mục nào xong thì giao ngay qua onResult;
  * mục ném lỗi thì không onResult mà báo qua onError (không ảnh hưởng mục khác): bên gọi phải coi là "chưa kiểm
@@ -655,134 +972,238 @@ export async function verifyMany(
   }));
 }
 
-/** Bọc `view()` của chain.ts. Không cấu hình chuỗi hoặc lỗi mạng ⇒ null, không ném. */
-export function chainViews(): ChainViews {
-  // Tối đa 3 lời gọi view đồng thời tới fullnode (nút công khai giới hạn tần suất).
-  const MAX_INFLIGHT = 3;
-  let inflight = 0;
-  const waiting: Array<() => void> = [];
-  let chainDown = false; // cầu dao của instance này (một lần xác minh)
-  let hardDown = false; // mức cứng: nút treo (lỗi chậm), không dò lại
-  let tripEpoch = 0; // tăng mỗi lần cầu dao chuyển từ tắt sang bật
-  const acquire = (): Promise<void> =>
-    inflight < MAX_INFLIGHT ? (inflight++, Promise.resolve()) : new Promise<void>((ok) => waiting.push(ok));
-  const release = () => {
-    const next = waiting.shift();
-    if (next) next(); // chuyển nguyên suất cho người chờ
-    else inflight--;
-  };
-  const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
-  const RETRY_WAIT_MS = [300, 700, 1500];
-  const FAST_FAIL_MS = 2000; // lỗi đến sau mốc này coi là nút treo, không thử lại
-  // Thử lại khi 429 (mã HTTP chain.ts gắn vào ChainError, hoặc thông điệp) và lỗi mạng; abort Move / 4xx khác / hết giờ thì không.
-  const retryable = (e: unknown): boolean => {
-    // Mã HTTP do chain.ts gắn vào ChainError: 429 luôn thử lại, kể cả khi thông điệp không nhắc "429".
-    if ((e as { status?: unknown } | null)?.status === 429) return true;
-    const m = e instanceof Error ? e.message : String(e);
-    return /429|too many|rate.?limit|Không kết nối được fullnode|failed to fetch|networkerror/i.test(m);
-  };
-  const call = async (pick: "getRoot" | "getStatusList" | "hasActiveDid" | "isActiveIssuer" | "getRootIndices" | "getInfo", args: unknown[]): Promise<unknown[] | null> => {
-    try {
-      const c = await import("./chain");
-      if (!c.chainConfigured()) return null;
-      // Dùng VIEW.getStatusList nếu chain.ts đã khai; chưa thì dựng tên từ VIEW.getStatus (cùng module status_list).
-      const V = c.VIEW as Record<string, string>;
-      const fn = pick === "getStatusList" ? (V.getStatusList ?? V.getStatus!.replace(/::get_status$/, "::get_status_list")) : V[pick]!;
-      for (let attempt = 0; ; attempt++) {
-        if (hardDown) return null; // nút treo: không xếp hàng vô ích
-        const myEpoch = tripEpoch;
-        await acquire();
-        // Hai mức cầu dao: treo (cứng) thì mỗi lần dò tốn >= FAST_FAIL_MS nên không dò lại trong lượt;
-        // lỗi nhanh (mềm) thì dò rẻ: chỉ bỏ lời gọi đã xếp hàng khi bật, lời gọi đến sau vẫn được thử.
-        // Trả suất lại đúng một lần (chưa vào try/finally).
-        if (hardDown || (chainDown && tripEpoch !== myEpoch)) { release(); return null; }
-        const t0 = Date.now();
-        try {
-          const r = await c.view<unknown[]>(fn, args);
-          chainDown = false; // nút đã trả lời: các lời gọi sau thử lại bình thường
-          hardDown = false;
-          return Array.isArray(r) ? r : null;
-        } catch (e) {
-          // Chỉ thử lại lỗi đến NHANH (429, bị chặn CORS). Lỗi sau một lần treo lâu là nút không trả lời:
-          // thử lại sẽ nhân thời gian chờ của người xác minh.
-          const slow = Date.now() - t0 > FAST_FAIL_MS;
-          const retry = retryable(e);
-          // Cầu dao: một lời gọi hết lượt thử mà vẫn lỗi retryable, hoặc nút treo ⇒ chuỗi bị chặn.
-          if (slow || (retry && attempt >= RETRY_WAIT_MS.length)) {
-            if (!chainDown) tripEpoch++;
-            chainDown = true;
-            if (slow) hardDown = true;
-          }
-          if (chainDown || !retry || attempt >= RETRY_WAIT_MS.length) return null;
-        } finally {
-          release();
+// Cầu dao và suất đồng thời dùng chung CẢ MODULE (một giao diện = một nút fullnode): mỗi lần xác minh/làm mới dựng
+// `chainViews()` mới nhưng cùng nhịp tới một nút, nên nếu mỗi instance tự giữ thì 429 ở trang này không cản trang khác.
+// Tối đa 3 lời gọi view đồng thời (nút công khai giới hạn tần suất).
+const MAX_INFLIGHT = 3;
+let inflight = 0;
+const waiting: Array<() => void> = [];
+let chainDown = false; // mức mềm: vừa bị chặn (429/mạng), lời gọi đến sau vẫn dò một lần
+let hardDownUntil = 0; // mức cứng: nút treo (lỗi chậm), không dò lại tới mốc này (performance.now)
+const HARD_DOWN_MS = 15_000; // treo xong thì sau ngần này được dò lại: bộ nhớ module sống suốt phiên, không được kẹt vĩnh viễn
+let tripEpoch = 0; // tăng mỗi lần cầu dao chuyển từ tắt sang bật
+const hardDown = () => performance.now() < hardDownUntil;
+const acquire = (): Promise<void> =>
+  inflight < MAX_INFLIGHT ? (inflight++, Promise.resolve()) : new Promise<void>((ok) => waiting.push(ok));
+const release = () => {
+  const next = waiting.shift();
+  if (next) next(); // chuyển nguyên suất cho người chờ
+  else inflight--;
+};
+/** Đặt lại cầu dao (kiểm thử, hoặc người dùng bấm "Kiểm lại"): không đụng suất đồng thời đang chạy. */
+export function resetChainBreaker(): void {
+  chainDown = false;
+  hardDownUntil = 0;
+}
+
+type ViewKey = "getVerifyBundleMulti" | "getBatchStatus" | "getKeyHistory" | "getIdentity" | "getRole" | "getSuccessor"
+  | "hasActiveDid" | "getStatusList" | "multisigOwners";
+/** Dấu nội bộ của `call`: fullnode đã trả lời DỨT KHOÁT (không phải lỗi hạ tầng) rằng điều được hỏi không tồn tại. */
+const DEFINITE_NO: unknown[] = [];
+/**
+ * Lỗi thật của fullnode khi `multisig_account::owners` hỏi một địa chỉ không có tài nguyên multisig (ví đơn): HTTP 400, error_code
+ * "invalid_input", MISSING_DATA, "Failed to borrow global resource from <đúng địa chỉ, 64 hex không 0x>", module multisig_account
+ * (cùng bản dịch với backend-go/internal/chain/multisig.go, fixture tests/fixtures/multisig/40). Lỗi khác KHÔNG phải "ví đơn".
+ */
+const isNotMultisigError = (addr: string) => (e: unknown): boolean => {
+  const x = e as { status?: unknown; detail?: unknown; message?: unknown } | null;
+  const det = x?.detail;
+  const d = isObj(det) ? det : null;
+  const msg = typeof x?.message === "string" ? x.message : "";
+  return x?.status === 400 && d?.error_code === "invalid_input" && msg.includes("major_status: MISSING_DATA")
+    && msg.includes(`Failed to borrow global resource from ${addr.toLowerCase().replace(/^0x/, "")}"`)
+    && msg.includes('Identifier("multisig_account")');
+};
+const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+const RETRY_WAIT_MS = [300, 700, 1500];
+const FAST_FAIL_MS = 2000; // lỗi đến sau mốc này coi là nút treo, không thử lại
+// Thử lại khi 429 (mã HTTP chain.ts gắn vào ChainError, hoặc thông điệp) và lỗi mạng; abort Move / 4xx khác / hết giờ thì không.
+const retryable = (e: unknown): boolean => {
+  // Mã HTTP do chain.ts gắn vào ChainError: 429 luôn thử lại, kể cả khi thông điệp không nhắc "429".
+  if ((e as { status?: unknown } | null)?.status === 429) return true;
+  const m = e instanceof Error ? e.message : String(e);
+  return /429|too many|rate.?limit|Không kết nối được fullnode|failed to fetch|networkerror/i.test(m);
+};
+const call = async (pick: ViewKey, args: unknown[], definiteNo?: (e: unknown) => boolean): Promise<unknown[] | null> => {
+  try {
+    const c = await import("./chain");
+    if (!c.chainConfigured()) return null;
+    const fn = c.VIEW[pick];
+    for (let attempt = 0; ; attempt++) {
+      if (hardDown()) return null; // nút treo: không xếp hàng vô ích
+      const myEpoch = tripEpoch;
+      await acquire();
+      // Hai mức cầu dao: treo (cứng) thì mỗi lần dò tốn >= FAST_FAIL_MS nên không dò lại trong lúc đó;
+      // lỗi nhanh (mềm) thì dò rẻ: chỉ bỏ lời gọi đã xếp hàng khi bật, lời gọi đến sau vẫn được thử.
+      // Trả suất lại đúng một lần (chưa vào try/finally).
+      if (hardDown() || (chainDown && tripEpoch !== myEpoch)) { release(); return null; }
+      const t0 = performance.now(); // đồng hồ đơn điệu: giờ máy bị chỉnh không đổi phân loại nhanh/chậm
+      try {
+        const r = await c.view<unknown[]>(fn, args);
+        chainDown = false; // nút đã trả lời: các lời gọi sau thử lại bình thường
+        hardDownUntil = 0;
+        return Array.isArray(r) ? r : null;
+      } catch (e) {
+        // Nút đã trả lời dứt khoát (vd. "không phải multisig"): không phải chuỗi hỏng, không thử lại, không bật cầu dao.
+        if (definiteNo?.(e)) { chainDown = false; hardDownUntil = 0; return DEFINITE_NO; }
+        // Chỉ thử lại lỗi đến NHANH (429, bị chặn CORS). Lỗi sau một lần treo lâu là nút không trả lời:
+        // thử lại sẽ nhân thời gian chờ của người xác minh.
+        const slow = performance.now() - t0 > FAST_FAIL_MS;
+        const retry = retryable(e);
+        // Cầu dao: một lời gọi hết lượt thử mà vẫn lỗi retryable, hoặc nút treo ⇒ chuỗi bị chặn.
+        if (slow || (retry && attempt >= RETRY_WAIT_MS.length)) {
+          if (!chainDown) tripEpoch++;
+          chainDown = true;
+          if (slow) hardDownUntil = performance.now() + HARD_DOWN_MS;
         }
-        await sleep(RETRY_WAIT_MS[attempt]! + Math.floor(Math.random() * 100));
-        if (chainDown) return null; // lời gọi khác đã kết luận chuỗi bị chặn: không gọi thêm
+        if (chainDown || !retry || attempt >= RETRY_WAIT_MS.length) return null;
+      } finally {
+        release();
       }
-    } catch {
-      return null;
+      await sleep(RETRY_WAIT_MS[attempt]! + Math.floor(Math.random() * 100));
+      if (chainDown) return null; // lời gọi khác đã kết luận chuỗi bị chặn: không gọi thêm
     }
+  } catch {
+    return null;
+  }
+};
+
+/** u64/u8 của view: chuỗi số hoặc số nguyên không âm; sai dạng ⇒ null. */
+const uint = (x: unknown): number | null =>
+  (typeof x === "string" || typeof x === "number") && /^\d+$/.test(String(x)) ? Number(x) : null;
+const hexBytes = (x: unknown): Uint8Array | null => {
+  if (typeof x !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(x)) return null;
+  const out = new Uint8Array((x.length - 2) / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(x.slice(2 + i * 2, 4 + i * 2), 16);
+  return out;
+};
+const AUTH_RE = /^0x[0-9a-f]{64}$/i;
+/** Địa chỉ trả về của view (0x0 = không có) ⇒ chuẩn hoá; "" khi là địa chỉ 0. */
+const optAddr = (x: unknown): string => {
+  const a = normAddr(x);
+  return /^0x0*$/.test(a) ? "" : a;
+};
+
+/** Lát bit phải đúng ceil(count/8) byte; sai ⇒ null (không đọc được). */
+const parseBits = (x: unknown, count: number): Uint8Array | null => {
+  const b = hexBytes(x);
+  return b !== null && b.length === Math.ceil(count / 8) ? b : null;
+};
+const parseBatch = (b: unknown): BatchStatus | null => {
+  // Sai dạng bất kỳ trường nào ⇒ null (không đạt), không đoán.
+  if (!isObj(b) || typeof b.exists !== "boolean" || typeof b.revoked !== "boolean" || typeof b.held !== "boolean") return null;
+  const n = {
+    vcType: uint(b.vc_type), start: uint(b.start), count: uint(b.count), anchoredAt: uint(b.anchored_at),
+    revokedAt: uint(b.revoked_at), reasonCode: uint(b.reason_code), heldAt: uint(b.held_at), heldReason: uint(b.held_reason),
   };
-  // Gom getRoot theo gốc trong một instance: các lời gọi song song cùng gốc dùng chung một Promise.
-  const rootMemo = new Map<string, Promise<Awaited<ReturnType<ChainViews["getRoot"]>>>>();
-  const indicesMemo = new Map<string, Promise<number[] | null>>();
+  if (Object.values(n).some((v) => v === null) || typeof b.issuer !== "string" || typeof b.revoked_by !== "string" || typeof b.held_by !== "string") return null;
+  const count = n.count!;
+  return {
+    exists: b.exists, issuer: b.issuer, vcType: n.vcType!, start: n.start!, count, anchoredAt: n.anchoredAt!,
+    revoked: b.revoked, revokedAt: n.revokedAt!, revokedBy: b.revoked_by, reasonCode: n.reasonCode!,
+    held: b.held, heldBy: b.held_by, heldAt: n.heldAt!, heldReason: n.heldReason!,
+    revokedBits: parseBits(b.revoked_bits, count), suspendedBits: parseBits(b.suspended_bits, count),
+  };
+};
+const parseRootBundle = (x: unknown): RootBundle | null => {
+  if (!isObj(x) || typeof x.valid_at_anchor !== "boolean" || typeof x.issuer_key_has_history !== "boolean") return null;
+  const batch = parseBatch(x.batch);
+  const st = uint(x.issuer_key_status);
+  // u64::MAX (không có cửa sổ) vượt số an toàn của JS: giữ dạng chuỗi.
+  const wi = (typeof x.window_index === "string" || typeof x.window_index === "number") && /^\d+$/.test(String(x.window_index))
+    ? String(x.window_index) : null;
+  if (!batch || wi === null || (st !== 0 && st !== 1 && st !== 2) || hexBytes(x.issuer_key) === null) return null;
+  return {
+    batch, validAtAnchor: x.valid_at_anchor, windowIndex: wi,
+    issuerKeyHasHistory: x.issuer_key_has_history, issuerKeyStatus: st, issuerKey: String(x.issuer_key).toLowerCase(),
+  };
+};
+const parseIssuerBundle = (x: unknown): IssuerBundleInfo | null => {
+  if (!isObj(x) || typeof x.did_active !== "boolean" || typeof x.role_exists !== "boolean" || typeof x.active !== "boolean") return null;
+  const n = { roleStatus: uint(x.role_status), vcTypeMask: uint(x.vc_type_mask), expiresAt: uint(x.expires_at) };
+  if (Object.values(n).some((v) => v === null) || typeof x.issuer !== "string" || typeof x.approved_by !== "string"
+    || typeof x.parent !== "string" || typeof x.successor !== "string" || !Array.isArray(x.windows)
+    || hexBytes(x.delegation_vc_cid) === null || hexBytes(x.delegation_vc_hash) === null) return null;
+  let cid: string | null;
+  try {
+    cid = new TextDecoder("utf-8", { fatal: true }).decode(hexToBytes(String(x.delegation_vc_cid)));
+  } catch {
+    cid = null;
+  }
+  const h = String(x.delegation_vc_hash).toLowerCase();
+  return {
+    issuer: normAddr(x.issuer), didActive: x.did_active, roleExists: x.role_exists, active: x.active,
+    roleStatus: n.roleStatus!, vcTypeMask: n.vcTypeMask!, expiresAt: n.expiresAt!,
+    approvedBy: normAddr(x.approved_by), parent: optAddr(x.parent), delegationCid: cid, delegationHash: h === "0x" ? "" : h,
+    windowCount: x.windows.length, successor: optAddr(x.successor),
+  };
+};
+const parseBundle = (w: unknown): VerifyBundleMulti | null => {
+  if (!isObj(w) || typeof w.holder_did_active !== "boolean" || !Array.isArray(w.roots) || !Array.isArray(w.issuers)) return null;
+  const state = uint(w.holder_key_state);
+  if (state === null || typeof w.holder_auth_key !== "string" || !AUTH_RE.test(w.holder_auth_key)) return null;
+  const roots: RootBundle[] = [];
+  for (const x of w.roots) { const r = parseRootBundle(x); if (r === null) return null; roots.push(r); }
+  const issuers: IssuerBundleInfo[] = [];
+  for (const x of w.issuers) { const r = parseIssuerBundle(x); if (r === null) return null; issuers.push(r); }
+  return { holderDidActive: w.holder_did_active, holderKeyState: state, holderAuthKey: w.holder_auth_key.toLowerCase(), roots, issuers };
+};
+
+/** Bọc `view()` của chain.ts. Không cấu hình chuỗi hoặc lỗi mạng ⇒ null, không ném. */
+export function chainViews(): Required<ChainViews> {
+  // Gom theo khoá trong một instance: các lời gọi song song cùng đối số dùng chung một Promise.
   const listMemo = new Map<string, Promise<Uint8Array | null>>();
   const didMemo = new Map<string, Promise<boolean | null>>();
-  const issuerMemo = new Map<string, Promise<boolean | null>>();
-  const infoMemo = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getIssuerInfo"]>>>>>();
   const docMemo = new Map<string, Promise<Awaited<ReturnType<NonNullable<ChainViews["getApprovalDoc"]>>>>>();
-  const hashArgOf = async (hex: string) => (await import("./chain")).hashArg(hex);
+  const keyMemo = new Map<string, Promise<string | null>>();
+  const ownersMemo = new Map<string, Promise<string[] | "single" | null>>();
+  const hashArgsOf = async (roots: string[]) => { const { hashArg } = await import("./chain"); return roots.map((r) => hashArg(r)); };
+  const historyMemo = new Map<string, Promise<string[] | null>>();
+  const bundleMemo = new Map<string, Promise<VerifyBundleMulti | null>>();
+  const batchMemo = new Map<string, Promise<BatchStatus[] | null>>();
+  const identityMemo = new Map<string, Promise<IdentityInfo | null>>();
+  const roleMemo = new Map<string, Promise<RoleInfo | null>>();
+  const succMemo = new Map<string, Promise<string | null>>();
+  const memo = <T,>(m: Map<string, Promise<T | null>>, k: string, make: () => Promise<T | null>): Promise<T | null> => {
+    let v = m.get(k);
+    if (!v) {
+      v = make();
+      m.set(k, v);
+      const mine = v;
+      void mine.then((x) => { if (x === null && m.get(k) === mine) m.delete(k); }); // không đệm null: lần sau thử lại
+    }
+    return v;
+  };
   return {
-    getRoot(root) {
-      const k = root.toLowerCase();
-      let v = rootMemo.get(k);
-      if (!v) {
-        v = (async () => {
-          let arg: string;
-          try {
-            arg = await hashArgOf(root);
-          } catch {
-            return null;
-          }
-          const r = await call("getRoot", [arg]);
-          if (!r || r.length < 6) return null;
-          return {
-            exists: r[0] === true, issuer: String(r[1]), vcType: toU(r[2]), revoked: r[5] === true, anchoredAt: toU(r[4]),
-            count: toU(r[3]), revokedAt: r.length > 6 ? toU(r[6]) : 0,
-          };
-        })();
-        rootMemo.set(k, v);
-        // Không đệm kết quả null: lần hỏi sau (ví dụ tải lại) được thử lại.
-        void v.then((x) => { if (x === null && rootMemo.get(k) === v) rootMemo.delete(k); });
-      }
-      return v;
+    getBundleMulti(holder, roots) {
+      // Vượt giới hạn thì chuỗi abort 4005: bên gọi phải chia cụm (BUNDLE_CHUNK), ở đây không chia hộ để số lời gọi đo được.
+      return memo(bundleMemo, `${holder.toLowerCase()}|${roots.join(",")}`, async () => {
+        let args: string[];
+        try {
+          args = await hashArgsOf(roots);
+        } catch {
+          return null;
+        }
+        const r = await call("getVerifyBundleMulti", [holder, args]);
+        if (r === null) return null;
+        const b = parseBundle(r[0]);
+        return b !== null && b.roots.length === roots.length ? b : null;
+      });
     },
-    getRootIndices(root) {
-      const k = root.toLowerCase();
-      let v = indicesMemo.get(k);
-      if (!v) {
-        v = (async () => {
-          let arg: string;
-          try {
-            arg = await hashArgOf(root);
-          } catch {
-            return null;
-          }
-          const r = await call("getRootIndices", [arg]);
-          // vector<u64> = mảng chuỗi số nguyên không âm trong phần tử đầu; sai dạng ⇒ null (không đạt).
-          if (!r || !Array.isArray(r[0])) return null;
-          const out: number[] = [];
-          for (const x of r[0] as unknown[]) {
-            if ((typeof x !== "string" && typeof x !== "number") || !/^\d+$/.test(String(x))) return null;
-            out.push(Number(x));
-          }
-          return out;
-        })();
-        indicesMemo.set(k, v);
-        void v.then((x) => { if (x === null && indicesMemo.get(k) === v) indicesMemo.delete(k); });
-      }
-      return v;
+    getBatchStatus(roots) {
+      return memo(batchMemo, roots.join(","), async () => {
+        let args: string[];
+        try {
+          args = await hashArgsOf(roots);
+        } catch {
+          return null;
+        }
+        const r = await call("getBatchStatus", [args]);
+        if (r === null || !Array.isArray(r[0]) || r[0].length !== roots.length) return null;
+        const out: BatchStatus[] = [];
+        for (const x of r[0] as unknown[]) { const b = parseBatch(x); if (b === null) return null; out.push(b); }
+        return out;
+      });
     },
     getStatusList(issuer, purpose) {
       const k = issuer.toLowerCase() + ":" + purpose;
@@ -816,42 +1237,59 @@ export function chainViews(): ChainViews {
       }
       return v;
     },
-    isActiveIssuer(address) {
-      const k = address.toLowerCase();
-      let v = issuerMemo.get(k);
-      if (!v) {
-        v = (async () => {
-          const r = await call("isActiveIssuer", [address]);
-          return r && typeof r[0] === "boolean" ? r[0] : null;
-        })();
-        issuerMemo.set(k, v);
-        void v.then((x) => { if (x === null && issuerMemo.get(k) === v) issuerMemo.delete(k); });
-      }
-      return v;
+    getIdentity(address) {
+      return memo(identityMemo, address.toLowerCase(), async () => {
+        const r = await call("getIdentity", [address]);
+        const w = r?.[0];
+        if (!isObj(w) || typeof w.did_active !== "boolean" || typeof w.issuer_active !== "boolean"
+          || typeof w.auth_key !== "string" || !AUTH_RE.test(w.auth_key)) return null;
+        return { didActive: w.did_active, issuerActive: w.issuer_active, authKey: w.auth_key.toLowerCase() };
+      });
     },
     getIssuerInfo(address) {
-      const k = address.toLowerCase();
-      let v = infoMemo.get(k);
-      if (!v) {
-        v = (async () => {
-          const r = await call("getInfo", [address]);
-          if (!r || r.length < 6) return null;
-          let cid: string;
-          try {
-            cid = new TextDecoder("utf-8", { fatal: true }).decode(hexToBytes(String(r[2])));
-          } catch {
-            return null;
-          }
-          const h = String(r[3]).toLowerCase();
-          return {
-            approvedBy: normAddr(String(r[0])), vcTypeMask: toU(r[1]), cid, hash: h === "0x" ? "" : h,
-            expiresAt: toU(r[4]), status: toU(r[5]),
-          };
-        })();
-        infoMemo.set(k, v);
-        void v.then((x) => { if (x === null && infoMemo.get(k) === v) infoMemo.delete(k); });
-      }
-      return v;
+      // Chưa có vai trò ⇒ chuỗi abort 2006: cũng null (bên gọi chỉ hỏi khi đã biết đơn vị đang hoạt động).
+      return memo(roleMemo, address.toLowerCase(), async () => {
+        const r = await call("getRole", [address]);
+        const w = r?.[0];
+        if (!isObj(w)) return null;
+        const n = { mask: uint(w.vc_type_mask), exp: uint(w.expires_at) };
+        if (n.mask === null || n.exp === null || typeof w.approved_by !== "string" || typeof w.status !== "number"
+          || hexBytes(w.delegation_vc_cid) === null || hexBytes(w.delegation_vc_hash) === null) return null;
+        let cid: string;
+        try {
+          cid = new TextDecoder("utf-8", { fatal: true }).decode(hexToBytes(String(w.delegation_vc_cid)));
+        } catch {
+          return null;
+        }
+        const h = String(w.delegation_vc_hash).toLowerCase();
+        return { approvedBy: normAddr(w.approved_by), vcTypeMask: n.mask, cid, hash: h === "0x" ? "" : h, expiresAt: n.exp, status: w.status };
+      });
+    },
+    getKeyHistory(address) {
+      return memo(historyMemo, address.toLowerCase(), async () => {
+        const r = await call("getKeyHistory", [address]);
+        if (r === null) return null;
+        const rows: unknown[] | null = Array.isArray(r[0]) ? r[0] : null;
+        const keys = rows?.map((p) => (isObj(p) && typeof p.public_key === "string" && /^0x[0-9a-f]{64}$/i.test(p.public_key) ? p.public_key.toLowerCase() : ""));
+        return keys && keys.every((k) => k !== "") ? keys : null;
+      });
+    },
+    getMultisigOwners(address) {
+      const a = normAddr(address);
+      return memo(ownersMemo, a, async () => {
+        const r = await call("multisigOwners", [a], isNotMultisigError(a));
+        if (r === null) return null;
+        if (r === DEFINITE_NO) return "single" as const;
+        const o = r[0];
+        // Danh sách rỗng hay phần tử sai dạng không xác nhận được hội đồng ⇒ không đọc được (không bao giờ thành "đạt").
+        return Array.isArray(o) && o.length > 0 && o.every((x) => typeof x === "string") ? o.map((x) => normAddr(x)) : null;
+      });
+    },
+    getSuccessor(issuer) {
+      return memo(succMemo, issuer.toLowerCase(), async () => {
+        const r = await call("getSuccessor", [issuer]);
+        return r && typeof r[0] === "string" ? optAddr(r[0]) : null;
+      });
     },
     getApprovalDoc(cid) {
       let v = docMemo.get(cid);
@@ -859,7 +1297,7 @@ export function chainViews(): ChainViews {
         v = (async () => {
           try {
             const { api } = await import("./api");
-            const d = await api.get<unknown>("/approvals/" + encodeURIComponent(cid));
+            const d = await api.getAnonymous<unknown>("/approvals/" + encodeURIComponent(cid));
             return isObj(d) ? { doc: d } : null;
           } catch (e) {
             return (e as { status?: unknown } | null)?.status === 404 ? { missing: true as const } : null;
@@ -867,6 +1305,25 @@ export function chainViews(): ChainViews {
         })();
         docMemo.set(cid, v);
         void v.then((x) => { if (x === null && docMemo.get(cid) === v) docMemo.delete(cid); });
+      }
+      return v;
+    },
+    getDidKey(address) {
+      const k = address.toLowerCase();
+      let v = keyMemo.get(k);
+      if (!v) {
+        v = (async () => {
+          try {
+            const { api } = await import("./api");
+            const d = await api.getAnonymous<{ document?: unknown }>("/did/by-address/" + encodeURIComponent(address));
+            const vms = isObj(d?.document) ? d.document.verificationMethod : undefined;
+            return Array.isArray(vms) ? keyFromVerificationMethod(vms[0]) : null;
+          } catch {
+            return null;
+          }
+        })();
+        keyMemo.set(k, v);
+        void v.then((x) => { if (x === null && keyMemo.get(k) === v) keyMemo.delete(k); });
       }
       return v;
     },

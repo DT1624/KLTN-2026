@@ -1,0 +1,102 @@
+{
+  "chain_id": 4,
+  "package": "0xc04ab3b8208579fea316852c3f447d5e8e2f329234adb149a9c8ddb68494a47f",
+  "cases": [
+    {
+      "id": "G1",
+      "mode": "gui",
+      "what": "chu ky hong (ky bang khoa khac)",
+      "expect": "/INVALID_SIGNATURE/",
+      "http_status": 400,
+      "error_code": "vm_error",
+      "vm_error_code": 1,
+      "message": "Invalid transaction: Type: Validation Code: INVALID_SIGNATURE",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "id": "G2",
+      "mode": "gui",
+      "what": "so thu tu cu (19 < 20)",
+      "expect": "/SEQUENCE_NUMBER_TOO_OLD/",
+      "http_status": 400,
+      "error_code": "vm_error",
+      "vm_error_code": 3,
+      "message": "Invalid transaction: Type: Validation Code: SEQUENCE_NUMBER_TOO_OLD",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "id": "G3",
+      "mode": "gui",
+      "what": "het han (ky voi han +4 giay, gui sau 12 giay)",
+      "expect": "/Expiration time for transaction is in the past|TRANSACTION_EXPIRED/",
+      "http_status": 400,
+      "error_code": "invalid_input",
+      "vm_error_code": null,
+      "message": "Submitted transaction invalid': Expiration time for transaction is in the past, 1797998949",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "id": "E1",
+      "mode": "encode",
+      "what": "encode_submission voi thoi diem het han o qua khu",
+      "expect": "/Expiration time for transaction is in the past/",
+      "http_status": 400,
+      "error_code": "invalid_input",
+      "vm_error_code": null,
+      "message": "'UserTransactionRequest' invalid: Expiration time for transaction is in the past, 1797998837",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "id": "G4",
+      "mode": "gui",
+      "what": "khoa cong khai khong khop khoa xac thuc cua tai khoan",
+      "expect": "/INVALID_AUTH_KEY/",
+      "http_status": 400,
+      "error_code": "vm_error",
+      "vm_error_code": 2,
+      "message": "Invalid transaction: Type: Validation Code: INVALID_AUTH_KEY",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "id": "S1",
+      "mode": "mo phong",
+      "what": "so thu tu moi (30 > 20)",
+      "expect": "/SEQUENCE_NUMBER_TOO_NEW/",
+      "http_status": 200,
+      "error_code": null,
+      "vm_error_code": null,
+      "message": "SEQUENCE_NUMBER_TOO_NEW",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "id": "S2",
+      "mode": "mo phong",
+      "what": "thieu so du phi (tran 1000000 x gia 99996 > so du 99995802900)",
+      "expect": "/INSUFFICIENT_BALANCE_FOR_TRANSACTION_FEE/",
+      "http_status": 200,
+      "error_code": null,
+      "vm_error_code": null,
+      "message": "INSUFFICIENT_BALANCE_FOR_TRANSACTION_FEE",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "id": "S3",
+      "mode": "mo phong",
+      "what": "tai khoan khong ton tai (dia chi moi, so du 0)",
+      "expect": "/SENDING_ACCOUNT_DOES_NOT_EXIST|INSUFFICIENT_BALANCE|ACCOUNT_DOES_NOT_EXIST/",
+      "http_status": 200,
+      "error_code": null,
+      "vm_error_code": null,
+      "message": "INSUFFICIENT_BALANCE_FOR_TRANSACTION_FEE",
+      "ok": true,
+      "extra": "(tai khoan duoc khong co resource (localnet tra 200 seq 0, testnet 404))"
+    }
+  ]
+}

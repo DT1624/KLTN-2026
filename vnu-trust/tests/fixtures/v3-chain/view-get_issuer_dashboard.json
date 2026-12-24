@@ -1,0 +1,30 @@
+{
+  "request": {
+    "function": "verifier_view::get_issuer_dashboard",
+    "arguments": [
+      "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3"
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    {
+      "active": true,
+      "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+      "did_active": true,
+      "did_string": "0x6469643a766e753a307865666339633339346439633934666665393963383362653732663161343737646564303637393761343163306330643366646362376562616131386435336333",
+      "expires_at": "0",
+      "list_exists": true,
+      "next_index": "10",
+      "parent": "0x0",
+      "revoked_count": "5",
+      "role_exists": true,
+      "role_status": 1,
+      "successor": "0x0",
+      "suspended_count": "1",
+      "updated_at": "1797929041",
+      "vc_type_mask": "3",
+      "version": "11",
+      "window_count": "0"
+    }
+  ]
+}

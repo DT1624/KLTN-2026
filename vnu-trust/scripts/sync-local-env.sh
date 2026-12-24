@@ -21,10 +21,15 @@ CHAIN_FULLNODE=$(val CHAIN_FULLNODE "$SRC")
 CHAIN_ID=$(val CHAIN_ID "$SRC")
 CHAIN_FAUCET=$(val CHAIN_FAUCET "$SRC")
 CHAIN_EXPLORER=$(val CHAIN_EXPLORER "$SRC")
-: "${CHAIN_EXPLORER:=https://explorer.movementnetwork.xyz/txn}"
+: "${CHAIN_EXPLORER:=https://explorer.aptoslabs.com/txn}"
+# CSDL riêng cho từng tệp chuỗi (tuỳ chọn); không khai thì dùng vnu_trust như cũ.
+LOCAL_DB_NAME=$(val LOCAL_DB_NAME "$SRC")
+: "${LOCAL_DB_NAME:=vnu_trust}"
+[[ $LOCAL_DB_NAME =~ ^[a-z0-9_]+$ ]] || { echo "LỖI: LOCAL_DB_NAME trong $SRC chỉ gồm [a-z0-9_]." >&2; exit 1; }
 
 [[ $CONTRACT_ADDRESS =~ ^0x[0-9a-fA-F]{1,64}$ ]] || { echo "LỖI: $SRC chưa có CONTRACT_ADDRESS hợp lệ (chưa publish gói local?)." >&2; exit 1; }
-[ -n "$CHAIN_FULLNODE" ] && [ -n "$CHAIN_ID" ] && [ -n "$CHAIN_FAUCET" ] || { echo "LỖI: $SRC thiếu CHAIN_FULLNODE/CHAIN_ID/CHAIN_FAUCET." >&2; exit 1; }
+# CHAIN_FAUCET tuỳ chọn: Aptos testnet không có faucet API.
+[ -n "$CHAIN_FULLNODE" ] && [ -n "$CHAIN_ID" ] || { echo "LỖI: $SRC thiếu CHAIN_FULLNODE/CHAIN_ID." >&2; exit 1; }
 
 PROD=$(val CONTRACT_ADDRESS chain.env)
 norm() { local h=${1#0[xX]}; h=${h,,}; printf '%064s' "$h" | tr ' ' 0; }
@@ -47,6 +52,8 @@ for f in backend-go/.env; do
   put "$f" CONTRACT_ADDRESS "$CONTRACT_ADDRESS"
   put "$f" CHAIN_FULLNODE   "$CHAIN_FULLNODE"
   put "$f" CHAIN_ID         "$CHAIN_ID"
+  # DB_NAME giữ vnu_trust trong .env dùng chung (đúng cho main); CSDL của dev do dev.sh/Makefile truyền qua môi trường.
+  put "$f" DB_NAME          vnu_trust
   echo "  ✓ $f"
 done
 f=frontend/.env
@@ -59,4 +66,5 @@ echo "  ✓ $f"
 
 echo
 echo "LOCAL CONTRACT_ADDRESS = $CONTRACT_ADDRESS  (nguồn: $SRC)"
+echo "CSDL (make up) = $LOCAL_DB_NAME"
 echo "Dịch vụ đang chạy thì khởi động lại (make restart) để nạp .env mới."

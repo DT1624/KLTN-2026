@@ -410,6 +410,107 @@ console.log("\n=== (p) che do into='pending' (05/12/2026): cat vao ngan cho nhan
   check("(p7) da co trong ket => khong vao ngan cho, van ack", r.received === 0 && (await vault.list("pending")).length === 0 && srv.acks().length === 1, JSON.stringify(r));
 }
 
+console.log("\n=== 137.10 B (#3): mốc quét ban đầu theo tháng tạo DID (startingAfter, qua syncInbox) ===");
+// Đặc tả: cursor == 0 ⇒ after = seq của dấu tháng lớn nhất có month <= tháng UTC của (created_at - 31 ngày) lấy từ GET /inbox/marks.
+// Mọi lỗi / chưa có DID / không có mốc ⇒ after = 0 (quét từ đầu). cursor > 0 ⇒ không đọc DID, không gọi /inbox/marks.
+// Con trỏ chỉ ghi khi quét tiến. /inbox/scan chỉ nhận after + limit (không thêm tham số lộ thời điểm tạo DID).
+{
+  const T = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+  const MARKS = [{ month: "2026-12", seq: 400 }, { month: "2026-09", seq: 100 }, { month: "2026-11", seq: 300 }, { month: "2026-10", seq: 200 }];
+  type MarksResp = { marks: unknown[] } | Error | "bad";
+  /** Máy chủ giả: bọc mkServer, thêm GET /inbox/marks (đếm lời gọi). */
+  const world = async (itemSeqs: number[], marks: MarksResp = { marks: MARKS }, w = wallet()) => {
+    const items: Srv[] = []; for (const q of itemSeqs) items.push(await mkItem(q, w));
+    const inner = mkServer(items);
+    let markCalls = 0; const paths: string[] = [];
+    const fetchJson = async (m: "GET" | "POST", path: string, body?: unknown) => {
+      paths.push(`${m} ${path}`);
+      if (m === "GET" && path === "/inbox/marks") { markCalls++; if (marks instanceof Error) throw marks; if (marks === "bad") return "không phải đối tượng"; return marks; }
+      return inner.fetchJson(m, path, body);
+    };
+    return { w, HW: mkW(w), fetchJson, paths, markCalls: () => markCalls, scans: () => paths.filter((x) => x.startsWith("GET /inbox/scan")) };
+  };
+  const afterOf = (sc: string) => new URL("http://x" + sc.split(" ")[1]).searchParams.get("after");
+  const run = async (W: Awaited<ReturnType<typeof world>>, createdAt: number | null | Error | (() => Promise<number | null>)) => {
+    let readCalls = 0;
+    const readDidCreatedAt = async () => { readCalls++; if (typeof createdAt === "function") return createdAt(); if (createdAt instanceof Error) throw createdAt; return createdAt; };
+    const vault = VT.openVault(W.HW, VT.memoryVaultStore());
+    const r = await IB.syncInbox(W.HW, vault, { keep: true, fetchJson: W.fetchJson as any, readDidCreatedAt });
+    return { r, readCalls, vault, after: W.scans().length ? afterOf(W.scans()[0]!) : null };
+  };
+
+  // mốc đúng tháng
+  {
+    const W = await world([50, 350]); const x = await run(W, T("2026-12-05T10:00:00Z"));
+    check("(m1) DID tạo 2026-12-05 ⇒ mốc tháng 2026-11 ⇒ after=300 (không phải 400 của tháng 12, không phải 0)", x.after === "300", `after=${x.after}`);
+    check("(m1) gọi GET /inbox/marks đúng 1 lần, readDidCreatedAt 1 lần, không body", W.markCalls() === 1 && x.readCalls === 1 && W.paths.filter((p) => p === "GET /inbox/marks").length === 1);
+    check("(m1) chỉ nhận phong bì seq > 300 (seq 350), bỏ seq 50 trước mốc", x.r.received === 1 && x.r.failed.length === 0, JSON.stringify(x.r));
+    check("(m1) quét tiến ⇒ con trỏ ghi = 350", cur(W.w) === "350", `v=${cur(W.w)}`);
+    const sc = W.scans()[0]!; const keys = [...new URL("http://x" + sc.split(" ")[1]).searchParams.keys()].sort().join(",");
+    check("(m1) /inbox/scan chỉ có tham số after + limit (không thêm tham số mới)", keys === "after,limit", sc);
+    check("(m1) marks được gọi TRƯỚC scan đầu tiên", W.paths.indexOf("GET /inbox/marks") < W.paths.findIndex((p) => p.startsWith("GET /inbox/scan")));
+  }
+  // biên 31 ngày
+  for (const [iso, want, why] of [
+    ["2026-12-02T00:00:00Z", "300", "đúng 2026-11-01T00:00:00Z ⇒ tháng 11"],
+    ["2026-12-01T23:59:59Z", "200", "2026-10-31T23:59:59Z ⇒ lùi sang tháng 10"],
+    ["2026-12-01T00:00:00Z", "200", "2026-10-31T00:00:00Z ⇒ tháng 10"],
+    ["2026-11-20T00:00:00Z", "200", "2026-10-20 ⇒ tháng 10"],
+    ["2027-01-15T00:00:00Z", "400", "2026-12-15 ⇒ tháng 12"],
+  ] as const) {
+    const x = await run(await world([]), T(iso));
+    check(`(m2) created_at ${iso}: ${why} ⇒ after=${want}`, x.after === want, `after=${x.after}`);
+  }
+  // không có mốc ≤ mốc tháng, mục sai bị bỏ, không sắp xếp sẵn
+  {
+    const x = await run(await world([], { marks: MARKS }), T("2026-09-20T00:00:00Z")); // 2026-08 < mọi dấu
+    check("(m3) mọi dấu tháng đều sau mốc ⇒ after=0", x.after === "0", `after=${x.after}`);
+    const junk = { marks: [{ month: "2026-11", seq: -5 }, { month: "2026-10", seq: 1.5 }, { month: "2026-11-01", seq: 999 }, { month: 7, seq: 3 }, null, { month: "2026-09", seq: 100 }, { month: "2026-10", seq: 200 }] };
+    const y = await run(await world([], junk), T("2026-12-05T00:00:00Z"));
+    check("(m3) dấu sai (seq âm/không nguyên, tháng sai dạng, null) bị bỏ; chọn tháng lớn nhất hợp lệ 2026-10 ⇒ after=200", y.after === "200", `after=${y.after}`);
+    const z = await run(await world([], { marks: [] }), T("2026-12-05T00:00:00Z"));
+    check("(m3) marks rỗng ⇒ after=0", z.after === "0");
+  }
+  // lỗi ⇒ 0, không bao giờ coi lỗi là "không có phong bì"
+  {
+    const e1 = await world([1, 2], new Error("down")); const x1 = await run(e1, T("2026-12-05T00:00:00Z"));
+    check("(e) /inbox/marks ném lỗi ⇒ after=0 và vẫn nhận đủ phong bì seq 1, 2", x1.after === "0" && x1.r.received === 2, `after=${x1.after} ${JSON.stringify(x1.r)}`);
+    const e2 = await world([1], "bad"); const x2 = await run(e2, T("2026-12-05T00:00:00Z"));
+    check("(e) /inbox/marks trả không phải đối tượng ⇒ after=0, nhận phong bì seq 1", x2.after === "0" && x2.r.received === 1);
+    const e3 = await world([1]); const x3 = await run(e3, null);
+    check("(e) readDidCreatedAt = null (chưa có DID) ⇒ after=0, KHÔNG gọi /inbox/marks, nhận seq 1", x3.after === "0" && e3.markCalls() === 0 && x3.r.received === 1);
+    const e4 = await world([1]); const x4 = await run(e4, new Error("chain down"));
+    check("(e) readDidCreatedAt ném ⇒ after=0, không gọi /inbox/marks, nhận seq 1", x4.after === "0" && e4.markCalls() === 0 && x4.r.received === 1);
+    for (const bad of [0, -3, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const e5 = await world([1]); const x5 = await run(e5, bad);
+      check(`(e) created_at=${bad} không hợp lệ ⇒ after=0, không gọi marks`, x5.after === "0" && e5.markCalls() === 0);
+    }
+  }
+  // con trỏ > 0 ⇒ không đọc DID, không gọi marks
+  {
+    const W = await world([10, 20, 30]); ls.set(`vnu-inbox:${W.w.address.toLowerCase()}`, "20");
+    const x = await run(W, T("2026-12-05T00:00:00Z"));
+    check("(c0) con trỏ=20 ⇒ after=20, KHÔNG gọi /inbox/marks, KHÔNG đọc created_at", x.after === "20" && W.markCalls() === 0 && x.readCalls === 0, `after=${x.after} marks=${W.markCalls()} read=${x.readCalls}`);
+    check("(c0) nhận đúng phong bì seq 30, con trỏ lên 30", x.r.received === 1 && cur(W.w) === "30");
+  }
+  // con trỏ không bị ghi khi không tiến; không ghi đè bằng mốc
+  {
+    const W = await world([50]);
+    const x = await run(W, T("2026-12-05T00:00:00Z")); // after=300, không có gì > 300
+    check("(c1) mốc 300 nhưng không có phong bì mới ⇒ KHÔNG ghi con trỏ (localStorage không có khoá)", x.after === "300" && x.r.received === 0 && cur(W.w) === undefined, `after=${x.after} cur=${cur(W.w)}`);
+    const x2 = await run(W, T("2026-12-05T00:00:00Z"));
+    check("(c1) lần sau vẫn tính lại mốc (con trỏ vẫn 0): gọi marks lần 2", x2.after === "300" && W.markCalls() === 2);
+  }
+  // mốc đúng nhưng mục lỗi ở đầu trang ⇒ con trỏ không nhảy tới mốc
+  {
+    const W = await world([400, 401]);
+    const w = W.HW; const vault = VT.openVault(w, VT.memoryVaultStore());
+    vault.put = (async () => { throw new Error("loi luu"); }) as any;
+    const r = await IB.syncInbox(w, vault, { keep: true, fetchJson: W.fetchJson as any, readDidCreatedAt: async () => T("2026-12-05T00:00:00Z") });
+    check("(c2) mục đầu (seq 400 > mốc 300) lỗi lưu ⇒ con trỏ KHÔNG ghi (không nhảy lên mốc 300 hay 401)", r.failed.length >= 1 && cur(W.w) === undefined, `failed=${r.failed.length} cur=${cur(W.w)}`);
+  }
+}
+
 const failed = rows.filter((r) => !r.ok);
 console.log(`\n${rows.length - failed.length}/${rows.length} PASS  — ${failed.length ? failed.length + " FAIL" : "hop thu mu dung dac ta D1"}`);
 process.exit(failed.length ? 1 : 0);

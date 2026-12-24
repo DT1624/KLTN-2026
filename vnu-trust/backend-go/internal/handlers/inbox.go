@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"sync"
+	"time"
 
 	"golang.org/x/crypto/sha3"
 
 	"github.com/vnu-trust/backend-go/internal/httpx"
+	"github.com/vnu-trust/backend-go/internal/services"
 )
 
 // Hộp thư mù (GĐ4, docs/DESIGN_HOLDER_CUSTODY.md phụ lục D3). Ba tuyến KHÔNG đăng nhập: máy
@@ -55,6 +58,35 @@ func (a *API) InboxScan(w http.ResponseWriter, r *http.Request) error {
 		next = items[len(items)-1].Seq
 	}
 	httpx.OK(w, http.StatusOK, map[string]any{"items": items, "next": next})
+	return nil
+}
+
+// Đệm kết quả InboxMarks 5 phút: giống nhau cho mọi người gọi, nên đệm chung không lộ gì và
+// tránh gom nhóm cả bảng mỗi lượt.
+const inboxMarksTTL = 5 * time.Minute
+
+var (
+	inboxMarksMu    sync.Mutex
+	inboxMarksCache []services.InboxMark
+	inboxMarksAt    time.Time
+)
+
+// InboxMarks: GET /api/inbox/marks → {marks:[{month:"YYYY-MM", seq}]}. Không nhận tham số nào
+// (cố ý không nhận gì riêng của ví để giữ tính mù); holder bắt đầu quét với after=seq của tháng.
+func (a *API) InboxMarks(w http.ResponseWriter, r *http.Request) error {
+	for k := range r.URL.Query() {
+		return httpx.BadRequest("Tham số không được nhận: %s", k)
+	}
+	inboxMarksMu.Lock()
+	defer inboxMarksMu.Unlock()
+	if inboxMarksCache == nil || time.Since(inboxMarksAt) > inboxMarksTTL {
+		marks, err := a.Store.InboxMarks(r.Context())
+		if err != nil {
+			return err
+		}
+		inboxMarksCache, inboxMarksAt = marks, time.Now()
+	}
+	httpx.OK(w, http.StatusOK, map[string]any{"marks": inboxMarksCache})
 	return nil
 }
 

@@ -77,6 +77,8 @@ export interface VcCard {
   status?: VcStatus;
   groups: Array<{ group: CheckGroup; s: boolean | null; first?: ClientCheck }>;
   issuerLine: IssuerLine | null;
+  /** Đơn vị kế nhiệm trực tiếp (theo chuỗi), chỉ là thông tin; tên chỉ có khi lượt xác minh này đã đối chiếu chứng thư của đơn vị đó. */
+  successor: { address: string; name?: string } | null;
   contentNote: ContentNote;
   title: string;
   description: string | null;
@@ -99,6 +101,8 @@ export function cardOf(client: ClientReport | null | undefined, vc: Record<strin
   const issuerLine: IssuerLine | null = !client ? null
     : trusted ? { kind: "verified", name: named?.name ?? null, ...(named?.code ? { code: named.code } : {}), issuer }
       : issuer ? { kind: "claimed", issuer } : null;
+  const succ = own.flatMap((c) => c.facts ?? []).find((f) => f.label === "Đơn vị kế nhiệm")?.value;
+  const succName = succ ? client?.issuerNameByAddress?.[succ]?.name : undefined;
   // Lỗi chỉ nằm ở phép của bản trình bày: ba nhóm của riêng văn bằng không có phép sai.
   const vpOnly = (["integrity", "issuer"] as CheckGroup[]).every((g) => groupOf(own, g).s !== false);
   const contentNote: ContentNote = trusted ? "ok" : authentic === null ? "unknownIssuer" : vpOnly ? "vpOnly" : "notAuthentic";
@@ -108,6 +112,7 @@ export function cardOf(client: ClientReport | null | undefined, vc: Record<strin
     status: client?.statusByVcId?.[id] ? statusOf(own, []) : undefined,
     groups,
     issuerLine,
+    successor: succ ? { address: succ, ...(succName ? { name: succName } : {}) } : null,
     contentNote,
     title: t === undefined ? "Văn bằng (chưa xác nhận loại trên chuỗi)" : credentialTitle(vc, t, trusted),
     description: credentialDescription(vc, trusted),

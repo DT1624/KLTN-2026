@@ -1,0 +1,90 @@
+{
+  "request": {
+    "function": "verifier_view::get_batch_status",
+    "arguments": [
+      [
+        "0x83e241b309f4da531a5da40e493f0f51a2afd837f0df0f15572d72f0876b95b9",
+        "0x0fd84c8b9d4387ef9ea511b8e245ef804f3f550a8bbbcaad73f9e525f1f79b5b",
+        "0x41508b4d7f4588a7a7d293ce9f9095ce75445ef6f9a1667d17ef0fb52d6e757c",
+        "0xff8a492fd9118dfcc7a27bd7d6cdc951c6604e2597ff7f6d967558d420713de0"
+      ]
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    [
+      {
+        "anchored_at": "1797929038",
+        "count": "4",
+        "exists": true,
+        "held": true,
+        "held_at": "1797929041",
+        "held_by": "0xcae69bb4265075ea0c6f33ebaa51ccfc121d5048a117dc3f6f3a2559221395f6",
+        "held_reason": 0,
+        "issuer": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+        "reason_code": 0,
+        "revoked": false,
+        "revoked_at": "0",
+        "revoked_bits": "0xb0",
+        "revoked_by": "0x0",
+        "start": "0",
+        "suspended_bits": "0x40",
+        "vc_type": "1"
+      },
+      {
+        "anchored_at": "1797929039",
+        "count": "3",
+        "exists": true,
+        "held": false,
+        "held_at": "0",
+        "held_by": "0x0",
+        "held_reason": 0,
+        "issuer": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+        "reason_code": 0,
+        "revoked": false,
+        "revoked_at": "0",
+        "revoked_bits": "0x00",
+        "revoked_by": "0x0",
+        "start": "4",
+        "suspended_bits": "0x00",
+        "vc_type": "1"
+      },
+      {
+        "anchored_at": "1797929041",
+        "count": "2",
+        "exists": true,
+        "held": false,
+        "held_at": "0",
+        "held_by": "0x0",
+        "held_reason": 0,
+        "issuer": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+        "reason_code": 0,
+        "revoked": true,
+        "revoked_at": "1797929041",
+        "revoked_bits": "0xc0",
+        "revoked_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+        "start": "8",
+        "suspended_bits": "0x00",
+        "vc_type": "1"
+      },
+      {
+        "anchored_at": "0",
+        "count": "0",
+        "exists": false,
+        "held": false,
+        "held_at": "0",
+        "held_by": "0x0",
+        "held_reason": 0,
+        "issuer": "0x0",
+        "reason_code": 0,
+        "revoked": false,
+        "revoked_at": "0",
+        "revoked_bits": "0x",
+        "revoked_by": "0x0",
+        "start": "0",
+        "suspended_bits": "0x",
+        "vc_type": "0"
+      }
+    ]
+  ]
+}

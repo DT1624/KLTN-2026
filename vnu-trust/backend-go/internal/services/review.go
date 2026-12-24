@@ -49,19 +49,22 @@ func (s *Store) RevokeByMerkleRoot(ctx context.Context, root, reason, txHash str
 	return err
 }
 
-// ReissueVC chèn VC mới (thay cho oldVCID) và thu hồi VC cũ trong MỘT giao dịch CSDL.
-// Trùng khoá (vc_id, chỉ số, gốc) → 409.
-func (s *Store) ReissueVC(ctx context.Context, in SaveVCBatchInput, oldVCID string) (*db.Credential, error) {
+// ReissueVC ghi lô một văn bằng của lần cấp lại (vc_batches, count 1), chèn VC mới (thay cho oldVCID) và
+// thu hồi VC cũ trong MỘT giao dịch CSDL. Trùng khoá (gốc, dải chỉ số, vc_id, chỉ số) → 409.
+func (s *Store) ReissueVC(ctx context.Context, b *db.VCBatch, item SaveVCItem, oldVCID string) (*db.Credential, error) {
 	var out *db.Credential
 	err := pgx.BeginFunc(ctx, s.DB.Pool, func(tx pgx.Tx) error {
-		c, err := insertVC(ctx, tx, in, in.Items[0], &oldVCID)
+		if err := insertBatchRow(ctx, tx.Exec, b); err != nil {
+			return err
+		}
+		c, err := insertVC(ctx, tx, b, item, &oldVCID)
 		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx,
 			`UPDATE credentials SET status = 'revoked', status_reason = $2, status_tx_hash = $3,
 			        replaced_by_vc_id = $4, updated_at = now()
-			  WHERE vc_id = $1`, oldVCID, ReasonReplaced, in.TxHash, in.Items[0].VCID); err != nil {
+			  WHERE vc_id = $1`, oldVCID, ReasonReplaced, b.AnchorTxHash, item.VCID); err != nil {
 			return err
 		}
 		out = c

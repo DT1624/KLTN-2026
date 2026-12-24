@@ -12,8 +12,9 @@ vnu = "0xabcde"
 root_admin = "0x12345"
 
 [dependencies.AptosFramework]
-git = "https://github.com/movementlabsxyz/aptos-core.git"
-rev = "movement"
-subdir = "aptos-move/framework/aptos-framework"
+# Aptos testnet (chain 2). Ghim commit aptos-framework bien dich duoc bang aptos CLI 7.11 (may + CI); framework moi hon dung cu phap CLI 7.11 khong doc duoc. Ham public khong bao gio bi xoa nen cac ham v3 goi van co tren chuoi.
+git = "https://github.com/aptos-labs/aptos-framework.git"
+rev = "be243488a92fca8506fbac78828a0be674471955"
+subdir = "aptos-framework"
 
 [dev-dependencies]

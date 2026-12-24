@@ -1,0 +1,14 @@
+{
+  "request": {
+    "function": "did_registry::get_did_by_owner",
+    "arguments": [
+      "0xba449da5ba702c1eb999926c93a482db1203a49df1ad3120c7d6b87b73f99fd4"
+    ]
+  },
+  "http_status": 400,
+  "response": {
+    "message": "Failed to execute function: VMError { major_status: ABORTED, sub_status: Some(2006), message: Some(\"0xa955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986::did_registry::record_of at offset 17\"), exec_state: Some(ExecutionState { stack_trace: [(Some(ModuleId { address: a955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986, name: Identifier(\"did_registry\") }), FunctionDefinitionIndex(11), 3)] }), location: Module(ModuleId { address: a955dd266babddd4d5a9415360eb2e796772d399aea8d67104f421028b9d4986, name: Identifier(\"did_registry\") }), indices: [], offsets: [(FunctionDefinitionIndex(16), 17)] }",
+    "error_code": "invalid_input",
+    "vm_error_code": null
+  }
+}

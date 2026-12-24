@@ -8,13 +8,14 @@ sys.stdout.reconfigure(line_buffering=True)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CHECK = os.path.join(ROOT, "tests/repo/ipfs-isolation-check.sh")
-TESTSH, BACKEND = "scripts/test.sh", "tests/mutation/backend.py"
+TESTSH, BACKEND = "scripts/test.sh", "tests/mutation/engine/backend.py"
 
 # (id, tep, nguyen van (phai khop DUNG 1 cho), thay bang, thong diep FAIL mong doi)
 MUTS = [
-    ("s1-mock-line", TESTSH, "RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 IPFS_PROVIDER=mock PINATA_JWT=\"\n  start_svc t-go-mock",
-     "RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000\"\n  start_svc t-go-mock", "THIEU IPFS_PROVIDER=mock"),
-    ("s1-pin-real-url", TESTSH, "PINATA_API_URL=http://127.0.0.1:4192 IPFS_GATEWAY", "PINATA_API_URL=https://api.pinata.cloud IPFS_GATEWAY", "t-go-pin phai la pinata"),
+    # scripts/test.sh: moi profile api co mot dong `PF_ENV=...` (profile_conf); dong strict-fake bo IPFS_PROVIDER=mock + PINATA_JWT= => check DO
+    ("s1-mock-line", TESTSH, 'CHAIN_FULLNODE=http://localhost:4099/v1 IPFS_PROVIDER=mock PINATA_JWT="',
+     'CHAIN_FULLNODE=http://localhost:4099/v1"', "THIEU IPFS_PROVIDER=mock"),
+    ("s1-pin-real-url", TESTSH, "PINATA_API_URL=http://127.0.0.1:4192 IPFS_GATEWAY", "PINATA_API_URL=https://api.pinata.cloud IPFS_GATEWAY", "PF_ENV pinata phai la"),
     ("s1-backendpy-mock", BACKEND, 'env["IPFS_PROVIDER"] = "mock"\n', "", "backend.py start() phai ep"),
 ]
 
@@ -29,6 +30,8 @@ def run_check():
 
 
 def main():
+    if "--kiem-mau" in sys.argv[1:]:
+        return _guard.kiem_mau("ipfs_isolation", [(m[0], os.path.join(ROOT, m[1]), [(m[2], m[3])]) for m in MUTS])
     _guard.startup()
     rc, out = run_check()
     print(f"moc: check {'XANH' if rc == 0 else 'DO'}")
@@ -41,12 +44,12 @@ def main():
         t_item = time.time()
         full = os.path.join(ROOT, path)
         before = sha(path)
-        src = open(full, encoding="utf-8").read()
-        if src.count(old) != 1:
-            print(f"{mid:18} KHONG-AP-DUNG (nguyen van khop {src.count(old)} lan)")
+        src, why = _guard.mutated_text(full, [(old, new)])
+        if why:
+            print(f"{mid:18} KHONG-AP-DUNG ({why})")
             bad += 1
             continue
-        with _guard.mutate("ipfs_isolation", full, src.replace(old, new).encode("utf-8")):
+        with _guard.mutate("ipfs_isolation", full, src.encode("utf-8")):
             rc, out = run_check()
         fails = [l.strip() for l in out.splitlines() if "FAIL" in l]
         caught = rc != 0 and (want is None or any(want in l for l in fails))

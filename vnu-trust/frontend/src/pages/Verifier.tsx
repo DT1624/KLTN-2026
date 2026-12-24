@@ -6,6 +6,8 @@ import { useTitle } from "../hooks/useTitle";
 import { Section, Alert, Spinner, Empty, Badge, Mono } from "../components/ui";
 import { ValidityMeter } from "../components/charts";
 import Pager from "../components/Pager";
+import VerifyRequestPanel from "../components/VerifyRequestPanel";
+import { useWallet } from "../hooks/useWallet";
 import { PAGE_SIZE } from "../lib/pageSize";
 
 /** Số lần xác minh mỗi trang (limit gửi lên máy chủ). */
@@ -17,11 +19,13 @@ interface HistoryRow {
 }
 
 export default function Verifier() {
-  useTitle("Lịch sử xác minh của tôi");
+  useTitle("Xác minh của tôi");
+  const { wallet } = useWallet();
   const [page, setPage] = useState(0);
   const history = useQuery({
     queryKey: ["verifier", "history", page],
     queryFn: () => api.get<HistoryRow[]>(`/verify/history?limit=${PAGE}&offset=${page * PAGE}`),
+    enabled: !!wallet,
   });
 
   const rows = history.data ?? [];
@@ -31,11 +35,13 @@ export default function Verifier() {
     <div className="space-y-10">
       <header className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Lịch sử xác minh của tôi</h1>
-          <p className="mt-2 text-muted max-w-prose">Các lần bạn đã kiểm tra văn bằng.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Xác minh của tôi</h1>
+          <p className="mt-2 text-muted max-w-prose">Yêu cầu người học gửi văn bằng và xem lại các lần bạn đã kiểm tra.</p>
         </div>
         <Link className="btn-primary" to="/verify">Xác minh văn bằng</Link>
       </header>
+
+      {wallet && <VerifyRequestPanel wallet={wallet} />}
 
       {history.isError && (
         <Alert tone="bad" title="Không tải được lịch sử xác minh">

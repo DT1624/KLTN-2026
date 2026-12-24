@@ -12,6 +12,7 @@ import (
 	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/dataintegrity"
 	"github.com/vnu-trust/backend-go/internal/db"
+	"github.com/vnu-trust/backend-go/internal/disclosure"
 	"github.com/vnu-trust/backend-go/internal/httpx"
 	"github.com/vnu-trust/backend-go/internal/merkle"
 	"github.com/vnu-trust/backend-go/internal/middleware"
@@ -39,6 +40,8 @@ type CredSummary struct {
 	// nên chỉ báo khi chuỗi xác nhận văn bằng này ĐÃ bị thu hồi (status "revoked") và chỉ mục
 	// ghi bản thay thế; ngược lại null.
 	ReplacedBy *string `json:"replacedBy"`
+	// Held: lô của văn bằng đang bị tạm giữ gốc (root_hold) — Status là "suspended" dù bit của chỉ số chưa bật.
+	Held bool `json:"held"`
 }
 
 type Report struct {
@@ -64,17 +67,15 @@ func (a *API) OpenShare(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// rootRead đảm bảo một gốc chỉ hỏi chuỗi MỘT lần dù nhiều VC cùng lô.
-type rootRead struct {
-	once sync.Once
-	rec  *chain.OnChainRoot
-}
-
-// issuerRead đảm bảo thực thể của một issuer chỉ đọc CSDL MỘT lần dù nhiều VC cùng issuer.
+// issuerRead đảm bảo khoá của một issuer chỉ đọc MỘT lần (CSDL, và lịch sử khoá trên chuỗi nếu đã
+// đổi khoá) dù nhiều VC cùng issuer.
 type issuerRead struct {
-	once sync.Once
-	ent  *db.Entity
-	err  error
+	once    sync.Once
+	ent     *db.Entity
+	history []chain.KeyPeriod
+	current string // khoá xác thực hiện hành, xem issuerKeyHistory
+	histErr error
+	err     error
 }
 
 // credentialStatusEntries: `credentialStatus` của VC — một mục (đối tượng) hoặc một mảng.
@@ -101,13 +102,12 @@ func sameMillis(s string, expires time.Time) bool {
 
 // bindingProblem (M-3): nội dung văn bằng phải nhất quán với hàng CSDL đã được chuỗi neo. Trả lý
 // do đầu tiên không đạt, "" nếu đạt. Thứ tự: issuer → người nhận → credentialStatus (đủ hai mục
-// đích, đúng URL danh sách của issuer) → chữ ký issuer → hạn. Khoá công khai lấy từ
-// entities.public_key_hex (địa chỉ ví = SHA3-256(khoá ‖ 0x00) đã được kiểm lúc ghi danh).
-// Giống bindingProblem trong vp.service.ts.
+// đích, đúng URL danh sách của issuer) → chữ ký issuer → hạn. issuerKeys: các khoá được tính là của
+// đơn vị lúc neo (issuerKeysAt), thường chỉ một. Giống bindingProblem trong vp.service.ts.
 //
 // GĐ4 (D4): máy chủ không còn lưu người nhận nên subject.id so với DID của NGƯỜI TRÌNH BÀY
 // (presentations.holder_did) chứ không phải hàng CSDL; thêm: subject.id != issuer (không tự cấp).
-func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, holderDID string) string {
+func bindingProblem(doc map[string]any, vc *db.Credential, issuerKeys []string, holderDID string) string {
 	var issID any
 	switch t := doc["issuer"].(type) {
 	case string:
@@ -151,8 +151,8 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 		}
 	}
 
-	// Chữ ký issuer trên bản VC KHÔNG có `proof` (giống cách giao diện ký: canonicalize(vc)).
-	unsigned := dataintegrity.StripProof(doc)
+	// Chữ ký issuer phủ bản VC KHÔNG có các mục thuộc tính đi kèm (checkDisclosures kiểm riêng); chữ ký tách rời thì
+	// trên bản không có cả `proof`.
 	proof, _ := doc["proof"].(map[string]any)
 	if proof != nil {
 		if claimed, has := proof["proofValue"]; has {
@@ -161,20 +161,17 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 			}
 		}
 	}
-	if issuer == nil {
+	if len(issuerKeys) == 0 {
 		return "không tìm thấy khoá công khai của đơn vị cấp"
 	}
-	// Có proof dạng Data Integrity thì BẮT BUỘC đi đường này, không rơi về đường cũ.
-	if proof != nil && proof["type"] == dataintegrity.ProofType {
-		pub, err := hex.DecodeString(strings.TrimPrefix(strings.ToLower(issuer.PublicKeyHex), "0x"))
-		if err != nil {
-			return "khoá công khai của đơn vị cấp không hợp lệ"
+	sigProblem := ""
+	for _, key := range issuerKeys {
+		if sigProblem = issuerSigProblem(doc, proof, vc, key); sigProblem == "" {
+			break
 		}
-		if err := dataintegrity.Verify(doc, pub, "assertionMethod", vc.IssuerDID); err != nil {
-			return "chữ ký Data Integrity của đơn vị cấp không hợp lệ: " + err.Error()
-		}
-	} else if !auth.VerifySignature(issuer.PublicKeyHex, auth.CanonicalJSON(unsigned), vc.ProofValue) {
-		return "chữ ký của đơn vị cấp không khớp nội dung văn bằng"
+	}
+	if sigProblem != "" {
+		return sigProblem
 	}
 
 	_, hasUntil := doc["validUntil"]
@@ -186,6 +183,49 @@ func bindingProblem(doc map[string]any, vc *db.Credential, issuer *db.Entity, ho
 		return "validUntil không khớp hạn đã ghi"
 	}
 	return ""
+}
+
+// issuerSigProblem: chữ ký đơn vị cấp trên văn bằng với đúng khoá này; "" = đúng.
+func issuerSigProblem(doc, proof map[string]any, vc *db.Credential, key string) string {
+	// Có proof dạng Data Integrity thì BẮT BUỘC đi đường này, không rơi về đường cũ.
+	if proof != nil && proof["type"] == dataintegrity.ProofType {
+		pub, err := hex.DecodeString(strings.TrimPrefix(strings.ToLower(key), "0x"))
+		if err != nil {
+			return "khoá công khai của đơn vị cấp không hợp lệ"
+		}
+		if err := dataintegrity.Verify(disclosure.Strip(doc), pub, "assertionMethod", vc.IssuerDID); err != nil {
+			return "chữ ký Data Integrity của đơn vị cấp không hợp lệ: " + err.Error()
+		}
+		return ""
+	}
+	if !auth.VerifySignature(key, auth.CanonicalJSON(disclosure.Content(doc)), vc.ProofValue) {
+		return "chữ ký của đơn vị cấp không khớp nội dung văn bằng"
+	}
+	return ""
+}
+
+// checkDisclosures kiểm các mục thuộc tính (tiết lộ chọn lọc) của MỌI văn bằng trong bản trình bày; has = false khi không
+// văn bằng nào dùng dạng này. Báo cáo được lưu lại nên detail chỉ nêu vị trí và lý do, không nêu tên, giá trị hay số
+// thuộc tính bị giấu.
+func checkDisclosures(vpDoc map[string]any) (c Check, has bool) {
+	list, _ := vpDoc["verifiableCredential"].([]any)
+	n, ok := 0, 0
+	bad := ""
+	for i, v := range list {
+		doc, _ := v.(map[string]any)
+		r := disclosure.Check(doc)
+		if !r.Selective && r.Problem == "" {
+			continue
+		}
+		n++
+		if r.Problem == "" {
+			ok++
+		} else {
+			bad += " Văn bằng thứ " + strconv.Itoa(i+1) + ": " + r.Problem
+		}
+	}
+	return newCheck("Thuộc tính được tiết lộ khớp văn bằng", ok == n,
+		strconv.Itoa(ok)+"/"+strconv.Itoa(n)+" văn bằng có thuộc tính khớp băm đã ký."+bad), n > 0
 }
 
 // parseVCTime đọc ngày RFC 3339 (có hoặc không phần giây lẻ) hoặc ngày thuần YYYY-MM-DD, như
@@ -321,6 +361,11 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		}
 		ok, detail := false, "Không tìm thấy khoá công khai của holder"
 		if holder != nil {
+			if p := a.holderKeyProblem(ctx, holder); p != "" {
+				holder, detail = nil, p
+			}
+		}
+		if holder != nil {
 			vpProof, _ := vpDoc["proof"].(map[string]any)
 			if vpProof != nil && vpProof["type"] == dataintegrity.ProofType {
 				// Data Integrity: proof nhúng, proofValue phải trùng bản đã lưu.
@@ -397,7 +442,16 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 			}
 		}
 	}
-	effs := a.effectiveStatuses(ctx, present)
+	// MỘT lời gọi get_batch_status cho mọi lô của các văn bằng này (≤ 64 gốc mỗi lời gọi): dùng cho cả bước 5
+	// (trạng thái), 5b (gốc, đơn vị, loại, dải chỉ số, thời điểm neo) — không còn get_root từng gốc.
+	presentRoots := make([]string, 0, len(present))
+	for _, vc := range present {
+		if vc.MerkleRoot != nil && *vc.MerkleRoot != "" {
+			presentRoots = append(presentRoots, *vc.MerkleRoot)
+		}
+	}
+	batchBS, batchErr := a.loadBatchStatuses(ctx, presentRoots)
+	effs := a.effectiveFrom(present, batchBS, batchErr)
 	creds := []CredSummary{}
 	allValid := vp != nil && len(ids) > 0
 	activeCount := 0
@@ -405,7 +459,7 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		vc := fetched[i]
 		if vc == nil {
 			allValid = false
-			creds = append(creds, CredSummary{id, "không tìm thấy", "-", "-", nil})
+			creds = append(creds, CredSummary{VCID: id, Status: "không tìm thấy", IssuerDID: "-", TypeLabel: "-"})
 			continue
 		}
 		eff := effs[vc.VCID]
@@ -418,7 +472,8 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		if eff.Status == "revoked" {
 			replacedBy = vc.ReplacedByVCID
 		}
-		creds = append(creds, CredSummary{id, eff.Status, vc.IssuerDID, vcTypeLabel(vc.VCType), replacedBy})
+		creds = append(creds, CredSummary{VCID: id, Status: eff.Status, IssuerDID: vc.IssuerDID,
+			TypeLabel: vcTypeLabel(vc.VCType), ReplacedBy: replacedBy, Held: eff.Held})
 	}
 	checks = append(checks, newCheck("Tất cả chứng chỉ còn hiệu lực", allValid,
 		strconv.Itoa(activeCount)+"/"+strconv.Itoa(len(creds))+" còn hiệu lực"))
@@ -464,25 +519,20 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 	checks = append(checks, newCheck("Văn bằng trong thời hạn hiệu lực", len(ids) > 0 && timeOK == len(ids),
 		strconv.Itoa(timeOK)+"/"+strconv.Itoa(len(ids))+" trong thời hạn"+timeBad))
 
-	// Các VC độc lập với nhau nên hỏi chuỗi song song. Một gốc chỉ hỏi chuỗi MỘT lần dù nhiều
-	// VC cùng lô.
-	var rmu sync.Mutex
-	rootReads := map[string]*rootRead{}
-	readRoot := func(root string) *chain.OnChainRoot {
-		rmu.Lock()
-		rr := rootReads[root]
-		if rr == nil {
-			rr = &rootRead{}
-			rootReads[root] = rr
+	// Trạng thái lô đã đọc MỘT lần ở trên (batchBS); gốc không đọc được hoặc chưa neo → rec nil (không đạt).
+	readRoot := func(root string) *chain.BatchStatus {
+		if batchErr != nil {
+			return nil
 		}
-		rmu.Unlock()
-		rr.once.Do(func() { rr.rec = a.Chain.GetRoot(ctx, root) })
-		return rr.rec
+		if st := batchBS[root]; st != nil && st.Exists {
+			return st
+		}
+		return nil
 	}
-	// M-3: khoá công khai issuer đọc MỘT lần mỗi issuer (entities.public_key_hex).
+	// M-3: khoá công khai issuer đọc MỘT lần mỗi issuer.
 	var imu sync.Mutex
 	issuerReads := map[string]*issuerRead{}
-	issuerEntity := func(addr string) (*db.Entity, error) {
+	issuerKeys := func(addr string) *issuerRead {
 		imu.Lock()
 		ir := issuerReads[addr]
 		if ir == nil {
@@ -490,8 +540,12 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 			issuerReads[addr] = ir
 		}
 		imu.Unlock()
-		ir.once.Do(func() { ir.ent, ir.err = a.Store.EntityByAddress(ctx, addr) })
-		return ir.ent, ir.err
+		ir.once.Do(func() {
+			if ir.ent, ir.err = a.Store.EntityByAddress(ctx, addr); ir.err == nil && rotatedKey(ir.ent) {
+				ir.history, ir.current, ir.histErr = a.issuerKeyHistory(ctx, ir.ent)
+			}
+		})
+		return ir
 	}
 	intact := make([]bool, len(ids))
 	problems := make([]string, len(ids)) // lý do không đạt (M-3), cùng thứ tự với ids
@@ -508,21 +562,33 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 			if !statusEntriesMatch(doc, *vc.StatusIndex) {
 				return
 			}
-			issuer, ierr := issuerEntity(vc.IssuerAddress)
-			if ierr != nil {
-				errs[i] = ierr
+			ir := issuerKeys(vc.IssuerAddress)
+			if ir.err != nil {
+				errs[i] = ir.err
 				return
 			}
-			if p := bindingProblem(doc, vc, issuer, holderDID); p != "" {
+			if ir.histErr != nil {
+				problems[i] = ids[i] + ": " + ir.histErr.Error()
+				return
+			}
+			var anchoredAt int64
+			if len(ir.history) > 0 {
+				if rec := readRoot(*vc.MerkleRoot); rec != nil {
+					anchoredAt = rec.AnchoredAt
+				}
+			}
+			if p := bindingProblem(doc, vc, issuerKeysAt(ir.ent, ir.history, ir.current, anchoredAt), holderDID); p != "" {
 				problems[i] = ids[i] + ": " + p
 				return
 			}
-			leaf, err := merkle.LeafOf(auth.SHA3256Hex(dataintegrity.StripProof(doc)))
+			leaf, err := merkle.LeafOf(auth.SHA3256Hex(disclosure.Content(doc)))
 			if err != nil || !merkle.VerifyProof(leaf, vc.MerkleProof, *vc.MerkleRoot) {
 				return
 			}
+			// Gốc phải do đúng đơn vị neo, đúng loại, và chỉ số trạng thái của văn bằng nằm trong dải của lô.
 			rec := readRoot(*vc.MerkleRoot)
-			intact[i] = rec != nil && rec.Issuer == vc.IssuerAddress && rec.VCType == vc.VCType
+			intact[i] = rec != nil && rec.Issuer == vc.IssuerAddress && rec.VCType == vc.VCType &&
+				rec.Contains(int64(*vc.StatusIndex))
 		}(i, vc, doc)
 	}
 	wg.Wait()
@@ -549,6 +615,11 @@ func (a *API) verify(r *http.Request, token string, vpDoc map[string]any) (*Repo
 		intactDetail += " — không đạt: " + strings.Join(reasons, "; ")
 	}
 	checks = append(checks, newCheck("Nội dung văn bằng khớp bản neo trên chuỗi", allIntact, intactDetail))
+
+	// 5c. Các mục thuộc tính đi kèm nằm ngoài phần băm và ký nên phải khớp danh sách băm đã ký.
+	if c, has := checkDisclosures(vpDoc); has {
+		checks = append(checks, c)
+	}
 
 	// 6. Issuer còn được tin cậy trên chuỗi — P5: hỏi mỗi issuer MỘT lần, song song.
 	trust := map[string]bool{}

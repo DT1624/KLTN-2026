@@ -30,7 +30,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { bytesToHex, randomBytes } from "@noble/hashes/utils";
 import { canonicalize, sha3_256Hex } from "./wallet";
-import { stripProof } from "./dataIntegrity";
+import { checkDisclosures, credentialContent } from "./selectiveDisclosure";
 
 export const VC_ALG = "A256GCM" as const;
 const WRAP_INFO = "vnu-trust/vc-key-wrap/v1";
@@ -45,12 +45,12 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 // base64 theo khối — dùng spread cho cả mảng lớn sẽ tràn ngăn xếp.
-function b64(bytes: Uint8Array): string {
+export function b64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
-function unb64(s: string): Uint8Array {
+export function unb64(s: string): Uint8Array {
   const bin = atob(s);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -59,15 +59,15 @@ function unb64(s: string): Uint8Array {
 export const toB64url = (b: Uint8Array) => b64(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 export const fromB64url = (s: string) => unb64(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
 
-const concat = (a: Uint8Array, b: Uint8Array) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+export const concat = (a: Uint8Array, b: Uint8Array) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
 const normAddr = (a: string) => "0x" + a.replace(/^0x/i, "").toLowerCase().padStart(64, "0");
-const hexToBytes = (h: string) => Uint8Array.from((h.replace(/^0x/i, "").match(/../g) ?? []).map((x) => parseInt(x, 16)));
+export const hexToBytes = (h: string) => Uint8Array.from((h.replace(/^0x/i, "").match(/../g) ?? []).map((x) => parseInt(x, 16)));
 
 // TS 5.7+ coi Uint8Array<ArrayBufferLike> không phải BufferSource; mọi mảng ở đây đều
 // nằm trên ArrayBuffer thường nên ép kiểu là an toàn.
 const bs = (u: Uint8Array) => u as unknown as BufferSource;
 
-async function gcm(mode: "encrypt" | "decrypt", key: Uint8Array, iv: Uint8Array, data: Uint8Array, aad: string): Promise<Uint8Array> {
+export async function gcm(mode: "encrypt" | "decrypt", key: Uint8Array, iv: Uint8Array, data: Uint8Array, aad: string): Promise<Uint8Array> {
   const k = await crypto.subtle.importKey("raw", bs(key), { name: "AES-GCM" }, false, [mode]);
   const params = { name: "AES-GCM", iv: bs(iv), additionalData: bs(enc.encode(aad)) };
   const out = mode === "encrypt"
@@ -154,7 +154,30 @@ export async function sealForInbox(
   return { envelope, inboxTag: inbox.tag, ackHash: ackHashOf(inbox.ackSecret), ackSecret: inbox.ackSecret };
 }
 
-type Wallet = { address: string; privateKey: Uint8Array };
+export type Wallet = { address: string; privateKey: Uint8Array };
+
+/** Các khoá của một ví để MỞ phong bì: khoá đang dùng trước, rồi các khoá đã thôi dùng (ví đã đổi khoá). */
+export function openingKeys(w: {
+  address: string; keyPair: { privateKey: Uint8Array }; retiredKeys?: readonly { privateKey: Uint8Array }[];
+}): Wallet[] {
+  return [w.keyPair, ...(w.retiredKeys ?? [])].map(({ privateKey }) => ({ address: w.address, privateKey }));
+}
+
+/**
+ * Mở phong bì bằng khoá đầu tiên mở được; `key` là khoá đó. Phải thử thật chứ không chọn theo mục người nhận: mục của đơn vị cấp
+ * ghi địa chỉ, mà địa chỉ không đổi khi đổi khoá. Không khoá nào mở được ⇒ ném lỗi của khoá đang dùng.
+ */
+export async function decryptWithAny(env: VcEnvelope, keys: readonly Wallet[]): Promise<{ plain: Record<string, unknown>; key: Wallet }> {
+  let first: unknown;
+  for (const key of keys) {
+    try {
+      return { plain: await decryptCredential(env, key), key };
+    } catch (e) {
+      first ??= e;
+    }
+  }
+  throw first ?? new Error("Ví không có khoá nào để mở văn bằng");
+}
 
 /** Mục holder mà ví này mở được: thử từng mục role holder, tính thẻ từ khoá riêng + epk rồi so với kid. */
 function findHolderEntry(env: VcEnvelope, wallet: Wallet) {
@@ -252,7 +275,11 @@ export function checkCredential(
   env?: VcEnvelope,
 ): string[] {
   const problems: string[] = [];
-  if (sha3_256Hex(stripProof(plain)) !== expected.contentHash.toLowerCase()) problems.push("Hash nội dung không khớp bản neo trên chuỗi");
+  if (sha3_256Hex(credentialContent(plain)) !== expected.contentHash.toLowerCase()) problems.push("Hash nội dung không khớp bản neo trên chuỗi");
+  // Các mục thuộc tính nằm ngoài phần băm nội dung nên phải kiểm riêng; bản của người giữ phải ĐỦ mục, thiếu là mất hẳn.
+  const sd = checkDisclosures(plain);
+  if (sd.problem) problems.push(sd.problem);
+  else if (sd.hidden > 0) problems.push(`Thiếu ${sd.hidden} thuộc tính so với bản đơn vị cấp đã ký`);
   if (plain.id !== expected.vcId) problems.push("Mã văn bằng trong nội dung không khớp");
   const subj = plain.credentialSubject as Record<string, unknown> | undefined;
   if (subj?.id !== expected.holderDid) problems.push("Văn bằng không cấp cho DID của bạn");

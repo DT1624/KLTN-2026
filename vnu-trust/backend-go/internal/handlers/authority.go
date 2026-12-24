@@ -2,8 +2,12 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
-	"strings"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/vnu-trust/backend-go/internal/chain"
@@ -13,18 +17,16 @@ import (
 	"github.com/vnu-trust/backend-go/internal/services"
 )
 
-// Quản trị vai trò TRÊN CHUỖI.
+// Quản trị vai trò TRÊN CHUỗI.
 //
 // Mô hình giống hệt phần còn lại của hệ thống: ví phi lưu ký nên chính người
 // dùng ký và gửi giao dịch, backend chỉ XÁC MINH giao dịch đó có thật rồi cập
 // nhật chỉ mục trong CSDL. Quyền hạn do contract quyết định — backend không tự
 // ý phong ai làm gì.
 //
-// Màn hình này từng bị hoãn vì contract dính F-00 (root đóng băng ở địa chỉ
-// không ai giữ khoá) và F-01 (approve_issuer luôn đòi hash 32 byte). Cả hai đã
-// sửa nên tuyến này mới có ý nghĩa.
-//
-// Mọi hành vi phải khớp backend/src/services/authority.service.ts.
+// Gói v3: root là tài khoản multisig (hội đồng). Việc của root là giao dịch THỰC THI của hội đồng
+// (readRoutedTx + VerifyMultisigTx), người gửi yêu cầu HTTP là chủ sở hữu hội đồng đăng nhập bằng ví của mình.
+// Quyền hội đồng đọc từ chuỗi, không bao giờ từ entities.role. Lý do luôn là reasonCode (0..8).
 
 type authorityResult struct {
 	Address            string  `json:"address"`
@@ -33,51 +35,82 @@ type authorityResult struct {
 	NotRegisteredInApp bool    `json:"notRegisteredInApp"`
 }
 
-// assertRootAuthority chặn các thao tác chỉ root mới được làm.
-//
-// Khi còn nối chuỗi thì VerifyTransaction đã là bằng chứng mạnh nhất: giao dịch
-// thành công nghĩa là chính contract đã chấp nhận người gửi là root. Rào này
-// chủ yếu để chế độ VERIFY_ONCHAIN=false không trở thành cửa sau — lúc đó không
-// có giao dịch nào để xác minh cả.
-func (a *API) assertRootAuthority(ctx context.Context, actor *db.Entity) error {
+// isCouncilActor: người đăng nhập có phải thành viên hội đồng (thuộc owners của root) không. Chế độ không nối
+// chuỗi giữ hành vi cũ: actor.Role == "root".
+func (a *API) isCouncilActor(ctx context.Context, actor *db.Entity) (bool, error) {
 	if a.Chain.Offline() {
-		if actor.Role != "root" {
-			return httpx.Forbidden("Chỉ tài khoản root mới thực hiện được thao tác này")
-		}
-		return nil
+		return actor.Role == "root", nil
 	}
-	root, err := a.Chain.GetRootAdmin(ctx)
+	return middleware.IsCouncil(ctx, a.Chain, actor.Address)
+}
+
+// assertRootAuthority chặn các thao tác chỉ root (hội đồng) mới được làm.
+//
+// Khi còn nối chuỗi thì giao dịch thực thi của hội đồng đã là bằng chứng mạnh nhất (VerifyMultisigTx
+// kiểm lại root và owners từ chuỗi); rào này trả 403 sớm cho người không thuộc hội đồng, và để chế độ
+// VERIFY_ONCHAIN=false không trở thành cửa sau — lúc đó không có giao dịch nào để xác minh cả.
+func (a *API) assertRootAuthority(ctx context.Context, actor *db.Entity) error {
+	ok, err := a.isCouncilActor(ctx, actor)
 	if err != nil {
 		return err
 	}
-	if root == "" {
-		return httpx.Forbidden("Chỉ root_admin trên chuỗi mới thực hiện được thao tác này")
-	}
-	got, err1 := chain.NormalizeAddress(root)
-	want, err2 := chain.NormalizeAddress(actor.Address)
-	if err1 != nil || err2 != nil || got != want {
-		return httpx.Forbidden("Chỉ root_admin trên chuỗi mới thực hiện được thao tác này")
+	if !ok {
+		return httpx.Forbidden(middleware.CouncilDeniedMsg)
 	}
 	return nil
 }
 
-// applyAuthorityTx xác minh giao dịch rồi đồng bộ vai trò trong chỉ mục.
-// newRole rỗng nghĩa là thao tác không đổi vai trò phía ứng dụng.
-// Tham số đầu của giao dịch phải là địa chỉ đích (S-02).
-func (a *API) applyAuthorityTx(
-	r *http.Request, actor *db.Entity,
-	target, txHash, expectedFn, newRole, auditAction string,
-	detail map[string]any,
-) (*authorityResult, error) {
-	return a.applyAuthorityTxArgs(r, actor, target, txHash, expectedFn, newRole, auditAction, detail, nil, nil)
+// txMode: ai là người ký giao dịch mà tuyến này nhận.
+type txMode int
+
+const (
+	// txSelf: chính người đăng nhập ký giao dịch thường (đơn vị cấp cha quản lý đơn vị con…).
+	txSelf txMode = iota
+	// txStaff: quản trị viên đang hoạt động ký đơn; không phải quản trị viên thì phải là thành viên hội đồng thực thi.
+	txStaff
+	// txCouncil: chỉ việc của root — hội đồng thực thi (root còn là ví đơn thì chính root ký giao dịch thường).
+	txCouncil
+)
+
+// verifyAuthorityTx xác minh giao dịch theo người ký tương ứng. Thứ tự rẻ trước, đắt sau nằm trong chain.
+func (a *API) verifyAuthorityTx(ctx context.Context, actor *db.Entity, mode txMode, txHash, fn string, args []chain.Arg) error {
+	// Giao dịch được đọc MỘT lần (readRoutedTx; offline: không có giao dịch để đọc), rồi chọn đường và xác minh trên chính nó.
+	tx, multisig, err := a.readRoutedTx(ctx, txHash)
+	if err != nil {
+		return err
+	}
+	switch mode {
+	case txStaff:
+		// Chọn đường theo loại giao dịch (không theo vai trò): multisig_payload → hội đồng thực thi (người gửi
+		// ∈ owners kiểm trong chain); còn lại → giao dịch thường của quản trị viên. Người vừa là quản trị viên
+		// vừa thuộc hội đồng dùng được cả hai. Quyền của người gọi đã được middleware kiểm.
+	case txCouncil:
+		// Việc của root: root còn là ví đơn trùng người gọi thì ký giao dịch thường, còn lại là hội đồng thực thi.
+		multisig = true
+		if !a.Chain.Offline() {
+			root, err := a.Chain.GetRootAdmin(ctx)
+			if err != nil {
+				return err
+			}
+			rootN, err1 := chain.NormalizeAddress(root)
+			me, err2 := chain.NormalizeAddress(actor.Address)
+			multisig = !(err1 == nil && err2 == nil && rootN == me)
+		}
+	default:
+		multisig = false
+	}
+	_, err = a.verifyRoutedTx(ctx, actor, tx, multisig, txHash, fn, args)
+	return err
 }
 
-// applyAuthorityTxArgs: args nil = mặc định [địa chỉ đích]. Thiếu phép đối chiếu
-// này thì một giao dịch approve_issuer thật phong được issuer cho địa chỉ BẤT KỲ,
-// dùng lại bao nhiêu lần cũng được. beforeSync chạy sau khi giao dịch đã xác minh,
-// trước khi đổi chỉ mục.
+// applyAuthorityTxArgs xác minh giao dịch rồi đồng bộ vai trò trong chỉ mục.
+// newRole rỗng nghĩa là thao tác không đổi vai trò phía ứng dụng.
+// Tham số đầu của giao dịch phải là địa chỉ đích (S-02). args nil = mặc định [địa chỉ đích]. Thiếu
+// phép đối chiếu này thì một giao dịch approve_issuer thật phong được issuer cho địa chỉ BẤT KỲ,
+// dùng lại bao nhiêu lần cũng được. beforeSync chạy sau khi giao dịch đã xác minh (đệm quyền đã bị
+// xoá nên đọc lại là đọc chuỗi thật), trước khi đổi chỉ mục: nơi hỏi lại trạng thái hiện tại.
 func (a *API) applyAuthorityTxArgs(
-	r *http.Request, actor *db.Entity,
+	r *http.Request, actor *db.Entity, mode txMode,
 	target, txHash, expectedFn, newRole, auditAction string,
 	detail map[string]any, args []chain.Arg, beforeSync func() error,
 ) (*authorityResult, error) {
@@ -89,7 +122,7 @@ func (a *API) applyAuthorityTxArgs(
 	if args == nil {
 		args = []chain.Arg{chain.ArgAddress(addr)}
 	}
-	if _, err := a.Chain.VerifyTransactionArgs(ctx, txHash, expectedFn, actor.Address, args); err != nil {
+	if err := a.verifyAuthorityTx(ctx, actor, mode, txHash, expectedFn, args); err != nil {
 		return nil, err
 	}
 	if beforeSync != nil {
@@ -133,7 +166,9 @@ func (a *API) actor(r *http.Request) (*db.Entity, error) {
 
 // --- Ảnh chụp trạng thái ---
 
-// AuthorityRoot trả quyền root hiện tại và đề cử đang chờ ký nhận.
+// AuthorityRoot trả root hiện tại (địa chỉ multisig của hội đồng), chủ sở hữu, ngưỡng và đề cử đang chờ ký nhận.
+// owners/threshold là null khi không đọc được (root còn là ví đơn không có hội đồng, hoặc fullnode lỗi): người xem
+// phải thấy "không đọc được", không phải "hội đồng rỗng".
 func (a *API) AuthorityRoot(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	claims := middleware.ClaimsFrom(ctx)
@@ -144,28 +179,38 @@ func (a *API) AuthorityRoot(w http.ResponseWriter, r *http.Request) error {
 
 	// Trả null (không phải chuỗi rỗng) khi chưa đọc được, để khớp đúng backend
 	// TypeScript — đây là loại lệch mà bộ parity từng bắt được.
-	var rootOut, pendingOut any
-	callerIsRoot, callerIsPending := false, false
-	root, err := a.Chain.GetRootAdmin(ctx)
+	var rootOut, pendingOut, ownersOut, thresholdOut any
+	callerIsRoot, callerIsPending, isOwner := false, false, false
+	ov, err := a.Chain.GetOverview(ctx)
 	if err != nil {
 		return err
 	}
-	if root != "" {
-		rootOut = root
-		if n, err := chain.NormalizeAddress(root); err == nil && n == caller {
-			callerIsRoot = true
+	if ov.Root != "" {
+		rootOut = ov.Root
+		callerIsRoot = ov.Root == caller
+		isOwner = callerIsRoot // root còn là ví đơn: chính nó hành động như hội đồng
+		if a.Chain.Offline() {
+			// Offline: không đọc được hội đồng ⇒ owners/threshold để null (không phải [] / 0).
+		} else if owners, err := a.Chain.GetMultisigOwners(ctx, ov.Root); err != nil {
+			slog.Debug("không đọc được chủ sở hữu hội đồng", "err", err)
+		} else {
+			ownersOut = owners
+			isOwner = isOwner || slices.Contains(owners, caller)
+			if th, err := a.Chain.GetMultisigThreshold(ctx, ov.Root); err == nil {
+				thresholdOut = th
+			}
 		}
 	}
-	pending, err := a.Chain.PendingRoot(ctx)
-	if err != nil {
-		return err
-	}
-	if pending != "" {
-		pendingOut = pending
-		callerIsPending = pending == caller
+	if ov.PendingRoot != "" {
+		pendingOut = ov.PendingRoot
+		callerIsPending = ov.PendingRoot == caller
 	}
 
 	httpx.OK(w, http.StatusOK, map[string]any{
+		"root":                rootOut,
+		"owners":              ownersOut,
+		"threshold":           thresholdOut,
+		"isOwner":             isOwner,
 		"rootAdmin":           rootOut,
 		"pendingRoot":         pendingOut,
 		"callerIsRoot":        callerIsRoot,
@@ -201,29 +246,23 @@ func (a *API) AuthorityRole(w http.ResponseWriter, r *http.Request) error {
 		role = info
 	}
 
-	// Cùng một địa chỉ ở cả hai vế: "đã cấp bao nhiêu" và "đang giữ bao nhiêu"
-	// trong một lượt gọi.
-	// Gói v2: issued từ get_list_meta (offline: chỉ mục). GĐ4 (D2): máy chủ không còn biết ai
-	// giữ văn bằng nên held luôn 0 (giống TS; giao diện ẩn).
+	// Cùng một địa chỉ ở cả hai vế: "đã cấp bao nhiêu" và "đang giữ bao nhiêu" trong một lượt gọi.
+	// issued từ get_list_meta (offline: chỉ mục). Máy chủ không biết ai giữ văn bằng nên held luôn 0.
 	issued := a.Chain.LiveIssued(ctx, address)
 
-	isAdmin, err := a.Chain.IsActiveAdmin(ctx, address)
-	if err != nil {
-		return err
-	}
-	isIssuer, err := a.Chain.IsActiveIssuer(ctx, address)
-	if err != nil {
-		return err
-	}
-	canDelegate, err := a.Chain.CanDelegate(ctx, address)
+	// Một lời gọi get_identity thay ba view lẻ (is_active_admin, is_active_issuer, can_delegate).
+	id, err := a.Chain.GetIdentity(ctx, address)
 	if err != nil {
 		return err
 	}
 	httpx.OK(w, http.StatusOK, map[string]any{
 		"address":        address,
-		"isActiveAdmin":  isAdmin,
-		"isActiveIssuer": isIssuer,
-		"canDelegate":    canDelegate,
+		"isActiveAdmin":  id.AdminActive,
+		"isActiveIssuer": id.IssuerActive,
+		"canDelegate":    id.CanDelegate,
+		"isRoot":         id.IsRoot,
+		"adminStatus":    id.AdminStatus,
+		"issuerStatus":   id.IssuerStatus,
 		"role":           role,
 		"appRole":        appRole,
 		"appLabel":       appLabel,
@@ -241,32 +280,55 @@ type addressTxBody struct {
 	TxHash  string `json:"txHash"`
 }
 
-type reasonTxBody struct {
-	Reason string `json:"reason"`
-	TxHash string `json:"txHash"`
+// maxReasonCodeV3 khớp constants::MAX_REASON_CODE của hợp đồng (0 khác … 8 lệnh pháp lý).
+const maxReasonCodeV3 = 8
+
+// reasonCodeField: lý do chỉ có dạng mã u8. Trường `reason` chữ không còn — decoder strict trả 400 "trường lạ".
+// reasonCode giữ dạng thô để từ chối "1.5", "\"1\"", true… bằng một thông điệp rõ thay vì lỗi giải mã chung.
+type reasonCodeField struct {
+	ReasonCode json.RawMessage `json:"reasonCode"`
 }
 
-// statusReasonTxBody dành cho tuyến đổi trạng thái. Tách khỏi reasonTxBody để
-// tuyến KHÔNG nhận "status" (thu hồi admin) từ chối trường thừa như TypeScript.
+// statusReasonTxBody dành cho tuyến đổi trạng thái {status, reasonCode, txHash}.
 type statusReasonTxBody struct {
 	Status string `json:"status"`
-	Reason string `json:"reason"`
+	reasonCodeField
 	TxHash string `json:"txHash"`
 }
 
-// expectRoleStatus chống phát lại: sau khi giao dịch đã xác minh, trạng thái vai
-// trò HIỆN TẠI trên chuỗi phải đúng là trạng thái sắp ghi. mask < 0 = không kiểm
-// mask. Offline không có giao dịch để phát lại nên bỏ qua. Khớp TypeScript.
-func (a *API) expectRoleStatus(ctx context.Context, target, status string, mask int) func() error {
+// parseReasonCode: thiếu hoặc không phải số nguyên 0..8 → 400.
+func parseReasonCode(f reasonCodeField) (int, error) {
+	raw := string(f.ReasonCode)
+	if len(f.ReasonCode) == 0 || raw == "null" {
+		return 0, httpx.BadRequest("Thiếu reasonCode (số nguyên 0..%d)", maxReasonCodeV3)
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 || n > maxReasonCodeV3 {
+		return 0, httpx.BadRequest("reasonCode: phải là số nguyên trong khoảng 0..%d", maxReasonCodeV3)
+	}
+	return n, nil
+}
+
+// reasonAudit là giá trị ghi vào nhật ký: đúng chuỗi hợp đồng lưu ("RCnn").
+func reasonAudit(code int) string { return fmt.Sprintf("RC%02d", code) }
+
+// expectRole chống phát lại: sau khi giao dịch đã xác minh, vai trò HIỆN TẠI trên chuỗi (get_roles, một lời gọi,
+// đệm đã bị xoá bởi bước xác minh) phải đúng là trạng thái sắp ghi. mask < 0 = không kiểm mask; admin = bản ghi
+// phải là quản trị viên (true) hay đơn vị cấp (false). Offline không có giao dịch để phát lại nên bỏ qua.
+func (a *API) expectRole(ctx context.Context, target, status string, mask int, admin bool) func() error {
 	return func() error {
 		if a.Chain.Offline() {
 			return nil
 		}
-		info := a.Chain.RoleInfo(ctx, target)
-		if info == nil || info.Status != status || (mask >= 0 && info.VCTypeMask != mask) {
+		rows, err := a.Chain.GetRoles(ctx, []string{target})
+		if err != nil {
+			return err
+		}
+		rb := rows[0]
+		if !rb.Exists || rb.IsAdmin != admin || rb.Status != status || (mask >= 0 && rb.VCTypeMask != mask) {
 			got := "không có"
-			if info != nil {
-				got = info.Status
+			if rb.Exists {
+				got = rb.Status
 			}
 			return httpx.Conflict("Trên chuỗi vai trò của địa chỉ này đang \"%s\", không khớp thao tác — giao dịch đã cũ", got)
 		}
@@ -297,15 +359,7 @@ func (a *API) assertNoRoleConflictOffline(ctx context.Context, target, wanted st
 	return nil
 }
 
-func validReason(v string) (string, error) {
-	s := strings.TrimSpace(v)
-	if len(s) < 2 || len(s) > 500 {
-		return "", httpx.BadRequest("reason: phải dài 2..500 ký tự")
-	}
-	return s, nil
-}
-
-// AuthorityGrantAdmin — root cấp quyền admin.
+// AuthorityGrantAdmin — hội đồng cấp quyền admin.
 func (a *API) AuthorityGrantAdmin(w http.ResponseWriter, r *http.Request) error {
 	var body addressTxBody
 	if err := httpx.DecodeJSON(r, &body); err != nil {
@@ -329,9 +383,9 @@ func (a *API) AuthorityGrantAdmin(w http.ResponseWriter, r *http.Request) error 
 	if err := a.assertNoRoleConflictOffline(r.Context(), address, "admin"); err != nil {
 		return err
 	}
-	res, err := a.applyAuthorityTxArgs(r, actor, address, txHash,
+	res, err := a.applyAuthorityTxArgs(r, actor, txCouncil, address, txHash,
 		a.Chain.EntryGrantAdmin(), "admin", services.AuditGrantAdmin, nil,
-		nil, a.expectRoleStatus(r.Context(), address, "active", -1))
+		nil, a.expectRole(r.Context(), address, "active", -1, true))
 	if err != nil {
 		return err
 	}
@@ -339,17 +393,33 @@ func (a *API) AuthorityGrantAdmin(w http.ResponseWriter, r *http.Request) error 
 	return nil
 }
 
-// AuthorityRevokeAdmin — root thu hồi quyền admin.
-func (a *API) AuthorityRevokeAdmin(w http.ResponseWriter, r *http.Request) error {
+// AuthorityAdminStatus — tạm ngưng / kích hoạt lại / thu hồi quyền admin: {status, reasonCode, txHash}.
+// suspended: quản trị viên đang hoạt động khác (không phải chính mình, không phải root) hoặc hội đồng;
+// active, revoked: chỉ hội đồng. Hợp đồng quyết định cuối cùng; dịch vụ chặn sớm và hỏi lại trạng thái.
+func (a *API) AuthorityAdminStatus(w http.ResponseWriter, r *http.Request) error {
 	address, err := httpx.Address(r.PathValue("address"), "address")
 	if err != nil {
 		return err
 	}
-	var body reasonTxBody
+	var body statusReasonTxBody
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		return err
 	}
-	reason, err := validReason(body.Reason)
+	var expectedFn, action, newRole string
+	mode := txCouncil
+	switch body.Status {
+	case "suspended":
+		// Quản trị viên bị tạm ngưng không còn quyền admin: chỉ mục hạ về holder (kích hoạt lại thì trả về admin).
+		expectedFn, action, newRole, mode = a.Chain.EntrySuspendAdmin(), services.AuditAdminSuspended, "holder", txStaff
+	case "active":
+		expectedFn, action, newRole = a.Chain.EntryReactivateAdmin(), services.AuditAdminActive, "admin"
+	case "revoked":
+		// Mất quyền admin thì quay về holder — vẫn giữ DID và văn bằng của mình.
+		expectedFn, action, newRole = a.Chain.EntryRevokeAdmin(), services.AuditRevokeAdmin, "holder"
+	default:
+		return httpx.BadRequest("status: phải là suspended, active hoặc revoked")
+	}
+	code, err := parseReasonCode(body.reasonCodeField)
 	if err != nil {
 		return err
 	}
@@ -361,20 +431,38 @@ func (a *API) AuthorityRevokeAdmin(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	if err := a.assertRootAuthority(r.Context(), actor); err != nil {
-		return err
+	ctx := r.Context()
+	if mode == txCouncil {
+		if err := a.assertRootAuthority(ctx, actor); err != nil {
+			return err
+		}
 	}
 	self, err := chain.NormalizeAddress(actor.Address)
 	if err != nil {
 		return err
 	}
 	if address == self {
-		return httpx.BadRequest("Root không thể tự thu hồi quyền admin của chính mình")
+		// Chỉ chặn giao dịch THƯỜNG tự nhắm vào mình. Thực thi multisig của hội đồng thì người thực thi chỉ là
+		// một chủ sở hữu bấm gửi, đối tượng bị đổi là quyết định của cả hội đồng nên không phải "tự đổi".
+		// Chỉ đọc giao dịch ở nhánh hiếm này (rẻ trước, đắt sau vẫn giữ cho mọi yêu cầu khác).
+		_, multisig, err := a.readRoutedTx(ctx, txHash)
+		if err != nil {
+			return err
+		}
+		if !multisig {
+			return httpx.BadRequest("Không thể tự đổi trạng thái quản trị viên của chính mình")
+		}
 	}
-	// Mất quyền admin thì quay về holder — vẫn giữ DID và văn bằng của mình.
-	res, err := a.applyAuthorityTxArgs(r, actor, address, txHash,
-		a.Chain.EntryRevokeAdmin(), "holder", services.AuditRevokeAdmin,
-		map[string]any{"reason": reason}, nil, a.expectRoleStatus(r.Context(), address, "revoked", -1))
+	if a.Chain.Offline() {
+		if e, _ := a.Store.EntityByAddress(ctx, address); e != nil && e.Role == "root" {
+			return httpx.Forbidden("Không được tác động lên quản trị viên là root")
+		}
+	}
+	res, err := a.applyAuthorityTxArgs(r, actor, mode, address, txHash,
+		expectedFn, newRole, action,
+		map[string]any{"reason": reasonAudit(code)},
+		[]chain.Arg{chain.ArgAddress(address), chain.ArgU8(code)},
+		a.expectRole(ctx, address, body.Status, -1, true))
 	if err != nil {
 		return err
 	}
@@ -382,7 +470,7 @@ func (a *API) AuthorityRevokeAdmin(w http.ResponseWriter, r *http.Request) error
 	return nil
 }
 
-// AuthorityApproveIssuer — root hoặc admin phê duyệt issuer.
+// AuthorityApproveIssuer — quản trị viên hoặc hội đồng phê duyệt issuer. Cấp bit uỷ quyền chỉ hội đồng.
 func (a *API) AuthorityApproveIssuer(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Address    string `json:"address"`
@@ -414,7 +502,15 @@ func (a *API) AuthorityApproveIssuer(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	res, err := a.approveIssuer(r, actor, address, body.VCTypeMask, body.ExpiresAt, txHash)
+	mode := txStaff
+	if body.VCTypeMask&delegationBit != 0 {
+		// Bit uỷ quyền cho phép đơn vị cấp tự phong đơn vị con: chỉ hội đồng.
+		if err := a.assertRootAuthority(r.Context(), actor); err != nil {
+			return err
+		}
+		mode = txCouncil
+	}
+	res, err := a.approveIssuer(r, actor, mode, address, body.VCTypeMask, body.ExpiresAt, txHash)
 	if err != nil {
 		return err
 	}
@@ -423,16 +519,16 @@ func (a *API) AuthorityApproveIssuer(w http.ResponseWriter, r *http.Request) err
 }
 
 // approveIssuer xác minh giao dịch approve_issuer rồi ghi chỉ mục. Dùng chung
-// cho root/admin và cho issuer uỷ quyền cấp sub-issuer.
-func (a *API) approveIssuer(r *http.Request, actor *db.Entity, address string, mask int, expiresAt int64, txHash string) (*authorityResult, error) {
+// cho quản trị viên/hội đồng và cho issuer uỷ quyền cấp sub-issuer.
+func (a *API) approveIssuer(r *http.Request, actor *db.Entity, mode txMode, address string, mask int, expiresAt int64, txHash string) (*authorityResult, error) {
 	if err := a.assertNoRoleConflictOffline(r.Context(), address, "issuer"); err != nil {
 		return nil, err
 	}
-	return a.applyAuthorityTxArgs(r, actor, address, txHash,
+	return a.applyAuthorityTxArgs(r, actor, mode, address, txHash,
 		a.Chain.EntryApproveIssuer(), "issuer", services.AuditApproveIssuer,
 		map[string]any{"vcTypeMask": mask, "expiresAt": expiresAt},
 		[]chain.Arg{chain.ArgAddress(address), chain.ArgU64(int64(mask)), {}, {}, chain.ArgU64(expiresAt)},
-		a.expectRoleStatus(r.Context(), address, "active", mask))
+		a.expectRole(r.Context(), address, "active", mask, false))
 }
 
 // AuthorityIssuerStatus — tạm ngưng / kích hoạt lại / thu hồi quyền issuer.
@@ -445,7 +541,7 @@ func (a *API) AuthorityIssuerStatus(w http.ResponseWriter, r *http.Request) erro
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		return err
 	}
-	reason, err := validReason(body.Reason)
+	code, err := parseReasonCode(body.reasonCodeField)
 	if err != nil {
 		return err
 	}
@@ -457,7 +553,7 @@ func (a *API) AuthorityIssuerStatus(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	res, err := a.setIssuerStatus(r, actor, address, body.Status, reason, txHash)
+	res, err := a.setIssuerStatus(r, actor, txStaff, address, body.Status, code, txHash)
 	if err != nil {
 		return err
 	}
@@ -466,8 +562,8 @@ func (a *API) AuthorityIssuerStatus(w http.ResponseWriter, r *http.Request) erro
 }
 
 // setIssuerStatus xác minh giao dịch đổi trạng thái issuer rồi ghi chỉ mục.
-// Dùng chung cho admin và cho issuer cha quản lý sub-issuer.
-func (a *API) setIssuerStatus(r *http.Request, actor *db.Entity, address, status, reason, txHash string) (*authorityResult, error) {
+// Dùng chung cho quản trị viên/hội đồng và cho issuer cha quản lý sub-issuer.
+func (a *API) setIssuerStatus(r *http.Request, actor *db.Entity, mode txMode, address, status string, code int, txHash string) (*authorityResult, error) {
 	var expectedFn, newRole, action string
 	switch status {
 	case "suspended":
@@ -480,8 +576,10 @@ func (a *API) setIssuerStatus(r *http.Request, actor *db.Entity, address, status
 	default:
 		return nil, httpx.BadRequest("status: phải là suspended, active hoặc revoked")
 	}
-	return a.applyAuthorityTxArgs(r, actor, address, txHash, expectedFn, newRole, action,
-		map[string]any{"reason": reason}, nil, a.expectRoleStatus(r.Context(), address, status, -1))
+	return a.applyAuthorityTxArgs(r, actor, mode, address, txHash, expectedFn, newRole, action,
+		map[string]any{"reason": reasonAudit(code)},
+		[]chain.Arg{chain.ArgAddress(address), chain.ArgU8(code)},
+		a.expectRole(r.Context(), address, status, -1, false))
 }
 
 type renewBody struct {
@@ -520,7 +618,7 @@ func (a *API) AuthorityIssuerRenew(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	res, err := a.renewIssuer(r, actor, address, expiresAt, txHash)
+	res, err := a.renewIssuer(r, actor, txStaff, address, expiresAt, txHash)
 	if err != nil {
 		return err
 	}
@@ -531,12 +629,12 @@ func (a *API) AuthorityIssuerRenew(w http.ResponseWriter, r *http.Request) error
 // renewIssuer: hạn ở tương lai (400) → xác minh giao dịch [issuer, expires_at] → hỏi lại chuỗi:
 // vai trò phải active và hạn đúng bằng expiresAt (409) → audit issuer.renew.
 // CSDL không có cột hạn của vai trò nên không ghi gì ngoài audit.
-func (a *API) renewIssuer(r *http.Request, actor *db.Entity, address string, expiresAt int64, txHash string) (*authorityResult, error) {
+func (a *API) renewIssuer(r *http.Request, actor *db.Entity, mode txMode, address string, expiresAt int64, txHash string) (*authorityResult, error) {
 	if expiresAt*1000 <= time.Now().UnixMilli() {
 		return nil, httpx.BadRequest("Thời điểm hết hạn phải ở tương lai")
 	}
 	ctx := r.Context()
-	return a.applyAuthorityTxArgs(r, actor, address, txHash,
+	return a.applyAuthorityTxArgs(r, actor, mode, address, txHash,
 		a.Chain.EntryRenewIssuer(), "", services.AuditIssuerRenewed,
 		map[string]any{"expiresAt": expiresAt},
 		[]chain.Arg{chain.ArgAddress(address), chain.ArgU64(expiresAt)},
@@ -544,11 +642,15 @@ func (a *API) renewIssuer(r *http.Request, actor *db.Entity, address string, exp
 			if a.Chain.Offline() {
 				return nil
 			}
-			info := a.Chain.RoleInfo(ctx, address)
-			if info == nil || info.Status != "active" || info.ExpiresAt != expiresAt {
+			rows, err := a.Chain.GetRoles(ctx, []string{address})
+			if err != nil {
+				return err
+			}
+			rb := rows[0]
+			if !rb.Exists || rb.IsAdmin || rb.Status != "active" || rb.ExpiresAt != expiresAt {
 				got, exp := "không có", int64(0)
-				if info != nil {
-					got, exp = info.Status, info.ExpiresAt
+				if rb.Exists {
+					got, exp = rb.Status, rb.ExpiresAt
 				}
 				return httpx.Conflict("Trên chuỗi vai trò của địa chỉ này đang \"%s\", hạn %d, không khớp thao tác — giao dịch đã cũ", got, exp)
 			}
@@ -556,7 +658,8 @@ func (a *API) renewIssuer(r *http.Request, actor *db.Entity, address string, exp
 		})
 }
 
-// AuthorityProposeRoot — bước 1 của chuyển quyền root.
+// AuthorityProposeRoot — bước 1 của chuyển quyền root: hội đồng đề cử. Địa chỉ được đề cử thường là một tài khoản
+// multisig mới (hội đồng mới): không có khoá nên không có hàng entities, không đòi đã ghi danh.
 func (a *API) AuthorityProposeRoot(w http.ResponseWriter, r *http.Request) error {
 	var body addressTxBody
 	if err := httpx.DecodeJSON(r, &body); err != nil {
@@ -574,24 +677,39 @@ func (a *API) AuthorityProposeRoot(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	if err := a.assertRootAuthority(r.Context(), actor); err != nil {
+	ctx := r.Context()
+	if err := a.assertRootAuthority(ctx, actor); err != nil {
 		return err
 	}
-	self, err := chain.NormalizeAddress(actor.Address)
+	rootRaw, err := a.Chain.GetRootAdmin(ctx)
 	if err != nil {
 		return err
 	}
-	if address == self {
-		return httpx.BadRequest("Đề cử chính mình làm root là thao tác vô nghĩa")
+	if root, err := chain.NormalizeAddress(rootRaw); err == nil && root == address {
+		return httpx.BadRequest("Đề cử chính root hiện tại là thao tác vô nghĩa")
 	}
-	// Đề cử một địa chỉ chưa ghi danh là cách nhanh nhất để mất quyền root:
-	// không ai chứng minh được có người giữ khoá của địa chỉ đó.
-	if e, _ := a.Store.EntityByAddress(r.Context(), address); e == nil {
-		return httpx.BadRequest(
-			"Địa chỉ được đề cử chưa đăng ký trong hệ thống — hãy để họ đăng ký DID trước khi đề cử")
+	if a.Chain.Offline() {
+		// Offline: nhận quyền root phải ghi vai trò vào chỉ mục nên cần tài khoản đã ghi danh.
+		if e, _ := a.Store.EntityByAddress(ctx, address); e == nil {
+			return httpx.BadRequest(
+				"Địa chỉ được đề cử chưa đăng ký trong hệ thống — hãy để họ đăng ký DID trước khi đề cử")
+		}
 	}
-	res, err := a.applyAuthorityTx(r, actor, address, txHash,
-		a.Chain.EntryProposeRoot(), "", services.AuditProposeRoot, nil)
+	res, err := a.applyAuthorityTxArgs(r, actor, txCouncil, address, txHash,
+		a.Chain.EntryProposeRoot(), "", services.AuditProposeRoot, nil, nil,
+		func() error {
+			if a.Chain.Offline() {
+				return nil
+			}
+			pending, err := a.Chain.PendingRoot(ctx)
+			if err != nil {
+				return err
+			}
+			if pending != address {
+				return httpx.Conflict("Trên chuỗi địa chỉ này không phải root đang được đề cử — giao dịch đã cũ")
+			}
+			return nil
+		})
 	if err != nil {
 		return err
 	}
@@ -599,7 +717,7 @@ func (a *API) AuthorityProposeRoot(w http.ResponseWriter, r *http.Request) error
 	return nil
 }
 
-// AuthorityCancelRootTransfer — root huỷ đề cử đang chờ.
+// AuthorityCancelRootTransfer — hội đồng huỷ đề cử đang chờ.
 func (a *API) AuthorityCancelRootTransfer(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		TxHash string `json:"txHash"`
@@ -615,11 +733,13 @@ func (a *API) AuthorityCancelRootTransfer(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return err
 	}
-	if err := a.assertRootAuthority(r.Context(), actor); err != nil {
+	ctx := r.Context()
+	if err := a.assertRootAuthority(ctx, actor); err != nil {
 		return err
 	}
-	res, err := a.applyAuthorityTxArgs(r, actor, actor.Address, txHash,
-		a.Chain.EntryCancelRootTransfer(), "", services.AuditCancelRootTransfer, nil, []chain.Arg{}, nil)
+	res, err := a.applyAuthorityTxArgs(r, actor, txCouncil, actor.Address, txHash,
+		a.Chain.EntryCancelRootTransfer(), "", services.AuditCancelRootTransfer, nil, []chain.Arg{},
+		a.expectNoPendingRoot(ctx))
 	if err != nil {
 		return err
 	}
@@ -627,13 +747,31 @@ func (a *API) AuthorityCancelRootTransfer(w http.ResponseWriter, r *http.Request
 	return nil
 }
 
-// AuthorityAcceptRoot — bước 2: người được đề cử tự ký nhận quyền root.
+// expectNoPendingRoot hỏi lại chuỗi: không còn đề cử nào đang chờ (sau huỷ, hoặc sau khi nhận quyền).
+func (a *API) expectNoPendingRoot(ctx context.Context) func() error {
+	return func() error {
+		if a.Chain.Offline() {
+			return nil
+		}
+		pending, err := a.Chain.PendingRoot(ctx)
+		if err != nil {
+			return err
+		}
+		if pending != "" {
+			return httpx.Conflict("Trên chuỗi vẫn còn đề cử root đang chờ — giao dịch đã cũ")
+		}
+		return nil
+	}
+}
+
+// AuthorityAcceptRoot — bước 2: bên được đề cử nhận quyền root.
 //
-// Tuyến này KHÔNG đòi vai trò admin. Người được đề cử, tại thời điểm ký nhận,
-// vẫn chưa phải root trong CSDL — chặn theo vai trò ở đây sẽ khoá đúng bước duy
-// nhất chứng minh được họ giữ khoá. Quyền thật vẫn do contract quyết định:
-// accept_root chỉ thành công trên chuỗi nếu người ký đúng là địa chỉ đang được
-// đề cử.
+// Tuyến này KHÔNG đòi vai trò admin hay thuộc hội đồng. Lúc ký nhận, bên được đề cử là tài khoản multisig
+// mới (giao dịch THỰC THI của hội đồng mới, người gửi là một chủ sở hữu của nó) hoặc, với root dạng ví đơn,
+// chính người đăng nhập. Chặn theo vai trò ở đây sẽ khoá đúng bước duy nhất chứng minh được họ giữ khoá.
+// Giao dịch được xác minh SAU khi chạy nên chuỗi đã chuyển root: VerifyMultisigTx kiểm multisig ==
+// root hiện tại và người gửi ∈ owners; ví đơn thì root hiện tại phải là chính người gửi. Quyền thật vẫn do
+// contract quyết định: accept_root chỉ thành công nếu người ký đúng là bên đang được đề cử.
 func (a *API) AuthorityAcceptRoot(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		TxHash string `json:"txHash"`
@@ -649,34 +787,35 @@ func (a *API) AuthorityAcceptRoot(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	// accept_root không có tham số nên giao dịch CŨ cũng hợp lệ: root trước đây
-	// gửi lại hash accept_root của mình là giành lại "root" trong chỉ mục và hạ
-	// root thật xuống admin. Phải hỏi chuỗi: root HIỆN TẠI là ai.
-	stillRoot := func() error {
-		if a.Chain.Offline() {
-			return nil
-		}
-		rootRaw, err := a.Chain.GetRootAdmin(r.Context())
-		if err != nil {
-			return err
-		}
-		root, err1 := chain.NormalizeAddress(rootRaw)
-		me, err2 := chain.NormalizeAddress(actor.Address)
-		if err1 != nil || err2 != nil || root != me {
-			return httpx.Forbidden("Trên chuỗi, tài khoản này hiện không phải root_admin — giao dịch accept_root đã cũ")
-		}
-		return nil
-	}
-	res, err := a.applyAuthorityTxArgs(r, actor, actor.Address, txHash,
-		a.Chain.EntryAcceptRoot(), "root", services.AuditAcceptRoot, nil, []chain.Arg{}, stillRoot)
+	ctx := r.Context()
+	// accept_root không có tham số nên giao dịch CŨ cũng hợp lệ: hỏi lại chuỗi — đề cử đã được nhận (không còn
+	// đang chờ) thì mới ghi, root cũ gửi lại hash cũ không giành lại được gì.
+	res, err := a.applyAuthorityTxArgs(r, actor, txCouncil, actor.Address, txHash,
+		a.Chain.EntryAcceptRoot(), "", services.AuditAcceptRoot, nil, []chain.Arg{},
+		a.expectNoPendingRoot(ctx))
 	if err != nil {
 		return err
 	}
 
-	// Chỉ có MỘT root. Chuỗi chỉ giữ đúng một root_admin, nên để hai hàng
-	// role='root' trong chỉ mục là nói dối về chính thứ vừa thay đổi. Root cũ về
-	// holder: trên chuỗi họ không có bản ghi admin nào.
-	if err := a.Store.DemoteOtherRoots(r.Context(), res.Address); err != nil {
+	// Root là ví đơn (chính người đăng nhập, hoặc chế độ không nối chuỗi) thì chỉ mục ghi vai trò root; root là
+	// multisig thì không hàng nào mang vai trò root. Chỉ có MỘT root: hạ mọi hàng role='root' khác về holder
+	// (trên chuỗi root cũ không có bản ghi admin nào).
+	keep := ""
+	if a.Chain.Offline() {
+		keep = res.Address
+	} else if rootRaw, err := a.Chain.GetRootAdmin(ctx); err != nil {
+		return err
+	} else if root, err := chain.NormalizeAddress(rootRaw); err == nil && root == res.Address {
+		keep = res.Address
+	}
+	if keep != "" {
+		role, err := a.Store.UpdateEntityRole(ctx, keep, "root")
+		if err != nil {
+			return err
+		}
+		res.AppRole = &role
+	}
+	if err := a.Store.DemoteOtherRoots(ctx, keep); err != nil {
 		return err
 	}
 

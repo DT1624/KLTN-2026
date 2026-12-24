@@ -12,6 +12,8 @@ module vnu::test_utils {
     use aptos_framework::timestamp;
     use vnu::authority;
     use vnu::did_registry;
+    use vnu::root_hold;
+    use vnu::trust_window;
     use vnu::status_list;
     use vnu::vc_anchor;
 
@@ -105,6 +107,16 @@ module vnu::test_utils {
         account::create_account_for_test(@root_admin)
     }
 
+    /// Nhu `setup()` kem hai module them khi nang cap (root_hold, trust_window);
+    /// init_module cua chung chay luc publish moi, test goi initialize_for_test.
+    public fun setup_all(): signer {
+        let root = setup();
+        let deployer = signer_of(@vnu);
+        root_hold::initialize_for_test(&deployer);
+        trust_window::initialize_for_test(&deployer);
+        root
+    }
+
     /// Tai khoan chua co DID.
     public fun account(addr: address): signer {
         account::create_account_for_test(addr)
@@ -154,14 +166,16 @@ module vnu::test_utils {
         s
     }
 
-    /// Neo mot lo goc `hash(seed)` voi cac chi so cho truoc.
-    public fun anchor_many(issuer: &signer, vc_type: u64, seed: u8, indices: vector<u64>) {
-        vc_anchor::anchor_batch(issuer, hash(seed), vc_type, indices);
+    /// Neo lo `count` van bang, goc = hash(seed), TAI next_index hien hanh cua issuer
+    /// (v3: start phai bang next_index; don vi cap doc bang view truoc khi dung van bang).
+    public fun anchor_n(issuer: &signer, vc_type: u64, seed: u8, count: u64) {
+        let start = status_list::next_index(std::signer::address_of(issuer));
+        vc_anchor::anchor_batch(issuer, hash(seed), vc_type, start, count);
     }
 
-    /// Neo lo 1 van bang tai chi so `index`; goc = hash(seed).
-    public fun anchor(issuer: &signer, vc_type: u64, seed: u8, index: u64) {
-        anchor_many(issuer, vc_type, seed, vector[index]);
+    /// Neo lo 1 van bang tai next_index; goc = hash(seed).
+    public fun anchor(issuer: &signer, vc_type: u64, seed: u8) {
+        anchor_n(issuer, vc_type, seed, 1);
     }
 
     /// Vector tang dan [from, from+1, ..., from+n-1].

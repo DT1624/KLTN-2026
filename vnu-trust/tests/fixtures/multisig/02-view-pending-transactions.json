@@ -1,0 +1,24 @@
+[
+  [
+    {
+      "creation_time_secs": "1797920956",
+      "creator": "0xf3ede16e44b6d051ff22d470fcc297dd99babc09511b38dbc6fd7a387737e0c",
+      "payload": {
+        "vec": [
+          "0x004d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc0109617574686f726974790b6163636570745f726f6f740000"
+        ]
+      },
+      "payload_hash": {
+        "vec": []
+      },
+      "votes": {
+        "data": [
+          {
+            "key": "0xf3ede16e44b6d051ff22d470fcc297dd99babc09511b38dbc6fd7a387737e0c",
+            "value": true
+          }
+        ]
+      }
+    }
+  ]
+]

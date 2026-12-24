@@ -1,0 +1,14 @@
+{
+  "request": {
+    "function": "key_history::get_current_key",
+    "arguments": [
+      "0xacaa51d9300e88f2b75e1b50ff6ee830648ae99b2812cb4c3e7a00aa1005efbe"
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    1,
+    "0xf0196a15c8caffab4584e5326b027e16d8f169ae29545fdf83db738c2edfa9a6",
+    "0x8979f14fd172400595e492fa0353c2864786c02796da82374020c2016f4b66d7"
+  ]
+}

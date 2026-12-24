@@ -3,6 +3,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"fmt"
 	"net"
 	"net/url"
@@ -51,7 +52,73 @@ type Config struct {
 	// dọn nền (giây) — dọn phong bì quá hạn, challenge, blob chia sẻ.
 	InboxRetentionDays int
 	PurgeIntervalSec   int
+
+	// InboxUnclaimedTTLDays: phong bì chưa ai nhận (delivered_at NULL) quá số ngày này bị xoá;
+	// 0 = tắt. Không đụng phong bì đã nhận/giữ hộ.
+	InboxUnclaimedTTLDays int
+
+	// Vòi phí giao dịch (Aptos testnet không có faucet gọi bằng máy): dịch vụ giữ khoá MỘT ví vòi riêng
+	// chỉ để trả gas, cấp cho chính ví đang đăng nhập. Thiếu GasTapKey thì vòi tắt, dịch vụ vẫn chạy.
+	GasTapKey             GasTapSecret
+	GasTapAmountOctas     int64 // mỗi lần cấp
+	GasTapMinBalanceOctas int64 // chỉ cấp khi số dư của ví nhỏ hơn mức này
+	GasTapFloorOctas      int64 // số vòi giữ lại cho gas của chính nó
+	GasTapPerAddrDay      int
+	GasTapPerIPDay        int
+	GasTapDailyMax        int
+
+	// ChainAPIKey: khoá API fullnode (Aptos/Geomi), gửi ở header Authorization: Bearer. Tuỳ chọn;
+	// thiếu thì gọi ẩn danh như cũ (hạn mức theo IP thấp hơn).
+	ChainAPIKey ChainAPIKeySecret
 }
+
+// GasTapSecret là seed Ed25519 của ví vòi. Kiểu riêng để in cả struct cấu hình (%v, %+v, slog, JSON)
+// không bao giờ lộ khoá; muốn đọc phải gọi Reveal() một cách tường minh.
+type GasTapSecret string
+
+func (GasTapSecret) String() string {
+	return "[ẩn]"
+}
+
+func (GasTapSecret) GoString() string {
+	return "[ẩn]"
+}
+
+func (GasTapSecret) MarshalJSON() ([]byte, error) {
+	return []byte(`"[ẩn]"`), nil
+}
+
+func (s GasTapSecret) Reveal() string {
+	return string(s)
+}
+
+// ChainAPIKeySecret là khoá API fullnode (tuỳ chọn, nâng hạn mức gọi). Kiểu riêng như GasTapSecret
+// để in cấu hình không lộ khoá.
+type ChainAPIKeySecret string
+
+func (ChainAPIKeySecret) String() string {
+	return "[ẩn]"
+}
+
+func (ChainAPIKeySecret) GoString() string {
+	return "[ẩn]"
+}
+
+func (ChainAPIKeySecret) MarshalJSON() ([]byte, error) {
+	return []byte(`"[ẩn]"`), nil
+}
+
+func (s ChainAPIKeySecret) Reveal() string {
+	return string(s)
+}
+
+// GasTapMinBalanceFloor: giao diện (ensureGas) coi ví đủ gas khi số dư từ mức này trở lên; ngưỡng cấp của
+// vòi phải không thấp hơn, nếu không ví có số dư giữa hai mức sẽ không được cấp mà giao diện vẫn đòi thêm.
+const GasTapMinBalanceFloor = 20_000_000
+
+// GasTapChainAllowed: vòi chỉ chạy trên testnet Aptos (chain id 2) hoặc chuỗi cục bộ thử (4). TUYỆT ĐỐI
+// không cho 1 (mainnet): khoá vòi nằm trên máy chủ nên chỉ được giữ giá trị không có thật.
+func GasTapChainAllowed(id int) bool { return id == 2 || id == 4 }
 
 var addrRe = regexp.MustCompile(`^0x[0-9a-fA-F]{1,64}$`)
 
@@ -91,7 +158,7 @@ func Load() (*Config, error) {
 	if err != nil {
 		add("%v", err)
 	}
-	chainID, err := envInt("CHAIN_ID", 250)
+	chainID, err := envInt("CHAIN_ID", 2) // Aptos testnet (đổi từ 250 = Movement, 24/12/2026)
 	if err != nil {
 		add("%v", err)
 	}
@@ -114,6 +181,10 @@ func Load() (*Config, error) {
 	purgeSec, err := envInt("PURGE_INTERVAL_SEC", 3600)
 	if err != nil || purgeSec < 1 {
 		add("PURGE_INTERVAL_SEC phải là số nguyên dương")
+	}
+	unclaimedDays, err := envInt("INBOX_UNCLAIMED_TTL_DAYS", 90)
+	if err != nil || unclaimedDays < 0 {
+		add("INBOX_UNCLAIMED_TTL_DAYS phải là số nguyên không âm (0 = tắt)")
 	}
 	sslMode := env("DB_SSLMODE", "disable")
 	switch sslMode {
@@ -165,6 +236,51 @@ func Load() (*Config, error) {
 		}
 	}
 
+	// Vòi phí giao dịch: parse luôn, nhưng chỉ đòi các rào khi có khoá (không có khoá = vòi tắt).
+	tapKey := strings.TrimPrefix(strings.TrimSpace(env("GAS_TAP_KEY", "")), "0x")
+	tapAmount, err := envInt("GAS_TAP_AMOUNT_OCTAS", 30_000_000)
+	if err != nil {
+		add("%v", err)
+	}
+	tapMin, err := envInt("GAS_TAP_MIN_BALANCE_OCTAS", GasTapMinBalanceFloor)
+	if err != nil {
+		add("%v", err)
+	}
+	tapPerAddr, err := envInt("GAS_TAP_PER_ADDR_DAY", 3)
+	if err != nil {
+		add("%v", err)
+	}
+	tapPerIP, err := envInt("GAS_TAP_PER_IP_DAY", 10)
+	if err != nil {
+		add("%v", err)
+	}
+	tapDaily, err := envInt("GAS_TAP_DAILY_MAX", 150)
+	if err != nil {
+		add("%v", err)
+	}
+	tapFloor, err := envInt("GAS_TAP_FLOOR_OCTAS", 500_000_000)
+	if err != nil {
+		add("%v", err)
+	}
+	if tapKey != "" {
+		// Không bao giờ đưa giá trị khoá vào thông điệp lỗi.
+		if b, derr := hex.DecodeString(tapKey); derr != nil || len(b) != 32 {
+			add("GAS_TAP_KEY phải là seed Ed25519 32 byte dạng hex (64 ký tự)")
+		}
+		if verifyRaw == "false" {
+			add("GAS_TAP_KEY cần VERIFY_ONCHAIN=true: vòi phí giao dịch chỉ chạy khi có chuỗi thật")
+		}
+		if !GasTapChainAllowed(chainID) {
+			add("GAS_TAP_KEY chỉ dùng được với CHAIN_ID 2 (Aptos testnet) hoặc 4 (chuỗi thử cục bộ), nhận %d", chainID)
+		}
+		if tapAmount <= 0 || tapPerAddr <= 0 || tapPerIP <= 0 || tapDaily <= 0 || tapFloor <= 0 {
+			add("GAS_TAP_AMOUNT_OCTAS, GAS_TAP_PER_ADDR_DAY, GAS_TAP_PER_IP_DAY, GAS_TAP_DAILY_MAX, GAS_TAP_FLOOR_OCTAS phải là số nguyên dương")
+		}
+		if tapMin < GasTapMinBalanceFloor {
+			add("GAS_TAP_MIN_BALANCE_OCTAS phải ≥ %d (ngưỡng đủ gas của giao diện), nhận %d", GasTapMinBalanceFloor, tapMin)
+		}
+	}
+
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("cấu hình môi trường không hợp lệ:\n%s", strings.Join(errs, "\n"))
 	}
@@ -203,6 +319,16 @@ func Load() (*Config, error) {
 
 	c.InboxRetentionDays = inboxDays
 	c.PurgeIntervalSec = purgeSec
+	c.InboxUnclaimedTTLDays = unclaimedDays
+
+	c.GasTapKey = GasTapSecret(tapKey)
+	c.ChainAPIKey = ChainAPIKeySecret(strings.TrimSpace(env("CHAIN_API_KEY", "")))
+	c.GasTapAmountOctas = int64(tapAmount)
+	c.GasTapMinBalanceOctas = int64(tapMin)
+	c.GasTapFloorOctas = int64(tapFloor)
+	c.GasTapPerAddrDay = tapPerAddr
+	c.GasTapPerIPDay = tapPerIP
+	c.GasTapDailyMax = tapDaily
 
 	// VERIFY_ONCHAIN=false bỏ qua xác minh giao dịch VÀ đọc quyền từ CSDL thay vì
 	// chuỗi — ai gọi API cũng tự khai được vai trò. Chỉ dùng để phát triển/kiểm

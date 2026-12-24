@@ -57,10 +57,20 @@ function cameraError(e: unknown): string {
   return "Không mở được camera. Hãy chọn ảnh mã QR hoặc dán liên kết.";
 }
 
-/** Hộp thoại quét mã QR liên kết chia sẻ. Trả `<token>#k=<khoá>` qua onResult; không điều hướng. */
-export default function QrScanner({ onResult, onClose }: {
+const shareValue = (text: string): string => {
+  const { token, key } = parseScannedShare(text, location.origin);
+  return `${token}#k=${key}`;
+};
+
+/**
+ * Hộp thoại quét mã QR; không điều hướng. `parse` đọc nội dung quét được (sai loại thì ném lỗi tiếng Việt), giá trị trả về đi
+ * qua onResult; mặc định là liên kết chia sẻ, trả `<token>#k=<khoá>`.
+ */
+export default function QrScanner({ onResult, onClose, parse = shareValue, hint = "Đưa mã QR người học gửi vào khung hình." }: {
   onResult: (value: string) => void;
   onClose: () => void;
+  parse?: (text: string) => string;
+  hint?: string;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -75,9 +85,9 @@ export default function QrScanner({ onResult, onClose }: {
   const accept = (text: string): boolean => {
     if (doneRef.current) return true;
     try {
-      const { token, key } = parseScannedShare(text, location.origin);
+      const value = parse(text);
       doneRef.current = true;
-      cbRef.current.onResult(`${token}#k=${key}`);
+      cbRef.current.onResult(value);
       return true;
     } catch (e) {
       setMsg((e as Error).message);
@@ -176,7 +186,7 @@ export default function QrScanner({ onResult, onClose }: {
         ) : (
           <video ref={videoRef} playsInline muted className="w-full rounded-sheet border border-rule bg-black aspect-square object-cover" />
         )}
-        <p className="text-sm text-muted">Đưa mã QR người học gửi vào khung hình. Mọi bước giải mã diễn ra trên máy bạn.</p>
+        <p className="text-sm text-muted">{hint} Mọi bước giải mã diễn ra trên máy bạn.</p>
         {msg && <p role="alert" className="rounded-sheet bg-son-tint text-son p-3 text-sm">{msg}</p>}
         <div>
           <input ref={fileRef} type="file" accept="image/*" className="sr-only" id="qr-scan-file"

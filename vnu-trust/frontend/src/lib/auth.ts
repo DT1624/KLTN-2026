@@ -36,7 +36,7 @@ export interface LoginResult {
 export async function login(wallet: UnlockedWallet): Promise<LoginResult> {
   let challenge: { nonce: string; message: string; expiresAt: string };
   try {
-    challenge = await api.post<{ nonce: string; message: string; expiresAt: string }>(
+    challenge = await api.postAnonymous<{ nonce: string; message: string; expiresAt: string }>(
       "/auth/challenge",
       { address: wallet.address },
     );
@@ -56,10 +56,11 @@ export async function login(wallet: UnlockedWallet): Promise<LoginResult> {
   const signature = signMessage(wallet, expected);
   let res: { token: string; entity: LoginResult["entity"] };
   try {
-    res = await api.post<{ token: string; entity: LoginResult["entity"] }>("/auth/verify", {
+    res = await api.postAnonymous<{ token: string; entity: LoginResult["entity"] }>("/auth/verify", {
       address: wallet.address,
       nonce,
       signature,
+      publicKeyHex: wallet.publicKeyHex, // ví vừa đổi khoá thì máy chủ còn ghi khoá cũ
     });
   } catch (e) {
     if (isNotRegistered(e)) throw new NotRegisteredError((e as Error).message);
@@ -71,7 +72,7 @@ export async function login(wallet: UnlockedWallet): Promise<LoginResult> {
 
 /** Đăng ký tài khoản (luôn là holder; vai trò thật do chuỗi quyết định khi đăng nhập). Không gửi `role`. */
 export async function registerEntity(wallet: UnlockedWallet, email?: string): Promise<void> {
-  await api.post("/entities/register", {
+  await api.postAnonymous("/entities/register", {
     address: wallet.address,
     publicKeyHex: wallet.publicKeyHex,
     did: wallet.did,
@@ -83,7 +84,7 @@ export async function registerEntity(wallet: UnlockedWallet, email?: string): Pr
 /** Tra hồ sơ công khai theo địa chỉ; chưa ghi danh (404) thì trả null. */
 export async function lookupEntity(address: string): Promise<Entity | null> {
   try {
-    return await api.get<Entity>(`/entities/by-address/${address}`);
+    return await api.getAnonymous<Entity>(`/entities/by-address/${address}`);
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;

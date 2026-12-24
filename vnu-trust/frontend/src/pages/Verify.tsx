@@ -8,6 +8,7 @@ import { openPresentation, parseShareInput } from "../lib/vcStore";
 import type { ShareBlob } from "../lib/vcCrypto";
 import { chainViews, statusOf, verifyPayload, type VcStatus,type CheckFact, type CheckGroup, type ClientCheck, type ClientReport, type SharePayload } from "../lib/verify";
 import { cardOf, ownChecksOf, summarizeStates, type ContentNote } from "../lib/verifyView";
+import { seenOf, markSeen } from "../lib/vpSeen";
 import { statusBase } from "../lib/vcBuild";
 import { subjectName } from "../lib/vcDisplay";
 import CredentialFields from "../components/CredentialFields";
@@ -15,6 +16,7 @@ import { Alert, Spinner, Mono, Empty, Row, StatusBadge, Badge, Section } from ".
 import { IconCheck, IconCross } from "../components/icons";
 import Rosette from "../components/Rosette";
 import Seal from "../components/Seal";
+import SuccessorNote from "../components/SuccessorNote";
 import QrScanner from "../components/QrScanner";
 import Pager from "../components/Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
@@ -27,6 +29,7 @@ const CHECK_LABEL: Record<string, string> = {
   "Chữ ký của người trình bày": "Chữ ký của người trình bày hợp lệ",
   "DID người trình bày còn hiệu lực": "Danh tính người trình bày còn hoạt động",
   "Tất cả chứng chỉ còn hiệu lực": "Văn bằng chưa bị thu hồi, tạm ngưng hay hết hạn",
+  "Thuộc tính được tiết lộ khớp văn bằng": "Thuộc tính được tiết lộ khớp văn bằng đã ký",
   "Nội dung văn bằng khớp bản neo trên chuỗi": "Nội dung văn bằng khớp gốc Merkle đã neo trên chuỗi",
 };
 const checkLabel = (name: string) => CHECK_LABEL[name] ?? name;
@@ -37,7 +40,7 @@ function statusListUrl(issuerDid: string): string | null {
   return m ? `${statusBase()}/status/${m[1]!.toLowerCase()}/revocation` : null;
 }
 
-interface VerifyResult {
+export interface VerifyResult {
   client: ClientReport | null;
   server: VerificationReport | null;
   serverErr: string | null;
@@ -184,7 +187,7 @@ function VcDetails({ checks, client }: { checks: ClientCheck[]; client: ClientRe
 }
 
 /** Kết luận chính: do CHÍNH TRÌNH DUYỆT này tính, hỏi thẳng chuỗi; máy chủ chỉ là đối chiếu phụ. */
-function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef: React.RefObject<HTMLHeadingElement> }) {
+export function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef: React.RefObject<HTMLHeadingElement> }) {
   const { client, server, serverErr, legacy, vp } = result;
   const vcs = Array.isArray(vp.verifiableCredential) ? (vp.verifiableCredential as unknown[]) : [];
   const disagree = client !== null && client.overallValid !== null && server !== null
@@ -253,6 +256,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
                     Đơn vị cấp khai: <Mono value={card.issuerLine.issuer} /> <Note as="span">(chưa xác thực)</Note>
                   </p>
                 )}
+                <SuccessorNote address={card.successor?.address} name={card.successor?.name} />
                 {client && batchRoot && (
                   <p className="mt-1 text-sm text-muted">
                     Lô: <Mono value={batchRoot} />{batchCount ? ` · ${batchCount} văn bằng trong lô trên chuỗi` : ""}
@@ -316,6 +320,9 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
   const presenterBad = client?.checks.filter((c) => c.scope === "presentation" && !SUMMARISED.includes(c.name) && c.passed !== true) ?? [];
   const vpCreated = (vp.proof as { created?: unknown } | undefined)?.created ?? vp.created;
   const createdMs = typeof vpCreated === "string" ? Date.parse(vpCreated) : NaN;
+  const vpProof = (vp.proof ?? {}) as { domain?: unknown; challenge?: unknown };
+  const audienceOf = typeof vpProof.domain === "string" && vpProof.domain !== "" ? vpProof.domain : "";
+  const challengeOf = typeof vpProof.challenge === "string" && vpProof.challenge !== "" ? vpProof.challenge : "";
   const presenter = client && (
     <Section title="Người xuất trình">
       <dl className="space-y-3">
@@ -326,6 +333,18 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
         <Row label="Thời điểm tạo bản trình bày">
           {Number.isNaN(createdMs) ? "không rõ" : new Date(createdMs).toLocaleString("vi-VN")}
         </Row>
+        {audienceOf && (
+          <Row label="Dành cho">
+            <span className="break-all">{audienceOf}</span>
+            {checkOf("Bản trình bày dành cho bên xác minh này")?.passed === true && <span className="ml-2"><Badge tone="ok">Đạt (tham khảo)</Badge></span>}
+          </Row>
+        )}
+        {challengeOf && (
+          <Row label="Mã dùng một lần">
+            <span className="hex" title={challengeOf}>{challengeOf.slice(0, 8)}…</span>
+            {checkOf("Mã dùng một lần chưa được dùng")?.passed === true && <span className="ml-2"><Badge tone="ok">Đạt (tham khảo)</Badge></span>}
+          </Row>
+        )}
         {holderNames.length > 0 && (
           <Row label="Họ tên">
             {holderNames.join("; ")}
@@ -343,6 +362,7 @@ function ClientResult({ result, verdictRef }: { result: VerifyResult; verdictRef
       </dl>
       <Note className="mt-4">
         Chữ ký chỉ cho biết người tạo liên kết giữ khoá; liên kết có thể đã được chuyển tiếp.
+        Ghi “dành cho” chỉ là thông tin người học ký kèm; không ngăn chuyển tiếp.
       </Note>
       {presenterBad.length > 0 && (
         <ul className="mt-4 rounded-sheet border border-rule overflow-hidden">
@@ -425,7 +445,7 @@ export default function Verify() {
   const preview = useQuery({
     queryKey: ["share", routeToken],
     queryFn: async () => {
-      const s = await api.get<{ expiresAt: string; blob?: ShareBlob }>(
+      const s = await api.getAnonymous<{ expiresAt: string; blob?: ShareBlob }>(
         // Mã hoá: liên kết kiểu /verify/..%2F..%2Fadmin%2Faudit từng khiến trình duyệt
         // gửi kèm token của người đang đăng nhập sang tuyến khác (W-08).
         `/verify/share/${encodeURIComponent(routeToken ?? "")}`);
@@ -450,7 +470,7 @@ export default function Verify() {
       if (!key) throw new Error("Liên kết thiếu khoá giải mã (#k=…). Hãy dùng đúng liên kết hoặc mã QR người sở hữu gửi.");
       let share: { blob: ShareBlob };
       try {
-        share = await api.get<{ blob: ShareBlob }>(`/verify/share/${encodeURIComponent(t)}`);
+        share = await api.getAnonymous<{ blob: ShareBlob }>(`/verify/share/${encodeURIComponent(t)}`);
       } catch (e) {
         if (e instanceof ApiError && e.status === 410) {
           throw new Error("Liên kết đã hết hạn hoặc đã bị người giữ văn bằng thu hồi; nội dung đã bị xoá khỏi máy chủ.");
@@ -469,7 +489,12 @@ export default function Verify() {
       const vp = isV2 ? (p.vp as Record<string, unknown>) : p;
       let client: ClientReport | null = null;
       if (isV2) {
-        client = await verifyPayload(p as unknown as SharePayload, chainViews());
+        const seen = wallet ? seenOf(wallet.address) : undefined;
+        client = await verifyPayload(p as unknown as SharePayload, chainViews(), undefined,
+          { verifierDid: wallet?.did, seenChallenges: seen });
+        // Ghi mã đã thấy sau khi kiểm xong (lần đầu thôi, giữ thời điểm đầu tiên) để lần mở lại sau bị cảnh báo.
+        const ch = isRecord(vp.proof) ? vp.proof.challenge : undefined;
+        if (wallet && typeof ch === "string" && ch !== "" && !seen?.has(ch)) markSeen(wallet.address, ch, Date.now());
       }
       // Đã đăng nhập (mọi vai trò) thì lưu vào lịch sử của chính mình, không thì chỉ kiểm tra.
       // Máy chủ chạy 7 bước trên bản rõ này rồi bỏ đi — chỉ lưu báo cáo. Kết luận chính là của trình duyệt.
@@ -479,7 +504,9 @@ export default function Verify() {
       try {
         // Mặc định KHÔNG gửi bản trình bày (bản rõ) lên máy chủ; chỉ gửi khi người xác minh bật tuỳ chọn.
         if (askServer) {
-          server = await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}${canRecord ? "/record" : ""}`, { vp });
+          server = canRecord
+            ? await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}/record`, { vp })
+            : await api.postAnonymous<VerificationReport>(`/verify/share/${encodeURIComponent(t)}`, { vp });
         } else if (!client) {
           throw new Error("Liên kết tạo bằng phiên bản cũ, chỉ máy chủ kiểm được: hãy bật “Gửi bản trình bày lên máy chủ để lấy báo cáo tham khảo”.");
         }

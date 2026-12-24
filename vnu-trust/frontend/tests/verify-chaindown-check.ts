@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import type { ChainViews, ClientReport } from "../src/lib/verify";
+import { chainReply, newBatch, newIssuer, newWorld, rootKeyOf } from "./support/fake-views-v3";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -53,6 +54,13 @@ const payload: any = { v: 2, vp, holderProof: signMessage(holder, canonicalize(v
 // ---- fullnode gia o muc fetch ----
 const base = "http://127.0.0.1:4094/v1";
 const realFetch = globalThis.fetch;
+/** The gioi gia: mot lo cua don vi (chi so idx), don vi + nguoi giu hoat dong. "ok7": lo da bi thu hoi, co count 2 + moc thoi gian (kiem cach doc cac truong). */
+const world = (revoked: boolean) => {
+  const w = newWorld();
+  w.batches.set(rootKeyOf(root), newBatch({ issuer: issuer.address, vcType: 1, start: idx, count: revoked ? 2 : 1, anchoredAt: revoked ? 1780000000 : 1_700_000_000, revoked, revokedAt: revoked ? 1780000060 : 0 }));
+  w.issuers.set(issuer.address, newIssuer());
+  return w;
+};
 const st = { mode: "down" as "down" | "ok" | "ok7" | "first2-429" | "slow-first" | "fail-first4", calls: 0, per: new Map<string, number>() };
 const resetFake = (mode: typeof st.mode) => { st.mode = mode; st.calls = 0; st.per = new Map(); };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -68,26 +76,19 @@ globalThis.fetch = (async (input: any, init?: any) => {
   let fn = "", args: unknown[] = [];
   try { const b = JSON.parse(String(init?.body)); fn = String(b.function ?? ""); args = b.arguments ?? []; } catch { /* bo qua */ }
   const n = (st.per.get(fn) ?? 0) + 1; st.per.set(fn, n);
+  let rawArgs: unknown[] = []; try { rawArgs = JSON.parse(String(init?.body)).arguments ?? []; } catch { /* bo qua */ }
   if (st.mode === "first2-429" && n <= 2) return json(429, { message: "rate limited" });
-  // "ok7": dung hinh dang that cua vc_anchor::get_root (7 phan tu: exists, issuer, vc_type, count, anchored_at, revoked, revoked_at).
-  if (/::get_root$/.test(fn)) return json(200, st.mode === "ok7"
-    ? [true, issuer.address, "1", "2", "1780000000", true, "1780000060"]
-    : [true, issuer.address, "1", "0", "0", false]);
-  if (/get_root_indices$/.test(fn)) return json(200, [[String(idx)]]);
-  if (/get_status_list$/.test(fn)) {
-    const bytes = new Uint8Array(16384);
-    if (args[1] === 2) bytes[idx >> 3] |= 0x80 >> (idx & 7); // chi bit "used"
-    return json(200, ["0x" + Buffer.from(bytes).toString("hex")]);
-  }
-  return json(200, [true]); // has_active_did / is_active_issuer
+  // v3: chi hai lenh doc (get_verify_bundle_multi, get_batch_status), tra dung dang JSON cua chuoi tu the gioi gia.
+  const j = await chainReply(world(st.mode === "ok7"), fn, rawArgs);
+  return json(200, j ?? [true]);
 }) as typeof fetch;
 
 const bundled = buildSync({
   entryPoints: [resolve(here, "../src/lib/verify.ts")], bundle: true, format: "esm", platform: "node", write: false,
-  define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CHAIN_FAUCET: base, VITE_CONTRACT_ADDRESS: "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e" }) },
+  define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CONTRACT_ADDRESS: "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e" }) },
 }).outputFiles[0].text;
 const V = (await import("data:text/javascript;base64," + Buffer.from(bundled).toString("base64"))) as {
-  chainViews: () => ChainViews; verifyPayload: (p: unknown, v: ChainViews, now?: number) => Promise<ClientReport>;
+  chainViews: () => ChainViews; resetChainBreaker: () => void; verifyPayload: (p: unknown, v: ChainViews, now?: number) => Promise<ClientReport>;
 };
 
 try {
@@ -96,22 +97,23 @@ try {
   { const r = await V.verifyPayload(payload, V.chainViews(), NOW);
     check("nen: fullnode gia khoe => overallValid=true", r.overallValid === true, JSON.stringify(r.checks.filter((c) => c.passed !== true))); }
 
-  // 05/12/2026: chainViews.getRoot doc them count (r[3]) va revoked_at (r[6]) tu CUNG loi goi get_root (chi de hien thi).
+  // Doc cac truong cua mot lo qua chainViews that (JSON dang chuoi tu fullnode): count, moc neo, thu hoi, thu hoi luc nao.
   resetFake("ok7");
-  { const g = await V.chainViews().getRoot((payload as any).evidence[0].merkleRoot);
-    check("get_root 7 phan tu => count=2, anchoredAt, revoked, revokedAt dung vi tri",
-      !!g && g.count === 2 && g.anchoredAt === 1780000000 && g.revoked === true && g.revokedAt === 1780000060, JSON.stringify(g));
-    check("get_root: dung mot loi goi fetch", st.calls === 1, `${st.calls} loi goi`); }
+  { const g = await V.chainViews().getBatchStatus([(payload as any).evidence[0].merkleRoot]);
+    const b = g?.[0];
+    check("get_batch_status (JSON chuoi) => count=2, anchoredAt, revoked, revokedAt dung truong",
+      !!b && b.count === 2 && b.anchoredAt === 1780000000 && b.revoked === true && b.revokedAt === 1780000060 && b.start === idx, JSON.stringify(b));
+    check("get_batch_status: dung mot loi goi fetch", st.calls === 1, `${st.calls} loi goi`); }
 
   // chuoi chan: fetch nem TypeError NGAY. Thoi gian do LAP_DO lan, so TRUNG VI voi nguong (bai hoc #25: nguong theo mot
   // lan do don le gion khi may ban: 4407 ms > 4000 ms ngay 05/12/2026). So loi goi fetch khong phu thuoc tai may: kiem tung lan.
   const LAP_DO = 3;
   const msList: number[] = []; let maxCalls = 0; let r!: ClientReport;
   for (let i = 0; i < LAP_DO; i++) {
-    resetFake("down");
-    const t0 = Date.now();
+    resetFake("down"); V.resetChainBreaker();
+    const t0 = performance.now();
     const ri = await V.verifyPayload(payload, V.chainViews(), NOW);
-    msList.push(Date.now() - t0); maxCalls = Math.max(maxCalls, st.calls);
+    msList.push(Math.round(performance.now() - t0)); maxCalls = Math.max(maxCalls, st.calls);
     if (i === 0) r = ri;
     console.log(`DO   chuoi chan (lan ${i + 1}): ${msList[i]} ms, ${st.calls} loi goi fetch, overallValid=${ri.overallValid}`);
   }
@@ -128,10 +130,10 @@ try {
   check(`chuoi chan: so loi goi fetch toi fullnode <= ${MAX_FETCH} (moi lan)`, maxCalls <= MAX_FETCH, `toi da ${maxCalls} loi goi`);
 
   // doi chung: 429 hai lan dau moi ham => van phai dat (khong duoc bo thu lai)
-  resetFake("first2-429");
-  const t1 = Date.now();
+  resetFake("first2-429"); V.resetChainBreaker();
+  const t1 = performance.now();
   const r2 = await V.verifyPayload(payload, V.chainViews(), NOW);
-  check("429 hai lan roi thanh cong => van overallValid=true (con thu lai)", r2.overallValid === true, `overallValid=${r2.overallValid} ${JSON.stringify(r2.checks.filter((c) => c.passed !== true))}; ${Date.now() - t1} ms, ${st.calls} loi goi`);
+  check("429 hai lan roi thanh cong => van overallValid=true (con thu lai)", r2.overallValid === true, `overallValid=${r2.overallValid} ${JSON.stringify(r2.checks.filter((c) => c.passed !== true))}; ${Math.round(performance.now() - t1)} ms, ${st.calls} loi goi`);
   check("429 hai lan roi thanh cong: co thu lai that (so loi goi > so ham)", st.calls > st.per.size, `${st.calls} loi goi / ${st.per.size} ham`);
 
   // Ca bien (a): nut treo >2 s o cac loi goi dau => cau dao bat, cac loi goi sau KHONG thu lai.
@@ -139,10 +141,10 @@ try {
   //   Cung cach do: LAP_DO lan, nguong so voi trung vi; so loi goi kiem tung lan.
   const ms3List: number[] = []; let maxCalls3 = 0; let r3!: ClientReport;
   for (let i = 0; i < LAP_DO; i++) {
-    resetFake("slow-first");
-    const t2 = Date.now();
+    resetFake("slow-first"); V.resetChainBreaker();
+    const t2 = performance.now();
     const ri = await V.verifyPayload(payload, V.chainViews(), NOW);
-    ms3List.push(Date.now() - t2); maxCalls3 = Math.max(maxCalls3, st.calls);
+    ms3List.push(Math.round(performance.now() - t2)); maxCalls3 = Math.max(maxCalls3, st.calls);
     if (i === 0) r3 = ri;
     console.log(`DO   nut treo (lan ${i + 1}): ${ms3List[i]} ms, ${st.calls} loi goi fetch, overallValid=${ri.overallValid}`);
   }
@@ -154,24 +156,27 @@ try {
   // Ca bien (b): ham dau het luot thu (cau dao bat), nut hoi lai => loi goi sau thanh cong, cau dao tat,
   //   roi mot loi goi bi 429 hai lan van thu lai va dat (chung to cau dao da tat, khong ket).
   resetFake("fail-first4");
+  V.resetChainBreaker();
   const cv = V.chainViews();
-  const a1 = await cv.hasActiveDid(holder.address); // 4 loi => het luot => null, cau dao bat
-  check("hoi lai: loi goi dau het luot thu => null", a1 === null, String(a1));
+  const R = (payload as any).evidence[0].merkleRoot as string;
+  const a1 = await cv.getBatchStatus([R]); // 4 loi => het luot => null, cau dao bat
+  check("hoi lai: loi goi dau het luot thu => null", a1 === null, JSON.stringify(a1));
   const callsAfterFirst = st.calls;
-  const a2 = await cv.hasActiveDid(holder.address); // nut da hoi lai
-  check("hoi lai: nut hoi lai => loi goi ke tiep thanh cong (true)", a2 === true, String(a2));
+  const a2 = await cv.getBatchStatus([R, "0x" + "5".repeat(64)]); // nut da hoi lai
+  check("hoi lai: nut hoi lai => loi goi ke tiep thanh cong (co du 2 phan tu)", a2 !== null && a2.length === 2 && a2[0]!.exists === true && a2[1]!.exists === false, JSON.stringify(a2));
   check("hoi lai: loi goi ke tiep chi mot lan goi", st.calls - callsAfterFirst === 1, `${st.calls - callsAfterFirst} loi goi`);
   resetFake("first2-429");
-  const a3 = await cv.isActiveIssuer(issuer.address); // 429 x2 roi thanh cong: phai thu lai (cau dao da tat)
-  check("hoi lai: cau dao da tat => 429 hai lan roi thanh cong van dat (true)", a3 === true, `${a3}; ${st.calls} loi goi`);
+  const a3 = await cv.getBundleMulti(holder.address, [R]); // 429 x2 roi thanh cong: phai thu lai (cau dao da tat)
+  check("hoi lai: cau dao da tat => 429 hai lan roi thanh cong van dat (goi gon co du lieu)", a3 !== null && a3.roots.length === 1 && a3.holderDidActive === true, `${JSON.stringify(a3)?.slice(0, 80)}; ${st.calls} loi goi`);
   // Ca bien (c): lenh goi B dang NGU giua cac lan thu khi lenh goi A ket luan chuoi bi chan => B thoat ngay sau khi tinh day,
   //   khong goi them. A bat dau t=0 (4 lan goi, cau dao bat luc ~2,5-2,8 s); B bat dau t=1 s (lan goi 0,1,2 o ~1,0 / ~1,3 / ~2,0-2,2 s,
   //   roi ngu 1,5 s toi ~3,5 s: LUC DO cau dao da bat). Co dong thoat sau sleep: tong 4 + 3 = 7 lan goi; khong co: B goi them lan 4 => 8.
   resetFake("down");
+  V.resetChainBreaker();
   const cv2 = V.chainViews();
-  const pa = cv2.hasActiveDid(holder.address);
+  const pa = cv2.getBatchStatus([R]);
   await new Promise((ok) => setTimeout(ok, 1000));
-  const pb = cv2.isActiveIssuer(issuer.address);
+  const pb = cv2.getBundleMulti(holder.address, [R]);
   const [ra, rb] = await Promise.all([pa, pb]);
   check("ngu giua cac lan thu: ca hai lenh goi tra null", ra === null && rb === null, `${ra} ${rb}`);
   check("ngu giua cac lan thu: lenh goi dang ngu thoat ngay khi cau dao bat (tong 7 lan goi fetch, khong phai 8)", st.calls === 7, `${st.calls} lan goi`);

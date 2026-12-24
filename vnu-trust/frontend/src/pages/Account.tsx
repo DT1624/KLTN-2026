@@ -7,12 +7,15 @@ import { Link } from "react-router-dom";
 import { useWallet } from "../hooks/useWallet";
 import { useMe, useAuthorityRoot, useChainTx, useChainMode } from "../hooks/useChain";
 import { ENTRY, VIEW, view } from "../lib/chain";
+import { normalizeAddress } from "../lib/bcs";
+import { readMembers } from "../lib/councilChain";
 import { api } from "../lib/api";
 import { openVault } from "../lib/vault";
 import { Alert, Mono, Badge, RoleBadge, Spinner, Section, roleLabel } from "../components/ui";
 import { useTitle } from "../hooks/useTitle";
 import Rosette from "../components/Rosette";
 import DidCard from "../components/DidCard";
+import KeyRotationCard from "../components/KeyRotation";
 import GasPanel from "../components/GasPanel";
 import TxProgress, { SignSheet } from "../components/ChainTx";
 
@@ -97,11 +100,42 @@ export default function Account() {
         <DidCard />
         <GasPanel />
       </div>
+      <KeyRotationCard />
       <BackupCard />
       <SelfLockCard />
 
       {root.data?.callerIsPendingRoot && <AcceptRootCard />}
+      {!root.data?.callerIsPendingRoot && root.data?.pendingRoot && <CouncilAcceptCard pendingRoot={root.data.pendingRoot} />}
     </div>
+  );
+}
+
+/**
+ * Bên được đề cử là một Hội đồng (tài khoản đa chữ ký): người xem là thành viên của nó thì không tự ký nhận được, mà phải
+ * đề xuất `accept_root` rồi đủ phiếu và thực thi ở trang Hội đồng. Không phải thành viên (hoặc địa chỉ không phải multisig)
+ * thì không hiện gì.
+ */
+function CouncilAcceptCard({ pendingRoot }: { pendingRoot: string }) {
+  const { wallet } = useWallet();
+  const members = useQuery({
+    queryKey: ["council", "members", pendingRoot],
+    queryFn: () => readMembers(pendingRoot),
+    enabled: !!wallet, retry: false,
+  });
+  if (!wallet || !members.data) return null;
+  let mine = false;
+  try { mine = members.data.owners.includes(normalizeAddress(wallet.address)); } catch { mine = false; }
+  if (!mine) return null;
+  return (
+    <section className="sheet p-5 sm:p-6 space-y-3">
+      <h2 className="text-lg font-semibold">Hội đồng của bạn đang được đề cử làm quản trị gốc</h2>
+      <p className="text-muted max-w-prose">
+        Quyền chỉ chuyển sang khi Hội đồng mới đề xuất “Nhận quyền quản trị gốc”, đủ {members.data.threshold} phiếu thuận và được thực thi.
+      </p>
+      <Link className="btn-primary inline-flex" to={`/council?multisig=${encodeURIComponent(pendingRoot)}&action=accept_root`}>
+        Mở trang Hội đồng để đề xuất nhận quyền
+      </Link>
+    </section>
   );
 }
 
@@ -163,7 +197,7 @@ function SelfLockCard() {
   const [last, setLast] = useState<"suspended" | "active" | null>(null);
   const did = useQuery({
     queryKey: ["did", "self", wallet?.address],
-    queryFn: () => api.get<{ status: string; did: string }>(`/did/by-address/${wallet!.address}`),
+    queryFn: () => api.getAnonymous<{ status: string; did: string }>(`/did/by-address/${wallet!.address}`),
     enabled: !!wallet, retry: false,
   });
   // Ai đã khoá: chỉ đọc được từ chuỗi. Offline thì không biết — nói thật là không biết.
@@ -205,7 +239,7 @@ function SelfLockCard() {
     <SignSheet tx={tx}>
       <h2 className="text-lg font-semibold">Khoá khẩn cấp</h2>
       <p className="text-muted max-w-prose mt-1 mb-4">
-        Nghi lộ khoá riêng hoặc 12 từ? Khoá DID ngay để không ai dùng được danh tính này.
+        Nghi lộ khoá riêng hoặc 12 từ? Khoá DID ngay để không ai dùng được danh tính này. Đổi khoá cần DID đang hoạt động, nên nếu định đổi khoá thì đổi ngay thay vì khoá.
       </p>
       {status === "active" ? (
         <>
@@ -314,7 +348,8 @@ function BackupCard() {
   const check = () => {
     const p = normalizeMnemonic(phrase);
     if (!isValidMnemonic(p)) { setResult("invalid"); return; }
-    const ok = previewFromMnemonic(p).address.toLowerCase() === wallet.address.toLowerCase();
+    // So khoá chứ không so địa chỉ: ví đã đổi khoá thì 12 từ đang dùng không dẫn ra địa chỉ ví.
+    const ok = previewFromMnemonic(p).publicKeyHex === wallet.publicKeyHex;
     setResult(ok ? "ok" : "bad");
     if (ok) { markBackup(wallet.address, "mnemonicAt"); markBackup(wallet.address, "checkedAt"); }
     setPhrase("");

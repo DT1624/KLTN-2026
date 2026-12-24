@@ -33,8 +33,10 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const token = session.get();
+async function request<T>(method: string, path: string, body?: unknown, anonymous = false): Promise<T> {
+  const token = anonymous ? null : session.get();
+  // Chưa có phiên thì không gọi mạng: tuyến cần đăng nhập chắc chắn trả 401, chỉ tốn một lượt vô ích.
+  if (!anonymous && !token) throw new ApiError(401, "Chưa đăng nhập");
   const res = await fetch(base() + path, {
     method,
     headers: {
@@ -53,7 +55,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
 
   if (!res.ok) {
-    if (res.status === 401) session.clear();
+    if (res.status === 401 && !anonymous) session.clear();
     const msg = typeof payload === "object" && payload.error ? payload.error : `Lỗi ${res.status}`;
     throw new ApiError(res.status, msg);
   }
@@ -62,7 +64,13 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   get: <T>(p: string) => request<T>("GET", p),
+  /** Như `get` nhưng KHÔNG kèm phiên đăng nhập: cho tuyến công khai, để máy chủ không biết tài khoản nào đang tra gì. */
+  getAnonymous: <T>(p: string) => request<T>("GET", p, undefined, true),
   post: <T>(p: string, b?: unknown) => request<T>("POST", p, b),
+  /** Như `post` nhưng KHÔNG gửi kèm phiên đăng nhập: dùng cho tuyến mù, để máy chủ không biết tài khoản nào đang gọi. */
+  postAnonymous: <T>(p: string, b: unknown) => request<T>("POST", p, b, true),
+  /** Thay toàn bộ tài nguyên (vd. PUT /issuer/majors); cùng cách xử lý lỗi và Bearer như `post`. */
+  put: <T>(p: string, b?: unknown) => request<T>("PUT", p, b),
   del: <T>(p: string) => request<T>("DELETE", p),
 };
 
@@ -117,11 +125,40 @@ export interface Credential {
 
 /** Một lô văn bằng (cùng gốc Merkle): GET /issuer/batches và /admin/issuers/{address}/batches. */
 export interface BatchSummary {
-  merkleRoot: string; vcType: number; label: string; count: number; issuedAt: string;
-  anchorTxHash: string | null; sampleVcId: string;
+  merkleRoot: string; vcType: number; label: string; issuedAt: string;
+  /** Dải chỉ số đã đăng ký [start, start+count). `received` = số phong bì đã tải (≤ count). */
+  start: number; count: number; received: number;
+  anchorTxHash: string | null;
+  /** null khi chưa tải mục nào của lô. */
+  sampleVcId: string | null;
+  /** Đọc từ chuỗi: gốc đang bị tạm giữ / đã thu hồi (false khi offline hoặc không đọc được). */
+  held: boolean; revoked: boolean;
   counts: { active: number; suspended: number; expired: number; revoked: number; unknown: number };
 }
 export interface BatchPage { items: BatchSummary[]; total: number }
+
+// ---------- Cấp lô 2 bước (v3) ----------
+
+/** GET /issuer/status-list/next. */
+export interface StatusNext { nextIndex: number }
+
+/** Một mục phong bì của lô (thân POST /issuer/batches/{root}/items). */
+export interface BatchItemBody {
+  vcId: string; statusIndex: number; contentHash: string; proofValue: string; merkleProof: string[];
+  envelope: unknown; inboxTag: string; ackHash: string; issuedAt: string; expiresAt: string | null;
+}
+/** Bước 1: POST /issuer/batches → 201. */
+export interface BatchRegisterBody { txHash: string; root: string; vcType: number; start: number; count: number }
+export interface BatchRegisterResponse { root: string; start: number; count: number }
+/** Bước 2: POST /issuer/batches/{root}/items → 201 (inserted > 0) hoặc 200 (mọi mục đã có). */
+export interface BatchItemsResponse { root: string; inserted: number; unchanged: number }
+/** POST /issuer/batches/{root}/items/check: gom mọi lỗi, không ghi. */
+export interface BatchItemsCheckResponse extends BatchCheckResponse { new: number; unchanged: number }
+/**
+ * POST /issuer/batches/check (kiểm khô TRƯỚC khi neo, lô chưa đăng ký): thân {root, vcType, start, count, items[≤128]},
+ * trả BatchCheckResponse. `index` của mỗi lỗi tính theo `items` của chính yêu cầu đó.
+ */
+export interface BatchPreCheckBody { root: string; vcType: number; start: number; count: number; items: BatchItemBody[] }
 
 export interface Presentation {
   vp_id: string;
@@ -140,7 +177,7 @@ export interface InboxMetaResponse {
   contentHash: string; proofValue: string; anchorTxHash: string | null;
 }
 
-/** POST /issuer/credentials/check: 200 kèm MỌI lỗi của lô (lỗi hình dạng/cấp lô vẫn 400). */
+/** Kiểm khô của lô: 200 kèm MỌI lỗi (lỗi hình dạng/cấp lô vẫn 400). */
 export interface BatchProblem { index: number | null; vcId: string | null; message: string }
 export interface BatchCheckResponse { ok: boolean; problems: BatchProblem[] }
 
@@ -173,10 +210,47 @@ export interface ChainStats {
   activeIssuers?: number | null;
   activeDids?: number | null;
   credentials: number;
+  /** v3: `credentials` đếm theo chỉ mục; `batches` = số gốc Merkle đã neo (chuỗi, hoặc chỉ mục khi offline). */
+  credentialsSource?: "db-index";
+  batches?: number;
+  batchesSource?: "chain" | "db-index";
   chainId: number;
   ledgerVersion: string;
-  rootAdmin: string;
+  /** v3: địa chỉ multisig của hội đồng; null khi chưa có. */
+  rootAdmin: string | null;
+  /** v3: tăng khi danh sách vai trò đổi (`roster_version`). */
+  rosterVersion?: number | string;
   contract: string;
+}
+
+/** GET /auth/me (v3: một lời gọi `get_identity`). `*Status`: "" | active | suspended | revoked. */
+export interface LiveStatus {
+  entity: Entity;
+  onChain: {
+    hasActiveDid: boolean;
+    isActiveAdmin: boolean;
+    isActiveIssuer: boolean;
+    canDelegate: boolean;
+    /** Chính địa chỉ này là root dạng ví đơn. Thành viên hội đồng KHÔNG có cờ này: xem `RootSnapshot.isOwner`. */
+    isRoot: boolean;
+    adminStatus: "" | "active" | "suspended" | "revoked";
+    issuerStatus: "" | "active" | "suspended" | "revoked";
+  };
+  consistent: boolean;
+}
+
+/** GET /authority/root và /admin/authority/root. `owners`/`threshold` null khi root còn là ví đơn hoặc không đọc được. */
+export interface RootSnapshot {
+  root: string | null;
+  rootAdmin: string | null;
+  owners: string[] | null;
+  threshold: number | null;
+  /** Người gọi thuộc hội đồng. */
+  isOwner: boolean;
+  pendingRoot: string | null;
+  callerIsRoot: boolean;
+  callerIsPendingRoot: boolean;
+  source: string;
 }
 
 export interface ResolvedDid {

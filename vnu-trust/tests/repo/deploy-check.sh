@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ENV: DC_PORT=4191   (fullnode gia + CLI gia cua deploy-check)
 # Bo kiem scripts/deploy.sh, scripts/lib/key-address.mjs, scripts/simulate-upgrade.mjs, Makefile deploy-*.
 # KHONG gui giao dich that, KHONG goi faucet, KHONG dung khoa that, KHONG sua chain.env that:
 #   - CLI gia (bash, ghi argv/env/su kien ra tep), fullnode gia co trang thai (node http, cong DC_PORT).
@@ -100,6 +101,9 @@ if [ "$sub" = compile ]; then
   echo '{"Result":["vnu::authority"]}'; exit 0
 fi
 [ -z "${FAKE_FAIL_SEND:-}" ] || { echo "send failed"; exit 1; }
+# CLI that: upgrade-object-package KHONG tu gan `vnu` (chi create-object-and-publish-package co --address-name) => thieu vnu= thi loi
+# "Unresolved addresses" (gap 07/12/2026 khi nang cap goi dev; deploy.sh tung thieu vnu= o nhanh upgrade).
+if [ "$sub" = upgrade-object-package ] && [ -z "$vnuaddr" ]; then echo "Error: Unresolved addresses found: vnu"; exit 1; fi
 if [ "$sub" = create-object-and-publish-package ]; then
   src="0x"; pol=1; r=$root
   [ -z "${FAKE_SOURCE:-}" ] || src=0x636f6465
@@ -440,6 +444,19 @@ chk "thong diep" has 'upgrade_number=4' "$OUT"
 chk "chain.env khong doi" cmp -s "$T/chain.env" "$T/chain.env.orig"
 chk "thu tu compile roi gui (1 + 1)" eval "awk '/CLI sub=compile/{b=NR} /CLI sub=upgrade-object-package/{c=NR} END{exit !(b&&c&&b<c)}' '$EV' && [ \"\$(ncompile)\" = 1 ] && [ \"\$(sends)\" = 1 ]"
 finish
+begin "6a2 argv gui cua upgrade: --named-addresses = vnu=<object dich>,root_admin=<ROOT>; publish: khong vnu= (dung --address-name vnu)"
+reset; ctl "{\"object\":\"$OBJA\",\"root\":\"$ADDR\",\"upg\":3}"
+run_deploy - upgrade --key-file "$T/key.txt" --skip-tests -y
+chk "upgrade rc=0 (CLI gia bao 'Unresolved addresses ... vnu' neu thieu vnu=)" eq "$RC" 0
+chk "upgrade: gia tri ngay sau --named-addresses (lenh gui) = vnu=$OBJA,root_admin=$ADDR" eval "grep -A1 -x -- '--named-addresses' '$ARGV.s' | grep -qx 'vnu=$OBJA,root_admin=$ADDR'"
+chk "upgrade: khong --address-name trong lenh gui" hasnt '^--address-name$' "$ARGV.s"
+reset
+run_deploy - publish --key-file "$T/key.txt" --skip-tests -y
+chk "publish rc=0" eq "$RC" 0
+chk "publish: --named-addresses chi root_admin=$ADDR (khong vnu=)" eval "grep -A1 -x -- '--named-addresses' '$ARGV.s' | grep -qx 'root_admin=$ADDR'"
+chk "publish: co --address-name vnu" eval "grep -A1 -x -- '--address-name' '$ARGV.s' | grep -qx vnu"
+finish
+
 begin "6b upgrade --object ghi de CONTRACT_ADDRESS"
 reset; OBJC=0x00000000000000000000000000000000000000000000000000000000000000c3
 ctl "{\"object\":\"$OBJC\",\"root\":\"$ADDR\",\"upg\":0}"

@@ -1,0 +1,10 @@
+{
+  "accepted": false,
+  "stage": "submit",
+  "status": 400,
+  "body": {
+    "message": "Invalid transaction: Type: Validation Code: NOT_MULTISIG_OWNER",
+    "error_code": "vm_error",
+    "vm_error_code": 32
+  }
+}

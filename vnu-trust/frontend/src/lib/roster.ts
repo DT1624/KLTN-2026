@@ -90,8 +90,9 @@ export function fmtUnix(s: number, withTime = false): string {
 }
 
 /** Một trang danh sách; status "all" = không lọc. */
-export function useRoster<T>(kind: RosterKind, status: string, page: number, size = PAGE_SIZE) {
+export function useRoster<T>(kind: RosterKind, status: string, page: number, size = PAGE_SIZE, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ["admin", "roster", kind, status, page, size],
     queryFn: () => api.get<RosterPage<T>>(
       `/admin/roster/${kind}?status=${encodeURIComponent(status)}&limit=${size}&offset=${page * size}`),

@@ -3,12 +3,16 @@
 ///   register_did ----> ACTIVE <----------------------------+
 ///                        |  suspend_own_did (chu tu khoa)   | reactivate_own_did (chi chu)
 ///                        |----------------------> SUSPENDED(by chu)
-///                        |  admin_suspend_did               |  admin_suspend_did = tiep quan
-///                        |----------------------> SUSPENDED(by admin) -- admin_reactivate_did --> ACTIVE
-///                        |  admin_revoke_did (tu ACTIVE hoac SUSPENDED)
-///                        +----------------------> REVOKED  (vinh vien; chu duoc dang ky DID MOI)
+///                        |  authority::suspend_did          |  suspend_did = tiep quan
+///                        |----------------------> SUSPENDED(by admin) -- authority::reactivate_did --> ACTIVE
+///                        |  authority::revoke_did (tu ACTIVE hoac SUSPENDED)
+///                        +----------------------> REVOKED  (vinh vien; DID da thu hoi khong dang ky lai)
 ///
-/// Ai duoc goi cac ham admin_* va bao ve root/admin la viec cua `authority`.
+/// Ai duoc goi cac ham friend admin_* va bao ve root/admin la viec cua `authority`.
+/// Ly do doi trang thai luon la ma u8 0..8 (xem constants).
+///
+/// Bo dem O(1): `by_status[s]` = so DID hien hanh o trang thai s (1 active, 2 suspended,
+/// 3 revoked; o 0 khong dung); `roster_version` tang moi lan dang ky, doi trang thai hoac cap nhat tai lieu.
 module vnu::did_registry {
 
     use std::bcs;
@@ -17,7 +21,6 @@ module vnu::did_registry {
     use aptos_std::smart_table;
     use aptos_framework::event;
     use aptos_framework::timestamp;
-    use vnu::constants;
     use vnu::errors;
 
     friend vnu::authority;
@@ -42,6 +45,9 @@ module vnu::did_registry {
     const MAX_CID_LEN:          u64 = 128;
 
     const MAX_PAGE_LIMIT:       u64 = 200;
+
+    /// Ma ly do 0 = "khac": chu so huu tu khoa / tu mo DID.
+    const REASON_OTHER:         u8 = 0;
 
     // ========== Structs ==========
 
@@ -69,6 +75,10 @@ module vnu::did_registry {
         did_string_to_id: smart_table::SmartTable<vector<u8>, u64>,
         /// Tro toi DID HIEN HANH cua dia chi (DID cu bi thu hoi van nam trong `dids`).
         owner_to_id: smart_table::SmartTable<address, u64>,
+        /// Chi so = DID_STATUS_*; so DID HIEN HANH moi trang thai (4 phan tu).
+        by_status: vector<u64>,
+        /// Tang moi lan dang ky, doi trang thai hoac cap nhat tai lieu DID.
+        roster_version: u64,
     }
 
     // ========== Events ==========
@@ -97,7 +107,7 @@ module vnu::did_registry {
         owner: address,
         changed_by: address,
         new_status: u8,
-        reason: vector<u8>,
+        reason_code: u8,
         at: u64,
     }
 
@@ -111,6 +121,8 @@ module vnu::did_registry {
                 dids: smart_table::new<u64, DIDRecord>(),
                 did_string_to_id: smart_table::new<vector<u8>, u64>(),
                 owner_to_id: smart_table::new<address, u64>(),
+                by_status: vector[0u64, 0u64, 0u64, 0u64],
+                roster_version: 0,
             }
         );
     }
@@ -166,6 +178,9 @@ module vnu::did_registry {
         smart_table::add(&mut reg.did_string_to_id, did_string, id);
         smart_table::upsert(&mut reg.owner_to_id, owner_addr, id);
         reg.did_count = id + 1;
+        let active = vector::borrow_mut(&mut reg.by_status, (DID_STATUS_ACTIVE as u64));
+        *active = *active + 1;
+        reg.roster_version = reg.roster_version + 1;
 
         event::emit(DIDRegisteredEvent { id, owner: owner_addr, did_string, document_cid, at: now });
     }
@@ -182,7 +197,8 @@ module vnu::did_registry {
         assert_valid_cid(&new_document_cid);
         assert!(vector::length(&new_document_hash) == 32, errors::hash_wrong_length());
 
-        let record = record_of_mut(borrow_global_mut<DIDRegistry>(@vnu), owner_addr);
+        let reg = borrow_global_mut<DIDRegistry>(@vnu);
+        let record = record_of_mut(reg, owner_addr);
         assert!(record.status == DID_STATUS_ACTIVE, errors::did_not_active());
         assert!(record.version == expected_version, errors::stable_did_version());
 
@@ -191,12 +207,16 @@ module vnu::did_registry {
         record.document_hash = new_document_hash;
         record.version = record.version + 1;
         record.updated_at = now;
+        let id = record.id;
+        let new_version = record.version;
+        // `record` het dung: muon lai `reg` de tang roster_version (danh sach DID hien version tai lieu).
+        reg.roster_version = reg.roster_version + 1;
 
         event::emit(DIDDocumentUpdatedEvent {
-            id: record.id,
+            id,
             owner: owner_addr,
             new_document_cid,
-            new_version: record.version,
+            new_version,
             at: now,
         });
     }
@@ -205,7 +225,7 @@ module vnu::did_registry {
     /// vai tro cua dia chi nay deu khong dung duoc va khong nhan VC moi.
     public entry fun suspend_own_did(owner: &signer) acquires DIDRegistry {
         let owner_addr = signer::address_of(owner);
-        set_status(owner_addr, DID_STATUS_SUSPENDED, owner_addr, constants::REASON_TYPE_OTHER());
+        set_status(owner_addr, DID_STATUS_SUSPENDED, owner_addr, REASON_OTHER);
     }
 
     /// Chu so huu mo lai DID do CHINH MINH khoa. DID bi admin khoa (ke ca khi
@@ -215,7 +235,7 @@ module vnu::did_registry {
         let record = record_of(borrow_global<DIDRegistry>(@vnu), owner_addr);
         assert!(record.status == DID_STATUS_SUSPENDED, errors::did_not_suspended());
         assert!(record.suspended_by == owner_addr, errors::not_self_suspended());
-        set_status(owner_addr, DID_STATUS_ACTIVE, owner_addr, constants::REASON_TYPE_OTHER());
+        set_status(owner_addr, DID_STATUS_ACTIVE, owner_addr, REASON_OTHER);
     }
 
     // ========== Friend functions (authority kiem quyen truoc khi goi) ==========
@@ -226,30 +246,30 @@ module vnu::did_registry {
     public(friend) fun admin_suspend_did(
         admin_addr: address,
         target_owner: address,
-        reason: vector<u8>,
+        reason_code: u8,
     ) acquires DIDRegistry {
-        set_status(target_owner, DID_STATUS_SUSPENDED, admin_addr, reason);
+        set_status(target_owner, DID_STATUS_SUSPENDED, admin_addr, reason_code);
     }
 
     /// Admin mo DID do admin khoa. DID chu tu khoa thi admin KHONG mo thay.
     public(friend) fun admin_reactivate_did(
         admin_addr: address,
         target_owner: address,
-        reason: vector<u8>,
+        reason_code: u8,
     ) acquires DIDRegistry {
         // DID ACTIVE co suspended_by = @0x0 nen qua duoc dong nay va bi
         // set_status chan bang E_DID_NOT_SUSPENDED.
         let locker = record_of(borrow_global<DIDRegistry>(@vnu), target_owner).suspended_by;
         assert!(locker != target_owner, errors::owner_locked());
-        set_status(target_owner, DID_STATUS_ACTIVE, admin_addr, reason);
+        set_status(target_owner, DID_STATUS_ACTIVE, admin_addr, reason_code);
     }
 
     public(friend) fun admin_revoke_did(
         admin_addr: address,
         target_owner: address,
-        reason: vector<u8>,
+        reason_code: u8,
     ) acquires DIDRegistry {
-        set_status(target_owner, DID_STATUS_REVOKED, admin_addr, reason);
+        set_status(target_owner, DID_STATUS_REVOKED, admin_addr, reason_code);
     }
 
     /// Abort neu dia chi khong co DID hien hanh dang ACTIVE.
@@ -265,19 +285,6 @@ module vnu::did_registry {
     }
 
     // ========== Views ==========
-
-    #[view]
-    /// (did_string, document_cid, document_hash, status, version)
-    public fun resolve_did(did_string: vector<u8>): (vector<u8>, vector<u8>, vector<u8>, u8, u64) acquires DIDRegistry {
-        let r = get_did(did_string);
-        (r.did_string, r.document_cid, r.document_hash, r.status, r.version)
-    }
-
-    #[view]
-    public fun resolve_did_by_owner(owner: address): (vector<u8>, vector<u8>, vector<u8>, u8, u64) acquires DIDRegistry {
-        let r = get_did_by_owner(owner);
-        (r.did_string, r.document_cid, r.document_hash, r.status, r.version)
-    }
 
     #[view]
     public fun get_did(did_string: vector<u8>): DIDRecord acquires DIDRegistry {
@@ -299,8 +306,34 @@ module vnu::did_registry {
     }
 
     #[view]
+    /// Dia chi da tung dang ky DID, ke ca dang tam ngung hoac da thu hoi.
+    public fun has_did(owner: address): bool acquires DIDRegistry {
+        smart_table::contains(&borrow_global<DIDRegistry>(@vnu).owner_to_id, owner)
+    }
+
+    #[view]
     public fun total_dids(): u64 acquires DIDRegistry {
         borrow_global<DIDRegistry>(@vnu).did_count
+    }
+
+    /// (has_did, status, did_string) cua DID hien hanh; chua tung dang ky -> (false, 0, []).
+    /// Khong abort; verifier_view dung de doc gop.
+    public fun did_brief(owner: address): (bool, u8, vector<u8>) acquires DIDRegistry {
+        let reg = borrow_global<DIDRegistry>(@vnu);
+        if (!smart_table::contains(&reg.owner_to_id, owner)) return (false, 0, vector[]);
+        let r = record_of(reg, owner);
+        (true, r.status, r.did_string)
+    }
+
+    /// (active, suspended, revoked, roster_version) cua DID hien hanh. O(1).
+    public fun counters(): (u64, u64, u64, u64) acquires DIDRegistry {
+        let reg = borrow_global<DIDRegistry>(@vnu);
+        (
+            *vector::borrow(&reg.by_status, (DID_STATUS_ACTIVE as u64)),
+            *vector::borrow(&reg.by_status, (DID_STATUS_SUSPENDED as u64)),
+            *vector::borrow(&reg.by_status, (DID_STATUS_REVOKED as u64)),
+            reg.roster_version,
+        )
     }
 
     #[view]
@@ -341,9 +374,10 @@ module vnu::did_registry {
         target_owner: address,
         new_status: u8,
         changed_by: address,
-        reason: vector<u8>,
+        reason_code: u8,
     ) acquires DIDRegistry {
-        let record = record_of_mut(borrow_global_mut<DIDRegistry>(@vnu), target_owner);
+        let reg = borrow_global_mut<DIDRegistry>(@vnu);
+        let record = record_of_mut(reg, target_owner);
         assert!(record.status != DID_STATUS_REVOKED, errors::did_already_revoked());
         if (new_status == DID_STATUS_SUSPENDED) {
             let takeover = record.status == DID_STATUS_SUSPENDED
@@ -355,16 +389,25 @@ module vnu::did_registry {
         };
 
         let now = timestamp::now_seconds();
+        let id = record.id;
+        let old_status = record.status;
         record.status = new_status;
         record.suspended_by = if (new_status == DID_STATUS_SUSPENDED) changed_by else NOBODY;
         record.updated_at = now;
 
+        // `record` het dung o day nen `reg` duoc muon lai de cap nhat bo dem.
+        let from = vector::borrow_mut(&mut reg.by_status, (old_status as u64));
+        *from = *from - 1;
+        let to = vector::borrow_mut(&mut reg.by_status, (new_status as u64));
+        *to = *to + 1;
+        reg.roster_version = reg.roster_version + 1;
+
         event::emit(DIDStatusChangedEvent {
-            id: record.id,
+            id,
             owner: target_owner,
             changed_by,
             new_status,
-            reason,
+            reason_code,
             at: now,
         });
     }
@@ -449,7 +492,7 @@ module vnu::did_registry {
     }
 
     #[test_only]
-    public fun did_status_changed_event(id: u64, owner: address, changed_by: address, new_status: u8, reason: vector<u8>, at: u64): DIDStatusChangedEvent {
-        DIDStatusChangedEvent { id, owner, changed_by, new_status, reason, at }
+    public fun did_status_changed_event(id: u64, owner: address, changed_by: address, new_status: u8, reason_code: u8, at: u64): DIDStatusChangedEvent {
+        DIDStatusChangedEvent { id, owner, changed_by, new_status, reason_code, at }
     }
 }

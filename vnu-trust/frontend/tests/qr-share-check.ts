@@ -130,5 +130,22 @@ if (mod) {
   check("F7 hai QR (dataURL) khac nhau", qa !== qb);
   check("F8 QR a giai ra link a, QR b giai ra link b", (await decodePng(la)) === la && (await decodePng(lb)) === lb);
 }
+// ---- G: ban in A4 (pages/PrintCredential.tsx): lien ket rut gon KHONG lo khoa; QR ma hoa DUNG lien ket co #k=
+{
+  const { shortLink, setPrintJob } = await import("../src/pages/PrintCredential");
+  const t = b64u(24), k = b64u(32), full = `${ORIGIN}/verify/${encodeURIComponent(t)}#k=${k}`;
+  const sl = shortLink(full);
+  check("G1 shortLink = goc + 8 ky tu dau token + '…'", sl === `${ORIGIN}/verify/${t.slice(0, 8)}…`, sl);
+  check("G2 shortLink KHONG chua '#k=' va KHONG chua khoa giai ma (cung khong 8 ky tu dau cua khoa)", !sl.includes("#") && !sl.includes("k=") && !sl.includes(k) && !sl.includes(k.slice(0, 8)), sl);
+  check("G3 shortLink KHONG chua toan bo token (chi 8 ky tu dau)", !sl.includes(t) && sl.includes(t.slice(0, 8)));
+  check("G4 lien ket khong co '#': giu goc, khong them dau '…' sai cho; token ngan hon 8 giu nguyen + '…'", shortLink(`${ORIGIN}/verify/abc`) === `${ORIGIN}/verify/abc…` && !shortLink(`${ORIGIN}/khac/duong`).includes("#"));
+  check("G5 lien ket la (khong co /verify/): chi bo phan sau '#', van khong lo khoa", shortLink(`${ORIGIN}/khac#k=${k}`) === `${ORIGIN}/khac` && !shortLink(`${ORIGIN}/khac#k=${k}`).includes(k));
+  const qr = await QRCode.toDataURL(full, { width: 480, margin: 2 }); // dung tham so cua trang in
+  const png = PNG.sync.read(Buffer.from(qr.split(",")[1]!, "base64"));
+  const got = jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data ?? null;
+  check("G6 QR (480 px, le 2) ma hoa DUNG lien ket day du co #k= (khong phai ban rut gon)", got === full && got.endsWith("#k=" + k) && got !== sl, String(got));
+  check("G7 setPrintJob xuat ra (bien module, khong ghi storage)", typeof setPrintJob === "function" && (() => { setPrintJob({ link: full, expiresAt: "", items: [] }); setPrintJob(null); return true; })());
+}
+
 console.log(`\n${pass}/${pass + fail} ${fail === 0 ? "DAT" : "LOI"}`);
 process.exit(fail === 0 ? 0 : 1);

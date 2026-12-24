@@ -1,0 +1,16 @@
+# Bang pha e2e trinh duyet: NGUON DUY NHAT cho tests/e2e-ui/run.sh (thu tu dong = thu tu chay mac dinh) va kiem mo coi.
+# Cot (phan cach bang TAB):
+#   id      ten pha (PHASES="1 2 3 ...", --shard)        script  tep kich ban trong tests/e2e-ui/
+#   runner  node | tsx (tsx khi kich ban import .ts cua giao dien)
+#   report  1 = pha ghi report-phase<id>.json va run.sh do so ca HONG tu do; 0 = chi theo ma thoat
+#   needs   - | go2 (can backend Go thu hai :4182 han muc dang nhap thap, GO2_BASE) | restart-go (bat lai backend Go :4181 truoc pha)
+#   shard   manh CI: E1..E4 (run.sh --shard E1). Them pha moi = them MOT dong o day, khong sua run.sh.
+# E1 = 1 a2 | E2 = 2 | E3 = 3 | E4 = v3 yc dk
+# id	script	runner	report	needs	shard	mo ta
+1	phase1.mjs	node	1	-	E1	luong co ban: vi, DID, cap, xac minh (pha 1)
+2	phase2.mjs	node	1	go2	E2	quan tri, uy quyen, thu hoi, 429 dang nhap (pha 2)
+3	phase3.mjs	node	1	-	E3	phan trang, giam goi nen, thu hoi lo >100 (du lieu gieo CSDL + fullnode gia)
+v3	v3.mjs	node	1	-	E4	hanh vi rieng cua goi v3
+yc	request.mjs	node	1	-	E4	yeu cau xac minh
+a2	a2-verify-default.mjs	node	0	-	E1	A2: mac dinh khong POST ban trinh bay; chi can Vite
+dk	rotate.mjs	tsx	1	restart-go	E4	doi khoa vi (bat lai backend vi nho goi chua co key_history 10 phut)

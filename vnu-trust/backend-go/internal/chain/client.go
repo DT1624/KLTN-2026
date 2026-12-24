@@ -57,6 +57,9 @@ type Client struct {
 	http    *http.Client
 	offline *offlineDB
 	sem     chan struct{}
+	// identities / roles: đệm ngắn theo địa chỉ cho get_identity và get_roles (xem cache.go).
+	identities ttlCache
+	roles      ttlCache
 }
 
 func New(cfg *config.Config) *Client {
@@ -75,11 +78,18 @@ func retryable(method, path string) bool {
 }
 
 func (c *Client) rpc(ctx context.Context, method, path string, body any) ([]byte, error) {
+	raw, _, err := c.rpcStatus(ctx, method, path, body)
+	return raw, err
+}
+
+// rpcStatus như rpc, thêm mã HTTP của lần gọi cuối (0 nếu lỗi mạng) và thân phản hồi cả khi lỗi — để phân loại
+// được một số lỗi 400 có nghĩa (vd. view trên tài khoản không phải multisig, xem multisig.go).
+func (c *Client) rpcStatus(ctx context.Context, method, path string, body any) ([]byte, int, error) {
 	var payload []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		payload = b
 	}
@@ -89,7 +99,7 @@ func (c *Client) rpc(ctx context.Context, method, path string, body any) ([]byte
 		raw, status, retryAfter, transient, err := c.rpcOnce(ctx, method, path, payload)
 		if err == nil || !canRetry || attempt+1 >= maxAttempts || ctx.Err() != nil ||
 			!(transient || ((status == 429 || status == 503) && waited < maxRetryWait)) {
-			return raw, err
+			return raw, status, err
 		}
 		wait := retryBackoff[min(attempt, len(retryBackoff)-1)]
 		if retryAfter > 0 {
@@ -103,7 +113,7 @@ func (c *Client) rpc(ctx context.Context, method, path string, body any) ([]byte
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			return raw, err
+			return raw, status, err
 		case <-t.C:
 		}
 	}
@@ -116,7 +126,8 @@ func (c *Client) rpcOnce(ctx context.Context, method, path string, payload []byt
 	case c.sem <- struct{}{}:
 		defer func() { <-c.sem }()
 	case <-ctx.Done():
-		return nil, 0, 0, false, httpx.Upstream("Không gọi được fullnode: %v", ctx.Err())
+		slog.Warn("fullnode: hết hạn/huỷ khi chờ lượt gọi", "path", path, "err", ctx.Err())
+		return nil, 0, 0, false, httpx.Upstream("Không gọi được fullnode, thử lại sau")
 	}
 	var rdr io.Reader
 	if payload != nil {
@@ -129,9 +140,15 @@ func (c *Client) rpcOnce(ctx context.Context, method, path string, payload []byt
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// Mọi lời gọi của Client chỉ đi tới CHAIN_FULLNODE nên gắn khoá API ở đây một lần.
+	if k := c.cfg.ChainAPIKey.Reveal(); k != "" {
+		req.Header.Set("Authorization", "Bearer "+k)
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, 0, 0, isTransientNetErr(err), httpx.Upstream("Không gọi được fullnode: %v", err)
+		// Chi tiết (có cả URL fullnode) chỉ vào log, không trả cho client.
+		slog.Warn("fullnode: lỗi mạng", "path", path, "err", err)
+		return nil, 0, 0, isTransientNetErr(err), httpx.Upstream("Không gọi được fullnode, thử lại sau")
 	}
 	defer res.Body.Close()
 
@@ -183,28 +200,49 @@ func (c *Client) ViewOrNil(ctx context.Context, fn string, args ...any) []json.R
 }
 
 type Transaction struct {
-	Hash     string `json:"hash"`
-	Success  bool   `json:"success"`
-	VMStatus string `json:"vm_status"`
-	Sender   string `json:"sender"`
-	Version  string `json:"version"`
-	Payload  struct {
-		Function  string `json:"function"`
-		Arguments []any  `json:"arguments"`
-	} `json:"payload"`
-	Events []struct {
+	Hash     string    `json:"hash"`
+	Success  bool      `json:"success"`
+	VMStatus string    `json:"vm_status"`
+	Sender   string    `json:"sender"`
+	Version  string    `json:"version"`
+	Payload  TxPayload `json:"payload"`
+	Events   []struct {
 		Type string         `json:"type"`
 		Data map[string]any `json:"data"`
 	} `json:"events"`
 }
 
+// TxPayload là payload của giao dịch: entry_function_payload thường, hoặc multisig_payload
+// (giao dịch THỰC THI của hội đồng).
+type TxPayload struct {
+	Type      string `json:"type"`
+	Function  string `json:"function"`
+	Arguments []any  `json:"arguments"`
+	// Chỉ có ở multisig_payload.
+	MultisigAddress string `json:"multisig_address"`
+	// nil khi thực thi không kèm payload (fullnode trả null): khi đó hàm chỉ có trong sự kiện
+	// dạng BCS, dịch vụ không giải BCS nên từ chối.
+	TransactionPayload *InnerPayload `json:"transaction_payload"`
+}
+
+// InnerPayload là lời gọi hàm nằm trong giao dịch thực thi multisig.
+type InnerPayload struct {
+	Function      string   `json:"function"`
+	TypeArguments []string `json:"type_arguments"`
+	Arguments     []any    `json:"arguments"`
+}
+
 // Arg là kỳ vọng cho một tham số của hàm entry (bỏ qua signer). Kind rỗng = không kiểm.
-// Fullnode trả address dạng rút gọn, u64 dạng chuỗi thập phân, vector<u8> dạng hex.
+// Fullnode trả address dạng rút gọn, u64 dạng chuỗi thập phân, u8 dạng số, vector<u8> dạng hex.
 type Arg struct{ Kind, Val string }
 
 func ArgAddress(a string) Arg { return Arg{"address", a} }
 func ArgU64(n int64) Arg      { return Arg{"u64", strconv.FormatInt(n, 10)} }
 func ArgBytes(h string) Arg   { return Arg{"bytes", h} }
+
+// ArgU8 là mã lý do u8 0..8 của các hàm đổi trạng thái. Fullnode trả u8 dạng số JSON (khác u64 là chuỗi);
+// argMatches nhận cả chuỗi thập phân để không phụ thuộc phiên bản fullnode.
+func ArgU8(n int) Arg { return Arg{"u8", strconv.Itoa(n)} }
 
 // ArgU64s là vector<u64>: fullnode trả mảng chuỗi thập phân; so đúng thứ tự, đúng độ dài.
 func ArgU64s(ns []int64) Arg {
@@ -230,6 +268,15 @@ func argMatches(actual any, want Arg) bool {
 			got[i] = s
 		}
 		return strings.Join(got, ",") == want.Val
+	}
+	if want.Kind == "u8" {
+		switch v := actual.(type) {
+		case float64:
+			return strconv.FormatFloat(v, 'f', -1, 64) == want.Val
+		case string:
+			return v == want.Val
+		}
+		return false
 	}
 	s, ok := actual.(string)
 	if !ok {
@@ -284,28 +331,22 @@ func (c *Client) GetTransaction(ctx context.Context, hash string) (*Transaction,
 	if !reTx.MatchString(hash) {
 		return nil, httpx.BadRequest("txHash không đúng định dạng (cần 0x + 64 ký tự hex)")
 	}
-	raw, err := c.rpc(ctx, http.MethodGet, "/transactions/by_hash/"+hash, nil)
+	raw, status, err := c.rpcStatus(ctx, http.MethodGet, "/transactions/by_hash/"+hash, nil)
 	if err != nil {
-		return nil, nil // fullnode chưa thấy giao dịch
+		if status == http.StatusNotFound {
+			return nil, nil // fullnode chưa thấy giao dịch (transaction_not_found)
+		}
+		// 429 sau khi hết thử lại, 5xx, lỗi mạng: "không đọc được chuỗi" (502), không bao giờ là "không tìm thấy".
+		return nil, err
 	}
 	var tx Transaction
 	if err := json.Unmarshal(raw, &tx); err != nil {
-		return nil, nil
+		return nil, httpx.Upstream("Không đọc được giao dịch trên chuỗi: phản hồi fullnode sai định dạng")
 	}
 	return &tx, nil
 }
 
-// VerifyTransaction kiểm giao dịch có thật, thành công, đúng hàm và đúng người gửi.
-//
-// Đây là điểm khác biệt quan trọng so với các backend cũ: trước đây client gửi
-// txHash nào thì backend ghi thẳng, nên có thể bịa ra bản ghi không hề tồn tại
-// trên chuỗi.
-func (c *Client) VerifyTransaction(ctx context.Context, hash, expectedFn, expectedSender string) error {
-	_, err := c.VerifyTransactionArgs(ctx, hash, expectedFn, expectedSender, nil)
-	return err
-}
-
-// VerifyTransactionArgs như VerifyTransaction, thêm: tham số giao dịch phải khớp
+// VerifyTransactionArgs kiểm giao dịch có thật, thành công, đúng hàm, đúng người gửi và tham số khớp
 // đúng bản ghi đang ghi (S-02). Trả về giao dịch để đọc sự kiện; trả nil khi
 // VERIFY_ONCHAIN=false (không có giao dịch nào được đọc).
 func (c *Client) VerifyTransactionArgs(ctx context.Context, hash, expectedFn, expectedSender string, args []Arg) (*Transaction, error) {
@@ -317,39 +358,71 @@ func (c *Client) VerifyTransactionArgs(ctx context.Context, hash, expectedFn, ex
 	if err != nil {
 		return nil, err
 	}
+	return c.VerifyTxArgs(tx, expectedFn, expectedSender, args)
+}
+
+// VerifyTxArgs là lõi của VerifyTransactionArgs trên giao dịch ĐÃ đọc (tx == nil: chưa thấy trên chuỗi), để tầng
+// gọi đọc giao dịch một lần rồi chọn đường (thường hay multisig) mà không đọc lại. Cùng thứ tự kiểm và thông điệp.
+func (c *Client) VerifyTxArgs(tx *Transaction, expectedFn, expectedSender string, args []Arg) (*Transaction, error) {
 	if tx == nil {
 		return nil, httpx.BadRequest("Không tìm thấy giao dịch này trên chuỗi")
 	}
 	if !tx.Success {
 		return nil, httpx.BadRequest("Giao dịch thất bại trên chuỗi: %s", tx.VMStatus)
 	}
-	if tx.Payload.Function == "" || NormalizeMoveID(tx.Payload.Function) != NormalizeMoveID(expectedFn) {
-		return nil, httpx.BadRequest("Giao dịch gọi hàm %q, cần %q", tx.Payload.Function, expectedFn)
-	}
-	got, err := NormalizeAddress(tx.Sender)
-	if err != nil {
+	if err := checkFunction(tx.Payload.Function, expectedFn); err != nil {
 		return nil, err
 	}
-	want, err := NormalizeAddress(expectedSender)
-	if err != nil {
+	if err := sameAddress(tx.Sender, expectedSender); err != nil {
 		return nil, err
 	}
-	if got != want {
-		return nil, httpx.BadRequest("Người gửi giao dịch không khớp với tài khoản đang đăng nhập")
+	if err := checkArgs(tx.Payload.Arguments, args); err != nil {
+		return nil, err
 	}
+	// Giao dịch ghi đã được chấp nhận: trạng thái trên chuỗi đổi, bỏ đệm quyền/định danh.
+	c.invalidateCaches()
+	return tx, nil
+}
+
+// checkFunction, sameAddress, checkArgs là ba phép kiểm của một giao dịch ghi, dùng chung cho giao
+// dịch thường và lời gọi lồng trong giao dịch thực thi multisig (cùng thông điệp lỗi).
+func checkFunction(fn, expectedFn string) error {
+	if fn == "" || NormalizeMoveID(fn) != NormalizeMoveID(expectedFn) {
+		return httpx.BadRequest("Giao dịch gọi hàm %q, cần %q", fn, expectedFn)
+	}
+	return nil
+}
+
+func checkArgs(actualArgs []any, args []Arg) error {
 	for i, a := range args {
 		if a.Kind == "" {
 			continue
 		}
 		var actual any
-		if i < len(tx.Payload.Arguments) {
-			actual = tx.Payload.Arguments[i]
+		if i < len(actualArgs) {
+			actual = actualArgs[i]
 		}
 		if !argMatches(actual, a) {
-			return nil, httpx.BadRequest("Tham số thứ %d của giao dịch không khớp dữ liệu đang ghi", i+1)
+			return httpx.BadRequest("Tham số thứ %d của giao dịch không khớp dữ liệu đang ghi", i+1)
 		}
 	}
-	return tx, nil
+	return nil
+}
+
+// sameAddress: người gửi giao dịch phải đúng tài khoản đang đăng nhập (so sau khi chuẩn hoá).
+func sameAddress(gotAddr, wantAddr string) error {
+	got, err := NormalizeAddress(gotAddr)
+	if err != nil {
+		return err
+	}
+	want, err := NormalizeAddress(wantAddr)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return httpx.BadRequest("Người gửi giao dịch không khớp với tài khoản đang đăng nhập")
+	}
+	return nil
 }
 
 // NormalizeAddress đưa địa chỉ về dạng 0x + 64 hex chữ thường.

@@ -16,7 +16,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
 import { didDoc } from "../lib/did-doc.mjs";
-import { issueBatch, plainVp, fakeTx } from "../lib/v2.mjs";
+import { issueBatch, plainVp, fakeTx } from "../lib/batch-builder.mjs";
 
 const API = process.env.API_BASE ?? "http://localhost:4021/api";
 const OUT = process.env.OUT_DIR ?? ".";

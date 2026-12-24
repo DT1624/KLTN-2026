@@ -28,14 +28,32 @@ func (a *API) Routes() http.Handler {
 		}
 		return e.Role, nil
 	}
-	authed := func(h httpx.Handler) httpx.Handler { return middleware.RequireAuth(secret, h) }
+	keyOf := func(ctx context.Context, address string) (string, error) {
+		if a.Store == nil { // bài kiểm đơn vị của phép kiểm đầu vào
+			return "", nil
+		}
+		e, err := a.Store.EntityByAddress(ctx, address)
+		if err != nil || e == nil {
+			return "", err
+		}
+		return e.PublicKeyHex, nil
+	}
+	authed := func(h httpx.Handler) httpx.Handler { return middleware.RequireAuthOnChain(secret, keyOf, a.Chain, h) }
 	role := func(h httpx.Handler, roles ...string) httpx.Handler {
-		return middleware.RequireAuth(secret, middleware.RequireRole(roleOf, h, roles...))
+		return middleware.RequireAuthOnChain(secret, keyOf, a.Chain, middleware.RequireRole(roleOf, h, roles...))
 	}
+	// onchain kiểm quyền THẬT trên chuỗi; có roles thì còn đòi vai trò chỉ mục (tuyến issuer). Tuyến của
+	// quản trị viên/hội đồng KHÔNG đòi vai trò chỉ mục: thành viên hội đồng không có hàng nào mang vai trò root.
 	onchain := func(h httpx.Handler, kind string, roles ...string) httpx.Handler {
-		return middleware.RequireAuth(secret,
-			middleware.RequireRole(roleOf, middleware.RequireOnChainRole(a.Chain, kind, h), roles...))
+		inner := middleware.RequireOnChainRole(a.Chain, kind, h)
+		if len(roles) > 0 {
+			inner = middleware.RequireRole(roleOf, inner, roles...)
+		}
+		return middleware.RequireAuthOnChain(secret, keyOf, a.Chain, inner)
 	}
+	// staff: quản trị viên đang hoạt động hoặc thành viên hội đồng; council: chỉ thành viên hội đồng (việc của root).
+	staff := func(h httpx.Handler) httpx.Handler { return onchain(h, middleware.KindStaff) }
+	council := func(h httpx.Handler) httpx.Handler { return onchain(h, middleware.KindCouncil) }
 
 	// Tuyến chia sẻ phía bên xác minh: đặt Cache-Control trước khi handler ghi, nên lỗi cũng có.
 	noStore := func(h http.Handler) http.Handler {
@@ -58,18 +76,26 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/ipfs/{cid}", httpx.Handler(a.GetIPFS))
 	mux.Handle("GET /api/approvals/{cid}", httpx.Handler(a.GetApproval))
 	mux.Handle("GET /api/did/by-address/{address}", httpx.Handler(a.ResolveDIDByAddressHandler))
+	mux.Handle("GET /api/issuers/{address}/majors", httpx.Handler(a.IssuerMajorsList))
+	mux.Handle("GET /api/catalog/classifications", httpx.Handler(a.Classifications))
 	mux.Handle("POST /api/entities/register", httpx.Handler(a.RegisterEntity))
 	mux.Handle("GET /api/entities/by-address/{address}", httpx.Handler(a.EntityByAddressPublic))
+	mux.Handle("POST /api/entities/by-address", httpx.Handler(a.EntitiesByAddressPublic))
 	mux.Handle("POST /api/auth/challenge", limited(a.AuthChallenge))
 	mux.Handle("POST /api/auth/verify", limited(a.AuthVerify))
 	mux.Handle("GET /api/verify/share/{token}", noStore(httpx.Handler(a.OpenShare)))
 	mux.Handle("POST /api/verify/share/{token}", noStore(httpx.Handler(a.VerifyShare)))
 	// GĐ4 (D3): hộp thư mù — KHÔNG đăng nhập; chỉ nhận thẻ (tag) và bí mật ack, không nhận danh tính.
 	mux.Handle("GET /api/inbox/scan", httpx.Handler(a.InboxScan))
+	mux.Handle("GET /api/inbox/marks", httpx.Handler(a.InboxMarks))
 	// Vòng 89 (S1): bỏ GET /api/inbox/{tag} (ai biết thẻ cũng đọc được meta); mở/xác nhận theo lô, khoá bằng ackSecret.
 	mux.Handle("POST /api/inbox/open-batch", httpx.Handler(a.InboxOpenBatch))
 	mux.Handle("POST /api/inbox/ack-batch", httpx.Handler(a.InboxAckBatch))
 	mux.Handle("POST /api/inbox/{tag}/ack", httpx.Handler(a.InboxAck))
+	// Yêu cầu xác minh: tạo hộp trả lời cần đăng nhập; nộp một lần và đọc-xong-xoá thì không.
+	mux.Handle("POST "+vpRequestsPath, noStore(authed(a.CreateVPRequest)))
+	mux.Handle("POST "+vpRequestsPath+"/{id}/answer", noStore(httpx.Handler(a.AnswerVPRequest)))
+	mux.Handle("POST "+vpRequestsPath+"/{id}/read", noStore(httpx.Handler(a.ReadVPRequest)))
 
 	// --- Cần đăng nhập ---
 	mux.Handle("GET /api/auth/me", authed(a.AuthMe))
@@ -77,6 +103,8 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/did/save", authed(a.SaveDID))
 	mux.Handle("POST /api/did/update", authed(a.UpdateDID))
 	mux.Handle("POST /api/did/self-status", authed(a.SelfDIDStatus))
+	// Vòi phí giao dịch: người nhận luôn là chính người đăng nhập, không nhận tham số nào.
+	mux.Handle("POST /api/gas/drip", noStore(authed(a.GasDrip)))
 
 	// --- Issuer ---
 	mux.Handle("GET /api/issuer/stats", role(a.IssuerStats, "issuer"))
@@ -84,11 +112,20 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("GET /api/issuer/batches", role(a.IssuerBatches, "issuer"))
 	mux.Handle("GET /api/issuer/credentials/{vcId}", role(a.IssuerCredential, "issuer"))
 	mux.Handle("GET /api/issuer/credentials/{vcId}/envelope", role(a.IssuerEnvelope, "issuer"))
-	// N chỉ số trạng thái ngẫu nhiên chưa dùng cho lô cấp mới (gợi ý; chỉ requireAuth + vai trò issuer).
-	mux.Handle("GET /api/issuer/status-list/free", role(a.IssuerStatusFree, "issuer"))
-	mux.Handle("POST /api/issuer/credentials", onchain(a.IssueCredential, "issuer", "issuer"))
-	// H-1: kiểm khô — cùng middleware như tuyến thật, chạy các phép kiểm trước bước xác minh giao dịch.
-	mux.Handle("POST /api/issuer/credentials/check", onchain(a.CheckIssueCredential, "issuer", "issuer"))
+	// Danh mục ngành: thay toàn bộ; đơn vị phải đang hoạt động trên chuỗi.
+	mux.Handle("PUT /api/issuer/majors", onchain(a.PutIssuerMajors, "issuer", "issuer"))
+	// Chỉ số tự do kế tiếp của đơn vị (next_index; offline từ vc_batches).
+	mux.Handle("GET /api/issuer/status-list/next", role(a.IssuerStatusNext, "issuer"))
+	// Bản dải bit trạng thái do đơn vị cấp ký; quyền trên chuỗi kiểm trong handler, sau các phép kiểm rẻ.
+	mux.Handle("GET /api/issuer/status-list/signed", role(a.SignedStatusState, "issuer"))
+	mux.Handle("POST /api/issuer/status-list/signed", role(a.PublishSignedStatus, "issuer"))
+	// Cấp lô = đăng ký lô (neo gốc Merkle) rồi tải phong bì theo phần; /items/check là kiểm khô của tải
+	// (cùng middleware như tuyến thật, chạy các phép kiểm trước khi ghi).
+	mux.Handle("POST /api/issuer/batches", onchain(a.RegisterBatch, "issuer", "issuer"))
+	// /batches/check: kiểm khô TIỀN NEO (dải, mặt nạ, chỉ số kế tiếp, gốc, từng mục); không ghi, không chuỗi.
+	mux.Handle("POST /api/issuer/batches/check", onchain(a.CheckBatch, "issuer", "issuer"))
+	mux.Handle("POST /api/issuer/batches/{root}/items", onchain(a.UploadBatchItems, "issuer", "issuer"))
+	mux.Handle("POST /api/issuer/batches/{root}/items/check", onchain(a.CheckBatchItems, "issuer", "issuer"))
 	mux.Handle("POST /api/issuer/credentials/{vcId}/reissue/check",
 		onchain(a.CheckReissueCredential, "issuer", "issuer"))
 	mux.Handle("POST /api/issuer/credentials/{vcId}/revoke", role(a.ChangeVCStatus("revoked"), "issuer"))
@@ -119,56 +156,52 @@ func (a *API) Routes() http.Handler {
 	// --- Admin ---
 	// V1: MỌI tuyến admin đối chiếu quyền trên chuỗi (không riêng tuyến ghi) —
 	// admin bị thu hồi ngoài ứng dụng không được đọc tiếp nhật ký và văn bằng.
-	// Offline thì IsActiveAdmin đọc CSDL nên hành vi không đổi. Khớp TypeScript.
-	mux.Handle("GET /api/admin/overview", onchain(a.AdminOverview, "admin", "admin", "root"))
-	mux.Handle("GET /api/admin/analytics", onchain(a.AdminAnalytics, "admin", "admin", "root"))
-	mux.Handle("GET /api/admin/issuers", onchain(a.AdminIssuers(), "admin", "admin", "root"))
-	// Vòng 140: danh sách quản trị viên chỉ root xem (admin không thao tác được lên admin khác).
-	mux.Handle("GET /api/admin/admins", onchain(a.AdminAdmins(), "admin", "root"))
-	// Danh sách đọc từ chuỗi, lọc theo trạng thái; kind=admins chỉ root (kiểm trong handler).
-	mux.Handle("GET /api/admin/roster/{kind}", onchain(a.AdminRoster, "admin", "admin", "root"))
-	mux.Handle("GET /api/admin/check/{address}", onchain(a.AdminCheckAddress, "admin", "admin", "root"))
-	mux.Handle("GET /api/admin/credentials/{vcId}", onchain(a.AdminCredential, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/credentials/{vcId}/revoke",
-		onchain(a.ChangeVCStatus("revoked"), "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/credentials/{vcId}/suspend",
-		onchain(a.ChangeVCStatus("suspended"), "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/dids/{address}/status",
-		onchain(a.AdminDIDStatus, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/credentials/{vcId}/reinstate",
-		onchain(a.ChangeVCStatus("active"), "admin", "admin", "root"))
-	mux.Handle("GET /api/admin/audit", onchain(a.AdminAudit, "admin", "admin", "root"))
+	// Gói v3: quyền là kind "staff" (quản trị viên đang hoạt động hoặc thành viên hội đồng) hay "council"
+	// (việc của root), đọc từ chuỗi qua cùng đệm get_identity; không dựa vai trò chỉ mục.
+	mux.Handle("GET /api/admin/overview", staff(a.AdminOverview))
+	mux.Handle("GET /api/admin/analytics", staff(a.AdminAnalytics))
+	mux.Handle("GET /api/admin/issuers", staff(a.AdminIssuers()))
+	// Vòng 140: danh sách quản trị viên chỉ hội đồng xem (admin không thao tác được lên admin khác).
+	mux.Handle("GET /api/admin/admins", council(a.AdminAdmins()))
+	// Danh sách đọc từ chuỗi, lọc theo trạng thái; kind=admins chỉ hội đồng (kiểm trong handler).
+	mux.Handle("GET /api/admin/roster/{kind}", staff(a.AdminRoster))
+	mux.Handle("GET /api/admin/check/{address}", staff(a.AdminCheckAddress))
+	mux.Handle("GET /api/admin/credentials/{vcId}", staff(a.AdminCredential))
+	mux.Handle("POST /api/admin/credentials/{vcId}/revoke", staff(a.ChangeVCStatus("revoked")))
+	mux.Handle("POST /api/admin/credentials/{vcId}/suspend", staff(a.ChangeVCStatus("suspended")))
+	// Tạm ngưng/mở lại DID: quản trị viên hoặc hội đồng; thu hồi DID chỉ hội đồng (kiểm trong handler).
+	mux.Handle("POST /api/admin/dids/{address}/status", staff(a.AdminDIDStatus))
+	mux.Handle("POST /api/admin/credentials/{vcId}/reinstate", staff(a.ChangeVCStatus("active")))
+	mux.Handle("GET /api/admin/audit", staff(a.AdminAudit))
+	// Tình trạng ví vòi phí giao dịch (địa chỉ để nạp thêm, số dư, số lần cấp hôm nay).
+	mux.Handle("GET /api/admin/gas-tap", staff(a.AdminGasTap))
 	// GĐ5 (E2, E3): đối soát chỉ mục ↔ chuỗi và kiểm chuỗi băm nhật ký — chỉ đọc.
-	mux.Handle("GET /api/admin/audit/verify", onchain(a.AdminAuditVerify, "admin", "admin", "root"))
-	mux.Handle("GET /api/admin/reconcile", onchain(a.AdminReconcile, "admin", "admin", "root"))
+	mux.Handle("GET /api/admin/audit/verify", staff(a.AdminAuditVerify))
+	mux.Handle("GET /api/admin/reconcile", staff(a.AdminReconcile))
 	// C2/C3/P4.2 (nâng cấp 13/11): xem xét theo lô, nối liên kết cấp lại, chuyển ví.
-	mux.Handle("GET /api/admin/issuers/{address}/credentials",
-		onchain(a.AdminIssuerCredentials, "admin", "admin", "root"))
-	mux.Handle("GET /api/admin/issuers/{address}/batches",
-		onchain(a.AdminIssuerBatches, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/credentials/batch", onchain(a.AdminBatch, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/batches/{root}/revoke", onchain(a.AdminRevokeRoot, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/identity-migrations", onchain(a.AdminRecordMigration, "admin", "admin", "root"))
-	mux.Handle("GET /api/admin/identity-migrations/{address}", onchain(a.AdminMigration, "admin", "admin", "root"))
+	mux.Handle("GET /api/admin/issuers/{address}/credentials", staff(a.AdminIssuerCredentials))
+	mux.Handle("GET /api/admin/issuers/{address}/batches", staff(a.AdminIssuerBatches))
+	mux.Handle("POST /api/admin/credentials/batch", staff(a.AdminBatch))
+	// Thu hồi cả lô (revoke_root): chỉ root, tức hội đồng.
+	mux.Handle("POST /api/admin/batches/{root}/revoke", council(a.AdminRevokeRoot))
+	mux.Handle("POST /api/admin/identity-migrations", staff(a.AdminRecordMigration))
+	mux.Handle("GET /api/admin/identity-migrations/{address}", staff(a.AdminMigration))
 
 	// --- Quản trị quyền hạn trên chuỗi ---
 	// Đường dẫn phải khớp từng ký tự với backend TypeScript
 	// (backend/src/routes/admin.routes.ts), nếu không bộ chọn backend ở thanh
 	// trên sẽ đổi được máy chủ mà màn hình lại gãy.
-	mux.Handle("GET /api/admin/authority/root", onchain(a.AuthorityRoot, "admin", "admin", "root"))
-	mux.Handle("GET /api/admin/authority/role/{address}", onchain(a.AuthorityRole, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/authority/admins", onchain(a.AuthorityGrantAdmin, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/authority/admins/{address}/revoke",
-		onchain(a.AuthorityRevokeAdmin, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/authority/issuers",
-		onchain(a.AuthorityApproveIssuer, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/authority/issuers/{address}/status",
-		onchain(a.AuthorityIssuerStatus, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/authority/issuers/{address}/renew",
-		onchain(a.AuthorityIssuerRenew, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/authority/root/propose", onchain(a.AuthorityProposeRoot, "admin", "admin", "root"))
-	mux.Handle("POST /api/admin/authority/root/cancel",
-		onchain(a.AuthorityCancelRootTransfer, "admin", "admin", "root"))
+	mux.Handle("GET /api/admin/authority/root", staff(a.AuthorityRoot))
+	mux.Handle("GET /api/admin/authority/role/{address}", staff(a.AuthorityRole))
+	mux.Handle("POST /api/admin/authority/admins", council(a.AuthorityGrantAdmin))
+	// suspended: quản trị viên hoặc hội đồng; active, revoked: chỉ hội đồng (kiểm trong handler). Thay /revoke cũ.
+	mux.Handle("POST /api/admin/authority/admins/{address}/status", staff(a.AuthorityAdminStatus))
+	// Cấp bit uỷ quyền chỉ hội đồng (kiểm trong handler).
+	mux.Handle("POST /api/admin/authority/issuers", staff(a.AuthorityApproveIssuer))
+	mux.Handle("POST /api/admin/authority/issuers/{address}/status", staff(a.AuthorityIssuerStatus))
+	mux.Handle("POST /api/admin/authority/issuers/{address}/renew", staff(a.AuthorityIssuerRenew))
+	mux.Handle("POST /api/admin/authority/root/propose", council(a.AuthorityProposeRoot))
+	mux.Handle("POST /api/admin/authority/root/cancel", council(a.AuthorityCancelRootTransfer))
 
 	// Tuyến nhận quyền root KHÔNG chặn theo vai trò: người được đề cử lúc này
 	// vẫn chưa phải root trong CSDL. Xem chú thích ở AuthorityAcceptRoot.

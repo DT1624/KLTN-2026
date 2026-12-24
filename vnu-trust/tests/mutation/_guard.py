@@ -5,7 +5,8 @@ vao .run/agent/mut-guard/<script>/ (ghi nguyen tu: tep tam + rename); khoi phuc 
 Khoi dong BAT KY script nao: startup() quet moi danh dau sot (SIGKILL khong bat duoc):
   sha hien tai == sha dot bien -> khoi phuc tu ban goc, kiem == goc;  == goc -> chi xoa danh dau;
   khac ca hai (nguoi khac da sua tay) -> KHONG ghi de, canh bao, exit 3.
-SIGTERM/SIGHUP/SIGINT: khoi phuc tep dang dot bien roi thoat 143/130. Co --recover-only: chi lam buoc quet roi thoat."""
+SIGTERM/SIGHUP/SIGINT: khoi phuc tep dang dot bien roi thoat 143/130. Co --recover-only: chi lam buoc quet roi thoat.
+Co --kiem-mau (kiem_mau): chi kiem moi mau con ap duoc vao ma nguon hien tai, khong sua tep, khong CSDL; scripts/test.sh --quick chay."""
 import contextlib, hashlib, json, os, signal, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -43,6 +44,35 @@ def _pid_alive(pid):
         return False
     except PermissionError:
         return True
+
+
+def mutated_text(path, subs):
+    """Ap TUAN TU cac cap (nguyen van, thay bang) vao noi dung tep (khong ghi). Moi nguyen van phai xuat hien DUNG 1 lan
+    trong ban da ap cac cap truoc. Tra ve (noi dung moi, None) hoac (None, ly do). Ca luot dot bien that lan --kiem-mau deu qua day."""
+    try:
+        with open(path, "rb") as f:
+            s = f.read().decode("utf-8")
+    except OSError as e:
+        return None, f"khong doc duoc tep: {e.strerror}"
+    for i, (old, new) in enumerate(subs, 1):
+        n = s.count(old)
+        if n != 1:
+            return None, f"mau {i}/{len(subs)} xuat hien {n} lan (can 1): {old[:160]!r}"
+        s = s.replace(old, new)
+    return s, None
+
+
+def kiem_mau(script, items):
+    """--kiem-mau: items = [(id, duong dan, [(nguyen van, thay bang), ...])], luon TAT CA muc (bo qua ten muc va MUT_SHARD).
+    In tung muc lech; tra ve ma thoat: 0 = moi mau con ap duoc, 1 = co muc lech hoac khong co muc nao."""
+    lech = 0
+    for mid, path, subs in items:
+        _, why = mutated_text(path, subs)
+        if why:
+            lech += 1
+            print(f"LỆCH {script} {mid} ({os.path.relpath(path, ROOT)}): {why}")
+    print(f"{script}: {len(items) - lech}/{len(items)} mau dot bien con ap duoc")
+    return 1 if lech or not items else 0
 
 
 class Mutation:

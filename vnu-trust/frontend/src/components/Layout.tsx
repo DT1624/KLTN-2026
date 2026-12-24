@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { useWallet } from "../hooks/useWallet";
 import { useAuthorityRoot } from "../hooks/useChain";
 import { CHAIN } from "../lib/chain";
+import { clearPending, REQUEST_PATH } from "../lib/vpRequest";
 import { roleLabel } from "./ui";
 import { IconClose, IconLock, IconMenu } from "./icons";
 import Rosette from "./Rosette";
@@ -16,9 +17,11 @@ type Item = { to: string; label: string; end: boolean };
 
 export default function Layout() {
   const { wallet, lock, secondsUntilLock } = useWallet();
-  const root = useAuthorityRoot();
   const nav = useNavigate();
   const loc = useLocation();
+  // Trang trả lời yêu cầu xác minh không gửi gì kèm phiên đăng nhập, để lượt nộp ẩn danh không bị ghép với tài khoản.
+  // Cả /wallet: mở ví xong thì URL đã về trang trả lời trong khi khung này còn vẽ thêm một nhịp với vị trí cũ.
+  const root = useAuthorityRoot(loc.pathname !== REQUEST_PATH && loc.pathname !== "/wallet");
   const [open, setOpen] = useState(false);
   const mobileRef = useRef<HTMLDivElement>(null);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
@@ -43,20 +46,20 @@ export default function Layout() {
   }, [loc.pathname, loc.hash]);
 
   // Vai trò trong ví chỉ quyết định menu; quyền thật vẫn do hợp đồng nói. Riêng
-  // mục quản trị gốc bám theo `callerIsRoot` đọc từ chuỗi, vì root có thể vừa
-  // được chuyển sang một ví mà ví đó vẫn đang khai vai trò cũ.
+  // mục Hội đồng bám theo `isOwner` (thành viên hội đồng) hoặc `callerIsRoot` (root còn là ví đơn) đọc từ chuỗi,
+  // vì ví trong hội đồng không khai vai trò root.
   const links: Item[] = [
     { to: "/", label: "Tra cứu", end: true },
     { to: "/verify", label: "Xác minh văn bằng", end: false },
     ...(wallet
       ? [
           { to: "/holder", label: "Văn bằng của tôi", end: false },
-          { to: "/verifier", label: "Lịch sử xác minh", end: false },
+          { to: "/verifier", label: "Xác minh của tôi", end: false },
           ...(wallet.role === "issuer" ? [{ to: "/issuer", label: "Đơn vị cấp bằng", end: false }] : []),
           ...(wallet.role === "admin" || wallet.role === "root"
             ? [{ to: "/admin", label: "Quản trị", end: false }]
             : []),
-          ...(root.data?.callerIsRoot ? [{ to: "/root", label: "Quản trị gốc", end: false }] : []),
+          ...(root.data?.isOwner || root.data?.callerIsRoot ? [{ to: "/council", label: "Hội đồng", end: false }] : []),
           { to: "/account", label: "Tài khoản", end: false },
         ]
       : []),
@@ -67,7 +70,7 @@ export default function Layout() {
   const groups: { name: string; items: Item[] }[] = [
     { name: "Chung", items: byTo(["/", "/verify"]) },
     { name: "Của tôi", items: byTo(["/holder", "/verifier", "/account"]) },
-    { name: "Nhà trường", items: byTo(["/issuer", "/admin", "/root"]) },
+    { name: "Nhà trường", items: byTo(["/issuer", "/admin", "/council"]) },
   ].filter((g) => g.items.length > 0);
 
   // Đóng menu khi đổi trang.
@@ -166,7 +169,7 @@ export default function Layout() {
               <span className="chip bg-warning-soft text-warning self-start">Khoá sau {mmss(countdown)}</span>
             )}
             <button type="button" className="btn-secondary w-full inline-flex items-center justify-center gap-1.5"
-              onClick={() => { setOpen(false); lock(); nav("/"); }}>
+              onClick={() => { setOpen(false); clearPending(sessionStorage, wallet.address); lock(); nav("/"); }}>
               <IconLock />Khoá ví
             </button>
           </div>
@@ -175,7 +178,7 @@ export default function Layout() {
     </>
   );
 
-  const footerText = "VNU-Trust, danh tính và văn bằng số của ĐHQGHN trên Movement testnet.";
+  const footerText = "VNU-Trust, danh tính và văn bằng số của ĐHQGHN trên Aptos testnet.";
 
   if (wallet) {
     return (

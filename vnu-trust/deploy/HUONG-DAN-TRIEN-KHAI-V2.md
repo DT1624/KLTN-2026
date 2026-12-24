@@ -1,3 +1,5 @@
+> LỖI THỜI: mạng Movement, xem `docs/HUONG-DAN-TRIEN-KHAI-V3.md`.
+
 # Hướng dẫn triển khai VNU-Trust (gói hợp đồng v2, chỉ backend Go)
 
 Mục tiêu: một địa chỉ web HTTPS cố định mà ai cũng mở được, chạy đúng hệ thống mô tả trong khoá luận.

@@ -5,7 +5,7 @@
     "deploymentEnabled": false
   },
   "installCommand": "cd ../../frontend && npm ci",
-  "buildCommand": "cd ../../frontend && npm run build && rm -rf ../deploy/vercel/dist && cp -r dist ../deploy/vercel/dist",
+  "buildCommand": "cd ../../frontend && npm run build && bash ../scripts/manifest-of-dist.sh dist && rm -rf ../deploy/vercel/dist && cp -r dist ../deploy/vercel/dist",
   "outputDirectory": "dist",
   "rewrites": [
     {
@@ -24,11 +24,20 @@
       ]
     },
     {
+      "source": "/MANIFEST.sha256",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        }
+      ]
+    },
+    {
       "source": "/(.*)",
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.onrender.com https://testnet.movementnetwork.xyz https://faucet.testnet.movementnetwork.xyz; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.onrender.com https://api.testnet.aptoslabs.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
         },
         {
           "key": "X-Frame-Options",

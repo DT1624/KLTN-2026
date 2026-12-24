@@ -2,15 +2,15 @@
  * Khôi phục "người nhận" của đơn vị cấp từ máy chủ (vòng 143, F7).
  *
  * Máy chủ không biết người nhận; chỉ két trên thiết bị ghi nhớ điều đó. Khi đơn vị cấp đổi máy, két trống
- * dù văn bằng vẫn có trong chỉ mục. Phong bì mã hoá còn ở máy chủ (tối đa 30 ngày sau khi người học nhận)
- * và đơn vị cấp là một người đọc của phong bì, nên giải mã lại được `credentialSubject.id` = DID người nhận.
+ * dù văn bằng vẫn có trong chỉ mục. Phong bì mã hoá còn ở máy chủ (tối đa 30 ngày sau khi người học nhận,
+ * và phong bì chưa nhận bị xoá sau hạn lưu INBOX_UNCLAIMED_TTL_DAYS) và đơn vị cấp là một người đọc của phong bì, nên giải mã lại được `credentialSubject.id` = DID người nhận.
  * Địa chỉ ví người nhận thì không suy ra được (holderAddress = null).
  *
  * Tuần tự (mỗi văn bằng một lời gọi) để không dồn hạn mức; văn bằng đã có trong két thì bỏ qua, không gọi API.
  * Chỉ cất khi `vault.put` tự kiểm đạt, nên không bao giờ cất bản hỏng.
  */
 import { api as realApi, ApiError, type Credential } from "./api";
-import { decryptCredential, type VcEnvelope } from "./vcCrypto";
+import { decryptWithAny, openingKeys, type VcEnvelope } from "./vcCrypto";
 import { openVault, type Vault, type VaultStore, type VaultWallet } from "./vault";
 
 export interface RecoverResult {
@@ -35,7 +35,7 @@ export async function recoverIssued(rows: Credential[], wallet: VaultWallet, dep
     try {
       if (await vault.get("issuer", c.vc_id)) continue;
       const r = await api.get<{ envelope: VcEnvelope }>(`/issuer/credentials/${encodeURIComponent(c.vc_id)}/envelope`);
-      const plain = await decryptCredential(r.envelope, { address: wallet.address, privateKey: wallet.keyPair.privateKey });
+      const { plain } = await decryptWithAny(r.envelope, openingKeys(wallet));
       const subject = plain.credentialSubject as { id?: unknown } | undefined;
       if (typeof subject?.id !== "string" || !subject.id) throw new Error("Phong bì không có DID người nhận");
       await vault.put("issuer", c.vc_id, r.envelope, {

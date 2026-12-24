@@ -2,8 +2,8 @@ package chain
 
 import "testing"
 
-// Fullnode Movement in địa chỉ module ở dạng RÚT GỌN. Chuỗi dưới đây chép nguyên
-// văn từ phản hồi /transactions/simulate của gói 0x0ede7f… (S-04).
+// Fullnode in địa chỉ module ở dạng RÚT GỌN. Chuỗi dưới đây chép nguyên
+// văn từ phản hồi /transactions/simulate của gói 0x0ede7f… trên Movement testnet (S-04; trước khi chuyển sang Aptos testnet).
 func TestNormalizeMoveIDShortForm(t *testing.T) {
 	fromNode := "0xede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3::did_registry::register_did"
 	fromCfg := "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3::did_registry::register_did"

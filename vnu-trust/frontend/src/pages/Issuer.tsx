@@ -1,73 +1,48 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type BatchCheckResponse, type BatchPage, type Credential } from "../lib/api";
+import { api, session, type BatchPage, type Credential } from "../lib/api";
 import { useWallet } from "../hooks/useWallet";
-import { useChainTx, useMe, useChainMode } from "../hooks/useChain";
+import { useChainTx, useMe, useChainMode, type RunResult } from "../hooks/useChain";
 import { useTitle } from "../hooks/useTitle";
-import { sha3_256Hex } from "../lib/wallet";
+import { buildApprovalVc } from "../lib/approvalVc";
 import { vcIdHash } from "../lib/vcid";
 import { leafOf, buildTree } from "../lib/merkle";
-import { ENTRY, VIEW, view, bytesArg, hashArg, u64Arg, reasonProblem, REASON_MAX_BYTES, reasonBytes, explorerTxUrl } from "../lib/chain";
+import { ENTRY, bytesArg, hashArg, u64Arg, reasonBody } from "../lib/chain";
 import { chainViews } from "../lib/verify";
-import { ISSUABLE_VC_TYPES, VC_TYPE_DELEGATION, issuableTypesFor, maskLabel } from "../lib/constants";
-import { readRoleRecord } from "../lib/didProfile";
+import { ISSUABLE_VC_TYPES, maskLabel } from "../lib/constants";
 import {
-  buildCredential, emptyRecipient, recipientProblem, recipientFromSubject, vcKindOf,
-  type RecipientForm, type VcKind,
+  buildCredential, emptyRecipient, recipientProblem, recipientFromSubject, vcKindOf, isPostgrad,
+  type RecipientForm,
 } from "../lib/vcBuild";
+import { useClassifications, useIssuerMajors } from "../hooks/useCatalog";
 import { Section, StatusBadge, RoleStatusBadge, Alert, Spinner, Empty, Mono, Ledger, Field, Badge, Row } from "../components/ui";
 import { TabBar, TabPanel, useTabs } from "../components/Tabs";
 import TxProgress, { SignSheet } from "../components/ChainTx";
 import Pager from "../components/Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
 import ReviewPanel from "../components/ReviewPanel";
+import ReasonSelect from "../components/ReasonSelect";
 import { ProfileUpdateBanner } from "../components/DidProfileView";
 import { openRecord, sealCredential } from "../lib/vcStore";
+import { checkRecipient } from "../lib/recipient";
 import { openVault, type VaultBackupFile, type VaultRecord } from "../lib/vault";
 import { recoverIssued } from "../lib/recoverIssued";
+import { disclosedSubject } from "../lib/selectiveDisclosure";
 import BatchTable from "../components/BatchTable";
-import type { VcEnvelope } from "../lib/vcCrypto";
+import RootHoldNote from "../components/RootHoldNote";
+import SignedStatusLists from "../components/SignedStatusLists";
+import IssueBatch from "../components/IssueBatch";
+import RecipientFields from "../components/RecipientFields";
+import MajorsCatalog from "../components/MajorsCatalog";
 import { MonthlyBars, BarList, type MonthPoint } from "../components/charts";
 import {
   postIndexWithPending, listPending, retryPending, removePending, bodyBytes, MAX_BODY_BYTES, type PendingIndex,
+  listPendingBatches, removePendingBatch, uploadPendingBatch, type PendingBatch,
 } from "../lib/pendingIndex";
-
-/**
- * Cất bản của đơn vị cấp vào két trên thiết bị (GĐ1). Lỗi két KHÔNG làm hỏng việc cấp:
- * trả về câu cảnh báo (hoặc null nếu cất đủ). Mỗi mục được két tự kiểm trước khi ghi.
- */
-async function vaultIssued(
-  wallet: NonNullable<ReturnType<typeof useWallet>["wallet"]>,
-  vcType: number, root: string, anchorTxHash: string, items: Record<string, unknown>[],
-  holders: { holderDid: string; holderAddress: string }[],
-): Promise<string | null> {
-  try {
-    const vault = openVault(wallet);
-    const failed: string[] = [];
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i]!;
-      try {
-        // GĐ4: máy chủ không còn biết người nhận; két của đơn vị cấp là nơi DUY NHẤT ghi nhớ điều đó.
-        await vault.put("issuer", it.vcId as string, it.envelope as VcEnvelope, {
-          issuerAddress: wallet.address, issuerDid: wallet.did,
-          holderDid: holders[i]!.holderDid, holderAddress: holders[i]!.holderAddress,
-          vcType, issuedAt: it.issuedAt as string, expiresAt: (it.expiresAt as string | null) ?? null,
-          statusIndex: it.statusIndex as number, merkleRoot: root, merkleProof: it.merkleProof as string[],
-          contentHash: it.contentHash as string, proofValue: it.proofValue as string, anchorTxHash,
-        });
-      } catch {
-        failed.push(it.vcId as string);
-      }
-    }
-    window.dispatchEvent(new Event("vnu-vault"));
-    return failed.length
-      ? `Chưa cất được ${failed.length}/${items.length} văn bằng vào két trên thiết bị. Việc cấp vẫn thành công.`
-      : null;
-  } catch (e) {
-    return `Thiết bị không cho lưu két (${(e as Error).message}). Việc cấp vẫn thành công.`;
-  }
-}
+import {
+  MAX_START_RETRY, START_MISMATCH, isStartMismatchApi, readNextIndex, retryOnStartMismatch, uploadingBatches, vaultIssued,
+} from "../lib/issueBatch";
 
 interface Stats {
   active: number; suspended: number; expired: number; revoked: number; total: number;
@@ -115,7 +90,7 @@ function IssuerStatsBlock({ stats }: { stats: Stats }) {
           </div>
         </div>
       )}
-      <p className="text-sm text-muted">Số liệu theo chỉ mục dịch vụ; trạng thái từng văn bằng trong danh sách đọc từ chuỗi.</p>
+      <p className="text-sm text-muted">Số liệu theo chỉ mục dịch vụ; trạng thái từng văn bằng trong danh sách đọc từ chuỗi; chưa gồm trạng thái tạm giữ cả lô.</p>
     </div>
   );
 }
@@ -123,15 +98,15 @@ function IssuerStatsBlock({ stats }: { stats: Stats }) {
 /**
  * Khu vực của đơn vị cấp bằng.
  *
- * Toàn bộ vòng cấp văn bằng chạy trong trình duyệt (gói v2): xin chỉ số trạng thái →
- * dựng và ký từng văn bằng → mã hoá phong bì → dựng cây Merkle → ví ký `anchor_batch`
- * (MỘT giao dịch cho cả lô, chuỗi chỉ giữ gốc) → chờ chuỗi xác nhận → gửi lô cho backend
- * ghi chỉ mục. Không còn ô "Mã giao dịch".
+ * Toàn bộ vòng cấp văn bằng chạy trong trình duyệt (gói v3, components/IssueBatch.tsx): đọc chỉ số
+ * kế tiếp → dựng và ký từng văn bằng → mã hoá phong bì → dựng cây Merkle → ví ký `anchor_batch`
+ * (MỘT giao dịch cho cả lô 1..1024, chuỗi chỉ giữ gốc) → chờ chuỗi xác nhận → đăng ký lô và tải
+ * phong bì theo phần cho backend ghi chỉ mục. Không còn ô "Mã giao dịch".
  */
 export default function Issuer() {
   useTitle("Cấp văn bằng");
   const me = useMe();
-  const stats = useQuery({ queryKey: ["issuer", "stats"], queryFn: () => api.get<Stats>("/issuer/stats") });
+  const stats = useQuery({ queryKey: ["issuer", "stats"], queryFn: () => api.get<Stats>("/issuer/stats"), enabled: Boolean(session.get()) });
 
   const { active, select, visible } = useTabs([
     { id: "cap", label: "Cấp văn bằng mới" },
@@ -171,7 +146,8 @@ export default function Issuer() {
 
       {active === "cap" && (
         <TabPanel id="cap">
-          <IssueCard />
+          <IssueBatch />
+          <MajorsCatalog />
         </TabPanel>
       )}
       {active === "da-cap" && (
@@ -179,6 +155,7 @@ export default function Issuer() {
           <div className="space-y-6">
             {stats.data && <IssuerStatsBlock stats={stats.data} />}
             <IssuedList onNew={() => select("cap")} />
+            <SignedStatusLists />
           </div>
         </TabPanel>
       )}
@@ -209,11 +186,11 @@ function DelegationPanel() {
   const qc = useQueryClient();
   const tx = useChainTx();
   const { wallet } = useWallet();
-  const info = useQuery({ queryKey: ["issuer", "delegation"], queryFn: () => api.get<Delegation>("/issuer/delegation") });
+  const info = useQuery({ queryKey: ["issuer", "delegation"], queryFn: () => api.get<Delegation>("/issuer/delegation"), enabled: !!wallet });
   const [address, setAddress] = useState("");
   const [mask, setMask] = useState(0);
   const [expiresAt, setExpiresAt] = useState("");
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   // Giới hạn theo đặc tả chứng thư: tên 1-120, mã tối đa 40 ký tự.
@@ -238,20 +215,15 @@ function DelegationPanel() {
     void tx.run({
       fn: ENTRY.approveIssuer,
       args: async () => {
-        const doc = {
-          type: "VNUDelegationCredential",
-          issuer: wallet?.did ?? "",
-          issuerAddress: wallet?.address ?? "",
-          subject: address.trim(),
-          vcTypeMask: mask,
-          expiresAt: expiresUnix,
+        if (!wallet) throw new Error("Chưa mở ví.");
+        // Chứng thư là VC 2.0 do chính ví này ký; băm neo trên chuỗi là băm của bản đủ proof.
+        const { doc, hash } = buildApprovalVc({
+          wallet, subjectAddress: address.trim(), subjectDid: `did:vnu:${address.trim()}`,
+          vcTypeMask: mask, expiresAt: expiresUnix, name: name.trim(), code: code.trim(),
           approvedAt: new Date().toISOString(),
-          name: name.trim(),
-          // Mã rỗng thì không có khoá `code` (tuần tự hoá tất định).
-          ...(code.trim() ? { code: code.trim() } : {}),
-        };
+        });
         const { cid } = await api.post<{ cid: string }>("/ipfs/pin", { json: doc, name: `delegation-${address.trim().slice(0, 10)}` });
-        return [address.trim(), u64Arg(mask), bytesArg(cid), hashArg(sha3_256Hex(doc)), u64Arg(expiresUnix)];
+        return [address.trim(), u64Arg(mask), bytesArg(cid), hashArg(hash), u64Arg(expiresUnix)];
       },
       index: async (out) => {
         const r = await api.post("/issuer/sub-issuers", { address: address.trim(), vcTypeMask: mask, expiresAt: expiresUnix, txHash: out.hash });
@@ -263,13 +235,14 @@ function DelegationPanel() {
   };
 
   const setStatus = (target: string, status: "suspended" | "revoked") => {
+    if (reason === null) return;
+    const rc = reason;
     setLastAct(status);
-    void tx.run({
-      fn: status === "suspended" ? ENTRY.suspendIssuer : ENTRY.revokeIssuer,
-      args: [target, bytesArg(reason.trim())],
+    void tx.runDetailed({
+      fn: status === "suspended" ? ENTRY.suspendIssuer : ENTRY.revokeIssuer, args: [target, rc],
       index: async (out) => {
-        const r = await api.post(`/issuer/sub-issuers/${encodeURIComponent(target)}/status`, { status, reason: reason.trim(), txHash: out.hash });
-        setReason("");
+        const r = await api.post(`/issuer/sub-issuers/${encodeURIComponent(target)}/status`, { status, ...reasonBody(rc), txHash: out.hash });
+        setReason(null);
         qc.invalidateQueries({ queryKey: ["issuer", "delegation"] });
         return r;
       },
@@ -319,7 +292,7 @@ function DelegationPanel() {
         {d.subIssuers.length === 0 ? <Empty title="Chưa uỷ quyền cho đơn vị nào" /> : (
           <div className="space-y-4">
             <SignSheet tx={tx} phase={statusPhase ? undefined : "draft"}>
-              <Field label="Lý do (bắt buộc khi tạm ngưng hoặc thu hồi uỷ quyền)" value={reason} onChange={setReason} placeholder="Hết hợp đồng cộng tác" />
+              <ReasonSelect label="Lý do (bắt buộc khi tạm ngưng hoặc thu hồi uỷ quyền)" value={reason} onChange={setReason} />
               {statusPhase && (
                 <div className="mt-4">
                   <TxProgress tx={tx} okTitle={lastAct === "suspended" ? "Đã tạm ngưng uỷ quyền" : "Đã thu hồi uỷ quyền"} />
@@ -337,9 +310,9 @@ function DelegationPanel() {
                       <td>{s.expiresAt === 0 ? "Vĩnh viễn" : new Date(s.expiresAt * 1000).toLocaleDateString("vi-VN")}</td>
                       <td><RoleStatusBadge status={s.status} /></td>
                       <td className="text-right whitespace-nowrap space-x-2">
-                        <button className="btn-secondary" type="button" disabled={tx.busy || reason.trim().length < 2 || s.status !== "active"}
+                        <button className="btn-secondary" type="button" disabled={tx.busy || reason === null || s.status !== "active"}
                           onClick={() => setStatus(s.address, "suspended")}>Tạm ngưng uỷ quyền</button>
-                        <button className="btn-danger" type="button" disabled={tx.busy || reason.trim().length < 2 || s.status === "revoked"}
+                        <button className="btn-danger" type="button" disabled={tx.busy || reason === null || s.status === "revoked"}
                           onClick={() => setStatus(s.address, "revoked")}>Thu hồi uỷ quyền</button>
                       </td>
                     </tr>
@@ -356,49 +329,8 @@ function DelegationPanel() {
   );
 }
 
-/** Số văn bằng tối đa một lô — khớp MAX_BATCH_ITEMS của hợp đồng và hai backend. */
-const MAX_BATCH_ITEMS = 256;
-
-const NO_CHAIN_CHECK = "Không kiểm được DID người nhận trên chuỗi";
-const normAddr = (a: string) => "0x" + a.trim().replace(/^0x/i, "").toLowerCase().padStart(64, "0");
-const utf8OfHex = (h: string) =>
-  new TextDecoder().decode(Uint8Array.from((h.replace(/^0x/i, "").match(/../g) ?? []).map((x) => parseInt(x, 16))));
-
 /**
- * M-1 / A2 chuyển từ máy chủ sang trình duyệt đơn vị cấp (GĐ4): máy chủ không còn biết người nhận,
- * nên TRƯỚC khi niêm phong, trình duyệt kiểm với chuỗi rằng DID khai cho người nhận đúng là DID
- * đang hoạt động của ví đó. Trả thông điệp lỗi hoặc `null` nếu ổn.
- *
- * - Luôn kiểm: DID kết thúc bằng địa chỉ ví đã khai.
- * - `live` (VERIFY_ONCHAIN bật): `getDidByOwner(ví) == holderDid` và `hasActiveDid(ví) == true`;
- *   chuỗi không trả lời ⇒ CHẶN (không bao giờ coi là đạt).
- * - Không `live` (VERIFY_ONCHAIN=false, không có chuỗi để hỏi): chỉ kiểm định dạng và danh bạ
- *   (/entities/by-address, do sealCredential làm khi niêm phong). Đây là chế độ diễn tập, không phải bảo đảm.
- */
-async function recipientChainProblem(r: { holderAddress: string; holderDid: string }, live: boolean): Promise<string | null> {
-  const addr = r.holderAddress.trim();
-  const did = r.holderDid.trim();
-  if (!did.includes(":") || normAddr(did.slice(did.lastIndexOf(":") + 1)) !== normAddr(addr)) {
-    return "DID người nhận phải kết thúc bằng địa chỉ ví người nhận";
-  }
-  if (!live) return null;
-  const active = await chainViews().hasActiveDid(addr);
-  if (active === null) return NO_CHAIN_CHECK;
-  if (!active) return "Người nhận chưa có DID đang hoạt động trên chuỗi";
-  let onChainDid: string;
-  try {
-    const rec = await view<[{ did_string?: string }]>(VIEW.getDidByOwner, [addr]);
-    if (typeof rec?.[0]?.did_string !== "string") return NO_CHAIN_CHECK;
-    onChainDid = utf8OfHex(rec[0].did_string);
-  } catch {
-    return NO_CHAIN_CHECK;
-  }
-  if (onChainDid !== did) return "DID khai cho người nhận không khớp DID đã đăng ký cho ví này trên chuỗi";
-  return null;
-}
-
-/**
- * Kiểm cục bộ những điều backend sẽ từ chối SAU khi chuỗi đã nhận giao dịch (H-1):
+ * Kiểm cục bộ những điều backend sẽ từ chối SAU khi chuỗi đã nhận giao dịch (H-1), cho CẤP LẠI (cấp lô: lib/issueBatch.ts):
  * tự cấp cho chính mình, người nhận trùng trong lô, thân yêu cầu quá lớn (máy chủ giới hạn 2 MB).
  * Trả thông điệp lỗi hoặc `null` nếu ổn.
  */
@@ -429,7 +361,36 @@ function PendingIndexPanel() {
     queryFn: () => listPending(wallet!.address),
     enabled: !!wallet,
   });
-  if (!list.data?.length) return null;
+  // Lô nhiều bước (cấp lô v3): tiếp tục từ phần dở, hiện tiến độ phần.
+  const batches = useQuery({
+    queryKey: ["issuer", "pending-batches", wallet?.address],
+    queryFn: async () => (await listPendingBatches(wallet!.address)).filter((p) => !uploadingBatches.has(p.id)),
+    enabled: !!wallet,
+  });
+  const [prog, setProg] = useState<Record<string, { done: number; total: number }>>({});
+  if (!list.data?.length && !batches.data?.length) return null;
+
+  const resumeBatch = async (p: PendingBatch) => {
+    setBusyId(p.id);
+    try {
+      await uploadPendingBatch(p, (done, total) => setProg((x) => ({ ...x, [p.id]: { done, total } })));
+      setErrs((e) => { const n = { ...e }; delete n[p.id]; return n; });
+    } catch (e) {
+      setErrs((x) => ({ ...x, [p.id]: (e as Error).message }));
+    } finally {
+      setBusyId(null);
+      qc.invalidateQueries({ queryKey: ["issuer"] });
+    }
+  };
+  const discardBatch = async (p: PendingBatch) => {
+    const ok = window.confirm(
+      "Bỏ bản ghi chờ này? Giao dịch neo đã nằm trên chuỗi và KHÔNG thu hồi được. Nếu bỏ, máy chủ sẽ thiếu chỉ mục cho " +
+      "các văn bằng chưa được ghi của lô này (người nhận không thấy văn bằng), và dữ liệu mã hoá đã lưu trên máy này sẽ mất.",
+    );
+    if (!ok) return;
+    await removePendingBatch(p.id);
+    qc.invalidateQueries({ queryKey: ["issuer", "pending-batches"] });
+  };
 
   const retry = async (p: PendingIndex) => {
     setBusyId(p.id);
@@ -460,7 +421,31 @@ function PendingIndexPanel() {
         bấm "Ghi lại chỉ mục" để gửi lại đúng nội dung đã ký.
       </p>
       <ul className="mt-3 space-y-3">
-        {list.data.map((p) => (
+        {(batches.data ?? []).map((p) => {
+          const pr = prog[p.id];
+          const done = pr?.done ?? (p.registered ? p.done : 0);
+          const total = pr?.total ?? p.parts.length;
+          return (
+            <li key={p.id} className="border border-rule rounded-sheet p-3">
+              <div className="font-semibold">{p.label}</div>
+              <div className="text-sm text-muted">
+                Lưu lúc {new Date(p.createdAt).toLocaleString("vi-VN")} · đã ghi {done}/{total} phần
+                {p.registered ? "" : " (chưa đăng ký lô)"}
+              </div>
+              {busyId === p.id && <progress className="mt-1 w-full" value={done} max={Math.max(total, 1)} />}
+              {errs[p.id] && <p className="text-sm mt-1">Lần ghi tiếp thất bại: {errs[p.id]}</p>}
+              <div className="mt-2 flex flex-wrap gap-3">
+                <button type="button" className="btn-primary" disabled={busyId !== null} onClick={() => void resumeBatch(p)}>
+                  {busyId === p.id ? "Đang ghi…" : "Ghi tiếp chỉ mục"}
+                </button>
+                <button type="button" className="btn-quiet" disabled={busyId !== null} onClick={() => void discardBatch(p)}>
+                  Bỏ bản ghi này
+                </button>
+              </div>
+            </li>
+          );
+        })}
+        {(list.data ?? []).map((p) => (
           <li key={p.id} className="border border-rule rounded-sheet p-3">
             <div className="font-semibold">{p.label}</div>
             <div className="text-sm text-muted">Lưu lúc {new Date(p.createdAt).toLocaleString("vi-VN")}</div>
@@ -477,326 +462,6 @@ function PendingIndexPanel() {
         ))}
       </ul>
     </Alert>
-  );
-}
-
-/** Mã hoá phong bì tuần tự theo khối nhỏ: mỗi văn bằng cần một lần tra khoá công khai của người nhận. */
-async function mapChunked<T, R>(items: T[], size: number, fn: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
-  for (let i = 0; i < items.length; i += size) {
-    out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
-  }
-  return out;
-}
-
-/** Xin `count` chỉ số trạng thái chưa dùng; trả về TĂNG DẦN để gán theo thứ tự dòng. */
-async function takeFreeIndices(count: number): Promise<number[]> {
-  const r = await api.get<{ indices: number[] }>(`/issuer/status-list/free?count=${count}`);
-  const idx = [...r.indices].sort((a, b) => a - b);
-  if (idx.length < count) throw new Error("Danh sách trạng thái của đơn vị không còn đủ chỗ trống cho lô này");
-  return idx.slice(0, count);
-}
-
-/** Trường nhập của một dòng người nhận, theo loại văn bằng. */
-function RecipientFields({ kind, row, onChange, hintAddress }: {
-  kind: VcKind; row: RecipientForm; onChange: (k: keyof RecipientForm, v: string) => void; hintAddress?: string;
-}) {
-  const coursesId = useId();
-  const f = (k: keyof RecipientForm, label: string, extra?: { placeholder?: string; type?: string; mono?: boolean; hint?: string }) => (
-    <Field label={label} value={row[k]} required onChange={(v) => onChange(k, v)} {...extra} />
-  );
-  return (
-    <div className="grid md:grid-cols-2 gap-4">
-      <Field label="Địa chỉ ví người nhận" value={row.holderAddress} mono required placeholder="0x…"
-        onChange={(v) => onChange("holderAddress", v)}
-        hint={hintAddress ?? "Người nhận phải đã đăng ký DID, nếu chưa thì sổ đăng ký từ chối."} />
-      <Field label="DID người nhận" value={row.holderDid} mono required placeholder="did:vnu:0x…"
-        onChange={(v) => onChange("holderDid", v)} />
-      {f("fullName", "Họ và tên")}
-      {kind === "degree" && (
-        <>
-          {f("dateOfBirth", "Ngày sinh", { type: "date" })}
-          {f("studentId", "Mã sinh viên", { placeholder: "21020123" })}
-          {f("major", "Ngành", { placeholder: "Công nghệ thông tin" })}
-          {f("faculty", "Khoa hoặc trường", { placeholder: "Trường Đại học Công nghệ" })}
-          {f("year", "Năm tốt nghiệp", { placeholder: String(new Date().getFullYear()) })}
-          {f("classification", "Xếp loại", { placeholder: "Giỏi" })}
-        </>
-      )}
-      {kind === "transcript" && (
-        <>
-          {f("studentId", "Mã sinh viên", { placeholder: "21020123" })}
-          {f("gpa", "Điểm trung bình (GPA)", { placeholder: "3.42" })}
-          {f("totalCredits", "Tổng số tín chỉ", { placeholder: "136" })}
-          <div className="md:col-span-2">
-            <label className="label" htmlFor={coursesId}>
-              Học phần (tuỳ chọn, mỗi dòng: tên học phần; tín chỉ; điểm)
-            </label>
-            <textarea id={coursesId} className="input" rows={3} value={row.courses}
-              placeholder={"Giải tích 1; 3; 8.5"} onChange={(e) => onChange("courses", e.target.value)} />
-          </div>
-        </>
-      )}
-      {kind === "micro" && (
-        <>
-          {f("certificateName", "Tên chứng chỉ", { placeholder: "An toàn thông tin cơ bản" })}
-          {f("result", "Kết quả", { placeholder: "Đạt" })}
-        </>
-      )}
-    </div>
-  );
-}
-
-/**
- * Cấp văn bằng theo LÔ: nhiều người nhận cùng một loại, một gốc Merkle, một giao dịch.
- * Chỉ số trạng thái do máy chủ gợi ý (`/issuer/status-list/free`) và được gán tăng dần
- * theo thứ tự dòng — hợp đồng đòi chỉ số tăng nghiêm ngặt.
- */
-function IssueCard() {
-  const { wallet } = useWallet();
-  const qc = useQueryClient();
-  const tx = useChainTx();
-  const { live } = useChainMode();
-  const [done, setDone] = useState<{ count: number; root: string; txHash: string; submitted: boolean } | null>(null);
-  const [vaultWarn, setVaultWarn] = useState<string | null>(null);
-  // Lỗi kiểm khô theo chỉ số dòng (từ 0) và lỗi chung của lô.
-  const [problemsByRow, setProblemsByRow] = useState<Record<number, string[]>>({});
-  const [generalProblems, setGeneralProblems] = useState<string[]>([]);
-  const problemCount = Object.values(problemsByRow).reduce((n, a) => n + a.length, 0) + generalProblems.length;
-  // Dòng có người nhận không hợp lệ trên chuỗi (DID không có / không hoạt động / không khớp ví): bỏ được bằng một nút.
-  // Chỉ số theo `rows` lúc bấm cấp; bỏ hay thêm dòng khác thì xoá đánh dấu để không lệch dòng.
-  const [badRecipients, setBadRecipients] = useState<number[]>([]);
-
-  const [vcType, setVcType] = useState<number>(1);
-  // Chỉ hiện loại văn bằng đơn vị được phép cấp (mặt nạ trên chuỗi). Trước đây ô chọn liệt kê đủ 5 loại và mặc định
-  // "Bằng cử nhân" kể cả với đơn vị chỉ được cấp chứng chỉ ⇒ giao dịch bị chuỗi từ chối. Không đọc được ⇒ hiện đủ.
-  const myRole = useQuery({
-    queryKey: ["issuer", "my-role", wallet?.address],
-    queryFn: () => readRoleRecord(wallet!.address),
-    enabled: !!wallet && live, staleTime: 60_000, retry: 2,
-  });
-  const allowed = issuableTypesFor(myRole.data ? myRole.data.vcTypeMask : null);
-  useEffect(() => {
-    if (!allowed.types.some((t) => t.bit === vcType)) setVcType(allowed.types[0]!.bit);
-  }, [allowed.types, vcType]);
-  // Để trống = văn bằng vĩnh viễn. Hợp lý với bằng tốt nghiệp, nhưng bảng điểm và
-  // chứng chỉ vi mô thì nên có hạn (F-09). Một hạn chung cho cả lô.
-  const [expiresAt, setExpiresAt] = useState("");
-  const [rows, setRows] = useState<RecipientForm[]>([emptyRecipient()]);
-  const kind = vcKindOf(vcType);
-
-  const setRow = (i: number, k: keyof RecipientForm, v: string) =>
-    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
-  const clearMarks = () => { setProblemsByRow({}); setGeneralProblems([]); setBadRecipients([]); };
-  const addRow = () => setRows((rs) => (rs.length >= MAX_BATCH_ITEMS ? rs : [...rs, emptyRecipient()]));
-  const removeRow = (i: number) => { clearMarks(); setRows((rs) => (rs.length <= 1 ? rs : rs.filter((_, j) => j !== i))); };
-  /** Bỏ mọi dòng có người nhận không hợp lệ; đơn vị cấp bấm cấp lại cho phần còn lại (không tự cấp). */
-  const dropBadRecipients = () => {
-    const bad = new Set(badRecipients);
-    clearMarks();
-    setRows((rs) => { const kept = rs.filter((_, j) => !bad.has(j)); return kept.length ? kept : [emptyRecipient()]; });
-  };
-
-  const firstProblem = rows.map((r, i) => {
-    const p = recipientProblem(kind, r);
-    return p ? `Dòng ${i + 1}: ${p}` : null;
-  }).find(Boolean) ?? null;
-
-  const issue = () => {
-    if (!wallet) return;
-    setDone(null);
-    setVaultWarn(null);
-    clearMarks();
-    const snapshot = rows.map((r) => ({ ...r }));
-    const type = vcType;
-    const isLive = live;
-    let batch: { root: string; items: Record<string, unknown>[] } | null = null;
-    let holders: { holderDid: string; holderAddress: string }[] = [];
-
-    void tx.run({
-      fn: ENTRY.anchorBatch,
-      args: async () => {
-        if (snapshot.length < 1 || snapshot.length > MAX_BATCH_ITEMS) throw new Error(`Một lô có từ 1 đến ${MAX_BATCH_ITEMS} văn bằng`);
-        snapshot.forEach((r, i) => {
-          const p = recipientProblem(vcKindOf(type), r);
-          if (p) throw new Error(`Dòng ${i + 1}: ${p}`);
-        });
-        // M-1 / A2 (GĐ4): kiểm DID từng người nhận với chuỗi TRƯỚC khi niêm phong, vì máy chủ không còn biết người nhận.
-        // Kiểm HẾT mọi dòng rồi đánh dấu từng dòng lỗi (không dừng ở dòng đầu). Chuỗi không trả lời thì là lỗi chung
-        // (thử lại sau), không đánh dấu dòng để không ai bỏ nhầm người nhận hợp lệ.
-        const probs = await mapChunked(snapshot, 8, (r) => recipientChainProblem(r, isLive));
-        const byRow: Record<number, string[]> = {};
-        const bad: number[] = [];
-        let unchecked = 0;
-        probs.forEach((p, i) => {
-          if (p === null) return;
-          if (p === NO_CHAIN_CHECK) { unchecked++; return; }
-          (byRow[i] ??= []).push(`Dòng ${i + 1}: ${p}`);
-          bad.push(i);
-        });
-        if (bad.length || unchecked) {
-          setProblemsByRow(byRow);
-          setBadRecipients(bad);
-          if (unchecked) setGeneralProblems([`${NO_CHAIN_CHECK} ở ${unchecked} dòng (nút chuỗi không trả lời). Thử lại sau.`]);
-          throw new Error(bad.length
-            ? `Có ${bad.length} người nhận không hợp lệ — xem từng dòng, hoặc bấm "Bỏ ${bad.length} dòng lỗi" rồi cấp lại`
-            : NO_CHAIN_CHECK);
-        }
-        const indices = await takeFreeIndices(snapshot.length);
-        const built = snapshot.map((r, i) => ({ r, b: buildCredential(wallet, type, r, indices[i]!, expiresAt, null) }));
-        // P3 + GĐ4: nội dung KHÔNG rời trình duyệt dạng rõ — niêm phong cho hộp thư mù của holder và
-        // chính mình; phong bì đi thẳng trong thân yêu cầu cùng thẻ hộp thư và băm xác nhận.
-        const sealed = await mapChunked(built, 8, ({ r, b }) =>
-          sealCredential(b.vc, vcIdHash(b.vcId), r.holderAddress.trim(), wallet));
-        holders = built.map(({ r }) => ({ holderDid: r.holderDid.trim(), holderAddress: r.holderAddress.trim() }));
-        const { root, proofs } = buildTree(built.map(({ b }) => leafOf(b.contentHash)));
-        batch = {
-          root,
-          items: built.map(({ b }, i) => ({
-            vcId: b.vcId,
-            statusIndex: indices[i]!,
-            contentHash: b.contentHash,
-            proofValue: b.proofValue,
-            merkleProof: proofs[i]!,
-            envelope: sealed[i]!.envelope,
-            inboxTag: sealed[i]!.inboxTag,
-            ackHash: sealed[i]!.ackHash,
-            issuedAt: b.issuedAt,
-            expiresAt: b.expiresIso,
-          })),
-        };
-        // H-1: kiểm cục bộ + kiểm khô với backend TRƯỚC khi ký — lỗi thì dừng, chuỗi chưa bị đụng tới.
-        const dry = { root, vcType: type, items: batch.items };
-        const lp = localIndexProblem(wallet.address, snapshot.map((r) => r.holderAddress), dry);
-        if (lp) throw new Error(lp);
-        const chk = await api.post<BatchCheckResponse>("/issuer/credentials/check", dry);
-        if (!chk.ok) {
-          const byRow: Record<number, string[]> = {};
-          const general: string[] = [];
-          for (const p of chk.problems) {
-            if (p.index == null) general.push(p.message);
-            else (byRow[p.index] ??= []).push(`Dòng ${p.index + 1}: ${p.message}`);
-          }
-          setProblemsByRow(byRow);
-          setGeneralProblems(general);
-          throw new Error(`Lô có ${chk.problems.length} lỗi — xem từng dòng`);
-        }
-        return [hashArg(root), u64Arg(type), indices.map((x) => u64Arg(x))];
-      },
-      index: async (out) => {
-        if (!batch) throw new Error("Thiếu dữ liệu lô — thử lại");
-        let r: { root: string; count: number; vcIds: string[] };
-        try {
-          r = await postIndexWithPending<{ root: string; count: number; vcIds: string[] }>({
-            owner: wallet.address,
-            path: "/issuer/credentials",
-            body: { txHash: out.hash, root: batch.root, vcType: type, items: batch.items },
-            label: `Lô ${batch.items.length} văn bằng, gốc ${batch.root.slice(0, 12)}…`,
-          });
-        } finally {
-          qc.invalidateQueries({ queryKey: ["issuer"] });
-        }
-        setDone({ count: r.count, root: r.root, txHash: out.hash, submitted: out.submitted });
-        setVaultWarn(await vaultIssued(wallet, type, batch.root, out.hash, batch.items, holders));
-        setRows([emptyRecipient()]);
-        setExpiresAt("");
-        qc.invalidateQueries({ queryKey: ["issuer"] });
-        return r;
-      },
-    });
-  };
-
-  return (
-    <SignSheet tx={tx}>
-      <h2 className="text-lg font-semibold">Lô văn bằng mới</h2>
-      <p className="text-muted max-w-prose mt-1">
-        Ký từng văn bằng bằng khoá riêng trong trình duyệt, mã hoá nội dung cho người nhận, rồi ghi lên chuỗi
-        <strong> một gốc Merkle</strong> cho cả lô chỉ bằng một lần bấm. Tối đa {MAX_BATCH_ITEMS} văn bằng mỗi lô, cùng một loại.
-      </p>
-      <form className="mt-5 space-y-6" onSubmit={(e) => { e.preventDefault(); issue(); }}>
-        <fieldset className="min-w-0">
-          <legend className="text-base font-semibold mb-3">Loại văn bằng và hạn dùng</legend>
-          <div className="grid md:grid-cols-2 gap-4">
-            <div>
-              <label className="label" htmlFor="vt">Loại văn bằng (cả lô)</label>
-              <select id="vt" className="input" value={vcType} disabled={tx.busy}
-                onChange={(e) => setVcType(Number(e.target.value))}>
-                {allowed.types.map((t) => <option key={t.bit} value={t.bit}>{t.label}</option>)}
-              </select>
-              <p className="text-sm text-muted mt-1">
-                {allowed.filtered
-                  ? `Chỉ hiện loại đơn vị được phép cấp trên chuỗi: ${maskLabel(myRole.data!.vcTypeMask & ~VC_TYPE_DELEGATION)}.`
-                  : myRole.isLoading ? "Đang đọc quyền cấp trên chuỗi…" : "Chuỗi sẽ từ chối loại văn bằng ngoài quyền của đơn vị."}
-              </p>
-            </div>
-            <Field label="Hạn dùng (để trống = vĩnh viễn)" value={expiresAt} type="datetime-local"
-              onChange={setExpiresAt}
-              hint="Văn bằng tốt nghiệp thì để trống. Bảng điểm và chứng chỉ vi mô nên đặt hạn." />
-          </div>
-        </fieldset>
-
-        {rows.map((row, i) => (
-          <fieldset key={i} className="min-w-0 border border-rule rounded-sheet p-4">
-            <legend className="text-base font-semibold px-1">Người nhận {i + 1}</legend>
-            <RecipientFields kind={kind} row={row} onChange={(k, v) => setRow(i, k, v)} />
-            {problemsByRow[i]?.length ? (
-              <ul className="mt-3 text-sm text-son space-y-1" role="alert">
-                {problemsByRow[i]!.map((m, j) => <li key={j}>{m}</li>)}
-              </ul>
-            ) : null}
-            {rows.length > 1 && (
-              <div className="mt-3">
-                <button type="button" className="btn-quiet" disabled={tx.busy} onClick={() => removeRow(i)}>
-                  Bỏ người nhận này
-                </button>
-              </div>
-            )}
-          </fieldset>
-        ))}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="btn-secondary" disabled={tx.busy || rows.length >= MAX_BATCH_ITEMS} onClick={addRow}>
-            Thêm người nhận
-          </button>
-          <span className="text-sm text-muted">{rows.length} / {MAX_BATCH_ITEMS} văn bằng trong lô</span>
-        </div>
-
-        <div className="space-y-4">
-          <button className="btn-primary" disabled={tx.busy || !!firstProblem}>
-            {tx.busy ? tx.label : `Ký và cấp ${rows.length} văn bằng`}
-          </button>
-          {firstProblem && !tx.busy && <p className="text-sm text-muted">{firstProblem}</p>}
-          {problemCount > 0 && !tx.busy && (
-            <p className="text-sm text-muted">Lô có {problemCount} lỗi — xem từng dòng, sửa rồi ký lại.</p>
-          )}
-          {badRecipients.length > 0 && !tx.busy && (
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="button" className="btn-secondary" onClick={dropBadRecipients}>
-                Bỏ {badRecipients.length} dòng lỗi
-              </button>
-              <span className="text-sm text-muted">
-                Bỏ các người nhận không có DID hợp lệ khỏi lô, rồi bấm ký và cấp cho {Math.max(rows.length - badRecipients.length, 0)} người còn lại.
-              </span>
-            </div>
-          )}
-          {generalProblems.length > 0 && (
-            <Alert tone="bad" title="Lô không qua bước kiểm trước khi ký">
-              <ul className="list-disc pl-5">
-                {generalProblems.map((m, j) => <li key={j}>{m}</li>)}
-              </ul>
-            </Alert>
-          )}
-          <TxProgress tx={tx} okTitle="Đã cấp lô văn bằng" />
-          {done && tx.step === "done" && (
-            <Alert tone="ok" title={`Đã cấp ${done.count} văn bằng`}>
-              Gốc Merkle của lô: <Mono value={done.root} />.
-              {done.submitted && <> Giao dịch neo: <a className="link" href={explorerTxUrl(done.txHash)} target="_blank" rel="noreferrer">xem trên explorer</a>.</>}
-            </Alert>
-          )}
-          {vaultWarn && tx.step === "done" && <Alert tone="warn" title="Két trên thiết bị">{vaultWarn}</Alert>}
-        </div>
-      </form>
-    </SignSheet>
   );
 }
 
@@ -821,7 +486,7 @@ function ViewToggle({ view, onChange }: { view: "doc" | "lo"; onChange: (v: "doc
 
 /**
  * F7: máy chủ không biết người nhận, nên két trống (đổi máy) thì cột "Người nhận" trống. Khôi phục lấy lại phong bì
- * từ máy chủ (còn tới 30 ngày sau khi người học nhận) hoặc nhập tệp sao lưu két.
+ * từ máy chủ (còn tới 30 ngày sau khi người học nhận; chưa nhận thì còn tới hạn lưu) hoặc nhập tệp sao lưu két.
  */
 function RecoverBar({ rows, holderOf }: { rows: Credential[]; holderOf: Map<string, string> | null }) {
   const { wallet } = useWallet();
@@ -845,7 +510,7 @@ function RecoverBar({ rows, holderOf }: { rows: Credential[]; holderOf: Map<stri
       setMsg({
         tone: r.failed.length ? "warn" : lost ? "warn" : "ok",
         text: `Đã khôi phục ${r.restored.length}`
-          + (lost ? `; ${lost} văn bằng máy chủ không còn phong bì (người học đã nhận quá 30 ngày) — chỉ lấy lại được từ tệp sao lưu két` : "")
+          + (lost ? `; ${lost} văn bằng máy chủ không còn phong bì (người học đã nhận quá 30 ngày, hoặc chưa nhận quá hạn lưu) — chỉ lấy lại được từ tệp sao lưu két` : "")
           + (r.failed.length ? `; ${r.failed.length} văn bằng không khôi phục được (${bad})` : "") + ".",
       });
       refresh();
@@ -906,6 +571,7 @@ function IssuedBatches({ holderOf }: { holderOf: Map<string, string> | null }) {
   const q = useQuery({
     queryKey: ["issuer", "batches", page],
     queryFn: () => api.get<BatchPage>(`/issuer/batches?limit=${BATCH_PAGE}&offset=${page * BATCH_PAGE}`),
+    enabled: Boolean(session.get()),
   });
   if (q.isLoading) return <Spinner />;
   if (q.error) return <Alert tone="bad" title="Không đọc được danh sách lô">{(q.error as Error).message}</Alert>;
@@ -933,12 +599,14 @@ function BatchVcs({ root, holderOf }: { root: string; holderOf: Map<string, stri
   const q = useQuery({
     queryKey: ["issuer", "credentials", "lo", root, page],
     queryFn: () => api.get<Credential[]>(`/issuer/credentials?merkleRoot=${root}&limit=${ISSUED_PAGE}&offset=${page * ISSUED_PAGE}`),
+    enabled: Boolean(session.get()),
   });
   if (q.isLoading) return <Spinner />;
   if (q.error) return <Alert tone="bad" title="Không mở được lô">{(q.error as Error).message}</Alert>;
   const rows = q.data ?? [];
   return (
     <div className="space-y-3">
+      <RootHoldNote root={root} />
       <RecoverBar rows={rows} holderOf={holderOf} />
       <div className="overflow-x-auto">
         <table className="table">
@@ -970,7 +638,7 @@ function IssuedList({ onNew }: { onNew: () => void }) {
   const tx = useChainTx();
   const [target, setTarget] = useState<Credential | null>(null);
   const [reissuing, setReissuing] = useState<Credential | null>(null);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<number | null>(null);
   const [kind, setKind] = useState<"revoke" | "suspend">("suspend");
   const { wallet } = useWallet();
 
@@ -978,6 +646,7 @@ function IssuedList({ onNew }: { onNew: () => void }) {
   const list = useQuery({
     queryKey: ["issuer", "credentials", page],
     queryFn: () => api.get<Credential[]>(`/issuer/credentials?limit=${ISSUED_PAGE}&offset=${page * ISSUED_PAGE}`),
+    enabled: !!wallet,
   });
   // GĐ4: máy chủ không biết người nhận; cột "Người nhận" ghép từ két của đơn vị cấp trên thiết bị này.
   const held = useQuery({
@@ -990,18 +659,19 @@ function IssuedList({ onNew }: { onNew: () => void }) {
 
   const act = (k: "revoke" | "suspend") => {
     // Chỉ số bắt đầu từ 0: kiểm `== null`, không kiểm truthy (chỉ số 0 là falsy).
-    if (target?.status_index == null || reasonProblem(reason)) return;
+    if (target?.status_index == null || reason === null) return;
+    const rc = reason;
     setKind(k);
-    void tx.run({
-      fn: k === "revoke" ? ENTRY.statusRevoke : ENTRY.statusSuspend,
-      // Danh sách trạng thái là của ĐƠN VỊ ĐÃ CẤP văn bằng, không phải của người ký.
-      args: [target.issuer_address, [u64Arg(target.status_index)], bytesArg(reason.trim())],
+    // Danh sách trạng thái là của ĐƠN VỊ ĐÃ CẤP văn bằng, không phải của người ký.
+    const idx = u64Arg(target.status_index); // v3: một văn bằng = hàm `_one` (u64), không phải mảng
+    void tx.runDetailed({
+      fn: k === "revoke" ? ENTRY.revokeOne : ENTRY.suspendOne, args: [target.issuer_address, idx, rc],
       index: async (out) => {
         const r = await api.post(
           `/issuer/credentials/${encodeURIComponent(target.vc_id)}/${k}`,
-          { reason: reason.trim(), txHash: out.hash },
+          { ...reasonBody(rc), txHash: out.hash },
         );
-        setTarget(null); setReason("");
+        setTarget(null); setReason(null);
         qc.invalidateQueries({ queryKey: ["issuer"] });
         return r;
       },
@@ -1074,7 +744,7 @@ function IssuedList({ onNew }: { onNew: () => void }) {
                   {st !== "revoked" && (
                     <button type="button" className="btn-quiet" disabled={st === "unknown"}
                       title={st === "unknown" ? "Không đọc được trạng thái trên chuỗi lúc này — thử lại sau" : undefined}
-                      onClick={() => { setTarget(c); setReissuing(null); setReason(""); tx.reset(); }}>
+                      onClick={() => { setTarget(c); setReissuing(null); setReason(null); tx.reset(); }}>
                       Đổi trạng thái
                     </button>
                   )}
@@ -1104,18 +774,13 @@ function IssuedList({ onNew }: { onNew: () => void }) {
             </div>
           ) : (
             <div className="mt-4 space-y-4">
-              <Field label="Lý do (ghi lên chuỗi và vào nhật ký kiểm toán, tối đa 64 byte)" value={reason} onChange={setReason}
-                placeholder="Cấp nhầm thông tin"
-                hint={`${reasonBytes(reason)} / ${REASON_MAX_BYTES} byte`} />
-              {reasonProblem(reason) && reason.trim().length >= 2 && (
-                <Alert tone="warn" title="Lý do quá dài">{reasonProblem(reason)}</Alert>
-              )}
+              <ReasonSelect label="Lý do (ghi mã lên chuỗi và vào nhật ký kiểm toán)" value={reason} onChange={setReason} />
               <div className="flex flex-wrap gap-3">
                 <button className="btn-secondary" type="button"
-                  disabled={!!reasonProblem(reason) || tx.busy || (target.effective?.status ?? target.status) !== "active"}
+                  disabled={reason === null || tx.busy || (target.effective?.status ?? target.status) !== "active"}
                   onClick={() => act("suspend")}>Ký và tạm ngưng</button>
                 <button className="btn-danger" type="button"
-                  disabled={!!reasonProblem(reason) || tx.busy || (target.effective?.status ?? target.status) === "unknown"}
+                  disabled={reason === null || tx.busy || (target.effective?.status ?? target.status) === "unknown"}
                   onClick={() => act("revoke")}>Ký và thu hồi</button>
                 <button className="btn-quiet" type="button"
                   onClick={() => setTarget(null)}>Đóng</button>
@@ -1152,6 +817,7 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
   const qc = useQueryClient();
   const tx = useChainTx();
   const { live } = useChainMode();
+  const [indexExhausted, setIndexExhausted] = useState(false);
   const kind = vcKindOf(old.vc_type);
   const [form, setForm] = useState<RecipientForm>({ ...emptyRecipient(), year: "" });
   const [expiresAt, setExpiresAt] = useState("");
@@ -1178,8 +844,8 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
     enabled: !!wallet && !!rec.data, retry: false, staleTime: Infinity,
   });
   useEffect(() => {
-    const subj = (opened.data?.plain.credentialSubject ?? null) as Record<string, unknown> | null;
-    if (!subj) return;
+    if (!opened.data) return;
+    const subj = disclosedSubject(opened.data.plain);
     // Giữ ví/DID người nhận đang nhập (có thể đã đổi sang ví mới); chỉ điền phần nội dung.
     setForm((f) => ({ ...recipientFromSubject(subj, f.holderAddress, f.holderDid) }));
   }, [opened.data]);
@@ -1191,7 +857,15 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
   const movedTo = migration.data ?? null;
   const changingHolder = !!oldHolder && form.holderAddress.trim().toLowerCase() !== oldHolder.toLowerCase();
 
-  const problem = recipientProblem(kind, form);
+  // Danh mục của ví đang ký; chưa đọc được thì chỉ kiểm dạng (recipientProblem xử lý null).
+  const postgrad = isPostgrad(old.vc_type);
+  const classifications = useClassifications();
+  const issuerMajors = useIssuerMajors(wallet?.address);
+  const checkOpts = {
+    postgrad,
+    catalog: { classifications: classifications.data?.map((c) => c.value) ?? null, majors: issuerMajors.data ?? null },
+  };
+  const problem = recipientProblem(kind, form, checkOpts);
 
   const reissue = () => {
     if (!wallet || old.status_index == null) return;
@@ -1200,10 +874,13 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
     const isLive = live;
     const wasHolder = oldHolder;
     let sent: { root: string; item: Record<string, unknown> } | null = null;
-    void tx.run({
+    setIndexExhausted(false);
+    const attempt = async (): Promise<RunResult<unknown>> => {
+      let stale = false;
+      const res = await tx.runDetailed({
       fn: ENTRY.reissue,
       args: async () => {
-        const p = recipientProblem(kind, snap);
+        const p = recipientProblem(kind, snap, checkOpts);
         if (p) throw new Error(p);
         // Thay cho kiểm 409 của máy chủ cũ: đổi sang ví khác chỉ được khi DID của ví cũ không còn hoạt động.
         // Không live (VERIFY_ONCHAIN=false) thì không có chuỗi để hỏi, bỏ qua kiểm này; hợp đồng vẫn chặn khi lên chuỗi.
@@ -1214,18 +891,19 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
             throw new Error("DID của ví cũ vẫn đang hoạt động nên chưa đổi sang ví khác được. Hãy nhờ quản trị viên khoá hoặc thu hồi DID cũ.");
           }
         }
-        const rp = await recipientChainProblem(snap, isLive);
-        if (rp) throw new Error(rp);
-        const [newIdx] = await takeFreeIndices(1);
-        const built = buildCredential(wallet, old.vc_type, snap, newIdx!, expiresAt, old.vc_id);
-        const sealed = await sealCredential(built.vc, vcIdHash(built.vcId), snap.holderAddress.trim(), wallet);
+        const rc = await checkRecipient(snap, isLive);
+        if (rc.problem !== null) throw new Error(rc.problem);
+        // v3: văn bằng mới là lô MỘT mục, `start` = next_index của đơn vị đang ký (lệch ⇒ 3033, đọc lại và dựng lại).
+        const newIdx = await readNextIndex(wallet.address, isLive);
+        const built = buildCredential(wallet, old.vc_type, snap, newIdx, expiresAt, old.vc_id);
+        const sealed = await sealCredential(built.vc, vcIdHash(built.vcId), snap.holderAddress.trim(), wallet, rc.authKey);
         // Cây một lá: gốc = lá, bằng chứng rỗng.
         const { root, proofs } = buildTree([leafOf(built.contentHash)]);
         sent = {
           root,
           item: {
             vcId: built.vcId,
-            statusIndex: newIdx!,
+            statusIndex: newIdx,
             contentHash: built.contentHash,
             proofValue: built.proofValue,
             merkleProof: proofs[0]!,
@@ -1240,9 +918,14 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
         const dry = { root, vcType: old.vc_type, item: sent.item };
         const lp = localIndexProblem(wallet.address, [snap.holderAddress], dry);
         if (lp) throw new Error(lp);
-        await api.post(`/issuer/credentials/${encodeURIComponent(old.vc_id)}/reissue/check`, dry);
+        try {
+          await api.post(`/issuer/credentials/${encodeURIComponent(old.vc_id)}/reissue/check`, dry);
+        } catch (e) {
+          if (isStartMismatchApi(e)) stale = true;
+          throw e;
+        }
         // Chỉ số cũ nằm trong danh sách của ĐƠN VỊ ĐÃ CẤP văn bằng cũ (có thể là đơn vị cấp dưới).
-        return [hashArg(root), u64Arg(old.vc_type), u64Arg(newIdx!), old.issuer_address, u64Arg(old.status_index!)];
+        return [hashArg(root), u64Arg(old.vc_type), u64Arg(newIdx), old.issuer_address, u64Arg(old.status_index!)];
       },
       index: async (out) => {
         if (!sent || !wallet) throw new Error("Thiếu dữ liệu cấp lại — thử lại");
@@ -1260,7 +943,10 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
           qc.invalidateQueries({ queryKey: ["issuer"] });
         }
       },
-    });
+      });
+      return stale ? { ...res, abortCode: START_MISMATCH } : res;
+    };
+    void retryOnStartMismatch(attempt).then((exhausted) => { if (exhausted) setIndexExhausted(true); });
   };
 
   return (
@@ -1302,7 +988,7 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
           </Alert>
         )}
 
-        <RecipientFields kind={kind} row={form} onChange={set}
+        <RecipientFields kind={kind} row={form} onChange={set} postgrad={postgrad}
           hintAddress={changingHolder ? "Đổi ví chỉ được khi DID của ví cũ đã bị khoá hoặc thu hồi." : "Giữ nguyên ví nếu người học vẫn dùng ví cũ."} />
         <div className="grid md:grid-cols-2 gap-4">
           <Field label="Loại văn bằng (giữ nguyên)" value={maskLabel(old.vc_type)} onChange={() => {}} disabled />
@@ -1314,6 +1000,11 @@ function ReissuePanel({ old, onClose }: { old: Credential; onClose: () => void }
           {tx.busy ? tx.label : "Ký và cấp lại"}
         </button>
         <TxProgress tx={tx} okTitle="Đã cấp lại văn bằng" />
+        {indexExhausted && !tx.busy && (
+          <Alert tone="bad" title="Chỉ số bắt đầu bị lệch">
+            {`Chuỗi vẫn báo chỉ số bắt đầu lệch sau ${MAX_START_RETRY} lần dựng lại — thử cấp lại sau ít phút.`}
+          </Alert>
+        )}
         {vaultWarn && tx.step === "done" && <Alert tone="warn" title="Két trên thiết bị">{vaultWarn}</Alert>}
       </div>
     </SignSheet>

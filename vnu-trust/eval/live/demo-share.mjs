@@ -4,6 +4,7 @@
 //   cd frontend && CONTRACT_ADDRESS=0x9ef94ab3... ../tests/node_modules/.bin/tsx ../eval/live/demo-share.mjs          # chi in ke hoach
 //   cd frontend && CONTRACT_ADDRESS=0x9ef94ab3... ../tests/node_modules/.bin/tsx ../eval/live/demo-share.mjs --go     # chay that
 //
+// Chung thu phe duyet (buoc 3) la VC 2.0 co chu ky cua admin (buildApprovalVc), khong con dang phang cu.
 // Giao dich THAT (cong khai, khong lui duoc): bank cap gas cho 2 vi moi (2), register_did (2), admin approve_issuer (1),
 // anchor_batch 3 lo (3), status_list::revoke 1 van bang (1). Khoa vi moi luu o $LIVE_HOME/wallets.json (ngoai repo).
 // Ket qua (lien ket + QR) ghi vao .run/demo-<ngay>/ trong repo (khong ghi vao eval/results/).
@@ -21,6 +22,7 @@ import { CFG, MOD, REPO } from "./config.mjs";
 import { buildTree, leafOf } from "../../frontend/src/lib/merkle";
 import { sealForInbox } from "../../frontend/src/lib/vcCrypto";
 import { createProof } from "../../frontend/src/lib/dataIntegrity";
+import { buildApprovalVc } from "../../frontend/src/lib/approvalVc";
 
 const PROD_PKG = "0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630";
 const GO = process.argv.includes("--go");
@@ -37,7 +39,7 @@ if (CFG.PKG !== PROD_PKG) throw new Error(`CONTRACT_ADDRESS phai la goi producti
 const PLAN = [
   "bank -> issuer 0,5 MOVE; bank -> holder 0,05 MOVE (aptos_account::transfer)",
   "POST /entities/register issuer, holder; ghim DID Document that (POST /ipfs/pin) roi register_did issuer, holder bang CID do",
-  "admin: ghim chung thu phe duyet CO TEN \"Đơn vị cấp thử nghiệm VNU-Trust (demo)\" (POST /ipfs/pin), authority::approve_issuer(issuer, mask 25 = cu nhan|bang diem|chung chi, cid, bam) + POST /admin/authority/issuers",
+  "admin: dung chung thu phe duyet dang VC 2.0 co chu ky (did:key tu chung thuc) CO TEN \"Đơn vị cấp thử nghiệm VNU-Trust (demo)\", ghim (POST /ipfs/pin), authority::approve_issuer(issuer, mask 25 = cu nhan|bang diem|chung chi, cid, bam) + POST /admin/authority/issuers",
   "issuer: 3 x vc_anchor::anchor_batch (cu nhan 1 VC, bang diem 1 VC, chung chi 2 VC) + POST /issuer/credentials",
   "holder: quet hop thu mu, giai ma, kiem, ack",
   "issuer: status_list::revoke chung chi thu 2 + POST /issuer/credentials/:vcId/revoke",
@@ -86,15 +88,18 @@ for (const w of [admin, issuer, holder]) await L.login(call, w);
 // 3. uy quyen don vi cap
 {
   // Chung thu phe duyet co ten (dung dang IssuersTab): ghim len IPFS, CID + bam di cung giao dich.
-  const approvalDoc = {
-    type: "VNUDelegationCredential", issuer: admin.did, issuerAddress: admin.address, subject: issuer.address,
-    vcTypeMask: 25, expiresAt: 0, approvedAt: new Date().toISOString(), name: ISSUER_NAME, code: "DEMO-01",
-  };
+  // Chung thu la VC 2.0 co chu ky (buildApprovalVc), proof.verificationMethod la did:key tu chung thuc.
+  // Vi cua bo do thieu keyPair.publicKeyHex nen bo sung o day (createProof can de dung did:key).
+  const { doc: approvalDoc, hash: approvalHash } = buildApprovalVc({
+    wallet: { ...admin, keyPair: { ...admin.keyPair, publicKeyHex: admin.publicKeyHex } },
+    subjectAddress: issuer.address, subjectDid: issuer.did, vcTypeMask: 25, expiresAt: 0,
+    name: ISSUER_NAME, code: "DEMO-01", approvedAt: new Date().toISOString(),
+  });
   const pin = await call("POST", "/ipfs/pin", { json: approvalDoc, name: `delegation-${issuer.address.slice(0, 10)}` }, admin.token);
   ensure(pin.status === 200 || pin.status === 201, `POST /ipfs/pin: ${pin.status} ${L.errText(pin)}`);
   ensure(typeof pin.d?.cid === "string" && pin.d.cid, "ghim chung thu phe duyet: thieu cid");
   const tx = await L.submit(admin, `${MOD.auth}::approve_issuer`,
-    [issuer.address, "25", L.utf8Hex(pin.d.cid), L.sha3_256Hex(approvalDoc), "0"], { maxGas: 50_000 });
+    [issuer.address, "25", L.utf8Hex(pin.d.cid), approvalHash, "0"], { maxGas: 50_000 });
   ensure(tx.ok, "approve_issuer: " + tx.vm);
   const ix = await call("POST", "/admin/authority/issuers", { address: issuer.address, vcTypeMask: 25, expiresAt: 0, txHash: tx.hash }, admin.token);
   ensure(ix.status === 201, `POST /admin/authority/issuers: ${ix.status} ${L.errText(ix)}`);

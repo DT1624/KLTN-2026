@@ -1,0 +1,29 @@
+{
+  "request": {
+    "function": "verifier_view::get_identity",
+    "arguments": [
+      "0xf520937fe000626686fc4838777521e1bee639e2ff4743ffb89e386247cfe3d8"
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    {
+      "admin_active": false,
+      "admin_status": 0,
+      "auth_key": "0xf520937fe000626686fc4838777521e1bee639e2ff4743ffb89e386247cfe3d8",
+      "can_delegate": false,
+      "did_active": true,
+      "did_status": 1,
+      "did_string": "0x6469643a766e753a307866353230393337666530303036323636383666633438333837373735323165316265653633396532666634373433666662383965333836323437636665336438",
+      "expires_at": "0",
+      "has_did": true,
+      "is_root": false,
+      "issuer_active": true,
+      "issuer_status": 1,
+      "key_state": 0,
+      "parent": "0x73968ccdd256d16faeb6526cc1d430eaf28f6ee68e8d59d0d7bd45463bbbf17c",
+      "public_key": "0x",
+      "vc_type_mask": "1"
+    }
+  ]
+}

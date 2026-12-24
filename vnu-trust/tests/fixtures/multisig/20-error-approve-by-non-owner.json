@@ -1,0 +1,6 @@
+{
+  "accepted": true,
+  "success": false,
+  "vm_status": "Move abort in 0x1::multisig_account: ENOT_OWNER(0x507d3): Account executing this operation is not an owner of the multisig account.",
+  "hash": "0xe77d84c45f23f3e607cf0f745509e993937c7dd06af11e0ffa833979f4da576b"
+}

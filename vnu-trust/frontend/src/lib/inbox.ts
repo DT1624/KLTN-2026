@@ -9,7 +9,7 @@
  *
  * Tệp này KHÔNG đọc import.meta.env ở cấp module và không import ./api tĩnh, để chạy được dưới Node.
  */
-import { ackSecretOf, ackSecretFromEpk, inboxTagOf, inboxTagFromEpk, type VcEnvelope } from "./vcCrypto";
+import { ackSecretOf, ackSecretFromEpk, inboxTagOf, inboxTagFromEpk, openingKeys, type VcEnvelope } from "./vcCrypto";
 import type { Vault, VaultMeta, VaultWallet } from "./vault";
 import type { InboxScanItem, InboxScanResponse, InboxMetaResponse } from "./api";
 
@@ -24,10 +24,50 @@ export type FetchJson = <T>(method: "GET" | "POST", path: string, body?: unknown
 
 const defaultFetchJson: FetchJson = async <T>(method: "GET" | "POST", path: string, body?: unknown) => {
   const { api } = await import("./api");
-  return method === "GET" ? api.get<T>(path) : api.post<T>(path, body);
+  // Mọi tuyến /inbox/* là công khai (mù): không gửi phiên, và rào phiên rỗng của api.ts không chặn nhầm.
+  return method === "GET" ? api.getAnonymous<T>(path) : api.postAnonymous<T>(path, body);
 };
 
 const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Thời điểm tạo DID của ví (giây Unix) đọc từ chuỗi; không đọc được ⇒ null. Tiêm được khi kiểm thử. */
+export type ReadDidCreatedAt = (address: string) => Promise<number | null>;
+
+const defaultReadDidCreatedAt: ReadDidCreatedAt = async (address) => {
+  const c = await import("./chain");
+  if (!c.chainConfigured()) return null;
+  const addr = "0x" + address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+  const r = await c.view<unknown[]>(c.VIEW.getDidByOwner, [addr]);
+  const at = Number((r?.[0] as { created_at?: unknown } | undefined)?.created_at);
+  return Number.isSafeInteger(at) && at > 0 ? at : null;
+};
+
+const LOOKBACK_SEC = 31 * 86400;
+
+/**
+ * Giá trị `after` ban đầu cho két chưa có con trỏ (két mới, khôi phục ví): mốc đầu tháng của tháng UTC
+ * chứa (thời điểm tạo DID − 31 ngày), để không phải quét hộp thư từ đầu. Phong bì của ví không thể có trước
+ * khi DID được tạo (cấp văn bằng đòi DID người nhận còn hoạt động); lùi 31 ngày để chừa độ lệch đồng hồ.
+ * Dùng mốc THEO THÁNG (giống nhau cho mọi người) để dịch vụ không biết thời điểm tạo DID chính xác của ví.
+ * Mọi lỗi (chuỗi, /inbox/marks, chưa có DID) ⇒ 0, tức quét từ đầu như cũ; lỗi không bao giờ thành "không có phong bì".
+ */
+async function startingAfter(address: string, fetchJson: FetchJson, readCreatedAt: ReadDidCreatedAt): Promise<number> {
+  try {
+    const createdAt = await readCreatedAt(address);
+    if (createdAt === null || !Number.isFinite(createdAt) || createdAt <= 0) return 0;
+    const month = new Date((createdAt - LOOKBACK_SEC) * 1000).toISOString().slice(0, 7);
+    const r = await fetchJson<{ marks?: { month: string; seq: number }[] }>("GET", "/inbox/marks");
+    let best: { month: string; seq: number } | null = null;
+    for (const m of Array.isArray(r?.marks) ? r.marks : []) {
+      if (typeof m?.month !== "string" || !/^\d{4}-\d{2}$/.test(m.month)) continue;
+      if (!Number.isSafeInteger(m.seq) || m.seq < 0 || m.month > month) continue;
+      if (!best || m.month > best.month) best = m;
+    }
+    return best ? best.seq : 0;
+  } catch {
+    return 0;
+  }
+}
 
 // ---------- Trạng thái trên thiết bị ----------
 
@@ -46,6 +86,11 @@ function readCursor(address: string): number {
 }
 function writeCursor(address: string, seq: number): void {
   try { localStorage.setItem(cursorKey(address), String(seq)); } catch { /* chế độ riêng tư có thể chặn */ }
+}
+
+/** Quét lại từ đầu ở lần đồng bộ sau: ví vừa có thêm khoá cũ nên mục từng bỏ qua có thể là của mình. */
+export function rescanInbox(address: string): void {
+  try { localStorage.removeItem(cursorKey(address)); } catch { /* bỏ qua */ }
 }
 
 /** Công tắc "Cho máy chủ giữ hộ bản mã": mặc định TẮT. */
@@ -87,25 +132,34 @@ export interface SyncResult { received: number; failed: InboxFailure[] }
  */
 export type SyncInto = "holder" | "pending";
 
-const keyOf = (w: VaultWallet) => ({ address: w.address, privateKey: w.keyPair.privateKey });
+/** Kết quả đầu tiên khác null theo từng khoá (khoá đang dùng trước). */
+function firstOf<K, T>(keys: readonly K[], f: (k: K) => T | null): T | null {
+  for (const k of keys) { const r = f(k); if (r !== null) return r; }
+  return null;
+}
 
 /**
  * Quét hộp thư từ con trỏ `vnu-inbox:<địa chỉ>`, nhận mọi phong bì của ví này vào két rồi ack.
  * `keep` = true ⇒ xin máy chủ giữ hộ bản mã (không xoá sau thời hạn). Con trỏ chỉ tiến tới
- * trước mục lỗi đầu tiên, nên mục lỗi được thử lại ở lần đồng bộ sau.
+ * trước mục lỗi đầu tiên, nên mục lỗi được thử lại ở lần đồng bộ sau. Ví đã đổi khoá thì nhận cả phong bì gửi cho khoá cũ;
+ * lời gọi gửi đi giống hệt, dịch vụ không biết ví có mấy khoá.
  */
 export async function syncInbox(
-  wallet: VaultWallet, vault: Vault, opts: { keep: boolean; fetchJson?: FetchJson; into?: SyncInto },
+  wallet: VaultWallet, vault: Vault,
+  opts: { keep: boolean; fetchJson?: FetchJson; into?: SyncInto; readDidCreatedAt?: ReadDidCreatedAt },
 ): Promise<SyncResult> {
   const fetchJson = opts.fetchJson ?? defaultFetchJson;
   const into: SyncInto = opts.into ?? "holder";
   const declined = into === "pending" ? getDeclined(wallet.address) : new Set<string>();
-  const key = keyOf(wallet);
+  const keys = openingKeys(wallet);
   const failed: InboxFailure[] = [];
   let received = 0;
 
   let cursor = readCursor(wallet.address);
-  let after = cursor;
+  // Chưa có con trỏ: bắt đầu từ mốc tháng; `cursor` vẫn 0 nên không lưu đè cho tới khi quét thật sự tiến.
+  let after = cursor > 0
+    ? cursor
+    : await startingAfter(wallet.address, fetchJson, opts.readDidCreatedAt ?? defaultReadDidCreatedAt);
   let blocked = false;
 
   /** Xử lý một trang scan theo lô; trả về, theo từng mục, đã xong (true) hay còn lỗi (false). */
@@ -114,7 +168,8 @@ export async function syncInbox(
     const cand: { i: number; tag: string; ackSecret: string }[] = [];
     items.forEach((it, i) => {
       const tag = it.tag;
-      if (!tag || inboxTagFromEpk(it.epk, key) !== tag) return; // không phải của ví này: không gọi mạng
+      const key = tag ? keys.find((k) => inboxTagFromEpk(it.epk, k) === tag) : undefined;
+      if (!tag || !key) return; // không phải của ví này: không gọi mạng
       const ackSecret = ackSecretFromEpk(it.epk, key);
       if (!ackSecret) { failed.push({ reason: "Không tính được bí mật xác nhận cho mục hộp thư" }); ok[i] = false; return; }
       cand.push({ i, tag, ackSecret });
@@ -147,7 +202,7 @@ export async function syncInbox(
         const { envelope, meta } = got;
         // Phong bì máy chủ trả không khớp mục đã quét (tráo/nhầm): ở MỌI chế độ đều không cất, không ack — ack sẽ
         // làm máy chủ dọn mất bản thật; để lần sau thử lại.
-        if (ackSecretOf(envelope, key) !== c.ackSecret) {
+        if (firstOf(keys, (k) => ackSecretOf(envelope, k)) !== c.ackSecret) {
           failed.push({ vcId: meta.vcId, reason: "Phong bì không mở được bằng ví này" });
           ok[c.i] = false;
           continue;
@@ -227,12 +282,13 @@ export interface ReackResult { acked: number; gone: number; failed: InboxFailure
 export async function reackAll(
   wallet: VaultWallet, vault: Vault, keep: boolean, fetchJson: FetchJson = defaultFetchJson,
 ): Promise<ReackResult> {
-  const key = keyOf(wallet);
+  const keys = openingKeys(wallet);
   const out: ReackResult = { acked: 0, gone: 0, failed: [] };
   const todo: { vcId: string; tag: string; ackSecret: string }[] = [];
   for (const rec of [...await vault.list("holder"), ...await vault.list("pending")]) {
-    const tag = inboxTagOf(rec.envelope, key);
-    const ackSecret = ackSecretOf(rec.envelope, key);
+    // Bản đã niêm phong lại cho khoá mới (vault.ts) giữ kèm thẻ gốc, vì máy chủ chỉ biết thẻ của phong bì ban đầu.
+    const tag = rec.inbox?.tag ?? firstOf(keys, (k) => inboxTagOf(rec.envelope, k));
+    const ackSecret = rec.inbox?.ackSecret ?? firstOf(keys, (k) => ackSecretOf(rec.envelope, k));
     if (!tag || !ackSecret) {
       out.failed.push({ vcId: rec.vcId, reason: "Phong bì trong két không có mục holder của ví này" });
       continue;

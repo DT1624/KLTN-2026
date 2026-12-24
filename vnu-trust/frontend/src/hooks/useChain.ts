@@ -7,10 +7,10 @@
  */
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, type Entity } from "../lib/api";
+import { api, type Entity, type RootSnapshot } from "../lib/api";
 import { getBackend } from "../lib/backend";
 import { useWallet } from "./useWallet";
-import { ensureGas, submitEntry, type TxOutcome } from "../lib/chain";
+import { ensureGas, submitEntry, moveAbortCode, type TxOutcome } from "../lib/chain";
 
 // ---------- Trạng thái hệ thống ----------
 
@@ -31,7 +31,7 @@ interface Health {
 export function useChainMode() {
   const health = useQuery({
     queryKey: ["health", getBackend().id],
-    queryFn: () => api.get<Health>("/health"),
+    queryFn: () => api.getAnonymous<Health>("/health"),
     staleTime: 30_000,
     retry: false,
   });
@@ -64,21 +64,16 @@ export function useMe() {
   });
 }
 
-export interface RootSnapshot {
-  rootAdmin: string | null;
-  pendingRoot: string | null;
-  callerIsRoot: boolean;
-  callerIsPendingRoot: boolean;
-  source: string;
-}
+// Kiểu RootSnapshot (kèm owners/threshold/isOwner của hội đồng) nằm ở lib/api.ts; xuất lại cho nơi đã import từ đây.
+export type { RootSnapshot };
 
-/** Ai đang là root, ai đang chờ ký nhận. Mọi tài khoản đã đăng nhập đều xem được. */
-export function useAuthorityRoot() {
+/** Ai đang là root, ai đang chờ ký nhận. Mọi tài khoản đã đăng nhập đều xem được. `enabled` = false thì chỉ dùng bản đã đệm. */
+export function useAuthorityRoot(enabled = true) {
   const { wallet } = useWallet();
   return useQuery({
     queryKey: ["authority", "root", wallet?.address, getBackend().id],
     queryFn: () => api.get<RootSnapshot>("/authority/root"),
-    enabled: Boolean(wallet),
+    enabled: enabled && Boolean(wallet),
     staleTime: 10_000,
   });
 }
@@ -111,6 +106,16 @@ export interface RunOptions<T> {
   index?: (out: TxOutcome) => Promise<T>;
   /** Gas tối thiểu cần có trước khi ký (octas). */
   minGas?: bigint;
+  /** Thực thi qua tài khoản đa chữ ký (Hội đồng): `fn` + `args` là việc bên trong, đúng payload của đề xuất. */
+  via?: { multisig: string };
+}
+
+/** Kết quả một lượt ký và gửi: `abortCode` có khi chuỗi abort Move của gói (vd. 3033). */
+export interface RunResult<T> {
+  ok: boolean;
+  result?: T;
+  abortCode?: number;
+  vmStatus?: string;
 }
 
 export interface ChainTx {
@@ -121,6 +126,7 @@ export interface ChainTx {
   submitted: boolean;
   error: string | null;
   run: <T>(opts: RunOptions<T>) => Promise<T | undefined>;
+  runDetailed: <T>(opts: RunOptions<T>) => Promise<RunResult<T>>;
   reset: () => void;
 }
 
@@ -142,9 +148,9 @@ export function useChainTx(): ChainTx {
     setStep("idle"); setHash(null); setError(null); setSubmitted(false);
   }, []);
 
-  const run = useCallback(
-    async <T,>({ fn, args, index, minGas }: RunOptions<T>): Promise<T | undefined> => {
-      if (!wallet) { setError("Ví chưa mở"); setStep("error"); return undefined; }
+  const runDetailed = useCallback(
+    async <T,>({ fn, args, index, minGas, via }: RunOptions<T>): Promise<RunResult<T>> => {
+      if (!wallet) { setError("Ví chưa mở"); setStep("error"); return { ok: false }; }
       setError(null); setHash(null); setSubmitted(false);
       try {
         let callArgs: unknown[];
@@ -161,6 +167,7 @@ export function useChainTx(): ChainTx {
         setStep("signing");
         const out = await submitEntry(wallet, fn, callArgs, {
           live,
+          ...(via ? { via } : {}),
           onPhase: (p) => setStep(p === "waiting" ? "waiting" : "signing"),
         });
         setHash(out.hash);
@@ -170,18 +177,27 @@ export function useChainTx(): ChainTx {
           setStep("indexing");
           const result = await index(out);
           setStep("done");
-          return result;
+          return { ok: true, result };
         }
         setStep("done");
-        return undefined;
+        return { ok: true };
       } catch (e) {
         setError((e as Error).message);
         setStep("error");
-        return undefined;
+        // ChainError mang giao dịch thất bại ở `detail` (có vm_status); lấy mã abort theo mã chứ không theo chữ.
+        const vmStatus = (e as { detail?: { vm_status?: unknown } } | null)?.detail?.vm_status;
+        const raw = typeof vmStatus === "string" ? vmStatus : undefined;
+        const code = raw ? moveAbortCode(raw) : null;
+        return { ok: false, vmStatus: raw, abortCode: code ?? undefined };
       }
     },
     [wallet, live],
   );
+  // `run` giữ nguyên hợp đồng cũ (trả kết quả của `index`, lỗi thì undefined); `runDetailed` thêm mã abort cho nơi cần thử lại.
+  const run = useCallback(
+    async <T,>(opts: RunOptions<T>): Promise<T | undefined> => (await runDetailed(opts)).result,
+    [runDetailed],
+  );
 
-  return { step, label: STEP_LABEL[step], busy: step !== "idle" && step !== "done" && step !== "error", hash, submitted, error, run, reset };
+  return { step, label: STEP_LABEL[step], busy: step !== "idle" && step !== "done" && step !== "error", hash, submitted, error, run, runDetailed, reset };
 }

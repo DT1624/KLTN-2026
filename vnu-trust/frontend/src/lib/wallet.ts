@@ -57,16 +57,34 @@ export interface KeyPair {
   address: string;
 }
 
-function keyPairFromPrivate(priv: Uint8Array): KeyPair {
+/** `address`: địa chỉ ví khi nó KHÔNG suy ra từ khoá này (ví đã đổi khoá); bỏ trống = địa chỉ suy từ khoá. */
+function keyPairFromPrivate(priv: Uint8Array, address?: string): KeyPair {
   if (priv.length !== 32) throw new Error("Khoá riêng Ed25519 phải dài đúng 32 byte");
   const pub = ed25519.getPublicKey(priv);
-  return { privateKey: priv, publicKeyHex: hex(pub), address: deriveAddress(pub) };
+  return { privateKey: priv, publicKeyHex: hex(pub), address: address ?? deriveAddress(pub) };
 }
 
 const DB_NAME = "vnu-trust-wallet";
 const DB_VERSION = 1;
 const STORE = "keystores";
 const PBKDF2_ITERATIONS = 600_000;
+
+/** Một bí mật đã mã hoá bằng mật khẩu ví (AES-GCM, PBKDF2; muối và iv riêng từng bản), base64. */
+interface Sealed { ciphertext: string; salt: string; iv: string }
+
+/** Một khoá riêng đã mã hoá, kèm khoá công khai tương ứng. */
+export interface SealedKey extends Sealed { publicKeyHex: string }
+
+/**
+ * Khoá mới của lần đổi khoá chưa xong. Ghi xuống máy TRƯỚC khi gửi giao dịch; chỉ thành khoá chính khi chuỗi xác nhận.
+ * Giữ cả 12 từ (đã mã hoá) để lần mở sau còn cho chép tiếp; hoàn tất thì bỏ.
+ */
+export interface NextKey extends SealedKey {
+  phrase: Sealed;
+  createdAt: string;
+  /** Đã (hoặc sắp) gửi giao dịch; đây là hạn ghi trong giao dịch (giây), sau đó nó không vào khối được nữa. */
+  sentUntil?: number;
+}
 
 export interface StoredKeystore {
   /** Khoá chính trong IndexedDB — địa chỉ ví. */
@@ -81,9 +99,16 @@ export interface StoredKeystore {
   iv: string;
   createdAt: string;
   kdf: { name: "PBKDF2"; hash: "SHA-256"; iterations: number };
+  /** Địa chỉ không suy ra từ khoá chính vì ví đã đổi khoá. */
+  rotated?: true;
+  next?: NextKey;
+  /** Khoá đã thôi dùng, CHỈ để giải mã văn bằng niêm phong cho khoá cũ. Bản mã bằng mật khẩu khác thì mở ví sẽ bỏ qua. */
+  retired?: SealedKey[];
 }
 
 export type Role = "root" | "admin" | "issuer" | "holder" | "verifier";
+
+export interface RetiredKey { publicKeyHex: string; privateKey: Uint8Array }
 
 export interface UnlockedWallet {
   address: string;
@@ -93,6 +118,8 @@ export interface UnlockedWallet {
   label: string;
   /** Chỉ tồn tại trong bộ nhớ. Không bao giờ tuần tự hoá ra ngoài. */
   keyPair: KeyPair;
+  /** Khoá đã thôi dùng, chỉ để giải mã (ví đã đổi khoá). Cũng chỉ trong bộ nhớ. */
+  retiredKeys?: RetiredKey[];
   /** Chỉ có giá trị ngay sau khi tạo ví mới, để hiển thị một lần rồi thôi. */
   mnemonic?: string;
 }
@@ -118,9 +145,34 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
   return new Promise<T>((resolve, reject) => {
     const t = db.transaction(STORE, mode);
     const req = fn(t.objectStore(STORE));
-    req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error("Thao tác IndexedDB thất bại"));
-    t.oncomplete = () => db.close();
+    t.onabort = () => reject(t.error ?? new Error("Thao tác IndexedDB bị huỷ"));
+    t.oncomplete = () => { db.close(); resolve(req.result); };
+  });
+}
+
+/**
+ * Đọc rồi ghi bản ghi trong MỘT giao dịch IndexedDB (trình duyệt xếp hàng các giao dịch ghi, kể cả giữa các tab): thẻ khác
+ * đang cập nhật vai trò không thể ghi đè mất khoá mới vừa lưu. `change` trả null = không ghi; ném lỗi = huỷ.
+ */
+async function mutate(address: string, change: (old: StoredKeystore | undefined) => StoredKeystore | null): Promise<void> {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    // "strict": chỉ báo xong khi dữ liệu đã xuống đĩa, để mất điện ngay sau đó vẫn còn khoá mới.
+    const t = db.transaction(STORE, "readwrite", { durability: "strict" });
+    const s = t.objectStore(STORE);
+    let failure: unknown = null;
+    const get = s.get(address) as IDBRequest<StoredKeystore | undefined>;
+    const fail = () => { db.close(); reject(failure ?? t.error ?? new Error("Không ghi được ví xuống trình duyệt")); };
+    get.onsuccess = () => {
+      try {
+        const next = change(get.result);
+        if (next) s.put(next).onerror = fail;
+      } catch (e) { failure = e; }
+    };
+    get.onerror = fail;
+    t.onabort = fail;
+    t.oncomplete = () => { if (failure) fail(); else { db.close(); resolve(); } };
   });
 }
 
@@ -138,12 +190,12 @@ export const deleteKeystore = (address: string) =>
  * bộ thì menu và mọi chặn phía giao diện cứ bám mãi vào giá trị cũ.
  */
 export async function updateKeystoreMeta(address: string, meta: { role?: Role; did?: string }): Promise<void> {
-  const rec = await getKeystore(address);
-  if (!rec) return;
-  const role = meta.role ?? rec.role;
-  const did = meta.did ?? rec.did;
-  if (rec.role === role && rec.did === did) return;
-  await tx("readwrite", (s) => s.put({ ...rec, role, did }));
+  await mutate(address, (rec) => {
+    if (!rec) return null;
+    const role = meta.role ?? rec.role;
+    const did = meta.did ?? rec.did;
+    return rec.role === role && rec.did === did ? null : { ...rec, role, did };
+  });
 }
 
 /** Bí danh giữ cho tương thích với chỗ gọi cũ. */
@@ -196,39 +248,60 @@ export interface CreateWalletInput {
   mnemonic?: string;
 }
 
-/** Mã hoá khoá riêng (AES-GCM, PBKDF2) và ghi keystore vào IndexedDB. */
+async function seal(passphrase: string, text: string): Promise<Sealed> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(passphrase, salt);
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as BufferSource }, key, new TextEncoder().encode(text));
+  return { ciphertext: b64.enc(ciphertext), salt: b64.enc(salt), iv: b64.enc(iv) };
+}
+
+async function unseal(passphrase: string, s: Sealed): Promise<string> {
+  const key = await deriveKey(passphrase, b64.dec(s.salt));
+  try {
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: b64.dec(s.iv) as BufferSource }, key, b64.dec(s.ciphertext) as BufferSource,
+    );
+    return new TextDecoder().decode(plain);
+  } catch {
+    // AES-GCM thất bại xác thực -> mật khẩu sai hoặc dữ liệu bị sửa.
+    throw new Error("Mật khẩu không đúng");
+  }
+}
+
+/** Khoá riêng dạng hex -> mã hoá. Không ghi bản rõ đi đâu cả. */
+const sealKey = async (passphrase: string, kp: KeyPair): Promise<SealedKey> =>
+  ({ publicKeyHex: kp.publicKeyHex, ...await seal(passphrase, hex(kp.privateKey)) });
+
+async function unsealKey(passphrase: string, s: SealedKey, address: string): Promise<KeyPair> {
+  const kp = keyPairFromPrivate(unhex(await unseal(passphrase, s)), address);
+  if (kp.publicKeyHex !== s.publicKeyHex) throw new Error("Dữ liệu ví không nhất quán — khoá công khai không khớp khoá riêng");
+  return kp;
+}
+
+/** Phần khoá chính của bản ghi, tách ra để chuyển thành khoá đã thôi dùng. */
+const mainKeyOf = (r: StoredKeystore): SealedKey => ({ publicKeyHex: r.publicKeyHex, ciphertext: r.ciphertext, salt: r.salt, iv: r.iv });
+
+/** Mã hoá khoá riêng (AES-GCM, PBKDF2) và ghi keystore vào IndexedDB. `keep`: phần phải giữ từ bản ghi đang có (ném lỗi = không ghi). */
 async function writeKeystore(
   kp: KeyPair,
   passphrase: string,
   did: string,
   role: Role,
   label: string,
-): Promise<StoredKeystore> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveKey(passphrase, salt);
-
-  // Khoá riêng dạng hex -> mã hoá. Không ghi bản rõ đi đâu cả.
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: iv as BufferSource },
-    key,
-    new TextEncoder().encode(hex(kp.privateKey)),
-  );
-
+  keep: (old: StoredKeystore) => Partial<StoredKeystore> = () => ({}),
+): Promise<void> {
   const record: StoredKeystore = {
     address: kp.address,
-    publicKeyHex: kp.publicKeyHex,
     did,
     role,
     label,
-    ciphertext: b64.enc(ciphertext),
-    salt: b64.enc(salt),
-    iv: b64.enc(iv),
+    ...await sealKey(passphrase, kp),
     createdAt: new Date().toISOString(),
     kdf: { name: "PBKDF2", hash: "SHA-256", iterations: PBKDF2_ITERATIONS },
+    ...(addressFromPublicKeyHex(kp.publicKeyHex) !== kp.address ? { rotated: true as const } : {}),
   };
-  await tx("readwrite", (s) => s.put(record));
-  return record;
+  await mutate(kp.address, (old) => (old ? { ...record, ...keep(old) } : record));
 }
 
 /**
@@ -260,7 +333,8 @@ export async function buildWallet(input: CreateWalletInput): Promise<UnlockedWal
 export async function persistWallet(wallet: UnlockedWallet, passphrase: string): Promise<void> {
   const strength = checkPassphraseStrength(passphrase);
   if (!strength.ok) throw new Error(strength.message);
-  await writeKeystore(wallet.keyPair, passphrase, wallet.did, wallet.role, wallet.label);
+  await writeKeystore(wallet.keyPair, passphrase, wallet.did, wallet.role, wallet.label,
+    (old) => keepKeys(old, wallet.publicKeyHex, false));
 }
 
 /** Dựng + ghi ngay (giữ cho tương thích). */
@@ -274,23 +348,17 @@ export async function unlockWallet(address: string, passphrase: string): Promise
   const rec = await getKeystore(address);
   if (!rec) throw new Error("Không tìm thấy ví trong trình duyệt này");
 
-  const key = await deriveKey(passphrase, b64.dec(rec.salt));
-  let privHex: string;
-  try {
-    const plain = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: b64.dec(rec.iv) as BufferSource },
-      key,
-      b64.dec(rec.ciphertext) as BufferSource,
-    );
-    privHex = new TextDecoder().decode(plain);
-  } catch {
-    // AES-GCM thất bại xác thực -> mật khẩu sai hoặc dữ liệu bị sửa.
-    throw new Error("Mật khẩu không đúng");
-  }
-
-  const kp = keyPairFromPrivate(unhex(privHex));
-  if (kp.address !== rec.address || kp.publicKeyHex !== rec.publicKeyHex) {
+  const kp = await unsealKey(passphrase, mainKeyOf(rec), rec.address);
+  if (!rec.rotated && addressFromPublicKeyHex(kp.publicKeyHex) !== rec.address) {
     throw new Error("Dữ liệu ví không nhất quán — địa chỉ không khớp khoá");
+  }
+  // Khoá cũ mã hoá bằng mật khẩu khác (đã đặt lại mật khẩu bằng 12 từ) thì không mở được: bỏ qua, vẫn giữ trên đĩa.
+  const retiredKeys: RetiredKey[] = [];
+  for (const k of rec.retired ?? []) {
+    try {
+      const { publicKeyHex, privateKey } = await unsealKey(passphrase, k, rec.address);
+      retiredKeys.push({ publicKeyHex, privateKey });
+    } catch { /* mật khẩu khác */ }
   }
 
   return {
@@ -300,6 +368,7 @@ export async function unlockWallet(address: string, passphrase: string): Promise
     role: rec.role,
     label: rec.label,
     keyPair: kp,
+    ...(retiredKeys.length ? { retiredKeys } : {}),
   };
 }
 
@@ -314,11 +383,14 @@ export function parsePrivateKey(input: string): string {
   return s.toLowerCase();
 }
 
+/** Khoá công khai của khoá riêng người dùng dán vào. */
+export const publicKeyOfPrivate = (privateKey: string): string => keyPairFromPrivate(unhex(parsePrivateKey(privateKey))).publicKeyHex;
+
 /** Dựng ví từ khoá riêng TRONG BỘ NHỚ (không ghi IndexedDB), để đăng ký trước khi `persistWallet`. */
-export async function buildImported(privateKey: string, passphrase: string, label: string): Promise<UnlockedWallet> {
+export async function buildImported(privateKey: string, passphrase: string, label: string, address?: string): Promise<UnlockedWallet> {
   const strength = checkPassphraseStrength(passphrase);
   if (!strength.ok) throw new Error(strength.message);
-  const kp = keyPairFromPrivate(unhex(parsePrivateKey(privateKey)));
+  const kp = keyPairFromPrivate(unhex(parsePrivateKey(privateKey)), address);
   return {
     address: kp.address,
     publicKeyHex: kp.publicKeyHex,
@@ -345,7 +417,7 @@ export async function importWallet(
  * Khôi phục ví từ 12 từ — trên thiết bị mới, hoặc trên chính máy này khi quên
  * mật khẩu.
  *
- * Khoá được sinh lại từ chính cụm từ, nên ra đúng địa chỉ cũ. Cụm từ là bằng
+ * Khoá được sinh lại từ chính cụm từ, nên ra đúng khoá cũ. Cụm từ là bằng
  * chứng sở hữu MẠNH HƠN mật khẩu, nên nếu máy này đã có ví đó thì ghi đè bằng
  * mật khẩu mới (đây chính là đường "quên mật khẩu"): không mất gì, vì khoá sinh
  * lại y hệt. Trước đây trường hợp này báo "hãy dùng Mở ví" — mà Mở ví lại cần
@@ -356,12 +428,17 @@ export async function importWallet(
  * đó (kể cả dạng cũ có đoạn vai trò ở giữa); không có hoặc khác địa chỉ thì dự
  * phòng `did:vnu:<địa chỉ>`. Vai trò ban đầu là "holder"; máy chủ đồng bộ sau
  * khi đăng nhập.
+ *
+ * `account`: tài khoản mà chuỗi trả lời cho khoá này (lib/accountKey.ts `accountOfKey`). Ví đã đổi khoá thì địa chỉ
+ * không còn suy ra từ 12 từ. Máy đang giữ khoá KHÁC của cùng ví thì chỉ ghi đè khi chuỗi nói khoá này đang dùng,
+ * và khoá kia được giữ lại: 12 từ cũ không bao giờ đè mất khoá mới.
  */
 export async function restoreFromMnemonic(
   mnemonic: string,
   passphrase: string,
   label: string,
   serverDid?: string,
+  account?: { address: string; isCurrent: boolean },
 ): Promise<UnlockedWallet> {
   if (!isValidMnemonic(mnemonic)) {
     throw new Error("Cụm từ ghi nhớ không hợp lệ — kiểm tra lại chính tả và thứ tự các từ");
@@ -369,25 +446,30 @@ export async function restoreFromMnemonic(
   const strength = checkPassphraseStrength(passphrase);
   if (!strength.ok) throw new Error(strength.message);
 
-  const kp = keyPairFromPrivate(privateKeyFromMnemonic(mnemonic));
+  if (account && !account.isCurrent) throw new Error(REPLACED_KEY);
+  const kp = keyPairFromPrivate(privateKeyFromMnemonic(mnemonic), account?.address);
   // Ví đã có trên máy này: giữ tên hiển thị cục bộ (máy chủ không trả tên qua
   // tuyến công khai — P-05) rồi ghi đè bằng mật khẩu mới.
-  const existing = await getKeystore(kp.address);
-  const keepLabel = existing?.label ?? label;
+  const keep = (old: StoredKeystore) => ({ label: old.label ?? label, ...keepKeys(old, kp.publicKeyHex, account?.isCurrent === true) });
   const did = serverDid && serverDid.endsWith(kp.address) ? serverDid : defaultDid(kp.address);
   const role: Role = "holder";
 
-  const record = await writeKeystore(kp, passphrase, did, role, keepLabel);
-
-  return {
-    address: kp.address,
-    publicKeyHex: kp.publicKeyHex,
-    did: record.did,
-    role,
-    label: keepLabel,
-    keyPair: kp,
-  };
+  await writeKeystore(kp, passphrase, did, role, label, keep);
+  return unlockWallet(kp.address, passphrase);
 }
+
+export const REPLACED_KEY = "Khoá này đã được thay trên chuỗi, không còn điều khiển ví. Hãy dùng 12 từ mới nhất của ví";
+
+/** Những khoá phải giữ khi ghi đè bản ghi `old` bằng khoá chính `publicKeyHex`. */
+function keepKeys(old: StoredKeystore, publicKeyHex: string, isCurrent: boolean): Pick<StoredKeystore, "next" | "retired"> {
+  const retired = old.retired ?? [];
+  if (old.publicKeyHex === publicKeyHex) return { ...(old.next ? { next: old.next } : {}), ...(retired.length ? { retired } : {}) };
+  if (!isCurrent) throw new Error("Máy này đang giữ một khoá khác của cùng ví, không ghi đè. Hãy thử lại khi có mạng");
+  const extra = [mainKeyOf(old), ...(old.next ? [sealedOnly(old.next)] : [])];
+  const known = new Set([publicKeyHex, ...retired.map((k) => k.publicKeyHex)]);
+  return { retired: [...retired, ...extra.filter((k) => !known.has(k.publicKeyHex))] };
+}
+const sealedOnly = (k: SealedKey): SealedKey => ({ publicKeyHex: k.publicKeyHex, ciphertext: k.ciphertext, salt: k.salt, iv: k.iv });
 
 /**
  * Xem trước ví mà một cụm từ sẽ sinh ra, KHÔNG lưu gì xuống máy.
@@ -406,14 +488,141 @@ export async function exportKeystore(address: string): Promise<Blob> {
   return new Blob([JSON.stringify(rec, null, 2)], { type: "application/json" });
 }
 
-export async function importKeystoreFile(json: string): Promise<StoredKeystore> {
+/**
+ * Nhập tệp sao lưu. Máy đang giữ khoá khác của cùng ví (một trong hai bên đã đổi khoá) thì hỏi chuỗi qua `authKeyOf`:
+ * tệp mang khoá đang dùng mới được ghi, và khoá đang có trên máy vẫn được giữ lại.
+ */
+export async function importKeystoreFile(json: string, authKeyOf?: (address: string) => Promise<string>): Promise<StoredKeystore> {
   const rec = JSON.parse(json) as StoredKeystore;
   const required: (keyof StoredKeystore)[] = ["address", "publicKeyHex", "ciphertext", "salt", "iv"];
   for (const f of required) {
     if (!rec[f]) throw new Error(`Tệp sao lưu thiếu trường "${String(f)}"`);
   }
-  await tx("readwrite", (s) => s.put(rec));
+  const before = await getKeystore(rec.address);
+  if (before?.next && rec.next && before.next.publicKeyHex !== rec.next.publicKeyHex) {
+    throw new Error("Ví trên máy và tệp sao lưu đang đổi dở sang hai khoá khác nhau. Hãy mở ví để hoàn tất hoặc huỷ lần đổi khoá trước khi nạp tệp");
+  }
+  let current = false;
+  if (before && before.publicKeyHex !== rec.publicKeyHex && authKeyOf) {
+    current = await authKeyOf(rec.address) === addressFromPublicKeyHex(rec.publicKeyHex);
+    if (!current) throw new Error("Tệp sao lưu này mang khoá đã được thay. Ví trên máy được giữ nguyên");
+  }
+  let saved = rec;
+  await mutate(rec.address, (old) => {
+    if (!old) return rec;
+    const kept = keepKeys(old, rec.publicKeyHex, current);
+    const own = rec.retired ?? [];
+    const known = new Set(own.map((k) => k.publicKeyHex));
+    const retired = [...own, ...(kept.retired ?? []).filter((k) => !known.has(k.publicKeyHex))];
+    // Bản `next` trên máy có dấu "đã gửi" mới hơn bản trong tệp.
+    const next = kept.next ?? rec.next;
+    saved = { ...rec, ...(next ? { next } : {}), ...(retired.length ? { retired } : {}) };
+    return saved;
+  });
+  return saved;
+}
+
+// ---------- Đổi khoá (phần lưu trữ; điều phối ở lib/keyRotation.ts) ----------
+
+const present = (rec: StoredKeystore | undefined): StoredKeystore => {
+  if (!rec) throw new Error("Không tìm thấy ví trong trình duyệt này");
   return rec;
+};
+const recordOf = async (address: string): Promise<StoredKeystore> => present(await getKeystore(address));
+/** Bản ghi đang đổi khoá dở sang đúng khoá `publicKeyHex`. */
+const rotatingTo = (rec: StoredKeystore | undefined, publicKeyHex: string): StoredKeystore & { next: NextKey } => {
+  const old = present(rec);
+  if (old.next?.publicKeyHex !== publicKeyHex) throw new Error("Không có lần đổi khoá nào đang dở sang khoá này");
+  return old as StoredKeystore & { next: NextKey };
+};
+
+/**
+ * Sinh khoá mới và ghi xuống máy cạnh khoá đang dùng, rồi ĐỌC LẠI từ đĩa và giải mã để chắc chắn dùng được. Đã có khoá
+ * mới từ lần trước thì trả lại chính khoá đó: mỗi lần đổi chỉ có một khoá mới, nên không bao giờ phải đoán khoá nào đã lên chuỗi.
+ */
+export async function stageNextKey(address: string, passphrase: string): Promise<{ publicKeyHex: string; mnemonic: string; privateKey: Uint8Array }> {
+  const rec = await recordOf(address);
+  await unsealKey(passphrase, mainKeyOf(rec), address); // mật khẩu phải đúng: hai khoá cùng một mật khẩu
+  if (!rec.next) {
+    const mnemonic = newMnemonic();
+    const kp = keyPairFromPrivate(privateKeyFromMnemonic(mnemonic), address);
+    const next: NextKey = { ...await sealKey(passphrase, kp), phrase: await seal(passphrase, mnemonic), createdAt: new Date().toISOString() };
+    // Thẻ khác vừa ghi trước thì dùng khoá của thẻ đó.
+    await mutate(address, (old) => (present(old).next ? null : { ...old!, next }));
+  }
+  return openNextKey(address, passphrase);
+}
+
+/** Đọc khoá mới từ đĩa: bản mã phải mở được và 12 từ phải dẫn ra đúng khoá đó. */
+export async function openNextKey(address: string, passphrase: string): Promise<{ publicKeyHex: string; mnemonic: string; privateKey: Uint8Array }> {
+  const { next } = await recordOf(address);
+  if (!next) throw new Error("Không có lần đổi khoá nào đang dở");
+  const kp = await unsealKey(passphrase, next, address).catch(() => {
+    throw new Error("Không mở được khoá mới đang dở: mật khẩu sai, hoặc mật khẩu ví đã đổi từ lần trước. Hãy huỷ lần đổi khoá dở rồi làm lại");
+  });
+  const mnemonic = await unseal(passphrase, next.phrase);
+  if (hex(privateKeyFromMnemonic(mnemonic)) !== hex(kp.privateKey)) throw new Error("12 từ đã lưu không khớp khoá mới");
+  return { publicKeyHex: kp.publicKeyHex, mnemonic, privateKey: kp.privateKey };
+}
+
+/** Ghi dấu "sắp gửi giao dịch" TRƯỚC khi gửi; `until` = thời điểm muộn nhất giao dịch còn vào được khối (giây). */
+export const markNextSent = (address: string, publicKeyHex: string, until: number): Promise<void> =>
+  mutate(address, (rec) => {
+    const old = rotatingTo(rec, publicKeyHex);
+    return { ...old, next: { ...old.next, sentUntil: Math.max(until, old.next.sentUntil ?? 0) } };
+  });
+
+/** Chuỗi đã xác nhận `publicKeyHex`: khoá mới thành khoá chính, khoá cũ xuống danh sách chỉ để giải mã. Một lần ghi duy nhất. */
+export const promoteNextKey = (address: string, publicKeyHex: string): Promise<void> =>
+  mutate(address, (rec) => {
+    if (rec?.publicKeyHex === publicKeyHex && !rec.next) return null; // thẻ khác đã làm xong
+    const { next, ...old } = rotatingTo(rec, publicKeyHex);
+    return { ...old, ...sealedOnly(next), rotated: true, retired: [...(old.retired ?? []), mainKeyOf(old)] };
+  });
+
+/**
+ * Bỏ khoá mới khi chắc chắn nó không thể lên chuỗi nữa (bên gọi đã kiểm, xem keyRotation.cancelRotation). `checked` là bản đã
+ * kiểm: thẻ khác vừa ghi dấu "sắp gửi" thì kết quả kiểm hết đúng, không bỏ.
+ */
+export const discardNextKey = (address: string, checked: NextKey): Promise<void> =>
+  mutate(address, (rec) => {
+    const { next, ...rest } = rotatingTo(rec, checked.publicKeyHex);
+    if (next.sentUntil !== checked.sentUntil) throw new Error("Giao dịch đổi khoá vừa được gửi ở thẻ khác nên không huỷ được");
+    return rest;
+  });
+
+// ---------- Khoá đã thôi dùng ----------
+
+/** Số khoá cũ trên máy mà mật khẩu đang dùng không mở được (đã đặt lại mật khẩu bằng 12 từ) = số ở đây trừ số khoá đã mở. */
+export const countRetiredKeys = async (address: string): Promise<number> => (await getKeystore(address))?.retired?.length ?? 0;
+
+/** Mở các khoá cũ bằng mật khẩu TRƯỚC và mã hoá lại bằng mật khẩu đang dùng. Trả số khoá vừa mở được. */
+export async function reopenRetiredKeys(address: string, passphrase: string, oldPassphrase: string): Promise<number> {
+  const rec = await recordOf(address);
+  await unsealKey(passphrase, mainKeyOf(rec), address);
+  const fresh = new Map<string, SealedKey>();
+  for (const k of rec.retired ?? []) {
+    if (await unsealKey(passphrase, k, address).then(() => true, () => false)) continue;
+    const kp = await unsealKey(oldPassphrase, k, address).catch(() => null);
+    if (kp) fresh.set(k.publicKeyHex, await sealKey(passphrase, kp));
+  }
+  if (fresh.size > 0) {
+    await mutate(address, (old) => ({ ...present(old), retired: (old!.retired ?? []).map((k) => fresh.get(k.publicKeyHex) ?? k) }));
+  }
+  return fresh.size;
+}
+
+/** Thêm một khoá cũ của chính ví này từ 12 từ cũ, CHỈ để giải mã. Bên gọi đã hỏi chuỗi khoá đó từng thuộc ví (accountOfKey). */
+export async function addRetiredKey(address: string, passphrase: string, mnemonic: string): Promise<void> {
+  const rec = await recordOf(address);
+  await unsealKey(passphrase, mainKeyOf(rec), address);
+  const kp = keyPairFromPrivate(privateKeyFromMnemonic(mnemonic), address);
+  const sealed = await sealKey(passphrase, kp);
+  await mutate(address, (old) => {
+    const r = present(old);
+    if (r.publicKeyHex === kp.publicKeyHex) throw new Error("Đây là 12 từ đang dùng của ví, không phải 12 từ cũ");
+    return { ...r, retired: [...(r.retired ?? []).filter((k) => k.publicKeyHex !== kp.publicKeyHex), sealed] };
+  });
 }
 
 // ---------- Ký ----------

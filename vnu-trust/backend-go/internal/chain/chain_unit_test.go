@@ -223,11 +223,12 @@ func TestVerifyTransactionArgsOrderAndReasons(t *testing.T) {
 			t.Fatalf("mong 1 lan goi fullnode, co %d", n.calls.Load())
 		}
 	})
-	t.Run("VerifyTransaction (khong args) cung kiem sender", func(t *testing.T) {
+	t.Run("VerifyTransactionArgs(args=nil) cung kiem sender", func(t *testing.T) {
 		tx := goodTx()
 		tx["sender"] = "0xabc13"
 		n := newFakeNode(t, 200, tx)
-		err := newTestClient(n.srv.URL, true).VerifyTransaction(ctx, testTxHash, fn, sender64)
+		// VerifyTransaction (khong args) da go o 145.81: VerifyTransactionArgs voi args=nil giu cung phep kiem sender.
+		_, err := newTestClient(n.srv.URL, true).VerifyTransactionArgs(ctx, testTxHash, fn, sender64, nil)
 		wantHTTPErr(t, err, 400, "Người gửi giao dịch không khớp")
 	})
 }

@@ -9,12 +9,18 @@ Tài liệu này liệt kê phiên bản mã, môi trường, lệnh và dữ li
 | Commit | `fd9bdef` (nhánh `main`) |
 | Kho | https://github.com/DT1624/KLTN-2026 (nhánh `main`) |
 
+> **Ghi chú v3 (23/12/2026):** tài liệu này mô tả cách tái lập số đo của gói v2 và gói production hiện hành (lô tối đa 256, chỉ số chọn
+> ngẫu nhiên trong khối, `get_verify_bundle`, `get_root_indices`, root là ví đơn). Gói v3 đổi các điểm đó: lô tối đa 1024 với dải chỉ số liên tục
+> (`next_index`), root là Hội đồng đa chữ ký, lý do chỉ là mã `*_coded`/`reasonCode`, đọc gộp `get_verify_bundle_multi`, `get_batch_status`,
+> `get_identity`. Số đo v3 phải đo lại, không dùng lệnh `eval/v2` cũ nguyên văn. Địa chỉ gói v3 testnet / production **sẽ cập nhật sau khi
+> publish (P4/P5)**; quy trình: `.run/145/p5-env-va-hotfix-main.md`.
+
 ## 2. Mạng và gói hợp đồng
 
 | Mục | Giá trị | Nguồn |
 |---|---|---|
-| Mạng | Movement testnet, chain id 250 | `chain.env` |
-| Fullnode | `https://testnet.movementnetwork.xyz/v1` | `chain.env` |
+| Mạng | Aptos testnet, chain id 2 (số đo cũ ở Movement testnet, chain id 250) | `chain.env` |
+| Fullnode | `https://api.testnet.aptoslabs.com/v1` | `chain.env` |
 | Gói production | `0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630` | `chain.env` |
 | Gói local | `0x4dea68fe63040bd4b38fcf0aa894e0ce025ac8a7b96c25a13afc0a0366406231` | `chain.local.env` |
 | Gói v2 thử (số đo Chương 4, `data/eval-v2`) | `0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c` | `../CLAUDE.md` (không có trong `.env`) |
@@ -29,7 +35,7 @@ Lưu ý: `eval/live/config.mjs` có giá trị mặc định `CONTRACT_ADDRESS` 
 | Node | 22 trở lên (`package.json` không khai `engines`) | `README.md` |
 | Postgres | 16 (`postgres:16-alpine`), container `vnu_trust_postgres`, DB/user `vnu_trust` | `docker-compose.yml` |
 | Docker | cần cho CSDL và `test.sh` | `README.md` |
-| Move | `aptos` CLI 7.x và Movement CLI (lõi aptos 3.5); chỉ ASCII trong mã Move | `contracts-v2/README.md` |
+| Move | `aptos` CLI (framework ghim commit `be243488`); chỉ ASCII trong mã Move | `contracts-v2/README.md` |
 | Gói npm | `npm install --cache <thư mục tạm>` nếu cache npm có tệp của root; `tests/` có `node_modules` riêng (kèm `tsx`) | `../CLAUDE.md` |
 | Khoá luận | Tectonic (XeLaTeX) ở `~/.local/bin/tectonic`, phông Times New Roman, Python 3; bản Word cần thêm `pandoc` | `$K/README.md` |
 | Máy đo | 3 GB RAM, 4 lõi (bộ đo ghim CPU: dịch vụ và Postgres ở lõi 0,1; bộ sinh tải ở lõi 2,3) | `eval/v2/run-go.sh` |
@@ -44,13 +50,13 @@ Các lệnh chạy tuần tự, không song song (cổng và CSDL cố định).
 |---|---|---|
 | Toàn bộ kiểm thử (CSDL, cổng riêng, tự dọn) | `./scripts/test.sh` | dòng cuối `TẤT CẢ ĐẠT`, exit 0 |
 | Chỉ phần tĩnh | `./scripts/test.sh --quick` | dòng cuối `TẤT CẢ ĐẠT` |
-| Chỉ vài bước | `./scripts/test.sh --only api,chain` | bảng tổng kết cuối lượt |
+| Chỉ một tầng / một bộ | `./scripts/test.sh --tier api` · `--only api/contract` · `--changed` (theo tệp đã đổi) | bảng tổng kết cuối lượt; `--only api` = cả tầng api (bước cũ: `--only step:api`) |
 | Giao diện bằng trình duyệt thật | `./tests/e2e-ui/run.sh` | ghi `tests/e2e-ui/out/report-phase1.json`; các pha sau (cần kiểm: cách chọn pha) |
-| Đột biến hợp đồng | `python3 tests/mutation/contracts.py` | mọi đột biến bị bắt |
-| Đột biến backend Go | `python3 tests/mutation/backend.py` | mọi đột biến bị bắt |
-| Đột biến thư viện giao diện | `python3 tests/mutation/frontend.py` | mọi đột biến bị bắt |
-| Đột biến giao diện | `python3 tests/mutation/ui.py [u1 … u5]` | mọi đột biến bị bắt |
-| Test Move | `cd contracts-v2 && aptos move test --skip-fetch-latest-git-deps` và `movement move test --skip-fetch-latest-git-deps` | cùng xanh |
+| Neo đột biến (vài giây, có trong `test.sh --quick`) | `python3 tests/repo/mutation-anchors-check.py`; riêng lõi: `python3 tests/mutation/core.py --kiem-mau` | mọi mẫu còn áp được; mục lệch in `LỆCH` |
+| Đột biến lõi theo tệp đã đổi | `make mut` (hoặc `python3 tests/mutation/core.py --files <tệp đổi>`); chọn loại: `make mut K=ts` | mọi mục bị bắt (exit 0); 1 = có mục sống; 2 = vỡ |
+| Đột biến lõi toàn bộ (133 mục: Move 24, Go 65, TS 40, UI 4) | `make mut-all` (hoặc `python3 tests/mutation/core.py --all [--kind move\|go\|ts\|ui]`) | mọi mục bị bắt; chạy tuần tự |
+| Danh sách mục lõi | `python3 tests/mutation/core.py --list [--all\|--files …] [--json]` | mỗi mục: id, loại, nhóm, tệp nguồn, bộ test bắt |
+| Test Move | `cd contracts-v2 && aptos move test --skip-fetch-latest-git-deps` | xanh |
 
 ### 4.2 Số đo Chương 4 (gói v2 thử, không ghi lên chuỗi)
 
@@ -114,7 +120,7 @@ Tiêu chí: `build.sh` ra PDF; `generated/` chỉ sinh bằng công cụ, không
 | `sweep-go.json`, `scale-go.json` | 1 + 1 | `eval/v2/run-go.sh` (qua `tests/tools/eval-load-go.mjs`) |
 | `inbox-scan.json`, `inbox-scan.log` | 1 + 1 | `frontend/tools/eval-inbox.mts` |
 | `live-v2.json` | 1 | giao dịch thật trên gói thử, làn Go (trích từ nhật ký; chỉ `plot_v3.py` đọc, bảng `tab-live` hiện không dùng) |
-| `mutation-move.log`, `mutation-go.log` | 1 + 1 | `tests/mutation/contracts.py`, `backend.py` |
+| `mutation-move.log`, `mutation-go.log` | 1 + 1 | `tests/mutation/engine/contracts.py`, `engine/backend.py` (nay gộp vào `core.py`) |
 | `verify-calls.json` | 1 | `eval/v2/verify-calls.mts` |
 
 ### 5.2 `vnu-trust/eval/results/` (hệ thống thật)

@@ -19,7 +19,7 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, verifySignature, type UnlockedWallet } from "../src/lib/wallet";
 import { buildTree, leafOf, verifyProof } from "../src/lib/merkle";
 import { createProof, stripProof, verifyProof as verifyDI } from "../src/lib/dataIntegrity";
-import { verifyPayload, type ChainViews, type ClientReport } from "../src/lib/verify";
+import { verifyPayload, type BatchStatus, type ChainViews, type ClientReport } from "../src/lib/verify";
 import { sealForInbox, decryptCredential, encryptShare, decryptShare } from "../src/lib/vcCrypto";
 import { openVault, memoryVaultStore } from "../src/lib/vault";
 import { vcIdHash as vcIdHashOf } from "../src/lib/vcid";
@@ -125,24 +125,37 @@ interface World { roots: Map<string, { exists: boolean; issuer: string; vcType: 
 const bk = (i: string, n: number) => `${i}#${n}`;
 function viewsOf(w: World, delay = 0, counter?: { n: number }): ChainViews {
   const d = async <T>(v: T) => { if (counter) counter.n++; if (delay) await sleep(delay); return v; };
+  // v3: lat bit CHI phu dai cua lo (ceil(count/8) byte, bit j = start + j, MSB-first), khong con dai 16 KB cua don vi.
+  const batchOf = (r: string): BatchStatus => {
+    const rec = w.roots.get(r);
+    if (!rec || !rec.exists) {
+      return { exists: false, issuer: "0x0", vcType: 0, start: 0, count: 0, anchoredAt: 0, revoked: false, revokedAt: 0, revokedBy: "0x0", reasonCode: 0,
+        held: false, heldBy: "0x0", heldAt: 0, heldReason: 0, revokedBits: new Uint8Array(0), suspendedBits: new Uint8Array(0) };
+    }
+    const idx = rec.indices ?? [];
+    const start = idx.length > 0 ? idx[0]! : 0, count = idx.length;
+    const rev = new Uint8Array(Math.ceil(count / 8)), sus = new Uint8Array(Math.ceil(count / 8));
+    for (let j = 0; j < count; j++) {
+      const b = w.bits.get(bk(rec.issuer, start + j));
+      if (b?.revoked) rev[j >> 3] |= 0x80 >> (j & 7);
+      if (b?.suspended) sus[j >> 3] |= 0x80 >> (j & 7);
+    }
+    return { exists: true, issuer: rec.issuer, vcType: rec.vcType, start, count, anchoredAt: Math.floor(NOW / 1000), revoked: rec.revoked, revokedAt: 0,
+      revokedBy: "0x0", reasonCode: 0, held: false, heldBy: "0x0", heldAt: 0, heldReason: 0, revokedBits: rev, suspendedBits: sus };
+  };
   return {
-    getRoot: (r) => d(w.roots.get(r) ?? { exists: false, issuer: "0x0", vcType: 0, revoked: false }),
-    // 92.8 (spec C1/F3): vc_anchor::get_root_indices; goc chua neo => [] (khong tra null: view van tra loi duoc).
-    getRootIndices: (r) => d(w.roots.get(r)?.indices ?? []),
-    // Giao dien ChainViews doi theo dac ta 75: doc ca dai bit (16384 byte, bit BSL) thay vi get_status tung chi so.
-    getStatusList: (i, purpose) => {
-      const out = new Uint8Array(16384);
-      const key = purpose === 0 ? "revoked" : purpose === 1 ? "suspended" : "used";
-      for (const [k, v] of w.bits) {
-        const h = k.lastIndexOf("#");
-        if (k.slice(0, h) !== i || !v[key]) continue;
-        const n = Number(k.slice(h + 1));
-        out[n >> 3] |= 0x80 >> (n & 7);
-      }
-      return d(out);
+    getBundleMulti: (holder, roots) => {
+      const rbs = roots.map((r) => ({ batch: batchOf(r), validAtAnchor: true, windowIndex: "18446744073709551615", issuerKeyHasHistory: false, issuerKeyStatus: 1 as const, issuerKey: "0x" }));
+      const seen = new Set<string>();
+      const issuers = rbs.flatMap(({ batch }) => {
+        if (!batch.exists || seen.has(batch.issuer)) return [];
+        seen.add(batch.issuer);
+        return [{ issuer: batch.issuer, didActive: w.activeDids.has(batch.issuer), roleExists: true, active: w.activeIssuers.has(batch.issuer), roleStatus: 1,
+          vcTypeMask: 3, expiresAt: 0, approvedBy: "0x0", parent: "", delegationCid: "", delegationHash: "", windowCount: 0, successor: "" }];
+      });
+      return d({ holderDidActive: w.activeDids.has(holder), holderKeyState: 0, holderAuthKey: holder, roots: rbs, issuers });
     },
-    hasActiveDid: (a) => d(w.activeDids.has(a)),
-    isActiveIssuer: (a) => d(w.activeIssuers.has(a)),
+    getBatchStatus: (roots) => d(roots.map(batchOf)),
   };
 }
 const sealVc = (w: UnlockedWallet, vc: any): any => createProof(vc, { wallet: w, purpose: "assertionMethod", created: vc.validFrom });

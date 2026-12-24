@@ -1,0 +1,21 @@
+{
+  "request": {
+    "function": "vc_anchor::get_root",
+    "arguments": [
+      "0xff8a492fd9118dfcc7a27bd7d6cdc951c6604e2597ff7f6d967558d420713de0"
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    false,
+    "0x0",
+    "0",
+    "0",
+    "0",
+    "0",
+    false,
+    "0",
+    "0x0",
+    0
+  ]
+}

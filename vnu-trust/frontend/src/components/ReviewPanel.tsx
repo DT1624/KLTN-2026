@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Credential } from "../lib/api";
-import { useChainTx } from "../hooks/useChain";
-import { ENTRY, bytesArg, u64Arg, reasonProblem, reasonBytes, REASON_MAX_BYTES } from "../lib/chain";
+import { useAuthorityRoot, useChainTx } from "../hooks/useChain";
+import { ENTRY, u64Arg, reasonBody } from "../lib/chain";
 import { maskLabel } from "../lib/constants";
 import { Section, Alert, Field, StatusBadge, Spinner, Empty, Badge } from "./ui";
+import ReasonSelect from "./ReasonSelect";
+import CouncilNote from "./CouncilNote";
 import TxProgress, { SignSheet } from "./ChainTx";
 import Pager from "./Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
 
-/** Trần mỗi lô — khớp MAX_BATCH trong status_list.move và hai backend. */
-const MAX_BATCH = 256;
+/** Trần mỗi giao dịch `_many` — khớp MAX_BATCH trong status_list.move (v3: 1024). */
+const MAX_BATCH = 1024;
 
 /** Số văn bằng mỗi trang khi mở danh sách (limit gửi lên máy chủ, trần 100). */
 const REVIEW_PAGE = PAGE_SIZE;
@@ -22,13 +24,12 @@ interface BatchResult { changed: string[]; skipped: string[]; stale: string[] }
  *
  * Thu hồi một đơn vị cấp bằng KHÔNG làm văn bằng họ đã cấp mất hiệu lực — đó là
  * văn bằng thật của người học. Cấp trên mở danh sách, chọn những văn bằng cần
- * xử lý rồi ký MỘT giao dịch `status_list::suspend` / `revoke` (gói v2) với địa chỉ đơn
- * vị cấp và danh sách CHỈ SỐ bit tăng dần:
- *  - admin: văn bằng của bất kỳ ai;
- *  - issuer cha: chỉ văn bằng do sub-issuer của mình cấp.
+ * xử lý rồi ký MỘT giao dịch `status_list::*_one` (khi chọn 1) hoặc `*_many` (≤ 1024, chỉ số tăng dần):
+ *  - admin: văn bằng của bất kỳ ai, nhưng CHỈ tạm ngưng / kích hoạt lại (thu hồi là việc của Hội đồng, v3);
+ *  - issuer cha: chỉ văn bằng do sub-issuer của mình cấp, tạm ngưng hoặc thu hồi.
  * Hợp đồng tự phân quyền theo người ký. Một lô chỉ thuộc MỘT đơn vị cấp (danh sách trạng
- * thái là của từng đơn vị). Mục đã ở trạng thái đích / đã thu hồi bị bỏ qua thay vì làm
- * hỏng cả lô — kết quả báo rõ mục nào đổi, mục nào bị bỏ qua.
+ * thái là của từng đơn vị). `_many` bỏ qua mục đã ở trạng thái đích / đã thu hồi thay vì làm
+ * hỏng cả lô — kết quả báo rõ mục nào đổi, mục nào bị bỏ qua; `_one` thì abort nếu không áp được.
  */
 export default function ReviewPanel({ mode, issuers, preset }: {
   mode: "admin" | "parent";
@@ -39,6 +40,9 @@ export default function ReviewPanel({ mode, issuers, preset }: {
 }) {
   const qc = useQueryClient();
   const tx = useChainTx();
+  // Thu hồi ở tuyến admin chỉ ký trực tiếp được khi root còn là ví đơn; root là hội đồng thì dẫn sang trang Hội đồng.
+  const adminCanRevoke = useAuthorityRoot(mode === "admin").data?.callerIsRoot ?? false;
+  const canRevoke = mode !== "admin" || adminCanRevoke;
   const [address, setAddress] = useState("");
   const [query, setQuery] = useState("");
   // Lọc theo gốc Merkle (chỉ tuyến admin có `?merkleRoot=`); rỗng = mọi văn bằng của đơn vị.
@@ -47,7 +51,7 @@ export default function ReviewPanel({ mode, issuers, preset }: {
   // Giữ cả bản ghi (không chỉ id) để lựa chọn còn nguyên khi chuyển trang.
   const [picked, setPicked] = useState<Map<string, Credential>>(new Map());
   const [issuerPage, setIssuerPage] = useState(0);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<number | null>(null);
   const [result, setResult] = useState<BatchResult | null>(null);
   const [last, setLast] = useState<{ action: "suspend" | "revoke" | "reinstate"; n: number } | null>(null);
 
@@ -74,7 +78,7 @@ export default function ReviewPanel({ mode, issuers, preset }: {
   // Giao diện chặn chọn lẫn: danh sách trạng thái là của từng đơn vị cấp.
   const issuerSet = new Set(chosen.map((c) => c.issuer_address.toLowerCase()));
   const mixed = issuerSet.size > 1;
-  const reasonErr = reasonProblem(reason);
+  const reasonErr = reason === null;
 
   const toggle = (c: Credential) => setPicked((s) => {
     const n = new Map(s);
@@ -96,16 +100,23 @@ export default function ReviewPanel({ mode, issuers, preset }: {
   const act = (action: "suspend" | "revoke" | "reinstate") => {
     // Hợp đồng đòi chỉ số TĂNG DẦN NGHIÊM NGẶT; backend đối chiếu đúng thứ tự này.
     const rows = [...chosen].sort((a, b) => (a.status_index ?? 0) - (b.status_index ?? 0));
-    if (!rows.length || mixed || reasonProblem(reason)) return;
-    const fn = action === "revoke" ? ENTRY.statusRevoke : action === "reinstate" ? ENTRY.statusReinstate : ENTRY.statusSuspend;
+    if (!rows.length || mixed || reason === null) return;
+    const code = reason;
+    const idx = rows.map((r) => u64Arg(r.status_index!));
+    if (action === "revoke" && !canRevoke) return;
+    // Đủ ba hành động (đừng ký suspend khi kích hoạt lại). Một mục ⇒ `_one` (cùng hàm với dịch vụ chọn cho vcIds chỉ có một mã,
+    // abort nếu không áp được); từ hai mục ⇒ `_many` (bỏ qua mục không áp được thay vì hỏng cả lô).
+    const one = rows.length === 1;
+    const fn = action === "revoke" ? (one ? ENTRY.revokeOne : ENTRY.revokeMany)
+      : action === "reinstate" ? (one ? ENTRY.reinstateOne : ENTRY.reinstateMany)
+        : (one ? ENTRY.suspendOne : ENTRY.suspendMany);
     setResult(null);
     setLast({ action, n: rows.length });
-    void tx.run({
-      fn,
-      args: [rows[0]!.issuer_address, rows.map((r) => u64Arg(r.status_index!)), bytesArg(reason.trim())],
+    void tx.runDetailed({
+      fn, args: [rows[0]!.issuer_address, one ? idx[0]! : idx, code],
       index: async (out) => {
         const r = await api.post<BatchResult>(mode === "admin" ? "/admin/credentials/batch" : "/issuer/review/batch", {
-          action, vcIds: rows.map((x) => x.vc_id), reason: reason.trim(), txHash: out.hash,
+          action, vcIds: rows.map((x) => x.vc_id), ...reasonBody(code), txHash: out.hash,
         });
         setResult(r);
         setPicked(new Map());
@@ -127,7 +138,7 @@ export default function ReviewPanel({ mode, issuers, preset }: {
     <Section
       title={mode === "admin" ? "Xem xét văn bằng của một đơn vị" : "Xem xét văn bằng của đơn vị cấp dưới"}
       description={mode === "admin"
-        ? "Dùng sau khi thu hồi hoặc tạm ngưng một đơn vị: văn bằng họ đã cấp vẫn còn hiệu lực cho tới khi được xem xét."
+        ? "Dùng sau khi thu hồi hoặc tạm ngưng một đơn vị: văn bằng họ đã cấp vẫn còn hiệu lực cho tới khi được xem xét. Quản trị viên tạm ngưng hoặc kích hoạt lại; thu hồi do Hội đồng quyết định."
         : "Tạm ngưng hoặc thu hồi văn bằng do đơn vị được uỷ quyền của bạn cấp. Kích hoạt lại chỉ quản trị viên làm được."}>
       <form className="flex flex-col sm:flex-row gap-3 sm:items-end"
         onSubmit={(e) => {
@@ -228,17 +239,16 @@ export default function ReviewPanel({ mode, issuers, preset }: {
           {mixed && <Alert tone="warn" title="Chọn lẫn nhiều đơn vị cấp">Mỗi giao dịch chỉ xử lý văn bằng của MỘT đơn vị cấp. Bỏ bớt cho đến khi còn một đơn vị.</Alert>}
           <SignSheet tx={tx}>
             <div className="space-y-4">
-              <Field label="Lý do (ghi lên chuỗi và vào nhật ký kiểm toán, tối đa 64 byte)" value={reason} onChange={setReason}
-                placeholder="Xem xét sau khi thu hồi quyền cấp bằng của đơn vị"
-                hint={`${reasonBytes(reason)} / ${REASON_MAX_BYTES} byte`} />
-              {reasonErr && reason.trim().length >= 2 && <Alert tone="warn" title="Lý do quá dài">{reasonErr}</Alert>}
+              <ReasonSelect label="Lý do (ghi mã lên chuỗi và vào nhật ký kiểm toán)" value={reason} onChange={setReason} />
               <div className="flex flex-wrap gap-3">
                 <button className="btn-secondary" type="button"
-                  disabled={!chosen.length || tooMany || mixed || !!reasonErr || tx.busy}
+                  disabled={!chosen.length || tooMany || mixed || reasonErr || tx.busy}
                   onClick={() => act("suspend")}>Ký và tạm ngưng {chosen.length || ""} văn bằng</button>
-                <button className="btn-danger" type="button"
-                  disabled={!chosen.length || tooMany || mixed || !!reasonErr || tx.busy}
-                  onClick={() => act("revoke")}>Ký và thu hồi {chosen.length || ""} văn bằng</button>
+                {canRevoke && (
+                  <button className="btn-danger" type="button"
+                    disabled={!chosen.length || tooMany || mixed || reasonErr || tx.busy}
+                    onClick={() => act("revoke")}>Ký và thu hồi {chosen.length || ""} văn bằng</button>
+                )}
                 {mode === "admin" && (
                   <button className="btn-primary" type="button"
                     disabled={!allSuspended || tooMany || mixed || !!reasonErr || tx.busy}
@@ -248,6 +258,7 @@ export default function ReviewPanel({ mode, issuers, preset }: {
               {mode === "admin" && chosen.length > 0 && !allSuspended && (
                 <p className="text-sm text-muted">Kích hoạt lại chỉ áp dụng khi mọi văn bằng đã chọn đang tạm ngưng.</p>
               )}
+              {!canRevoke && <CouncilNote>Quản trị viên không thu hồi được văn bằng của đơn vị khác.</CouncilNote>}
               <TxProgress tx={tx} okTitle={last
                 ? `Đã ${last.action === "revoke" ? "thu hồi" : last.action === "reinstate" ? "kích hoạt lại" : "tạm ngưng"} ${last.n} văn bằng`
                 : "Đã xử lý văn bằng"} />

@@ -28,7 +28,7 @@ module vnu::audit_findings_test {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
         t::user(t::holder1_addr());
-        authority::admin_revoke_did(&root, t::issuer1_addr(), b"fraud");
+        authority::revoke_did(&root, t::issuer1_addr(), 4);
         assert!(!did_registry::has_active_did(t::issuer1_addr()), 0);
         assert!(!authority::is_active_issuer(t::issuer1_addr()), 1);
         assert!(authority::role_status(&authority::issuer_record(t::issuer1_addr())) == t::role_revoked(), 2);
@@ -45,8 +45,8 @@ module vnu::audit_findings_test {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
         t::user(t::holder1_addr());
-        authority::admin_revoke_did(&root, t::issuer1_addr(), b"fraud");
-        t::anchor(&i, t::bachelor(), 1, 0);
+        authority::revoke_did(&root, t::issuer1_addr(), 4);
+        t::anchor(&i, t::bachelor(), 1);
     }
 
     #[test]
@@ -54,7 +54,7 @@ module vnu::audit_findings_test {
     fun m01_c1_revoked_admin_loses_role_and_cannot_reregister_did() {
         let root = t::setup();
         let a = t::admin(&root, t::admin1_addr());
-        authority::admin_revoke_did(&root, t::admin1_addr(), b"compromised");
+        authority::revoke_did(&root, t::admin1_addr(), 1);
         assert!(!authority::is_active_admin(t::admin1_addr()), 0);
         assert!(!authority::can_delegate(t::admin1_addr()), 1);
         did_registry::register_did(&a, t::did_with(b"did:vnu:v2:", t::admin1_addr()), t::cid(), t::hash(2));
@@ -72,14 +72,14 @@ module vnu::audit_findings_test {
         let sub = t::issuer2_addr();
         assert!(authority::is_active_issuer(sub), 0);
 
-        authority::suspend_issuer(&root, t::issuer1_addr(), b"audit");
+        authority::suspend_issuer(&root, t::issuer1_addr(), 7);
         assert!(!authority::is_active_issuer(sub), 1);
-        authority::reactivate_issuer(&root, t::issuer1_addr(), b"ok");
+        authority::reactivate_issuer(&root, t::issuer1_addr(), 0);
         assert!(authority::is_active_issuer(sub), 2);
 
-        authority::admin_suspend_did(&root, t::issuer1_addr(), b"x");
+        authority::suspend_did(&root, t::issuer1_addr(), 0);
         assert!(!authority::is_active_issuer(sub), 3);
-        authority::admin_reactivate_did(&root, t::issuer1_addr(), b"x");
+        authority::reactivate_did(&root, t::issuer1_addr(), 0);
         assert!(authority::is_active_issuer(sub), 4);
     }
 
@@ -97,7 +97,7 @@ module vnu::audit_findings_test {
         let root = t::setup();
         let d = t::delegator(&root, t::issuer1_addr(), t::bachelor(), 0);
         t::sub_issuer(&d, t::issuer2_addr(), t::bachelor(), 0);
-        authority::revoke_issuer(&root, t::issuer1_addr(), b"fraud");
+        authority::revoke_issuer(&root, t::issuer1_addr(), 4);
         // Root cap lai cho chinh dia chi do: ban ghi moi, con cu khong song lai.
         authority::approve_issuer(&root, t::issuer1_addr(), t::bachelor() | t::delegation(), t::cid(), t::hash(9), 0);
         assert!(authority::is_active_issuer(t::issuer1_addr()), 0);
@@ -111,9 +111,9 @@ module vnu::audit_findings_test {
         let d = t::delegator(&root, t::issuer1_addr(), t::bachelor(), 0);
         let s = t::sub_issuer(&d, t::issuer2_addr(), t::bachelor(), 0);
         t::user(t::holder1_addr());
-        authority::revoke_issuer(&root, t::issuer1_addr(), b"fraud");
+        authority::revoke_issuer(&root, t::issuer1_addr(), 4);
         authority::approve_issuer(&root, t::issuer1_addr(), t::bachelor() | t::delegation(), t::cid(), t::hash(9), 0);
-        t::anchor(&s, t::bachelor(), 1, 0);
+        t::anchor(&s, t::bachelor(), 1);
     }
 
     // ---------------------------------------------------------------
@@ -125,7 +125,7 @@ module vnu::audit_findings_test {
     fun m04_suspended_issuer_cannot_be_made_admin_then_reactivated() {
         let root = t::setup();
         t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
-        authority::suspend_issuer(&root, t::issuer1_addr(), b"x");
+        authority::suspend_issuer(&root, t::issuer1_addr(), 0);
         authority::grant_admin(&root, t::issuer1_addr());
     }
 
@@ -145,7 +145,7 @@ module vnu::audit_findings_test {
     fun m05_former_admin_delegation_is_consistent_with_view() {
         let root = t::setup();
         let a = t::admin(&root, t::admin1_addr());
-        authority::revoke_admin(&root, t::admin1_addr(), b"x");
+        authority::revoke_admin(&root, t::admin1_addr(), 0);
         authority::approve_issuer(&root, t::admin1_addr(), t::bachelor() | t::delegation(), t::cid(), t::hash(9), 0);
         assert!(authority::can_delegate(t::admin1_addr()), 0);
         t::sub_issuer(&a, t::issuer2_addr(), t::bachelor(), 0);
@@ -163,9 +163,9 @@ module vnu::audit_findings_test {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
         t::user(t::holder1_addr());
-        t::anchor(&i, t::bachelor(), 1, 0);
-        authority::suspend_issuer(&root, t::issuer1_addr(), b"key compromise");
-        status_list::revoke(&i, t::issuer1_addr(), vector[0], b"vandalism");
+        t::anchor(&i, t::bachelor(), 1);
+        authority::suspend_issuer(&root, t::issuer1_addr(), 1);
+        status_list::revoke_one(&i, t::issuer1_addr(), 0, 4);
     }
 
     #[test]
@@ -173,9 +173,9 @@ module vnu::audit_findings_test {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
         t::user(t::holder1_addr());
-        t::anchor(&i, t::bachelor(), 1, 0);
-        authority::suspend_issuer(&root, t::issuer1_addr(), b"key compromise");
-        status_list::revoke(&root, t::issuer1_addr(), vector[0], b"fraud");
+        t::anchor(&i, t::bachelor(), 1);
+        authority::suspend_issuer(&root, t::issuer1_addr(), 1);
+        status_list::revoke_one(&root, t::issuer1_addr(), 0, 4);
         let (used, revoked, _) = status_list::get_status(t::issuer1_addr(), 0);
         assert!(used && revoked, 0);
     }
@@ -211,10 +211,10 @@ module vnu::audit_findings_test {
         let root = t::setup();
         let i = t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0);
         did_registry::suspend_own_did(&i);
-        authority::admin_suspend_did(&root, t::issuer1_addr(), b"discipline");
+        authority::suspend_did(&root, t::issuer1_addr(), 7);
         assert!(did_registry::suspended_by_of(t::issuer1_addr()) == t::root_addr(), 0);
         assert!(event::was_event_emitted(&did_registry::did_status_changed_event(
-            did_registry::did_id_of(t::issuer1_addr()), t::issuer1_addr(), t::root_addr(), t::did_suspended(), b"discipline", t::t0())), 1);
+            did_registry::did_id_of(t::issuer1_addr()), t::issuer1_addr(), t::root_addr(), t::did_suspended(), 7, t::t0())), 1);
     }
 
     // ---------------------------------------------------------------
@@ -252,8 +252,8 @@ module vnu::audit_findings_test {
         let root = t::setup();
         t::admin(&root, t::admin1_addr());                     // id 0
         t::issuer(&root, t::issuer1_addr(), t::bachelor(), 0); // id 1
-        authority::revoke_admin(&root, t::admin1_addr(), b"x");
-        authority::revoke_issuer(&root, t::issuer1_addr(), b"x");
+        authority::revoke_admin(&root, t::admin1_addr(), 0);
+        authority::revoke_issuer(&root, t::issuer1_addr(), 0);
         authority::grant_admin(&root, t::admin1_addr());       // id 2
         authority::approve_issuer(&root, t::issuer1_addr(), t::master(), b"", b"", 0); // id 3
         assert!(authority::total_roles() == 4, 0);
@@ -266,34 +266,6 @@ module vnu::audit_findings_test {
     // F-09 + F-11e (het han / bo dem VC song) da bo o v2: khong con bo dem theo holder
     // va VC khong co ngay het han tren chuoi; han dung nam trong VC ngoai chuoi.
 
-    // ---------------------------------------------------------------
-    // Nang cap: ban ghi sub-issuer chi duoc tao sau khi khoi tao registry.
-    // ---------------------------------------------------------------
-
-    #[test]
-    #[expected_failure(major_status = 4008, location = authority)]
-    fun upgrade_delegated_approval_needs_registry_initialized() {
-        let fx = t::account(@aptos_framework);
-        aptos_framework::timestamp::set_time_has_started_for_testing(&fx);
-        let deployer = t::account(@vnu);
-        did_registry::initialize_for_test(&deployer);
-        authority::initialize_legacy_for_test(&deployer, t::root_addr());
-        let root = t::account(t::root_addr());
-        let d = t::delegator(&root, t::issuer1_addr(), t::bachelor(), 0);
-        t::sub_issuer(&d, t::issuer2_addr(), t::bachelor(), 0);
-    }
-
-    #[test]
-    fun upgrade_delegation_works_after_registry_initialized() {
-        let fx = t::account(@aptos_framework);
-        aptos_framework::timestamp::set_time_has_started_for_testing(&fx);
-        let deployer = t::account(@vnu);
-        did_registry::initialize_for_test(&deployer);
-        authority::initialize_legacy_for_test(&deployer, t::root_addr());
-        authority::init_delegation_registry(&deployer);
-        let root = t::account(t::root_addr());
-        let d = t::delegator(&root, t::issuer1_addr(), t::bachelor(), 0);
-        t::sub_issuer(&d, t::issuer2_addr(), t::bachelor(), 0);
-        assert!(authority::get_delegator(t::issuer2_addr()) == t::issuer1_addr(), 0);
-    }
+    // v3: DelegationRegistry da gop vao Authority (khong con init_delegation_registry,
+    // khong con trang thai "cu" can khoi tao them): cac ca nang cap v2 da bo.
 }

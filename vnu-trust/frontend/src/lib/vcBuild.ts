@@ -4,14 +4,17 @@
  * Khác bản v1:
  *  - mọi VC mang `credentialStatus` gồm HAI mục W3C BitstringStatusListEntry (thu hồi và
  *    tạm ngưng) trỏ tới cùng một chỉ số bit trong danh sách của đơn vị cấp;
- *  - `credentialSubject` theo LOẠI: văn bằng (không có GPA), bảng điểm, chứng chỉ vi mô;
- *  - `contentHash` = SHA3-256 của VC tuần tự hoá tất định (bất biến #5) và là LÁ của cây
- *    Merkle của lô — chuỗi chỉ giữ gốc.
+ *  - thuộc tính theo LOẠI: văn bằng (không có GPA), bảng điểm, chứng chỉ vi mô; mỗi thuộc tính là một mục
+ *    tiết lộ chọn lọc (selectiveDisclosure.ts), `credentialSubject` chỉ mang DID và các giá trị băm;
+ *  - `contentHash` = SHA3-256 của nội dung văn bằng (bỏ `proof`, bỏ `vnu:disclosures`) tuần tự hoá tất định
+ *    (bất biến #5) và là LÁ của cây Merkle của lô — chuỗi chỉ giữ gốc.
  */
 import { sha3_256Hex, type UnlockedWallet } from "./wallet";
 import { createProof } from "./dataIntegrity";
 import { getBackend } from "./backend";
 import { credentialNaming } from "./vcDisplay";
+import { concealSubject, DISCLOSURES_KEY } from "./selectiveDisclosure";
+import { MAJOR_CODE_RE, type CatalogView } from "./catalog";
 
 export type VcKind = "degree" | "transcript" | "micro";
 
@@ -29,7 +32,7 @@ const TYPE_NAME: Record<VcKind, string> = {
 export interface RecipientForm {
   holderAddress: string; holderDid: string; fullName: string;
   // văn bằng
-  dateOfBirth: string; studentId: string; major: string; faculty: string; year: string; classification: string;
+  dateOfBirth: string; studentId: string; majorCode: string; major: string; faculty: string; year: string; classification: string;
   // bảng điểm (dùng thêm fullName, studentId)
   gpa: string; totalCredits: string; courses: string;
   // chứng chỉ vi mô (dùng thêm fullName)
@@ -38,19 +41,31 @@ export interface RecipientForm {
 
 export const emptyRecipient = (): RecipientForm => ({
   holderAddress: "", holderDid: "", fullName: "",
-  dateOfBirth: "", studentId: "", major: "", faculty: "", year: "", classification: "",
+  dateOfBirth: "", studentId: "", majorCode: "", major: "", faculty: "", year: "", classification: "",
   gpa: "", totalCredits: "", courses: "",
   certificateName: "", result: "",
 });
 
+// Xếp loại không nằm ở đây: bắt buộc với bậc đại học, được trống với sau đại học (xem recipientProblem).
 const REQUIRED: Record<VcKind, (keyof RecipientForm)[]> = {
-  degree: ["fullName", "dateOfBirth", "studentId", "major", "faculty", "year", "classification"],
+  degree: ["fullName", "dateOfBirth", "studentId", "majorCode", "major", "faculty", "year"],
   transcript: ["fullName", "studentId", "gpa", "totalCredits"],
   micro: ["fullName", "certificateName", "result"],
 };
 
+/** Tuỳ chọn kiểm thêm một dòng người nhận. Không truyền = bậc đại học, chỉ kiểm dạng. */
+export interface RecipientCheckOpts {
+  /** Văn bằng sau đại học (thạc sĩ, tiến sĩ): được bỏ trống xếp loại. */
+  postgrad?: boolean;
+  /** Danh mục đã đọc được; thành phần `null` = không đọc được ⇒ bỏ kiểm thuộc danh mục, chỉ kiểm dạng. */
+  catalog?: CatalogView;
+}
+
+/** Bit loại văn bằng sau đại học (2 thạc sĩ, 4 tiến sĩ). */
+export const isPostgrad = (vcType: number): boolean => vcType === 2 || vcType === 4;
+
 /** Câu báo lỗi nếu dòng chưa đủ thông tin, `null` nếu dùng được. */
-export function recipientProblem(kind: VcKind, r: RecipientForm): string | null {
+export function recipientProblem(kind: VcKind, r: RecipientForm, opts: RecipientCheckOpts = {}): string | null {
   if (!/^0x[0-9a-fA-F]{1,64}$/.test(r.holderAddress.trim())) return "Địa chỉ ví người nhận chưa đúng dạng 0x…";
   if (r.holderDid.trim().length < 8) return "Thiếu DID người nhận";
   if (REQUIRED[kind].some((k) => r[k].trim() === "")) return "Còn trường bắt buộc chưa điền";
@@ -58,6 +73,19 @@ export function recipientProblem(kind: VcKind, r: RecipientForm): string | null 
   if (kind === "degree") {
     const y = r.year.trim();
     if (!/^\d{4}$/.test(y) || Number(y) < 1950 || Number(y) > new Date().getFullYear() + 1) return "Năm tốt nghiệp phải là 4 chữ số (ví dụ 2026)";
+    // Mã ngành đúng 7 chữ số; đọc được danh mục (và có mục) thì phải thuộc danh mục của đơn vị cấp.
+    const code = r.majorCode.trim();
+    if (!MAJOR_CODE_RE.test(code)) return "Mã ngành phải đúng 7 chữ số";
+    const majors = opts.catalog?.majors;
+    if (majors && majors.length > 0 && !majors.some((m) => m.code === code)) return `Mã ngành ${code} không có trong danh mục ngành của đơn vị cấp`;
+    // Xếp loại: đúng một giá trị trong danh mục; sau đại học được trống.
+    const c = r.classification.trim();
+    if (c === "") {
+      if (!opts.postgrad) return "Còn trường bắt buộc chưa điền";
+    } else {
+      const list = opts.catalog?.classifications;
+      if (list && !list.includes(c)) return `Xếp loại "${c}" không thuộc danh mục (${list.join(", ")})`;
+    }
   }
   return null;
 }
@@ -70,18 +98,21 @@ function parseCourses(text: string): { name: string; credits: string; grade: str
   });
 }
 
-function buildSubject(kind: VcKind, r: RecipientForm): Record<string, unknown> {
+/** Thuộc tính của người nhận theo loại, theo thứ tự biểu mẫu; mỗi khoá thành một mục tiết lộ chọn lọc. */
+function buildAttributes(kind: VcKind, r: RecipientForm): Record<string, unknown> {
   const t = (s: string) => s.trim();
-  const base = { id: t(r.holderDid), "vnu:fullName": t(r.fullName) };
+  const base = { "vnu:fullName": t(r.fullName) };
   if (kind === "degree") {
     return {
       ...base,
       "vnu:dateOfBirth": t(r.dateOfBirth),
       "vnu:studentId": t(r.studentId),
+      "vnu:majorCode": t(r.majorCode),
       "vnu:major": t(r.major),
       "vnu:faculty": t(r.faculty),
       "vnu:graduationYear": t(r.year),
-      "vnu:classification": t(r.classification),
+      // Sau đại học được bỏ trống: không ghi trường rỗng (bộ yêu cầu xác minh coi "không có" là không có).
+      ...(t(r.classification) !== "" ? { "vnu:classification": t(r.classification) } : {}),
     };
   }
   if (kind === "transcript") {
@@ -97,7 +128,7 @@ function buildSubject(kind: VcKind, r: RecipientForm): Record<string, unknown> {
   return { ...base, "vnu:certificateName": t(r.certificateName), "vnu:result": t(r.result) };
 }
 
-/** Điền lại biểu mẫu từ `credentialSubject` đã giải mã (cấp lại). Thiếu trường thì để trống. */
+/** Điền lại biểu mẫu từ chủ thể văn bằng đã giải mã (`disclosedSubject`, cấp lại). Thiếu trường thì để trống. */
 export function recipientFromSubject(
   subj: Record<string, unknown>, holderAddress: string, holderDid: string,
 ): RecipientForm {
@@ -109,7 +140,7 @@ export function recipientFromSubject(
   return {
     holderAddress, holderDid,
     fullName: s("vnu:fullName"), dateOfBirth: s("vnu:dateOfBirth"), studentId: s("vnu:studentId"),
-    major: s("vnu:major"), faculty: s("vnu:faculty"), year: s("vnu:graduationYear"),
+    majorCode: s("vnu:majorCode"), major: s("vnu:major"), faculty: s("vnu:faculty"), year: s("vnu:graduationYear"),
     classification: s("vnu:classification"),
     gpa: s("vnu:gpa"), totalCredits: s("vnu:totalCredits"), courses,
     certificateName: s("vnu:certificateName"), result: s("vnu:result"),
@@ -176,8 +207,10 @@ export function buildCredential(
   const expiresIso = expiresAt ? new Date(expiresAt).toISOString() : null;
   if (expiresIso && expiresIso <= issuedAt) throw new Error("Thời điểm hết hạn phải sau thời điểm cấp");
 
-  // Chỉ dùng dữ liệu của biểu mẫu; không ghi tên đơn vị tự khai (tên đơn vị lấy từ chứng thư phê duyệt khi xác minh).
-  const { name: credName, description: credDescription } = credentialNaming(vcType, r);
+  // Không chứa thuộc tính nào của người nhận (người học có thể giấu) và không ghi tên đơn vị tự khai
+  // (tên đơn vị lấy từ chứng thư phê duyệt khi xác minh).
+  const { name: credName, description: credDescription } = credentialNaming(vcType);
+  const { credentialSubject, disclosures } = concealSubject(r.holderDid.trim(), buildAttributes(kind, r), newSalt);
 
   const vc: Record<string, unknown> = {
     "@context": [
@@ -191,7 +224,7 @@ export function buildCredential(
     description: credDescription,
     issuer: wallet.did,
     validFrom: issuedAt,
-    credentialSubject: buildSubject(kind, r),
+    credentialSubject,
     credentialStatus: [
       statusEntry(wallet.address, "revocation", statusIndex),
       statusEntry(wallet.address, "suspension", statusIndex),
@@ -204,10 +237,10 @@ export function buildCredential(
   // trong bằng chứng Merkle, và cả lô một văn bằng (gốc = lá). Cấp lại luôn sinh muối mới.
   vc[SALT_FIELD] = newSalt();
 
-  // contentHash tính trên VC CHƯA proof (lá Merkle không đổi); proof Data Integrity nhúng vào bản niêm phong.
+  // contentHash và chữ ký tính trên VC CHƯA có proof và CHƯA có các mục thuộc tính; cả hai gắn vào bản niêm phong sau khi ký.
   const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });
   return {
-    vcId, issuedAt, expiresIso, vc: secured,
+    vcId, issuedAt, expiresIso, vc: { ...secured, [DISCLOSURES_KEY]: disclosures },
     contentHash: sha3_256Hex(vc),
     proofValue: (secured.proof as { proofValue: string }).proofValue,
   };

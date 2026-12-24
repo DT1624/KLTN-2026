@@ -1,0 +1,24 @@
+{
+  "request": {
+    "function": "authority::get_role",
+    "arguments": [
+      "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3"
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    {
+      "approved_at": "1797929037",
+      "approved_by": "0x4a9f91b05d253b59755f6a38a75f35f1e8d0d624b25746a9747fffcc55812265",
+      "delegation_vc_cid": "0x",
+      "delegation_vc_hash": "0x",
+      "expires_at": "0",
+      "owner": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+      "status": 1,
+      "status_reason": 0,
+      "status_updated_at": "1797929037",
+      "vc_type_mask": "3",
+      "version": "1"
+    }
+  ]
+}

@@ -9,11 +9,16 @@
  * Ngăn "pending" (05/12/2026): văn bằng mới về từ hộp thư, CHƯA được người học nhận. Ghi vào ngăn
  * này KHÔNG kiểm gì (kể cả phong bì không giải mã được) để người học thấy và tự quyết: xem trước
  * rồi nhận (`acceptPending`, lúc đó mới kiểm đầy đủ như `put("holder")`) hoặc xoá.
+ *
+ * Ví đã đổi khoá: két mở được cả hàng và phong bì của khoá cũ, và NIÊM PHONG LẠI cho khoá đang dùng (`adoptEnvelope`, `rekey`).
+ * Nhờ vậy két và tệp sao lưu két sau đó chỉ cần khoá mới; tệp sao lưu không phải mang theo khoá riêng cũ.
  */
 import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
 import { randomBytes } from "@noble/hashes/utils";
-import { checkCredential, decryptCredential, fromB64url, toB64url, type VcEnvelope } from "./vcCrypto";
+import {
+  ackSecretOf, checkCredential, decryptWithAny, encryptCredential, fromB64url, inboxTagOf, openingKeys, toB64url, type VcEnvelope,
+} from "./vcCrypto";
 import { vcIdHash } from "./vcid";
 import { leafOf, verifyProof } from "./merkle";
 
@@ -27,7 +32,9 @@ export interface VaultMeta {
   statusIndex: number | null; merkleRoot: string | null; merkleProof: string[];
   contentHash: string; proofValue: string; anchorTxHash: string | null;
 }
-export interface VaultRecord { vcId: string; side: VaultSide; envelope: VcEnvelope; meta: VaultMeta; storedAt: string }
+/** Thẻ và bí mật xác nhận của phong bì GỐC trong hộp thư, khi phong bì trong két đã được niêm phong lại cho khoá mới. */
+export interface InboxRef { tag: string; ackSecret: string }
+export interface VaultRecord { vcId: string; side: VaultSide; envelope: VcEnvelope; meta: VaultMeta; storedAt: string; inbox?: InboxRef }
 
 /** Hàng lưu trong kho: chỉ bản mã. */
 export interface VaultRow { id: string; address: string; iv: string; ct: string }
@@ -43,10 +50,20 @@ export interface VaultBackupFile { v: 1; kind: "vnu-vault"; address: string; cre
 export interface VaultWallet {
   address: string; did: string; publicKeyHex: string;
   keyPair: { privateKey: Uint8Array };
+  /** Khoá đã thôi dùng, chỉ để giải mã. */
+  retiredKeys?: readonly { privateKey: Uint8Array }[];
+}
+
+/**
+ * Khoá định danh của két: chỉ đổi khi địa chỉ, khoá hiện hành hoặc số khoá cũ đổi. Dùng làm phụ thuộc
+ * của useMemo/effect để ví đổi tham chiếu (cập nhật role/did từ /auth/me) không mở lại két, không quét lại hộp thư.
+ */
+export function vaultIdentityKey(wallet: VaultWallet | null | undefined): string {
+  return wallet ? `${wallet.address}:${wallet.publicKeyHex}:${wallet.retiredKeys?.length ?? 0}` : "";
 }
 
 export interface Vault {
-  put(side: VaultSide, vcId: string, envelope: VcEnvelope, meta: VaultMeta): Promise<VaultRecord>;
+  put(side: VaultSide, vcId: string, envelope: VcEnvelope, meta: VaultMeta, inbox?: InboxRef): Promise<VaultRecord>;
   get(side: VaultSide, vcId: string): Promise<VaultRecord | null>;
   list(side: VaultSide): Promise<VaultRecord[]>;
   remove(side: VaultSide, vcId: string): Promise<void>;
@@ -55,6 +72,8 @@ export interface Vault {
   latestStoredAt(): Promise<string | null>;
   exportBackup(): Promise<VaultBackupFile>;
   importBackup(file: VaultBackupFile): Promise<{ imported: number; rejected: { vcId: string; reason: string }[] }>;
+  /** Vừa đổi khoá: chuyển mọi hàng còn dùng khoá cũ sang khoá đang dùng. Đứt giữa chừng thì gọi lại làm tiếp. Trả số hàng đã chuyển. */
+  rekey(): Promise<number>;
   /** Số hàng của ví này mà lần `list()` gần nhất không giải mã được. */
   readonly skipped: number;
 }
@@ -71,6 +90,15 @@ async function gcm(mode: "encrypt" | "decrypt", key: Uint8Array, iv: Uint8Array,
     ? await crypto.subtle.encrypt(params, k, bs(data))
     : await crypto.subtle.decrypt(params, k, bs(data));
   return new Uint8Array(out);
+}
+
+/** Giải mã bằng khoá đầu tiên mở được (GCM tự phát hiện khoá sai). */
+async function openWith(keys: readonly Uint8Array[], box: { iv: string; ct: string }, aad: string): Promise<Uint8Array> {
+  let first: unknown;
+  for (const k of keys) {
+    try { return await gcm("decrypt", k, fromB64url(box.iv), fromB64url(box.ct), aad); } catch (e) { first ??= e; }
+  }
+  throw first;
 }
 
 // ---------- Kho trong bộ nhớ (cho test) ----------
@@ -149,23 +177,24 @@ export function idbVaultStore(): VaultStore {
 
 export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore()): Vault {
   const addr = normAddr(wallet.address);
-  const ikm = wallet.keyPair.privateKey;
   const salt = enc.encode(addr);
-  const vaultKey = hkdf(sha256, ikm, salt, "vnu-trust/vault/v1", 32);
-  const backupKey = hkdf(sha256, ikm, salt, "vnu-trust/vault-backup/v1", 32);
+  // Khoá đang dùng đứng đầu: mọi lần GHI chỉ dùng phần tử đầu, các phần tử sau chỉ để mở.
+  const keys = openingKeys(wallet);
+  const vaultKeys = keys.map((k) => hkdf(sha256, k.privateKey, salt, "vnu-trust/vault/v1", 32));
+  const backupKeys = keys.map((k) => hkdf(sha256, k.privateKey, salt, "vnu-trust/vault-backup/v1", 32));
   const idOf = (side: VaultSide, vcId: string) => `${addr}:${side}:${vcId}`;
   let skipped = 0;
 
   async function seal(rec: VaultRecord): Promise<VaultRow> {
     const id = idOf(rec.side, rec.vcId);
     const iv = randomBytes(12);
-    const ct = await gcm("encrypt", vaultKey, iv, enc.encode(JSON.stringify(rec)), id);
+    const ct = await gcm("encrypt", vaultKeys[0]!, iv, enc.encode(JSON.stringify(rec)), id);
     return { id, address: addr, iv: toB64url(iv), ct: toB64url(ct) };
   }
   /** Mở một hàng; không mở được hoặc nội dung không khớp id thì trả null. */
   async function unseal(row: VaultRow): Promise<VaultRecord | null> {
     try {
-      const plain = await gcm("decrypt", vaultKey, fromB64url(row.iv), fromB64url(row.ct), row.id);
+      const plain = await openWith(vaultKeys, row, row.id);
       const rec = JSON.parse(dec.decode(plain)) as VaultRecord;
       if (!rec || typeof rec.vcId !== "string" || !SIDES.includes(rec.side)) return null;
       if (idOf(rec.side, rec.vcId) !== row.id) return null;
@@ -173,6 +202,24 @@ export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore
     } catch {
       return null;
     }
+  }
+  /** Phong bì niêm phong cho khoá cũ ⇒ bản niêm phong lại cho khoá đang dùng, kèm thẻ hộp thư gốc (`inbox` nếu đã biết); còn lại giữ nguyên. */
+  async function adoptEnvelope(side: VaultSide, vcId: string, envelope: VcEnvelope, opened: Awaited<ReturnType<typeof decryptWithAny>>, inbox?: InboxRef): Promise<{ envelope: VcEnvelope; inbox?: InboxRef }> {
+    if (opened.key === keys[0]) return { envelope };
+    const fresh = await encryptCredential(opened.plain, vcIdHash(vcId),
+      [{ address: addr, role: side === "issuer" ? "issuer" : "holder", ed25519PubHex: wallet.publicKeyHex }]);
+    await decryptWithAny(fresh, keys.slice(0, 1)); // khoá công khai của ví phải khớp khoá riêng, nếu không thì ném lỗi trước khi thay bản cũ
+    if (inbox) return { envelope: fresh, inbox }; // đã niêm phong lại một lần: `envelope` không còn là phong bì trong hộp thư
+    const tag = inboxTagOf(envelope, opened.key), ackSecret = ackSecretOf(envelope, opened.key);
+    return { envelope: fresh, ...(tag && ackSecret ? { inbox: { tag, ackSecret } } : {}) };
+  }
+  /** `adoptEnvelope` cho một hàng trong két; phong bì không khoá nào mở được thì giữ nguyên. */
+  async function readopt(rec: VaultRecord): Promise<{ rec: VaultRecord; changed: boolean }> {
+    if (keys.length === 1) return { rec, changed: false };
+    const opened = await decryptWithAny(rec.envelope, keys).catch(() => null); // ngăn chờ nhận có thể chứa phong bì hỏng
+    if (!opened) return { rec, changed: false };
+    const next = { ...rec, ...await adoptEnvelope(rec.side, rec.vcId, rec.envelope, opened, rec.inbox) };
+    return { rec: next, changed: next.envelope !== rec.envelope };
   }
   const allRecords = async (): Promise<VaultRecord[]> => {
     const out: VaultRecord[] = [];
@@ -186,21 +233,21 @@ export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore
   const vault: Vault = {
     get skipped() { return skipped; },
 
-    async put(side, vcId, envelope, meta) {
+    async put(side, vcId, envelope, meta, inbox) {
       if (side === "pending") {
         // Chưa nhận: cất nguyên trạng (đã mã hoá bằng khoá két), không kiểm, để người học xem và quyết định.
-        const rec: VaultRecord = { vcId, side, envelope, meta, storedAt: new Date().toISOString() };
+        const rec: VaultRecord = { vcId, side, envelope, meta, storedAt: new Date().toISOString(), ...(inbox ? { inbox } : {}) };
         await store.put(await seal(rec));
         return rec;
       }
-      let plain: Record<string, unknown>;
+      let opened: Awaited<ReturnType<typeof decryptWithAny>>;
       try {
-        plain = await decryptCredential(envelope, { address: wallet.address, privateKey: ikm });
+        opened = await decryptWithAny(envelope, keys);
       } catch (e) {
         throw new Error("Không giải mã được phong bì văn bằng bằng ví này, không cất vào két: " + ((e as Error).message ?? e));
       }
       const problems = checkCredential(
-        plain,
+        opened.plain,
         { vcId, contentHash: meta.contentHash, holderDid: meta.holderDid, vcIdHash: vcIdHash(vcId), statusIndex: meta.statusIndex },
         envelope,
       );
@@ -208,7 +255,7 @@ export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore
         problems.push("Bằng chứng Merkle không khớp gốc của lô");
       }
       if (problems.length) throw new Error("Văn bằng không đạt kiểm tra, không cất vào két: " + problems.join("; "));
-      const rec: VaultRecord = { vcId, side, envelope, meta, storedAt: new Date().toISOString() };
+      const rec: VaultRecord = { vcId, side, meta, storedAt: new Date().toISOString(), ...(inbox ? { inbox } : {}), ...await adoptEnvelope(side, vcId, envelope, opened, inbox) };
       await store.put(await seal(rec));
       // Đã có trong két người giữ (nhận, hoặc nhập từ sao lưu) thì không còn "chờ nhận" nữa.
       if (side === "holder") await store.delete(idOf("pending", vcId));
@@ -239,7 +286,7 @@ export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore
     async acceptPending(vcId) {
       const p = await vault.get("pending", vcId);
       if (!p) throw new Error("Không còn văn bằng này trong danh sách chờ nhận");
-      return vault.put("holder", vcId, p.envelope, p.meta); // put("holder") tự xoá mục chờ khi thành công
+      return vault.put("holder", vcId, p.envelope, p.meta, p.inbox); // put("holder") tự xoá mục chờ khi thành công
     },
 
     async latestStoredAt() {
@@ -248,9 +295,32 @@ export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore
       return latest;
     },
 
+    async rekey() {
+      if (keys.length === 1) return 0;
+      let moved = 0;
+      for (const row of await store.list(addr)) {
+        const rec = await unseal(row);
+        if (!rec) continue; // không khoá nào mở được: giữ nguyên, không xoá
+        const { rec: next, changed } = await readopt(rec);
+        if (!changed && await openWith(vaultKeys.slice(0, 1), row, row.id).then(() => true, () => false)) continue;
+        // Người dùng vừa xoá hoặc thay hàng này trong lúc chuyển thì thôi, không làm sống lại bản cũ.
+        if ((await store.get(row.id))?.ct !== row.ct) continue;
+        await store.put(await seal(next));
+        moved++;
+      }
+      return moved;
+    },
+
     async exportBackup() {
+      // Tệp phải đọc được chỉ bằng khoá đang dùng: chuyển két xong đã. Không chuyển được thì không xuất một tệp thiếu ruột.
+      try { await vault.rekey(); } catch (e) {
+        throw new Error("Chưa chuyển xong két sang khoá mới nên chưa xuất tệp sao lưu. Hãy thử lại. Lý do: " + ((e as Error).message ?? e));
+      }
+      const records: VaultRecord[] = [];
+      // Hộp thư có thể vừa cất thêm một phong bì của khoá cũ vào ngăn chờ, sau lượt chuyển ở trên.
+      for (const rec of await allRecords()) records.push((await readopt(rec)).rec);
       const iv = randomBytes(12);
-      const ct = await gcm("encrypt", backupKey, iv, enc.encode(JSON.stringify(await allRecords())), "vnu-vault|" + addr);
+      const ct = await gcm("encrypt", backupKeys[0]!, iv, enc.encode(JSON.stringify(records)), "vnu-vault|" + addr);
       return { v: 1, kind: "vnu-vault", address: addr, createdAt: new Date().toISOString(), iv: toB64url(iv), ct: toB64url(ct) };
     },
 
@@ -263,17 +333,17 @@ export function openVault(wallet: VaultWallet, store: VaultStore = idbVaultStore
       }
       let records: VaultRecord[];
       try {
-        const plain = await gcm("decrypt", backupKey, fromB64url(file.iv), fromB64url(file.ct), "vnu-vault|" + addr);
+        const plain = await openWith(backupKeys, file, "vnu-vault|" + addr);
         records = JSON.parse(dec.decode(plain)) as VaultRecord[];
         if (!Array.isArray(records)) throw new Error("not array");
       } catch {
-        throw new Error("Tệp sao lưu bị hỏng hoặc đã bị sửa, hoặc không phải của ví này.");
+        throw new Error("Tệp sao lưu bị hỏng hoặc đã bị sửa, hoặc tạo trước khi ví đổi khoá mà ví trên máy này không còn khoá cũ.");
       }
       let imported = 0;
       const rejected: { vcId: string; reason: string }[] = [];
       for (const r of records) {
         try {
-          await vault.put(r.side, r.vcId, r.envelope, r.meta);
+          await vault.put(r.side, r.vcId, r.envelope, r.meta, r.inbox);
           imported++;
         } catch (e) {
           rejected.push({ vcId: String(r?.vcId ?? ""), reason: (e as Error).message ?? String(e) });

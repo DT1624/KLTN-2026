@@ -3,7 +3,10 @@
 > **Ghi chú 05/12/2026:** backend TypeScript và `scripts/parity.mjs` nhắc trong tài liệu này đã gỡ; hệ thống chỉ còn backend Go
 > (`backend-go/`), các bộ kiểm ở `tests/api/`. Phần thân giữ nguyên làm đặc tả gốc.
 
-> **Trạng thái (26/11/2026):** **ĐÃ TRIỂN KHAI** GĐ1–GĐ5 (phụ lục B–E), trừ tiết lộ chọn lọc (A5). Bằng chứng: `./scripts/test.sh` TẤT CẢ
+> **Ghi chú v3 (23/12/2026):** thiết kế hộp thư mù giữ nguyên ở v3. Chỗ khác: lô tối đa 1024 văn bằng (tải phong bì theo phần ≤ 128 qua
+> `POST /issuer/batches/{root}/items`), chỉ số cấp tuần tự theo dải liên tục, không còn nhắc `get_verify_bundle` (nay `get_verify_bundle_multi`). Hợp đồng API hiện hành: `API.md`.
+
+> **Trạng thái (26/11/2026):** **ĐÃ TRIỂN KHAI** GĐ1–GĐ5 (phụ lục B–E); tiết lộ chọn lọc (A5) làm sau, 12/12/2026. Bằng chứng: `./scripts/test.sh` TẤT CẢ
 > ĐẠT (parity 266/266, tx-binding 495/495), đột biến frontend + backend đều bị bắt. Nhật ký chi tiết: `DECISION_LOG.md` vòng 58–59.
 > **Chưa áp lược đồ mới lên CSDL dev/Neon** (DROP cột `holder_*` làm mất liên kết dữ liệu cũ — chờ người dùng quyết). Không đổi hợp đồng.
 > Phần thân dưới đây là bản thiết kế gốc; chỗ nào đã đổi khi làm (scan trả `tag`, trần 20 VC, A7 thu hẹp thành đối soát) ghi ở phụ lục.
@@ -50,7 +53,7 @@ Vì vậy thiết kế này **không** đưa phong bì văn bằng lên IPFS cô
 
 **Ngoài phạm vi**
 
-- Tiết lộ chọn lọc (SD-JWT VC): đề xuất riêng, xem phụ lục A, mục A5.
+- Tiết lộ chọn lọc: không thuộc đợt này; đã làm riêng 12/12/2026, xem phụ lục A, mục A5.
 - Đổi hợp đồng: không cần. Chuỗi vẫn chỉ có gốc Merkle và bitstring trạng thái.
 - Kho dữ liệu cá nhân bên ngoài (Solid pod, Google Drive…): để sau, đã có tệp sao lưu thay thế.
 
@@ -248,7 +251,7 @@ GĐ 1 và 4 độc lập với máy chủ, nên làm trước được và lợi
 | A2 | Backend kiểm DID holder còn **ACTIVE trên chuỗi** khi cấp lô (`has_active_did`), cả hai backend + parity | Chưa xác minh lỗ hổng; ghi ở `contracts-v2/README.md` bất biến 10 |
 | A3 | Kiểm khô `/issuer/credentials/check` trả **toàn bộ** lỗi theo dòng thay vì lỗi đầu; gắn số dòng cho lỗi `sealCredential`; kiểm holder ngay khi nhập; cho bỏ dòng lỗi và cấp phần còn lại | Đề xuất |
 | A4 | Ghi rõ đánh đổi kích thước lô (gas, tất-cả-hoặc-không, phạm vi `admin_revoke_root`, quyền riêng tư) | Đề xuất, đưa vào tài liệu và khoá luận |
-| A5 | Tiết lộ chọn lọc bằng **SD-JWT VC** (không đổi hợp đồng; KB-JWT có `nonce`/`aud` chống phát lại); BBS+ để ở hướng phát triển | Đề xuất, cần thiết kế riêng |
+| A5 | Tiết lộ chọn lọc từng thuộc tính bằng **băm có muối** (nhãn `vnu-trust/sd/v1`, SHA3-256; không đổi hợp đồng). Không tuyên bố tương thích SD-JWT. Chống phát lại bằng `domain`/`challenge` trong chữ ký bản trình bày; BBS+ để ở hướng phát triển | **Đã làm** 12/12/2026 trên nhánh `dev`: `KE-HOACH-2026-12-12.md` mục 2.B, `API.md` (`vnu:sd`) |
 | A6 | Sửa chú thích cũ `vcCrypto.ts:37` ("thứ DUY NHẤT được ghim lên IPFS"), từ v2 phong bì nằm trong `vc_envelopes` | Đề xuất (nhỏ) |
 | A7 | Bộ lập chỉ mục từ sự kiện chuỗi + đối soát, để CSDL dựng lại được từ chuỗi | Đề xuất |
 | A8 | Neo băm `audit_log` định kỳ, hoặc dựa vào sự kiện chuỗi | Đề xuất |
@@ -377,6 +380,14 @@ Các phép kiểm, theo nhóm (`passed: null` khi chuỗi không trả lời, **
   - `getRoot(merkleRoot)`: tồn tại, `issuer == issuerAddress`, `vcType` khớp loại trong `vc.type` (qua bảng loại của `vcBuild.ts`).
   - DID issuer ACTIVE (`hasActiveDid`).
   - `isActiveIssuer`: **cảnh báo** (`advisory`), không quyết định kết quả (giữ quyết định #13 / C2).
+- **Thuộc tính được tiết lộ khớp văn bằng** (nhóm toàn vẹn, phép chính, chỉ với văn bằng có `vnu:sd` hoặc có `vnu:disclosures`): mọi
+  mục đi kèm có băm nằm trong `credentialSubject["vnu:sd"].digests` đã ký; mục giả, trùng tên, đè khoá, sai kiểu, quá số lượng ⇒ không
+  đạt. Số thuộc tính không được tiết lộ chỉ là thông tin. Định dạng và luật: `docs/API.md`, cùng tên bước. Băm nội dung và chữ ký đơn vị cấp
+  tính trên VC bỏ `proof` và bỏ `vnu:disclosures`; chữ ký bản trình bày phủ cả các mục được lộ.
+  - Két và hộp thư đòi ĐỦ mục (`checkCredential`): thiếu mục là mất hẳn thuộc tính nên không nhận. Chỉ bản chia sẻ được bỏ mục
+    (`selectDisclosures`, trước khi ký bản trình bày). Mặc định không lộ thuộc tính nào.
+  - `name`, `description`, `vnu:salt`, loại, đơn vị cấp, thời hạn, chỉ số trạng thái, số thuộc tính và DID người học luôn lộ. Các lần chia
+    sẻ của cùng một văn bằng liên kết được với nhau (cùng mã, cùng băm): đây không phải cơ chế chống liên kết.
 - **validity (hiệu lực)**
   - Gốc chưa bị thu hồi.
   - `getStatus(issuer, statusIndex)`: `used`, chưa `revoked`, chưa `suspended`.
@@ -505,7 +516,7 @@ xác minh không đăng nhập.
   `credentials` không còn cột holder (`information_schema`); không tuyến nào trả `holder_did`/`holder_address`.
 - Sửa `full-flow`, `e2e`, `tamper-check`, `security-regression` (B8-T3 thay bằng "thẻ sai ⇒ 404"), `tx-binding` (14 phép M-1 chuyển sang kiểm
   cấu trúc tag/ackHash), `strict-mode`, `parity.mjs`, `backend-mutation.py` (đột biến M-1 / reissue-holder thay bằng đột biến kiểm ackHash và
-  kiểm tag trong `assertEnvelope`), `wallet-e2e`.
+  kiểm tag trong `assertEnvelope`), `tests/api/wallet-login.mjs`.
 
 ---
 

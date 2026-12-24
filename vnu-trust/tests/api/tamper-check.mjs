@@ -1,3 +1,4 @@
+// PROFILE: offline
 // CHỨNG MINH bước "Nội dung văn bằng khớp bản neo trên chuỗi" thực sự bắt được
 // việc sửa nội dung — chứ không phải một bước luôn luôn xanh.
 //
@@ -22,7 +23,7 @@ import { seedRole } from "../lib/seed.mjs";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID } from "node:crypto";
 import { fakeShareBlob } from "../lib/envelope.mjs";
-import { issueBatch, plainVp, fakeTx } from "../lib/v2.mjs";
+import { issueBatch, plainVp, fakeTx, diSign, disclose, sdDigest } from "../lib/batch-builder.mjs";
 import { guardBases } from "../lib/guard.mjs";
 import { didDoc } from "../lib/did-doc.mjs";
 guardBases(["API_BASE"]);
@@ -195,11 +196,62 @@ const restored = await verify(honest.token, honest.vp);
 check("Gửi lại bản trình bày gốc thì xác minh đạt trở lại", step(restored, INTEGRITY)?.passed === true && restored?.overallValid === true);
 
 // --- Thu hồi: bước 'còn hiệu lực' ĐỎ còn bước toàn vẹn VẪN xanh (hai bước đo hai thứ khác nhau) ---
-const rev = await call("POST", `/issuer/credentials/${vcId}/revoke`, { reason: "kiem thu", txHash: fakeTx() }, issuer.token);
+const rev = await call("POST", `/issuer/credentials/${vcId}/revoke`, { reasonCode: 2, txHash: fakeTx() }, issuer.token);
 const revRep = await verify(honest.token, honest.vp);
 check("Thu hồi văn bằng: 'còn hiệu lực' ĐỎ, 'nội dung khớp bản neo' vẫn XANH (nội dung đâu có đổi)",
   rev.status === 200 && step(revRep, ALIVE)?.passed === false && step(revRep, INTEGRITY)?.passed === true && revRep?.overallValid === false,
   `revoke=${rev.status} alive=${step(revRep, ALIVE)?.passed} integrity=${step(revRep, INTEGRITY)?.passed}`);
+
+// --- Tiết lộ chọn lọc: các mục thuộc tính nằm ngoài phần băm và ký nên cần bước kiểm riêng ---
+{
+  const SD = "Thuộc tính được tiết lộ khớp văn bằng";
+  check("Văn bằng dạng cũ: báo cáo không có bước thuộc tính", step(before, SD) === undefined);
+  const { b: sb, r: sr } = await issueBatch(call, API, issuer, holder, 2, {
+    selective: true, fields: { "vnu:fullName": "Nguyễn Văn Kín", "vnu:gpa": "2.50", "vnu:courses": [{ name: "Giải tích 1", credits: "3", grade: "5.5" }] } });
+  check("Cấp được lô 2 văn bằng dạng tiết lộ chọn lọc", sr.status === 201, `HTTP ${sr.status} ${sr.data?.error ?? ""}`);
+  const full = sb.docs[1];
+  for (const [label, names] of [["đủ mục", ["vnu:fullName", "vnu:gpa", "vnu:courses"]], ["chỉ lộ điểm", ["vnu:gpa"]], ["không lộ mục nào", []]]) {
+    const s = await share(disclose(full, names)); const rep = await verify(s.token, s.vp);
+    check(`Tiết lộ chọn lọc, ${label}: bước toàn vẹn + bước thuộc tính ĐẠT, kết quả hợp lệ`,
+      step(rep, INTEGRITY)?.passed === true && step(rep, SD)?.passed === true && step(rep, SD)?.advisory === false && rep?.overallValid === true, JSON.stringify(rep?.checks?.filter((c) => !c.passed)));
+  }
+  const gpa = full["vnu:disclosures"].find((x) => x[1] === "vnu:gpa");
+  const tamper = {
+    "sửa giá trị một mục": (d) => { d["vnu:disclosures"] = [[gpa[0], gpa[1], "4.00"]]; },
+    "thêm mục bịa": (d) => { d["vnu:disclosures"].push(["A".repeat(22), "vnu:award", "Thủ khoa"]); },
+    "lặp một mục": (d) => { d["vnu:disclosures"].push(gpa); },
+    "mục tên id": (d) => { d["vnu:disclosures"].push(["A".repeat(22), "id", holder.did]); },
+    "mục sai kiểu": (d) => { d["vnu:disclosures"] = { "vnu:gpa": "4.00" }; },
+  };
+  for (const [label, fn] of Object.entries(tamper)) {
+    const d = structuredClone(disclose(full, ["vnu:gpa"])); fn(d);
+    const s = await share(d), rep = await verify(s.token, s.vp), st = step(rep, SD);
+    check(`${label}, người học tự ký lại: CHỈ bước thuộc tính HỎNG, kết quả không hợp lệ, báo cáo không nêu tên hay giá trị`,
+      st?.passed === false && step(rep, INTEGRITY)?.passed === true && rep?.overallValid === false && rep.checks.filter((c) => !c.passed && !c.advisory).length === 1 && !/vnu:(gpa|award)|4\.00|2\.50|Thủ khoa/.test(JSON.stringify(rep)), st?.detail);
+  }
+  const own = structuredClone(disclose(full, [])), item = ["A".repeat(22), "vnu:award", "Thủ khoa"];
+  own["vnu:disclosures"] = [item]; own.credentialSubject["vnu:sd"].digests = [...own.credentialSubject["vnu:sd"].digests, sdDigest(item)].sort();
+  const os = await share(own), orep = await verify(os.token, os.vp);
+  check("Tự thêm băm vào danh sách đã ký: bước toàn vẹn HỎNG", step(orep, INTEGRITY)?.passed === false && orep?.overallValid === false, step(orep, INTEGRITY)?.detail);
+  const old = { ...structuredClone(b.docs[2]), "vnu:disclosures": [item] };
+  const ls = await share(old), lrep = await verify(ls.token, ls.vp);
+  check("Gắn mục thuộc tính vào văn bằng dạng cũ: bước thuộc tính HỎNG", step(lrep, SD)?.passed === false && step(lrep, INTEGRITY)?.passed === true && lrep?.overallValid === false, step(lrep, SD)?.detail);
+  const mix = plainVp(holder.did, [disclose(sb.docs[0], ["vnu:gpa"]), { ...disclose(full, []), "vnu:disclosures": [[gpa[0], "vnu:gpa", "4.00"]] }]);
+  const ms = await call("POST", "/holder/presentations", { vpId: `urn:uuid:${randomUUID()}`, blob: fakeShareBlob(), vpHash: sha3(mix), proofValue: holder.sign(canon(mix)) }, holder.token);
+  const mrep = await verify(ms.data?.data?.share?.token, mix);
+  // Bản trình bày trả lời yêu cầu: Data Integrity có domain + challenge phủ cả mục được lộ. Máy chủ phải kết luận như trình duyệt.
+  const reply = async (doc, edit) => {
+    const vp = diSign(plainVp(holder.did, [doc]), holder.did, "authentication", (m) => ed25519.sign(m, holder.priv), undefined, { domain: `did:vnu:${"0x" + "ab".repeat(32)}`, challenge: "AbCdEfGhIjKlMnOpQrStUv" });
+    const r = await call("POST", "/holder/presentations", { vpId: `urn:uuid:${randomUUID()}`, blob: fakeShareBlob(), vpHash: sha3(vp), proofValue: vp.proof.proofValue }, holder.token);
+    const seen = structuredClone(vp); if (edit) edit(seen.verifiableCredential[0]);
+    return verify(r.data?.data?.share?.token, seen);
+  };
+  const r1 = await reply(disclose(full, ["vnu:gpa"]));
+  check("Trả lời yêu cầu (domain, challenge) lộ một phần: báo cáo máy chủ hợp lệ", r1?.overallValid === true && step(r1, SD)?.passed === true, JSON.stringify(r1?.checks?.filter((c) => !c.passed)));
+  const r2 = await reply(disclose(full, ["vnu:gpa", "vnu:fullName"]), (d) => { d["vnu:disclosures"].pop(); });
+  check("… bỏ bớt mục sau khi người học ký: chữ ký người trình bày HỎNG, bước thuộc tính vẫn ĐẠT", step(r2, "Chữ ký của người trình bày")?.passed === false && step(r2, SD)?.passed === true && r2?.overallValid === false);
+  check("Hai văn bằng, mục giả ở văn bằng thứ hai: nêu đúng vị trí", step(mrep, SD)?.passed === false && /^1\/2 .*Văn bằng thứ 2/.test(step(mrep, SD)?.detail ?? ""), step(mrep, SD)?.detail);
+}
 
 const failed = rows.filter((r) => !r.ok);
 console.log(`\n${rows.length - failed.length}/${rows.length} PASS` +

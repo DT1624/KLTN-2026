@@ -1,0 +1,12 @@
+{
+  "request": {
+    "function": "key_history::get_key_history",
+    "arguments": [
+      "0x30eb62931c04c42c2c1cf512842d5c58418cba2170b2517c1b4abd071bcc63fc"
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    []
+  ]
+}

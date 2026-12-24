@@ -38,6 +38,12 @@ export function markBackup(address: string, field: keyof BackupState): void {
   }
 }
 
+/** Vừa đổi khoá: 12 từ và các tệp sao lưu cũ hết tác dụng, chỉ 12 từ mới (đã xác nhận chép trước khi đổi) còn tính. */
+export function resetBackupAfterRotation(address: string): void {
+  try { localStorage.removeItem(KEY(address)); } catch { /* bộ nhớ trình duyệt bị chặn */ }
+  markBackup(address, "mnemonicAt");
+}
+
 /** Tải tệp sao lưu két (.vnuvault) rồi đánh dấu đã sao lưu; dùng chung cho Holder và Account. */
 export async function downloadVaultBackup(vault: Vault, address: string): Promise<void> {
   const file = await vault.exportBackup();

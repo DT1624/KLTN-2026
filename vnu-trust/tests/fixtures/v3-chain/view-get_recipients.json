@@ -1,0 +1,35 @@
+{
+  "request": {
+    "function": "verifier_view::get_recipients",
+    "arguments": [
+      [
+        "0x18ddb510f7199de2230b507c64a8fdd11822ba090332e7b0a294e9489f71f4ba",
+        "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+        "0xba449da5ba702c1eb999926c93a482db1203a49df1ad3120c7d6b87b73f99fd4"
+      ]
+    ]
+  },
+  "http_status": 200,
+  "response": [
+    [
+      {
+        "addr": "0x18ddb510f7199de2230b507c64a8fdd11822ba090332e7b0a294e9489f71f4ba",
+        "auth_key": "0x18ddb510f7199de2230b507c64a8fdd11822ba090332e7b0a294e9489f71f4ba",
+        "did_active": true,
+        "did_string": "0x6469643a766e753a307831386464623531306637313939646532323330623530376336346138666464313138323262613039303333326537623061323934653934383966373166346261"
+      },
+      {
+        "addr": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+        "auth_key": "0xefc9c394d9c94ffe99c83be72f1a477ded06797a41c0c0d3fdcb7ebaa18d53c3",
+        "did_active": true,
+        "did_string": "0x6469643a766e753a307865666339633339346439633934666665393963383362653732663161343737646564303637393761343163306330643366646362376562616131386435336333"
+      },
+      {
+        "addr": "0xba449da5ba702c1eb999926c93a482db1203a49df1ad3120c7d6b87b73f99fd4",
+        "auth_key": "0xba449da5ba702c1eb999926c93a482db1203a49df1ad3120c7d6b87b73f99fd4",
+        "did_active": false,
+        "did_string": "0x"
+      }
+    ]
+  ]
+}

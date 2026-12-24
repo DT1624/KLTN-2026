@@ -66,6 +66,34 @@ func run() error {
 	ipfs := services.NewIPFS(cfg, database.Pool)
 	api := handlers.New(cfg, store, chainClient, ipfs)
 
+	// Vòi phí giao dịch: chỉ bật khi có GAS_TAP_KEY và qua các rào khởi động (config.Load đã chặn VERIFY_ONCHAIN=false,
+	// chain id cấu hình ngoài {2, 4}, ngưỡng sai). Ở đây kiểm thêm chain id THẬT của fullnode: sai thì từ chối khởi động
+	// thay vì để khoá vòi ký giao dịch trên chuỗi không lường trước.
+	if cfg.GasTapKey != "" {
+		tap, err := chain.NewTap(chainClient, cfg.GasTapKey.Reveal())
+		if err != nil {
+			return fmt.Errorf("vòi phí giao dịch: %w", err)
+		}
+		h, err := chainClient.Health(ctx)
+		if err != nil {
+			return fmt.Errorf("vòi phí giao dịch: không đọc được chain id của fullnode: %w", err)
+		}
+		if !config.GasTapChainAllowed(h.ChainID) || h.ChainID != cfg.ChainID {
+			return fmt.Errorf("vòi phí giao dịch: fullnode báo chain id %d, cấu hình %d — vòi chỉ chạy trên chain id 2 hoặc 4",
+				h.ChainID, cfg.ChainID)
+		}
+		// Ví vòi không được là root hiện hành: khoá vòi nằm trên máy chủ, root thì không.
+		// Không đọc được root thì chỉ cảnh báo (chuỗi đã qua phép kiểm chain id ở trên).
+		if root, err := chainClient.GetRootAdmin(ctx); err != nil {
+			slog.Warn("vòi phí giao dịch: không đọc được root để đối chiếu", "err", err)
+		} else if rn, err := chain.NormalizeAddress(root); err == nil && rn == tap.Address() {
+			return fmt.Errorf("vòi phí giao dịch: ví vòi trùng root hiện hành")
+		}
+		api.Tap = tap
+		slog.Info("vòi phí giao dịch đã bật", "amountOctas", cfg.GasTapAmountOctas,
+			"minBalanceOctas", cfg.GasTapMinBalanceOctas, "dailyMax", cfg.GasTapDailyMax)
+	}
+
 	// Giữ đúng tỉ lệ bùng phát 5:1 như trước khi hạn mức được đưa ra cấu hình,
 	// để đổi RATE_LIMIT_PER_MIN không vô tình nới luôn mức bùng phát.
 	burst := cfg.RateLimitPerMin / 5
@@ -112,6 +140,38 @@ func run() error {
 					slog.Warn("dọn phong bì hộp thư lỗi", "err", err)
 				} else if n > 0 {
 					slog.Info("đã dọn phong bì hộp thư quá hạn", "số", n)
+				}
+				// Vòi phí giao dịch: sổ cấp quá 7 ngày (hạn mức chỉ tính trong ngày).
+				if n, err := store.PurgeOldGasDrips(ctx, 7); err != nil {
+					slog.Warn("dọn sổ vòi phí giao dịch lỗi", "err", err)
+				} else if n > 0 {
+					slog.Info("đã dọn sổ vòi phí giao dịch quá hạn", "số", n)
+				}
+				// Phong bì chưa ai nhận quá INBOX_UNCLAIMED_TTL_DAYS ngày (0 = tắt).
+				if cfg.InboxUnclaimedTTLDays > 0 {
+					if n, err := store.PurgeUnclaimedEnvelopes(ctx, cfg.InboxUnclaimedTTLDays); err != nil {
+						slog.Warn("dọn phong bì chưa nhận lỗi", "err", err)
+					} else if n > 0 {
+						slog.Info("đã dọn phong bì chưa nhận quá hạn", "số", n)
+					}
+				}
+			}
+		}
+	}()
+
+	// Hộp trả lời yêu cầu xác minh sống tối đa một giờ và chứa bản mã tới 256 KiB: dọn mỗi phút, không theo chu kỳ chung.
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if n, err := store.PurgeExpiredVPRequests(ctx); err != nil {
+					slog.Warn("dọn yêu cầu xác minh lỗi", "err", err)
+				} else if n > 0 {
+					slog.Info("đã dọn yêu cầu xác minh hết hạn", "số", n)
 				}
 			}
 		}

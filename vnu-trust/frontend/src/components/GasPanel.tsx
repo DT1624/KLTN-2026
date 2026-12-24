@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useWallet } from "../hooks/useWallet";
 import { useChainMode } from "../hooks/useChain";
-import { faucet, getBalance, formatMove, chainConfigured } from "../lib/chain";
+import { api } from "../lib/api";
+import { getBackend } from "../lib/backend";
+import { requestGas, getBalance, formatApt, chainConfigured, FAUCET_PAGE } from "../lib/chain";
 import { Section, Alert, Mono } from "./ui";
 
 /** Dưới mức này thì một vài giao dịch nữa là hết — nhắc người dùng nạp trước. */
@@ -32,8 +34,18 @@ export default function GasPanel({ compact = false }: { compact?: boolean }) {
     refetchIntervalInBackground: false,
   });
 
+  // Dùng chung khoá với useChainMode nên không thêm lời gọi mạng.
+  const health = useQuery({
+    queryKey: ["health", getBackend().id],
+    queryFn: () => api.getAnonymous<{ gasTap?: { enabled: boolean } }>("/health"),
+    staleTime: 30_000,
+    retry: false,
+  });
+  // Chưa biết (health lỗi/chưa về) thì vẫn hiện nút: lỗi thật sẽ báo khi bấm.
+  const tapOff = health.data?.gasTap?.enabled === false;
+
   const mint = useMutation({
-    mutationFn: () => faucet(wallet!.address),
+    mutationFn: () => requestGas(wallet!.address),
     onSuccess: () => { setErr(""); qc.invalidateQueries({ queryKey: ["chain", "balance"] }); },
     onError: (e) => setErr((e as Error).message),
   });
@@ -60,19 +72,31 @@ export default function GasPanel({ compact = false }: { compact?: boolean }) {
         <div>
           <p className="label">Số dư</p>
           <p className="mt-1 text-2xl font-bold tabular-nums">
-            {balance.isLoading ? "…" : formatMove(bal)}
-            <span className="ml-1.5 text-base font-semibold text-muted">MOVE</span>
+            {balance.isLoading ? "…" : formatApt(bal)}
+            <span className="ml-1.5 text-base font-semibold text-muted">APT</span>
           </p>
         </div>
-        <button className="btn-secondary" type="button" disabled={mint.isPending}
-          onClick={() => mint.mutate()}>
-          {mint.isPending ? "Đang nhận…" : "Nhận token thử nghiệm"}
-        </button>
+        {!tapOff && (
+          <button className="btn-secondary" type="button" disabled={mint.isPending}
+            onClick={() => mint.mutate()}>
+            {mint.isPending ? "Đang nhận…" : "Nhận phí giao dịch"}
+          </button>
+        )}
       </div>
+
+      {tapOff && (
+        <div className="mt-4">
+          <Alert tone="info" title="Dịch vụ chưa bật cấp phí giao dịch">
+            Hãy xin token APT ở trang faucet của Aptos testnet cho địa chỉ ví của bạn:{" "}
+            <a className="underline" href={FAUCET_PAGE} target="_blank" rel="noopener noreferrer">{FAUCET_PAGE}</a>.
+            Địa chỉ ví để dán vào trang đó: <Mono value={wallet.address} />
+          </Alert>
+        </div>
+      )}
 
       <div role="status" aria-live="polite">
         {mint.isSuccess && !mint.isPending && !err && (
-          <p className="mt-4 text-sm">Đã nhận token thử nghiệm</p>
+          <p className="mt-4 text-sm">Đã nhận phí giao dịch</p>
         )}
       </div>
 
@@ -80,12 +104,12 @@ export default function GasPanel({ compact = false }: { compact?: boolean }) {
         <div className="mt-4">
           <Alert tone="warn" title="Sắp hết phí giao dịch">
             Mỗi lần ký một giao dịch (đăng ký DID, cấp văn bằng, phê duyệt đơn vị cấp bằng) đều tốn
-            một ít phí. Bấm “Nhận token thử nghiệm” để tự nạp trước khi thao tác.
+            một ít phí. {tapOff ? "Xin token ở trang faucet bên dưới" : "Bấm “Nhận phí giao dịch”"} để nạp trước khi thao tác.
           </Alert>
         </div>
       )}
 
-      {err && <div className="mt-4"><Alert tone="bad" title="Không nhận được token">{err}</Alert></div>}
+      {err && <div className="mt-4"><Alert tone="bad" title="Không nhận được phí giao dịch">{err}</Alert></div>}
 
       {!compact && (
         <p className="mt-4 text-sm text-muted max-w-prose">
@@ -100,7 +124,7 @@ export default function GasPanel({ compact = false }: { compact?: boolean }) {
     ? <div className="rounded-sheet border border-rule p-4 bg-sheet">{body}</div>
     : (
       <Section title="Phí giao dịch"
-        description="Mỗi lần ký cần một ít token MOVE để trả phí. Trên mạng thử nghiệm, bạn nhận miễn phí.">
+        description="Mỗi lần ký cần một ít token APT để trả phí. Trên mạng thử nghiệm, bạn nhận miễn phí.">
         {body}
       </Section>
     );

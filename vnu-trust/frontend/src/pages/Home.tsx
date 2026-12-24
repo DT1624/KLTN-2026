@@ -32,13 +32,13 @@ export default function Home() {
 
   const stats = useQuery({
     queryKey: ["stats"],
-    queryFn: () => api.get<ChainStats>("/stats"),
+    queryFn: () => api.getAnonymous<ChainStats>("/stats"),
     staleTime: 30_000,
   });
 
   const lookup = useQuery({
     queryKey: ["lookup", submitted],
-    queryFn: () => api.get<LookupResult>(`/lookup?q=${encodeURIComponent(submitted)}`),
+    queryFn: () => api.getAnonymous<LookupResult>(`/lookup?q=${encodeURIComponent(submitted)}`),
     enabled: submitted.length > 2,
     retry: false,
   });
@@ -114,18 +114,18 @@ export default function Home() {
         ) : (
           <Ledger
             items={[
-              // Vòng 140: số ĐANG hoạt động (đọc từ chuỗi), kèm tổng từng cấp ở dòng phụ. Trước đây chỉ có tổng
-              // từng cấp, không giảm khi thu hồi, nên trang chủ ghi 35 đơn vị trong khi chỉ 7 còn hoạt động.
-              activeItem("DID đang hoạt động", stats.data!.activeDids, stats.data!.dids, "Tổng trên chuỗi"),
+              // Số ĐANG hoạt động (get_overview, bộ đếm trên chuỗi), kèm tổng ba trạng thái (hoạt động + tạm ngưng + thu hồi)
+              // ở dòng phụ, nên thu hồi làm số "đang hoạt động" giảm còn tổng thì không.
+              activeItem("DID đang hoạt động", stats.data!.activeDids, stats.data!.dids, "Tổng ba trạng thái"),
               { label: "Văn bằng đã cấp", value: stats.data!.credentials },
-              activeItem("Đơn vị cấp bằng đang hoạt động", stats.data!.activeIssuers, stats.data!.issuers, "Từng được phê duyệt"),
-              activeItem("Quản trị viên đang hoạt động", stats.data!.activeAdmins, stats.data!.admins, "Từng được cấp"),
+              activeItem("Đơn vị cấp bằng đang hoạt động", stats.data!.activeIssuers, stats.data!.issuers, "Tổng ba trạng thái"),
+              activeItem("Quản trị viên đang hoạt động", stats.data!.activeAdmins, stats.data!.admins, "Tổng ba trạng thái"),
             ]}
           />
         )}
         {stats.data && (
           <p className="mt-4 text-sm text-muted">
-            Sổ đăng ký <Mono value={stats.data.contract} /> trên Movement testnet, chain id {stats.data.chainId},
+            Sổ đăng ký <Mono value={stats.data.contract} /> trên Aptos testnet, chain id {stats.data.chainId},
             phiên bản sổ cái {stats.data.ledgerVersion}.
           </p>
         )}
@@ -153,8 +153,8 @@ export default function Home() {
 }
 
 const ROLE_STEPS: { title: string; desc: string }[] = [
-  { title: "Quản trị gốc", desc: "Giữ quyền cao nhất trên chuỗi, cấp và thu hồi quản trị viên." },
-  { title: "Quản trị viên", desc: "Duyệt đơn vị cấp bằng và kiểm duyệt danh tính, văn bằng." },
+  { title: "Hội đồng gốc", desc: "Nhóm nhiều người giữ quyền cao nhất trên chuỗi; cấp, thu hồi quản trị viên và quyết định việc không hoàn tác được." },
+  { title: "Quản trị viên", desc: "Duyệt đơn vị cấp bằng; tạm ngưng hoặc kích hoạt lại danh tính, văn bằng." },
   { title: "Đơn vị cấp bằng", desc: "Cấp, tạm ngưng và thu hồi văn bằng bằng giao dịch có chữ ký." },
   { title: "Người học", desc: "Giữ văn bằng trong ví và chia sẻ bằng liên kết có thời hạn." },
   { title: "Nhà tuyển dụng", desc: "Mở liên kết người học gửi và xem kết quả ba nhóm kiểm: toàn vẹn, đơn vị cấp, hiệu lực." },
