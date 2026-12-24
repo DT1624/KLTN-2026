@@ -434,45 +434,14 @@ export interface TxOutcome {
 }
 
 /**
- * Trần gas (đơn vị gas, giá 100 octas/đơn vị) theo từng hàm entry, dựng từ số đo thật `tests/fixtures/gas-v3.json`
- * (3 lượt, giá trị `gas_used` lớn nhất, đã gồm phí lưu trữ vì phí đó cũng tính bằng đơn vị gas).
- * Cách tính: trần = max đo được x 10 (biên rộng cho ô lưu trữ mới, giá gas đổi, node khác máy đo), làm tròn lên bội 1000, sàn 20000.
- *
- *   hàm                      max đo   x10     trần
- *   register_did             1430     14300   20000 (sàn: 15000 < 20000)
- *   approve_issuer           602      6020    20000 (sàn)
- *   anchor_batch (1..1024)   734      7340    20000 (sàn; gas gần như không phụ thuộc count)
- *   revoke_one               988      9880    20000 (sàn)
- *   suspend_one              990      9900    20000 (sàn)
- *   revoke_root              1000     10000   20000 (sàn)
- *   suspend_admin            10       100     20000 (sàn)
- *   revoke_many (<=1024)     1220@256 ~2100@1024 (ngoại suy: thực thi ~0,96/chỉ số + ~970 lưu trữ) x10 = 21000 -> 21000
- *
- * Hàm chưa đo (update_did_document, reissue, *_admin còn lại, *_issuer, suspend_many, reinstate_*, root_hold, trust_window,
- * rotate_key…) giữ mặc định 200000. revoke_many chỉ đo ở 256 chỉ số: trần 21000 là ngoại suy cho 1024, cần đo lại ở P3m.
- * Đa chữ ký: các hàm multisig_account (tạo/duyệt/từ chối) 20000; thực thi qua `via` = trần hàm bên trong + 2000 (nâng cấp gói giữ 200000).
- * Nguồn: tests/fixtures/gas-v3-p4.json đo trên localnet; testnet đo lại.
- * Trần thấp hơn mặc định cũng làm tiền gas phải có trước khi ký (trần x giá) giảm tương ứng.
+ * Trần gas (đơn vị gas, giá 100 octas/đơn vị): MỘT mức cao cho mọi hàm, khoảng 10 lần giao dịch nặng nhất đo trên testnet
+ * (`tests/fixtures/gas-testnet.json`). Không đặt trần riêng từng hàm: mức dùng dao động mạnh vì phí lưu trữ (SmartTable tách ngăn, tạo tài
+ * khoản mới), và trần 20000 dựng từ số đo localnet từng làm ví mới đăng ký DID chết "Out of gas" trên production (24/12/2026).
+ * Phí thật trừ theo mức dùng; trần chỉ là số dư phải có khi ký: 200000 x 100 = 0,2 APT, đúng mức `ensureGas` và vòi phí bảo đảm.
  */
 const DEFAULT_MAX_GAS = "200000";
-const MAX_GAS_BY_ENTRY: Record<string, string> = {
-  "did_registry::register_did": "20000",
-  "authority::approve_issuer": "20000",
-  "authority::suspend_admin": "20000",
-  "vc_anchor::anchor_batch": "20000",
-  "vc_anchor::revoke_root": "20000",
-  "status_list::revoke_one": "20000",
-  "status_list::suspend_one": "20000",
-  "status_list::revoke_many": "21000",
-  // Quy trình đa chữ ký (số đo localnet ở tests/fixtures/gas-v3-p4.json; testnet đo lại).
-  "multisig_account::create_transaction": "20000",
-  "multisig_account::create_transaction_with_hash": "20000",
-  "multisig_account::approve_transaction": "20000",
-  "multisig_account::reject_transaction": "20000",
-  "multisig_account::execute_rejected_transaction": "20000",
-};
-/** Trần gas của một hàm entry (tên đầy đủ `0x…::module::fn`); chưa đo thì mặc định. */
-export const maxGasFor = (fn: string): string => MAX_GAS_BY_ENTRY[fn.split("::").slice(1).join("::")] ?? DEFAULT_MAX_GAS;
+/** Trần gas của một hàm entry (tên đầy đủ `0x…::module::fn`). */
+export const maxGasFor = (_fn: string): string => DEFAULT_MAX_GAS;
 /** Phần bao ngoài của giao dịch thực thi qua đa chữ ký (kiểm chữ ký, đọc payload, sự kiện). */
 const MULTISIG_WRAP_GAS = 2000;
 /** Trần gas khi thực thi `fn` qua đa chữ ký; nâng cấp gói (object_code_deployment::upgrade) giữ mặc định vì còn tuỳ kích cỡ gói. */

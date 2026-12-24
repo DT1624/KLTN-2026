@@ -102,6 +102,7 @@ NEW = [
     ("BUSY-ui-sequence-guess-zero", "A", "ts", ("chain.ts", "unit/tx-busy.test", [('if (e instanceof ChainError && e.status === 404) return "0";', 'return "0";')])),
     ("BUSY-ui-poll-hammer", "A", "ts", ("chain.ts", "unit/tx-busy.test", [("limited = e instanceof ChainError && e.status === 429;", "limited = false;")])),
     ("BUSY-ui-poll-no-cap", "A", "ts", ("chain.ts", "unit/tx-busy.test", [("const BUSY_POLL_MAX = 12;", "const BUSY_POLL_MAX = 13;")])),
+    ("GAS-ui-cap-localnet", "A", "ts", ("chain.ts", "multisig-wait-check", [('const DEFAULT_MAX_GAS = "200000";', 'const DEFAULT_MAX_GAS = "20000";')])),
     ("GAS-ui-409-not-success", "A", "ts", ("chain.ts", "unit/gas.test", [("    if (e.status === 409) return before;\n", "")])),
     ("GAS-ui-503-no-faucet-page", "A", "ts", ("chain.ts", "unit/gas.test", [("throw new ChainError(`${e.message}. Trang faucet: ${FAUCET_PAGE}`);", "throw new ChainError(e.message);")])),
     ("GAS-ui-body-has-recipient", "A", "ts", ("chain.ts", "unit/gas.test", [('("/gas/drip", {});', '("/gas/drip", { to: address });')])),

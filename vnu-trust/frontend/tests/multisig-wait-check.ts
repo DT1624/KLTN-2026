@@ -187,22 +187,31 @@ console.log("\n=== maxGasFor: trần gas theo hàm ===");
 {
   const P = "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01";
   const want: [string, string][] = [
-    [`${P}::did_registry::register_did`, "20000"],
-    [`${P}::status_list::revoke_many`, "21000"],
-    [`${P}::status_list::revoke_one`, "20000"],
-    [`${P}::vc_anchor::anchor_batch`, "20000"],
-    [`${P}::authority::suspend_admin`, "20000"],
-    [`${P}::status_list::reinstate_many`, "200000"], // chưa đo ⇒ mặc định
+    // 24/12/2026: đổi kỳ vọng, một trần cao cho mọi hàm (trần cũ 20000 dựng từ localnet làm đăng ký DID hết gas trên production).
+    [`${P}::did_registry::register_did`, "200000"],
+    [`${P}::status_list::revoke_many`, "200000"],
+    [`${P}::status_list::revoke_one`, "200000"],
+    [`${P}::vc_anchor::anchor_batch`, "200000"],
+    [`${P}::authority::suspend_admin`, "200000"],
+    [`${P}::status_list::reinstate_many`, "200000"],
     [`${P}::did_registry::update_did_document`, "200000"],
-    // Đổi kỳ vọng theo quyết định 145.72/145.75 (DECISION_LOG): create/approve/reject/execute_rejected của multisig_account = 20000.
-    ["0x1::multisig_account::create_transaction", "20000"],
-    ["0x1::multisig_account::create_transaction_with_hash", "20000"],
-    ["0x1::multisig_account::approve_transaction", "20000"],
-    ["0x1::multisig_account::reject_transaction", "20000"],
-    ["0x1::multisig_account::execute_rejected_transaction", "20000"],
+    ["0x1::multisig_account::create_transaction", "200000"],
+    ["0x1::multisig_account::create_transaction_with_hash", "200000"],
+    ["0x1::multisig_account::approve_transaction", "200000"],
+    ["0x1::multisig_account::reject_transaction", "200000"],
+    ["0x1::multisig_account::execute_rejected_transaction", "200000"],
     ["hàm_không_có_trong_bảng", "200000"],
   ];
   for (const [fn, g] of want) check(`maxGasFor(${fn.replace(P, "0xP")}) = ${g}`, chain.maxGasFor(fn) === g, chain.maxGasFor(fn));
+  // Rào: mọi trần phải cách xa mức lớn nhất ĐO TRÊN TESTNET ít nhất 7 lần (mức dùng nhảy khi SmartTable tách ngăn), và số dư
+  // cần có (trần x 100 octas) không vượt 0,2 APT mà ensureGas bảo đảm.
+  const real = JSON.parse(readFileSync(resolve(here, "../../tests/fixtures/gas-testnet.json"), "utf8")).max_gas_used as Record<string, number>;
+  check("có số đo testnet để so", Object.keys(real).length >= 15);
+  for (const [fn, used] of Object.entries(real)) {
+    const cap = Number(chain.maxGasFor(`0x1::${fn}`));
+    check(`trần ${fn} >= 7 x ${used}`, cap >= 7 * used, String(cap));
+    check(`trần ${fn} không đòi quá 0,2 APT`, cap <= 200000, String(cap));
+  }
   // Cùng tên hàm ở module khác gói vẫn khớp theo "module::hàm" (không theo địa chỉ): ghi lại để khỏi bất ngờ.
   check("trần luôn là chuỗi số nguyên dương (fullnode nhận u64 dạng chuỗi)", want.every(([fn]) => /^[1-9]\d*$/.test(chain.maxGasFor(fn))));
 }
@@ -212,10 +221,10 @@ console.log("\n=== maxGasViaFor: thực thi qua đa chữ ký = trần hàm bên
   const P = "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01";
   const via = (chain as unknown as { maxGasViaFor: (f: string) => string }).maxGasViaFor;
   const want: [string, string][] = [
-    [`${P}::did_registry::register_did`, "22000"],
-    [`${P}::authority::approve_issuer`, "22000"],
-    [`${P}::vc_anchor::revoke_root`, "22000"],
-    [`${P}::status_list::revoke_many`, "23000"],
+    [`${P}::did_registry::register_did`, "202000"],
+    [`${P}::authority::approve_issuer`, "202000"],
+    [`${P}::vc_anchor::revoke_root`, "202000"],
+    [`${P}::status_list::revoke_many`, "202000"],
     [`${P}::did_registry::update_did_document`, "202000"], // chưa đo: 200000 + 2000
     ["0x1::object_code_deployment::upgrade", "200000"],
   ];
