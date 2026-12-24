@@ -96,6 +96,10 @@ NEW = [
      ("unit-Go", "backend-go/internal/config/config.go", "func GasTapChainAllowed(id int) bool { return id == 2 || id == 4 }",
       "func GasTapChainAllowed(id int) bool { return id == 1 || id == 2 || id == 4 }", _GAS_T)),                          # TestGasTapGuards "chain id 1 (mainnet)"
     # 24/12/2026: voi phi giao dich phia giao dien (chain.ts requestGas/ensureGas); ca bat o frontend/tests/unit/gas.test.ts (UT.gas-01..08).
+    # 24/12/2026: nut chuoi 429 tren duong gui giao dich; ca bat o frontend/tests/unit/tx-busy.test.ts (UT.busy-01..05).
+    ("BUSY-ui-no-retry", "A", "ts", ("chain.ts", "unit/tx-busy.test", [("|| attempt >= BUSY_WAIT_MS.length) throw e;", "|| true) throw e;")])),
+    ("BUSY-ui-retry-any-error", "A", "ts", ("chain.ts", "unit/tx-busy.test", [("!(e instanceof ChainError && e.status === 429) || attempt", "attempt")])),
+    ("BUSY-ui-sequence-guess-zero", "A", "ts", ("chain.ts", "unit/tx-busy.test", [('if (e instanceof ChainError && e.status === 404) return "0";', 'return "0";')])),
     ("GAS-ui-409-not-success", "A", "ts", ("chain.ts", "unit/gas.test", [("    if (e.status === 409) return before;\n", "")])),
     ("GAS-ui-503-no-faucet-page", "A", "ts", ("chain.ts", "unit/gas.test", [("throw new ChainError(`${e.message}. Trang faucet: ${FAUCET_PAGE}`);", "throw new ChainError(e.message);")])),
     ("GAS-ui-body-has-recipient", "A", "ts", ("chain.ts", "unit/gas.test", [('("/gas/drip", {});', '("/gas/drip", { to: address });')])),

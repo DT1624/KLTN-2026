@@ -100,10 +100,9 @@ const c = chain;
 console.log("A. server treo moi duong:");
 expectTimeout("A1 view (POST /view, doc)", await timed(c.view(c.VIEW.getRoot ?? "0x1::m::f", [])), READ);
 expectTimeout("A2 waitForTx (by_hash, doc)", await timed(c.waitForTx("0x" + "11".repeat(32), 1000)), READ);
-{ // getSequenceNumber/getBalance nuot loi theo thiet ke => khi het gio tra gia tri mac dinh, nhung phai TRA (khong treo)
-  const s = await timed(c.getSequenceNumber(fakeWallet.address));
-  check("A3 getSequenceNumber: tra ve (khong treo) trong han", s.kind === "resolve" && s.ms <= READ + 1200 && s.val === "0",
-    `${s.kind} sau ${s.ms} ms val=${JSON.stringify(s.val)}`);
+// 24/12: doc so thu tu ma het gio thi NEM, khong doan "0" nua: doan 0 la vi ky mot giao dich chac chan bi tu choi (429 production).
+expectTimeout("A3 getSequenceNumber (doc, khong doan 0)", await timed(c.getSequenceNumber(fakeWallet.address)), READ);
+{ // getBalance nuot loi theo thiet ke => khi het gio tra gia tri mac dinh, nhung phai TRA (khong treo)
   const b = await timed(c.getBalance(fakeWallet.address));
   check("A4 getBalance: tra ve 0n (khong treo) trong han", b.kind === "resolve" && b.ms <= READ + 1200 && b.val === 0n,
     `${b.kind} sau ${b.ms} ms val=${String(b.val)}`);

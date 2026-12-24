@@ -286,13 +286,27 @@ async function node<T>(path: string, init?: RequestInit): Promise<T> {
     body = text;
   }
   if (!res.ok) {
-    const msg =
-      typeof body === "object" && body && "message" in body
+    const msg = res.status === 429
+      ? "Nút chuỗi đang giới hạn số lượt gọi từ mạng này (429). Đợi khoảng một phút rồi thử lại."
+      : typeof body === "object" && body && "message" in body
         ? String((body as { message: unknown }).message)
         : `Fullnode trả lỗi ${res.status}`;
     throw new ChainError(msg, body, res.status);
   }
   return body as T;
+}
+
+const BUSY_WAIT_MS = [1000, 3000, 7000];
+/** Đường gửi giao dịch: nút từ chối vì quá nhiều lượt gọi (429) là chưa nhận gì, nên đợi rồi gửi lại được. Lỗi khác ném ngay. */
+async function nodeWhenBusy<T>(path: string, init?: RequestInit): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await node<T>(path, init);
+    } catch (e) {
+      if (!(e instanceof ChainError && e.status === 429) || attempt >= BUSY_WAIT_MS.length) throw e;
+      await new Promise((ok) => setTimeout(ok, BUSY_WAIT_MS[attempt]!));
+    }
+  }
 }
 
 const jsonPost = (body: unknown): RequestInit => ({
@@ -305,12 +319,12 @@ const jsonPost = (body: unknown): RequestInit => ({
 
 export async function getSequenceNumber(address: string): Promise<string> {
   try {
-    const info = await node<{ sequence_number: string }>(`/accounts/${address}`);
+    const info = await nodeWhenBusy<{ sequence_number: string }>(`/accounts/${address}`);
     return info.sequence_number;
-  } catch {
-    // Tài khoản chưa tồn tại trên chuỗi (chưa nhận đồng nào) — chuỗi coi
-    // sequence là 0, nhưng giao dịch vẫn sẽ hỏng vì không có gas.
-    return "0";
+  } catch (e) {
+    // Chỉ tài khoản chưa có trên chuỗi mới là 0. Lỗi khác mà đoán 0 thì ví ký một giao dịch chắc chắn bị từ chối.
+    if (e instanceof ChainError && e.status === 404) return "0";
+    throw e;
   }
 }
 
@@ -539,7 +553,7 @@ export async function submitEntry(
   };
 
   // Fullnode BCS hoá hộ và trả về đúng chuỗi byte cần ký.
-  const message = await node<string>(
+  const message = await nodeWhenBusy<string>(
     "/transactions/encode_submission",
     jsonPost(tx),
   );
@@ -556,7 +570,7 @@ export async function submitEntry(
   assertUnlocked(wallet);
   const signature = ed25519.sign(toSign, wallet.keyPair.privateKey);
 
-  const pending = await node<{ hash: string }>(
+  const pending = await nodeWhenBusy<{ hash: string }>(
     "/transactions",
     jsonPost({
       ...tx,
