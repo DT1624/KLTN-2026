@@ -163,6 +163,8 @@ export async function startFakeChainV3Http(opts = {}) {
       if (got < want) return { status: 400, body: INVALID_TX("SEQUENCE_NUMBER_TOO_OLD", VM.SEQUENCE_NUMBER_TOO_OLD) };
       if (got > want) return { status: 400, body: INVALID_TX("SEQUENCE_NUMBER_TOO_NEW", VM.SEQUENCE_NUMBER_TOO_NEW) };
     }
+    // Aptos testnet that (mo phong 24/12/2026): max_gas 5000 bi tu choi ngay, giao dich dau cua mot vi can toi 10.335 don vi.
+    if (Number(t.max_gas_amount) < 10335) return { status: 400, body: { message: "Invalid transaction: Type: Validation Code: MAX_GAS_UNITS_BELOW_MIN_TRANSACTION_GAS_UNITS", error_code: "vm_error", vm_error_code: 14 } };
     if (a.balance < BigInt(t.max_gas_amount) * BigInt(t.gas_unit_price)) return { status: 400, body: INVALID_TX("INSUFFICIENT_BALANCE_FOR_TRANSACTION_FEE", VM.INSUFFICIENT_BALANCE_FOR_TRANSACTION_FEE) };
     return null;
   }

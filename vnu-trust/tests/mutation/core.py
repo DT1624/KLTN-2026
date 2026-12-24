@@ -76,6 +76,8 @@ NEW = [
     # 24/12/2026: voi phi giao dich (Aptos testnet) + khoa API fullnode. Moi rao mot muc; ca bat nam o tap_test.go, gas_test.go, gastap_test.go.
     ("GAS-tap-no-mutex", "A", "go",
      ("unit-Go", _TAP, "\tt.mu.Lock()\n\tdefer t.mu.Unlock()\n", "", _GAS_T)),                                           # TestTapDripConcurrentUniqueSeq
+    ("GAS-tap-max-gas-too-low", "A", "go",
+     ("unit-Go", _TAP, "\tTapMaxGas = 20_000\n", "\tTapMaxGas = 2000\n", _GAS_T)),                                      # TestTapDripHappyPathReadsFreshSeq (loi that tren production 24/12)
     ("GAS-tap-post-unknown-no-cooldown", "A", "go",
      ("unit-Go", _TAP, "\t\t\tt.coolUntil = time.Unix(int64(expiry), 0).Add(time.Second)\n\t\t\tslog.Warn(\"vòi: POST giao dịch không rõ kết quả",
       "\t\t\tslog.Warn(\"vòi: POST giao dịch không rõ kết quả", _GAS_T)),                                              # TestTapDripPostTimeoutCoolsDown

@@ -29,8 +29,9 @@ import (
 // vòi ký. Vì vậy BCS được dựng tại chỗ, cho đúng MỘT hình dạng giao dịch.
 
 const (
-	// TapMaxGas: transfer tạo tài khoản mới tốn phí lưu trữ — đo lại trên testnet rồi chỉnh.
-	TapMaxGas = 2000
+	// TapMaxGas: đo trên Aptos testnet, chuyển vào ví mới tốn 5.414 đơn vị, lần gửi đầu tiên của ví vòi 10.335.
+	// Trần thấp hơn mức cần thì fullnode từ chối ngay (MAX_GAS_UNITS_BELOW_MIN_TRANSACTION_GAS_UNITS).
+	TapMaxGas = 20_000
 	// tapMaxGasPrice chặn fullnode báo giá gas phi lý để rút cạn ví vòi (tối đa TapMaxGas × giá mỗi lần).
 	tapMaxGasPrice = 1000
 	// tapDefaultGasPrice dùng khi /estimate_gas_price lỗi.

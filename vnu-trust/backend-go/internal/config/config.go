@@ -303,7 +303,7 @@ func Load() (*Config, error) {
 		DBSSLMode:       sslMode,
 		JWTSecret:       secret,
 		JWTExpiry:       expiry,
-		ChainFullnode:   strings.TrimRight(env("CHAIN_FULLNODE", "https://testnet.movementnetwork.xyz/v1"), "/"),
+		ChainFullnode:   strings.TrimRight(env("CHAIN_FULLNODE", "https://api.testnet.aptoslabs.com/v1"), "/"),
 		ChainID:         chainID,
 		ContractAddress: contract,
 		VerifyOnChain:   verifyRaw == "true",
