@@ -59,7 +59,7 @@ const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1
 const bundled = buildSync({
   entryPoints: [resolve(here, "../src/lib/verify.ts")],
   bundle: true, format: "esm", platform: "node", write: false,
-  define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CHAIN_FAUCET: base, VITE_CONTRACT_ADDRESS: CONTRACT }) },
+  define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CONTRACT_ADDRESS: CONTRACT }) },
 }).outputFiles[0].text;
 const V = (await import("data:text/javascript;base64," + Buffer.from(bundled).toString("base64"))) as Record<string, any>;
 

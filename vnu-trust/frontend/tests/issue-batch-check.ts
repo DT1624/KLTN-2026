@@ -83,7 +83,7 @@ globalThis.fetch = (async (input: string, init?: { method?: string; body?: strin
 const bundled = buildSync({
   stdin: { contents: ["issueBatch", "api", "vcBuild", "recipient", "pendingIndex", "constants", "vcid", "merkle", "vcCrypto", "vcStore"].map((m) => `export * from "./src/lib/${m}";`).join("\n"), resolveDir: resolve(here, ".."), loader: "ts" },
   bundle: true, format: "esm", platform: "node", write: false,
-  define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: NODE, VITE_CHAIN_FAUCET: NODE, VITE_CONTRACT_ADDRESS: CONTRACT }) },
+  define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: NODE, VITE_CONTRACT_ADDRESS: CONTRACT }) },
 }).outputFiles[0].text;
 const B = (await import("data:text/javascript;base64," + Buffer.from(bundled).toString("base64"))) as Record<string, any>;
 

@@ -15,7 +15,7 @@ REPO=$(pwd)
 KEY_DIR=${LOCAL_DIR:-$HOME/.vnu-trust-local}
 KEY_FILE=$KEY_DIR/key.hex
 DEV_CHAIN=${DEV_CHAIN:-$REPO/chain.dev.env}
-CLI=${VNU_CLI:-movement}
+CLI=${VNU_CLI:-aptos}
 MAX_GAS=2000000   # trần mặc định của CLI vượt giới hạn mạng (bài học: phải đặt tay)
 
 die() { echo "LỖI: $*" >&2; exit 1; }
@@ -64,8 +64,10 @@ trap 'rm -rf "$TMP"' EXIT
     --named-addresses "vnu=$EXPECTED,root_admin=$ADDR" --included-artifacts none \
     --json-output-file "$TMP/payload.json" ) || die "build-publish-payload thất bại."
 
-# Chữ ký toàn 0 + khoá công khai thật (đọc từ giao dịch cũ của ví): fullnode từ chối chữ ký hợp lệ khi mô phỏng.
-node scripts/simulate-upgrade.mjs "$TMP/payload.json" --mode publish --sender "$ADDR" --max-gas "$MAX_GAS" \
+# Chữ ký toàn 0 + khoá công khai thật: fullnode từ chối chữ ký hợp lệ khi mô phỏng. Khoá công khai suy từ tệp khoá
+# (ví mới trên mạng mới chưa có giao dịch nào để đọc lại khoá công khai).
+PUBKEY=$(node scripts/lib/key-address.mjs --public-key <"$KEY_FILE") || die "Không suy được khoá công khai."
+node scripts/simulate-upgrade.mjs "$TMP/payload.json" --mode publish --sender "$ADDR" --max-gas "$MAX_GAS" --public-key "$PUBKEY" \
   || die "Mô phỏng publish KHÔNG thành công. Không publish."
 
 if [ "${CONFIRM:-}" != 1 ]; then

@@ -515,7 +515,8 @@ M = [
 # Dau hieu ca TRUOT that, lay tu ma nguon cac bo frontend/tests/*.ts: dong (sau strip) bat dau "FAIL " (vault, inbox, vc-crypto, did-profile,
 # data-integrity, vc-salt, selective-disclosure, request-match, chain-timeout, vmstatus) hoac "LOI " (verify*, pending-scale, qr-share, vc-display; ham check() in "LOI  <ten>").
 # Dong "LOI  ngoai le:" (ngoai le bat o khoi cuoi bo) KHONG tinh la ca truot: bo test chua chay het cac ca. Dong tong ket ("3/5 LOI") bat dau bang so.
-FAIL_RE = re.compile(r"^(FAIL|LOI)\s+(?!ngoai le)\S")
+# Bo *-check.ts cu in "FAIL ..."/"LOI ..."; bo node:test (frontend/tests/unit/*.test.ts) in "\u2716 ten ca" (spec) hoac "not ok N - ten ca" (TAP).
+FAIL_RE = re.compile(r"^((FAIL|LOI)\s+(?!ngoai le)\S|not ok \d+ - (?!\S*\.test\.ts\b)\S|\u2716 (?!failing tests)(?!\S*\.test\.ts\b)\S)")  # node:test: TAP "not ok", spec "\u2716 <ca>"; bo dong cap tep va dong tom tat
 def case_fails(out):
     return [l.strip() for l in out.splitlines() if FAIL_RE.match(l.strip())]
 def run_suite(test):

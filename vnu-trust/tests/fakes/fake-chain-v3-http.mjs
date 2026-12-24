@@ -53,11 +53,13 @@ function argBcs(t, v) {
 }
 /** Giai ten ham -> {addr, mod, name, sig}. Ham/module thieu: lop MissingTarget (de dung thong diep that). */
 export class MissingTarget extends Error { constructor(kind, addr, mod, name) { super(kind); this.kind = kind; this.addr = addr; this.mod = mod; this.name = name; } }
+/** Ham coin cua framework ma fullnode gia xu ly CO TRANG THAI (so du): 0x1::aptos_account::transfer(to, amount). Dung cho voi gas phia Go. */
+const COIN_ENTRY = { "aptos_account::transfer": ["address", "u64"] };
 function resolveFn(fnStr, contract) {
   const [a, mod, name, ...rest] = String(fnStr ?? "").split("::");
   if (!a || !mod || !name || rest.length) throw new BadPayload(`ten ham khong hop le: ${fnStr}`);
   const addr = norm(a);
-  if (addr === norm("0x1")) { const sig = MS_ENTRY[`${mod}::${name}`]; if (!sig) throw new MissingTarget("fn", addr, mod, name); return { addr, mod, name, sig }; }
+  if (addr === norm("0x1")) { const sig = MS_ENTRY[`${mod}::${name}`] ?? COIN_ENTRY[`${mod}::${name}`]; if (!sig) throw new MissingTarget("fn", addr, mod, name); return { addr, mod, name, sig }; }
   if (addr !== contract || !MODULES.has(mod)) throw new MissingTarget("mod", addr, mod, name);
   const sig = ENTRY[`${mod}::${name}`]; if (!sig) throw new MissingTarget("fn", addr, mod, name);
   return { addr, mod, name, sig };
@@ -107,7 +109,7 @@ const rawFetch = globalThis.fetch;
 
 export async function startFakeChainV3Http(opts = {}) {
   const contract = norm(opts.contract ?? REAL_PKG);
-  const chainId = Number(opts.chainId ?? 250);
+  const chainId = Number(opts.chainId ?? 2);
   const mutant = opts.mutant ?? null; // chi cho tu kiem (fake-chain-v3-http.check.mjs)
   const members = councilMembers();
   const council = opts.council === false ? null : norm(opts.councilAddress ?? COUNCIL_ADDRESS);
@@ -178,6 +180,28 @@ export async function startFakeChainV3Http(opts = {}) {
     S.log.push({ fn, entry: fn, coded: false, sender: effective, by: norm(t.sender), via: p.type === "multisig_payload" ? "multisig" : "direct", success, vm, args, hash: r.hash });
   }
 
+  /** 0x1::aptos_account::transfer: tru gui (so chuyen + phi), cong nhan (tao tai khoan neu chua co), tang seq. Het tien => abort THAT cua fungible_asset
+   *  (do bang /transactions/simulate tren Aptos testnet): phi van bi tru, so chuyen khong doi. Phi co dinh FEE nhu cac giao dich khac (that: theo gas dung). */
+  const INSUFFICIENT_COIN = "Move abort in 0x1::fungible_asset: EINSUFFICIENT_BALANCE(0x10004): Insufficient balance to withdraw or transfer.";
+  function applyTransfer(t, sender, p) {
+    const to = norm(String(p.arguments[0])); const amount = BigInt(p.arguments[1]);
+    const a = acct(sender); const fee = mutant === "no-fee" ? 0n : FEE;
+    const ok = a.balance - fee >= amount;
+    const store = (x) => out(sha3(Buffer.from(x)).toString("hex"));
+    const events = ok ? [
+      { type: "0x1::fungible_asset::Withdraw", data: { amount: String(amount), store: store(sender) } },
+      { type: "0x1::fungible_asset::Deposit", data: { amount: String(amount), store: store(to) } },
+    ] : [];
+    const hash = chain.record(sender, p, ok, ok ? "Executed successfully" : INSUFFICIENT_COIN, events);
+    const tx = chain.txs.get(hash);
+    tx.sequence_number = String(t.sequence_number); tx.max_gas_amount = String(t.max_gas_amount); tx.gas_unit_price = String(t.gas_unit_price);
+    tx.expiration_timestamp_secs = String(t.expiration_timestamp_secs);
+    tx.signature = { public_key: t.signature.public_key, signature: t.signature.signature, type: "ed25519_signature" };
+    a.balance -= fee; if (ok) { a.balance -= amount; const r = acct(to); r.exists = true; if (mutant !== "no-credit") r.balance += amount; }
+    logTx(t, { hash });
+    return { status: 202, body: { hash, sender: out(sender), sequence_number: String(t.sequence_number), type: "pending_transaction", payload: p } };
+  }
+
   function postTransaction(t) {
     let msg;
     try { msg = signingMessageV3(t, chainId, contract, mutant); } catch (e) {
@@ -192,6 +216,7 @@ export async function startFakeChainV3Http(opts = {}) {
       return { status: 400, body: { message: "fake-chain-v3-http: luat R1 cua bo thu (docs/THIET-KE-V3.md muc 9): giao dien phai thuc thi multisig KEM transaction_payload", error_code: "invalid_input", vm_error_code: null } };
     }
     const sender = norm(t.sender);
+    if (p.type === "entry_function_payload" && COIN_ENTRY[String(p.function).split("::").slice(1).join("::")] && norm(String(p.function).split("::")[0]) === norm("0x1")) return applyTransfer(t, sender, p);
     let r;
     try { r = chain.submit(sender, p, mutant === "no-effect" && p.type === "entry_function_payload" ? { dry: true } : {}); }
     catch (e) {
@@ -263,8 +288,8 @@ export async function startFakeChainV3Http(opts = {}) {
         return send(res, 200, { sequence_number: String(seqOf(m[1])), authentication_key: authOf(m[1]) });
       }
       if (req.method === "GET" && (m = p.match(/^\/accounts\/(0x[0-9a-fA-F]+)\/balance\//))) {
-        const a = acct(m[1]); if (!a.exists) return send(res, 404, { message: "Account not found", error_code: "account_not_found" });
-        return send(res, 200, String(a.balance));
+        // Aptos testnet THAT (do 24/12/2026): tai khoan chua co => 200 voi "0" (khong phai 404)
+        return send(res, 200, String(acct(m[1]).balance));
       }
       if (req.method === "POST" && p === "/mint") {
         const q = url.searchParams; const a = acct(q.get("address")); a.exists = true; a.balance += BigInt(q.get("amount") ?? 0); S.faucetMints++;
@@ -351,6 +376,6 @@ export async function startFakeChainV3Http(opts = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const contract = (process.env.CONTRACT_ADDRESS || REAL_PKG).toLowerCase();
   if (!/^0x[0-9a-f]{64}$/.test(contract)) { console.error("CONTRACT_ADDRESS sai"); process.exit(1); }
-  const f = await startFakeChainV3Http({ port: Number(process.env.PORT ?? PORTS.chain), contract, chainId: Number(process.env.CHAIN_ID ?? 250), addrForm: process.env.MOCK_ADDR_FORM });
+  const f = await startFakeChainV3Http({ port: Number(process.env.PORT ?? PORTS.chain), contract, chainId: Number(process.env.CHAIN_ID ?? 2), addrForm: process.env.MOCK_ADDR_FORM });
   console.log(`fake-chain-v3-http :${f.port} council=${f.council} contract=${contract}`);
 }

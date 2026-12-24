@@ -103,6 +103,8 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/did/save", authed(a.SaveDID))
 	mux.Handle("POST /api/did/update", authed(a.UpdateDID))
 	mux.Handle("POST /api/did/self-status", authed(a.SelfDIDStatus))
+	// Vòi phí giao dịch: người nhận luôn là chính người đăng nhập, không nhận tham số nào.
+	mux.Handle("POST /api/gas/drip", noStore(authed(a.GasDrip)))
 
 	// --- Issuer ---
 	mux.Handle("GET /api/issuer/stats", role(a.IssuerStats, "issuer"))
@@ -171,6 +173,8 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST /api/admin/dids/{address}/status", staff(a.AdminDIDStatus))
 	mux.Handle("POST /api/admin/credentials/{vcId}/reinstate", staff(a.ChangeVCStatus("active")))
 	mux.Handle("GET /api/admin/audit", staff(a.AdminAudit))
+	// Tình trạng ví vòi phí giao dịch (địa chỉ để nạp thêm, số dư, số lần cấp hôm nay).
+	mux.Handle("GET /api/admin/gas-tap", staff(a.AdminGasTap))
 	// GĐ5 (E2, E3): đối soát chỉ mục ↔ chuỗi và kiểm chuỗi băm nhật ký — chỉ đọc.
 	mux.Handle("GET /api/admin/audit/verify", staff(a.AdminAuditVerify))
 	mux.Handle("GET /api/admin/reconcile", staff(a.AdminReconcile))

@@ -10,11 +10,11 @@
 // CHAIN_ENV là tệp chuỗi của gói THỬ, có CONTRACT_ADDRESS, CHAIN_FULLNODE, COUNCIL_ADDRESS (do scripts/council-setup.mjs ghi):
 //   localnet : .run/localnet/chain.env  (LIVE_HOME = .run/localnet, cùng thư mục với wallets.json của council-setup)
 //   testnet  : chain.dev.env            (LIVE_HOME = ~/.vnu-trust-dev)
-// Rào (scripts/lib/chain-tx.mjs): nút là 127.0.0.1 hoặc chain_id 250, gói KHÁC chain.env, chain.local.env, 0xd46f…, 0x1fce…,
+// Rào (scripts/lib/chain-tx.mjs): nút là 127.0.0.1 hoặc chain_id 2 (Aptos testnet), gói KHÁC chain.env, chain.local.env, 0xd46f…, 0x1fce…,
 // root hiện tại phải là COUNCIL_ADDRESS (chưa chuyển root cho hội đồng thì dừng), chủ sở hữu/ngưỡng hội đồng khớp ví council-1..3.
 //
 // Các bước (mỗi bước đọc view trước, đã có thì bỏ qua => chạy lại được):
-//   1 cấp gas cho ví thử và ví hội đồng còn thiếu: testnet thử faucet trước rồi tới ví local (aptos_account::transfer);
+//   1 cấp gas cho ví thử và ví hội đồng còn thiếu: chuyển từ ví local (aptos_account::transfer; chỉ thử faucet khi CHAIN_FAUCET có giá trị, Aptos testnet không có);
 //     localnet chỉ dùng ví local (<thư mục CHAIN_ENV>/root.key). Công cụ dev: sản phẩm không có chức năng chuyển token
 //   2 register_did cho dev-admin, dev-issuer, dev-issuer-2, dev-holder, council-1..3 (CID giả đúng hình dạng CIDv1)
 //   3 hội đồng grant_admin(dev-admin): council-1 tạo, council-2 phê duyệt rồi thực thi (multisig_payload kèm payload, kiểm R3)
@@ -34,10 +34,10 @@ const argv = process.argv.slice(2);
 const GO = argv.includes("--go");
 const NO_ROLES = argv.includes("--no-roles");
 const NO_FAUCET = argv.includes("--no-faucet");
-const FUND_OCTAS = BigInt(process.env.SEED_FUND_OCTAS ?? 40_000_000); // 0,4 MOVE cho ví thử
-const COUNCIL_MIN = 25_000_000n; // 0,25 MOVE cho ví hội đồng (khớp council-setup fund)
-const MIN_GAS_OCTAS = 15_000_000n; // dưới 0,15 MOVE thì cấp thêm
-const fmt = (b) => (Number(b) / 1e8).toFixed(4) + " MOVE";
+const FUND_OCTAS = BigInt(process.env.SEED_FUND_OCTAS ?? 40_000_000); // 0,4 APT cho ví thử
+const COUNCIL_MIN = 25_000_000n; // 0,25 APT cho ví hội đồng (khớp council-setup fund)
+const MIN_GAS_OCTAS = 15_000_000n; // dưới 0,15 APT thì cấp thêm
+const fmt = (b) => (Number(b) / 1e8).toFixed(4) + " APT";
 const die = (m) => { console.error("LỖI: " + m); process.exit(1); };
 
 // ---- rào gói/nút TRƯỚC khi nạp thư viện đo (config.mjs đọc môi trường lúc nạp)
@@ -109,7 +109,7 @@ async function step(name, { skip, pre, sim, run }) {
   summary.push([name, `gửi, gas ${r.gas}`]);
 }
 
-/** Cấp gas tới `target` octas: testnet thử faucet trước, còn thiếu thì chuyển từ ví local. */
+/** Cấp gas tới `target` octas: chuyển từ ví local (faucet chỉ thử khi CHAIN_FAUCET có giá trị; Aptos testnet không có). */
 async function topUp(w, target) {
   const before = await L.balance(w.address);
   if (before >= target) return { ok: true, gas: 0, hash: "(đủ)" };

@@ -1,6 +1,6 @@
 // Thu vien giao dich cho cong cu van hanh (scripts/council-setup.mjs): goi fullnode, dung + ky + mo phong + cho giao dich.
 // Giong duong ky cua giao dien (frontend/src/lib/chain.ts): fullnode BCS hoa qua /transactions/encode_submission,
-// ky bang @noble, KHONG dung Aptos SDK. Chi dung cho nut 127.0.0.1 (localnet) hoac chain_id 250, tren goi
+// ky bang @noble, KHONG dung Aptos SDK. Chi dung cho nut 127.0.0.1 (localnet) hoac Aptos testnet (chain_id 2), tren goi
 // KHAC production / local / goi thu cu (xem guardPackage). Khong bao gio in khoa.
 //
 // Quy tac goi fullnode: GET/view/mo phong/encode thu lai khi 429/5xx/loi mang (lui luy thua, tuan tu);
@@ -18,7 +18,8 @@ const { sha3_256 } = req("@noble/hashes/sha3");
 // Goi KHONG BAO GIO duoc dung o day (production, local, goi dev cu, goi thu v2 cua so do khoa luan).
 const FORBIDDEN_PKGS = [
   "0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630",
-  "0x4dea68fe63040bd4b38fcf0aa894e0ce025ac8a7b96c25a13afc0a0366406231",
+  // 0x4dea68fe… (goi local cu tren Movement) KHONG con o day: tren Aptos testnet chinh dia chi do la GOI DEV (vi local,
+  // seq 0 => cung dia chi object), cong cu dev phai dung duoc. Goi production Aptos bi chan qua chain.env (guardPackage).
   "0xd46fca9fb30d449f6b10de20622a8b5586deadf88a7004f37ce2302bcaf2516e",
   "0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c",
 ];
@@ -77,23 +78,28 @@ export function decodeAbort(vm, table = loadErrorTable()) {
 
 // ---------------------------------------------------------------- rao goi
 /**
- * Rao bat buoc truoc moi lenh: nut la 127.0.0.1 hoac chain_id 250; dia chi goi lay tu tep env truyen vao
+ * Rao bat buoc truoc moi lenh: nut la 127.0.0.1 hoac chain_id 2 (Aptos testnet; KHONG bao gio chain_id 1 = mainnet); dia chi goi lay tu tep env truyen vao
  * va khac chain.env, chain.local.env va cac goi bi cam. Vi pham => nem loi.
  */
-export function guardPackage(envPath, env) {
+// prodSetup: dia chi goi production duoc mo CO CHU DICH cho buoc lap hoi dong ngay sau publish (bien VNU_PROD_SETUP
+// phai trung DUNG dia chi goi trong --env). Chi bo rao "goi trong chain.env"; goi cu trong FORBIDDEN_PKGS van cam,
+// va chain.env van khong duoc dung lam --env (dung ban sao, vd .run/prod-v3/chain.env).
+export function guardPackage(envPath, env, prodSetup = process.env.VNU_PROD_SETUP) {
   const pkg = env.CONTRACT_ADDRESS;
   if (!/^0x[0-9a-fA-F]{1,64}$/.test(pkg ?? "")) throw new Error(`${envPath}: CONTRACT_ADDRESS khong hop le (${pkg})`);
   const p = pad64(pkg);
   const banned = new Set(FORBIDDEN_PKGS.map(pad64));
+  if (banned.has(p)) throw new Error(`tu choi: goi ${p} la goi production/local/cu (khong duoc phep dung o cong cu nay)`);
+  const opened = /^0x[0-9a-fA-F]{1,64}$/.test(prodSetup ?? "") && pad64(prodSetup) === p;
   for (const f of ["chain.env", "chain.local.env"]) {
     const fp = resolve(REPO, f);
     if (existsSync(fp)) {
       if (existsSync(envPath) && realpathSync(envPath) === realpathSync(fp)) throw new Error(`tu choi: ${f} khong duoc dung lam --env`);
       const a = parseEnv(fp).CONTRACT_ADDRESS;
-      if (a && /^0x[0-9a-fA-F]+$/.test(a)) banned.add(pad64(a));
+      if (a && /^0x[0-9a-fA-F]+$/.test(a) && !(opened && pad64(a) === p)) banned.add(pad64(a));
     }
   }
-  if (banned.has(p)) throw new Error(`tu choi: goi ${p} la goi production/local/cu (khong duoc phep dung o cong cu nay)`);
+  if (banned.has(p)) throw new Error(`tu choi: goi ${p} la goi production/local/cu (khong duoc phep dung o cong cu nay; lap hoi dong production: VNU_PROD_SETUP=<dia chi goi>)`);
   return p;
 }
 
@@ -107,12 +113,12 @@ export async function connect(envPath, { allow = [] } = {}) {
   if (!NODE) throw new Error(`${envPath}: thieu CHAIN_FULLNODE`);
   const u = new URL(NODE);
   const local = u.hostname === "127.0.0.1" || u.hostname === "localhost";
-  // Kiểm tên máy TRƯỚC mọi lời gọi mạng: chỉ localnet hoặc nút Movement chính thức.
-  if (!local && !/(^|\.)movementnetwork\.xyz$/.test(u.hostname)) throw new Error(`tu choi: nut ${u.hostname} khong duoc phep`);
+  // Kiểm tên máy TRƯỚC mọi lời gọi mạng: chỉ localnet hoặc nút Aptos testnet chính thức.
+  if (!local && u.hostname !== "api.testnet.aptoslabs.com") throw new Error(`tu choi: nut ${u.hostname} khong duoc phep`);
   const c = new Chain({ envPath, env, PKG, NODE, local, allow });
   const led = await c.get("/");
   c.chainId = Number(led.chain_id);
-  if (!local && c.chainId !== 250) throw new Error(`tu choi: nut ${NODE} co chain_id ${led.chain_id}, chi chap nhan 127.0.0.1 hoac 250`);
+  if (!local && c.chainId !== 2) throw new Error(`tu choi: nut ${NODE} co chain_id ${led.chain_id}, chi chap nhan 127.0.0.1 hoac 2 (Aptos testnet)`);
   if (env.CHAIN_ID && Number(env.CHAIN_ID) !== c.chainId) throw new Error(`CHAIN_ID trong env (${env.CHAIN_ID}) lech nut (${c.chainId})`);
   return c;
 }
@@ -120,21 +126,29 @@ export async function connect(envPath, { allow = [] } = {}) {
 class Chain {
   constructor(o) {
     Object.assign(this, o);
-    this.gapMs = o.local ? 100 : 650; // nut cong khai gioi han tan suat (bai hoc 23)
+    // Nut cong khai gioi han tan suat (bai hoc 23; Aptos testnet an danh: 40.000 compute units / 300 s / IP).
+    // CHAIN_GAP_MS de gian nhip cho luong dai (seed, dev-flow) khi khong co CHAIN_API_KEY.
+    const g = Number(process.env.CHAIN_GAP_MS);
+    this.gapMs = o.local ? 100 : Number.isFinite(g) && g > 0 ? g : 650;
     this.last = 0;
     this.n429 = 0;
     this.priceCache = null;
     this.errTable = loadErrorTable();
   }
 
+  // retry: GET/view/mo phong/encode thu lai khi 429/5xx/loi mang. POST /transactions (retry=false) CHI thu lai khi 429:
+  // 429 la bi tu choi TRUOC khi nut nhan giao dich nen gui lai khong the thanh gui doi; 5xx/loi mang thi khong thu lai.
   async #fetch(path, init, retry) {
-    const max = retry ? 6 : 1;
+    const max = retry ? 10 : 8;
     for (let k = 0; k < max; k++) {
       const wait = this.last + this.gapMs - Date.now();
       if (wait > 0) await sleep(wait);
       let res;
       try {
-        res = await fetch(this.NODE + path, { ...init, signal: AbortSignal.timeout(30_000) });
+        // Khoá API tuỳ chọn, chỉ từ môi trường tiến trình (không đọc từ tệp env được commit).
+        const key = process.env.CHAIN_API_KEY;
+        const headers = key ? { ...init?.headers, authorization: `Bearer ${key}` } : init?.headers;
+        res = await fetch(this.NODE + path, { ...init, headers, signal: AbortSignal.timeout(30_000) });
       } catch (e) {
         this.last = Date.now();
         if (k === max - 1) throw e;
@@ -142,10 +156,12 @@ class Chain {
         continue;
       }
       this.last = Date.now();
-      if (retry && (res.status === 429 || res.status >= 500) && k < max - 1) {
+      if ((res.status === 429 || (retry && res.status >= 500)) && k < max - 1) {
         if (res.status === 429) this.n429++;
         const ra = Number(res.headers.get("retry-after"));
-        await sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 20_000) : 1000 * 2 ** k);
+        const ms = Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 60_000) : Math.min(2000 * 2 ** k, 60_000);
+        if (res.status === 429) console.error(`  (429 tu fullnode: cho ${Math.round(ms / 1000)} s roi thu lai)`);
+        await sleep(ms);
         continue;
       }
       const text = await res.text();

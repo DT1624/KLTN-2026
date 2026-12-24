@@ -6,7 +6,7 @@
 #   check                  kiểm công cụ, chain.env, chain id, ASCII, abi-check. Không gửi gì.
 #   simulate [publish|upgrade]   check + kiểm số dư + biên dịch thử (move compile) + tóm tắt. Không gửi gì.
 #                          LƯU Ý: CLI hiện không có chế độ mô phỏng an toàn cho object publish;
-#                          `--local` của movement 3.5.0 GỬI THẬT (sự cố 30/11/2026), nên script không dùng.
+#                          `--local` của CLI (đã gặp ở movement 3.5.0) GỬI THẬT (sự cố 30/11/2026), nên script không dùng.
 #   publish                tạo object MỚI chứa gói; verify; ghi CONTRACT_ADDRESS vào chain.env.
 #   upgrade                nâng cấp object hiện tại (CONTRACT_ADDRESS, hoặc --object).
 #   verify                 kiểm object trên chuỗi (root_admin, module, chính sách, source rỗng).
@@ -20,10 +20,10 @@
 #   --max-gas N            trần gas truyền cho CLI
 #   --included-artifacts X none (mặc định) | sparse | all: hiện vật đưa lên chuỗi (cũng đặt được bằng
 #                          biến INCLUDED_ARTIFACTS). Khác none thì mã nguồn công khai trên chuỗi.
-#   --skip-tests         bỏ `aptos|movement move test` (có cảnh báo)
+#   --skip-tests         bỏ `aptos move test` (có cảnh báo)
 #   -y, --yes              không hỏi xác nhận
 #
-# Biến môi trường: VNU_CLI (mặc định movement), VNU_KEY_DIR (nơi đặt tệp khoá tạm, ngoài repo),
+# Biến môi trường: VNU_CLI (mặc định aptos), VNU_KEY_DIR (nơi đặt tệp khoá tạm, ngoài repo),
 #   CHAIN_ENV_FILE (mặc định <repo>/chain.env), VNU_DEPLOY_TEST=1 (cho phép CHAIN_FULLNODE/CHAIN_ID
 #   trong môi trường đè chain.env), VNU_MIN_BALANCE (octas, mặc định 50000000),
 #   VNU_VERIFY_TRIES (10) và VNU_VERIFY_SLEEP (3).
@@ -80,7 +80,7 @@ elif [ -n "$SUB" ]; then
   echo "Thừa tham số: $SUB" >&2; usage; exit 2
 fi
 
-CLI=${VNU_CLI:-movement}
+CLI=${VNU_CLI:-aptos}
 KEY_DIR=${VNU_KEY_DIR:-$HOME/.vnu-trust-deployer}
 CHAIN_ENV_FILE=${CHAIN_ENV_FILE:-$REPO/chain.env}
 MIN_BALANCE=${VNU_MIN_BALANCE:-50000000}
@@ -176,7 +176,7 @@ resolve_root() {
 
 resolve_object() {
   OBJ=${OBJ_ARG:-$CONTRACT_ADDR}
-  is_addr "$OBJ" || die "Không có object đích hợp lệ (--object hoặc CONTRACT_ADDRESS): '$OBJ'"
+  is_addr "$OBJ" || die "Không có object đích hợp lệ (--object hoặc CONTRACT_ADDRESS): '$OBJ' (TBD = chưa publish trên Aptos testnet)"
   OBJ=$(pad64 "$OBJ")
 }
 
@@ -196,7 +196,7 @@ do_check() {
   echo "  Gói        : $PKG_NAME"
   echo "  root_admin : $ROOT_ADMIN"
   if LC_ALL=C grep -rnP '[^\x00-\x7F]' "$REPO/contracts-v2/sources" "$REPO/contracts-v2/tests"; then
-    die "Có ký tự ngoài ASCII trong mã Move (Movement CLI sẽ từ chối)."
+    die "Có ký tự ngoài ASCII trong mã Move (CLI sẽ từ chối)."
   fi
   echo "  ASCII      : sạch"
   node "$REPO/tests/repo/abi-check.mjs" || die "abi-check không khớp."
@@ -205,14 +205,10 @@ do_check() {
 
 run_tests() {
   if [ "$SKIP_TESTS" = 1 ]; then warn "bỏ qua kiểm thử Move (--skip-tests)."; return 0; fi
-  local t
-  for t in aptos movement; do
-    command -v "$t" >/dev/null || die "Không tìm thấy '$t' để chạy move test (hoặc dùng --skip-tests)."
-  done
-  for t in aptos movement; do
-    echo "== $t move test =="
-    ( cd "$REPO/contracts-v2" && "$t" move test --skip-fetch-latest-git-deps ) || die "$t move test thất bại."
-  done
+  local t=aptos
+  command -v "$t" >/dev/null || die "Không tìm thấy '$t' để chạy move test (hoặc dùng --skip-tests)."
+  echo "== $t move test =="
+  ( cd "$REPO/contracts-v2" && "$t" move test --skip-fetch-latest-git-deps ) || die "$t move test thất bại."
 }
 
 check_balance() {
@@ -242,16 +238,16 @@ build_cmd() {
     --url "$FULLNODE" --private-key-file "$KEYTMP" --encoding hex --assume-yes)
   if [ -n "$MAX_GAS" ]; then CMD+=(--max-gas "$MAX_GAS"); fi
   if [ $# -gt 0 ]; then CMD+=("$@"); fi
-  # RÀO: tuyệt đối không có --local. Với movement 3.5.0, `--local` của create-object-and-publish-package
+  # RÀO: tuyệt đối không có --local. Với movement 3.5.0 (cùng họ CLI), `--local` của create-object-and-publish-package
   # KHÔNG mô phỏng mà GỬI giao dịch thật (sự cố 30/11/2026).
   local a
   for a in "${CMD[@]}"; do
-    case "$a" in --local|--local=*) die "build_cmd: cấm --local (movement 3.5.0 gửi giao dịch thật)." ;; esac
+    case "$a" in --local|--local=*) die "build_cmd: cấm --local (CLI có thể gửi giao dịch thật)." ;; esac
   done
 }
 
 # Biên dịch thử, không gửi gì. CLI hiện không có chế độ mô phỏng an toàn cho object publish:
-# `--local` của movement 3.5.0 gửi thật (sự cố 30/11/2026), nên script không dùng nó.
+# `--local` của CLI (đã gặp ở movement 3.5.0) gửi thật (sự cố 30/11/2026), nên script không dùng nó.
 # $1 = publish|upgrade. Địa chỉ vnu: object dự kiến (publish) hoặc object đích (upgrade).
 do_compile_check() {
   local mode=$1 vnu out rc=0
@@ -411,7 +407,7 @@ case "$CMD_NAME" in
     else
       echo "  Địa chỉ object dự kiến (tính trước, chưa đối chiếu): ${EXPECTED_OBJ:-không tính được}"
     fi
-    echo "  CẢNH BÁO: CLI không có chế độ mô phỏng an toàn cho object publish; --local của movement 3.5.0 gửi thật."
+    echo "  CẢNH BÁO: CLI không có chế độ mô phỏng an toàn cho object publish; --local của CLI (đã gặp ở movement 3.5.0) gửi thật."
     echo "  Đã kiểm: công cụ, chain id, ASCII, abi-check, số dư, biên dịch thử. Chưa kiểm: thực thi trên chuỗi."
     echo "========================================================"
     echo "(simulate không ghi chain.env, không gửi giao dịch.)"

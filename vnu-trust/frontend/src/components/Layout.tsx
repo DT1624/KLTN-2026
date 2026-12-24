@@ -178,7 +178,7 @@ export default function Layout() {
     </>
   );
 
-  const footerText = "VNU-Trust, danh tính và văn bằng số của ĐHQGHN trên Movement testnet.";
+  const footerText = "VNU-Trust, danh tính và văn bằng số của ĐHQGHN trên Aptos testnet.";
 
   if (wallet) {
     return (

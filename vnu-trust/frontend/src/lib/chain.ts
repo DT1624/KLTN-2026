@@ -17,10 +17,11 @@
  * và không kéo theo phụ thuộc nào mới.
  *
  * ĐÂY KHÔNG PHẢI VÍ TIỀN. Không có hàm chuyển token và sẽ không thêm. Thứ duy
- * nhất liên quan tới token là `faucet()` — xin token testnet để CÓ GAS mà gọi
+ * nhất liên quan tới token là `requestGas()` — xin phí testnet để CÓ GAS mà gọi
  * hàm entry của hợp đồng.
  */
 import { ed25519 } from "@noble/curves/ed25519";
+import { api, ApiError } from "./api";
 import { canonicalize, sha3_256Hex, type UnlockedWallet } from "./wallet";
 import { hexToBytes, normalizeAddress, signingMessage, type EntryTx, type MultisigTx } from "./bcs";
 import { REASON_CODES, reasonLabel } from "./constants";
@@ -30,12 +31,13 @@ import { REASON_CODES, reasonLabel } from "./constants";
 const env = import.meta.env;
 
 export const CHAIN = {
-  fullnode: (env.VITE_CHAIN_FULLNODE ?? "https://testnet.movementnetwork.xyz/v1").replace(/\/$/, ""),
-  faucet: (env.VITE_CHAIN_FAUCET ?? "https://faucet.testnet.movementnetwork.xyz").replace(/\/$/, ""),
-  explorer: (env.VITE_CHAIN_EXPLORER ?? "https://explorer.movementnetwork.xyz/txn").replace(/\/$/, ""),
-  chainId: Number(env.VITE_CHAIN_ID ?? 250),
+  fullnode: (env.VITE_CHAIN_FULLNODE ?? "https://api.testnet.aptoslabs.com/v1").replace(/\/$/, ""),
+  explorer: (env.VITE_CHAIN_EXPLORER ?? "https://explorer.aptoslabs.com/txn").replace(/\/$/, ""),
+  chainId: Number(env.VITE_CHAIN_ID ?? 2),
   /** Địa chỉ gói Move. Một biến duy nhất cho cả hệ thống — xem `chain.env`. */
   contract: env.VITE_CONTRACT_ADDRESS ?? "",
+  /** Khoá API fullnode tuỳ chọn (loại công khai, giới hạn theo origin): nâng hạn mức so với gọi ẩn danh. */
+  apiKey: env.VITE_CHAIN_API_KEY ?? "",
 } as const;
 
 /** Có cấu hình đủ để nói chuyện với chuỗi hay không. */
@@ -206,7 +208,7 @@ class ChainError extends Error {
 /** Hết giờ chờ phản hồi (khác lỗi mạng). */
 class ChainTimeout extends ChainError {}
 
-/** Giới hạn chờ phản hồi (ms); đọc lúc gọi nên ghi đè được. Ghi = gửi giao dịch / faucet. */
+/** Giới hạn chờ phản hồi (ms); đọc lúc gọi nên ghi đè được. Ghi = gửi giao dịch. */
 export const FULLNODE_TIMEOUT_MS = { read: 8000, write: 20000 };
 
 /**
@@ -265,7 +267,9 @@ async function node<T>(path: string, init?: RequestInit): Promise<T> {
       "Fullnode",
       ms,
       async (signal) => {
-        const r = await fetch(CHAIN.fullnode + path, { ...init, signal });
+        const headers = new Headers(init?.headers);
+        if (CHAIN.apiKey) headers.set("Authorization", `Bearer ${CHAIN.apiKey}`);
+        const r = await fetch(CHAIN.fullnode + path, { ...init, headers, signal });
         return { ok: r.ok, status: r.status, text: await r.text() };
       },
       init?.signal,
@@ -310,7 +314,7 @@ export async function getSequenceNumber(address: string): Promise<string> {
   }
 }
 
-/** Số dư tính bằng octas (1 MOVE = 100.000.000 octas). */
+/** Số dư tính bằng octas (1 APT = 100.000.000 octas). */
 export async function getBalance(address: string): Promise<bigint> {
   try {
     const raw = await node<string | number>(
@@ -346,28 +350,33 @@ export async function ledgerTime(): Promise<number> {
 }
 
 export const OCTAS = 100_000_000n;
-export const formatMove = (octas: bigint): string =>
+export const formatApt = (octas: bigint): string =>
   (Number(octas) / Number(OCTAS)).toLocaleString("vi-VN", { maximumFractionDigits: 4 });
+
+/** Trang faucet web của Aptos testnet, để người dùng tự xin khi dịch vụ không bật vòi. */
+export const FAUCET_PAGE = (import.meta.env.VITE_CHAIN_FAUCET_PAGE ?? "https://aptos.dev/network/faucet").trim();
 
 /**
  * Tự phục vụ gas.
  *
- * Mỗi tài khoản tự xin token testnet cho chính mình — KHÔNG có chuyện tài khoản
+ * Mỗi tài khoản xin phí cho chính mình qua vòi của dịch vụ (người nhận luôn là ví
+ * đăng nhập, không có ô nhập người nhận hay số lượng) — KHÔNG có chuyện tài khoản
  * này gửi token cho tài khoản kia, hệ thống không có chức năng đó. Token ở đây
  * chỉ để trả phí gọi hàm entry (`register_did`, `issue_vc`, `approve_issuer`…).
  */
-export async function faucet(address: string, amount = 100_000_000): Promise<bigint> {
+export async function requestGas(address: string): Promise<bigint> {
   const before = await getBalance(address);
-  const res = await withTimeout("Faucet", FULLNODE_TIMEOUT_MS.write, async (signal) => {
-    const r = await fetch(`${CHAIN.faucet}/mint?amount=${amount}&address=${address}`, { method: "POST", signal });
-    return { ok: r.ok, status: r.status };
-  });
-  if (!res.ok) {
-    throw new ChainError(
-      `Faucet từ chối (${res.status}). Thường là do xin quá nhiều lần trong thời gian ngắn — chờ vài phút rồi thử lại.`,
-    );
+  try {
+    await api.post<{ txHash: string; amountOctas: string | number; balanceBefore: string | number }>("/gas/drip", {});
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e;
+    // Phong bì lỗi không mang mã: phân biệt theo mã HTTP. 409 = ví đã đủ phí, không phải lỗi.
+    if (e.status === 409) return before;
+    // 429/502 và 503 (vòi tắt/hết): máy chủ đã trả thông điệp tiếng Việt, hiện nguyên văn.
+    if (e.status === 503) throw new ChainError(`${e.message}. Trang faucet: ${FAUCET_PAGE}`);
+    throw e;
   }
-  // Faucet trả về ngay khi đã gửi giao dịch, số dư chưa chắc đã lên.
+  // Vòi trả về khi đã gửi giao dịch, số dư chưa chắc đã lên.
   for (let i = 0; i < 20; i++) {
     const now = await getBalance(address);
     if (now > before) return now;
@@ -380,7 +389,7 @@ export async function faucet(address: string, amount = 100_000_000): Promise<big
 export async function ensureGas(address: string, min = 20_000_000n): Promise<bigint> {
   const bal = await getBalance(address);
   if (bal >= min) return bal;
-  return faucet(address);
+  return requestGas(address);
 }
 
 // ---------- Hàm view ----------

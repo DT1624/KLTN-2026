@@ -9,13 +9,13 @@
 #   scripts/localnet.sh down             tắt nút (theo PID/scope của chính nó) và xoá .run/localnet
 #
 # Bật nút và publish đều là lệnh nặng: trong đợt làm nhiều nhóm, gọi qua ~/KLTN-wt/nang.
-# Biến: LOCALNET_CLI (mặc định movement), LOCALNET_PORT (18080), LOCALNET_MEM (trần RAM của nút, 1G).
+# Biến: LOCALNET_CLI (mặc định aptos), LOCALNET_PORT (18080), LOCALNET_MEM (trần RAM của nút, 1G).
 # Ví trên chuỗi này sinh tại chỗ trong .run/localnet, không dùng lại khoá nào khác.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO=$(pwd)
 DIR=$REPO/.run/localnet
-CLI=${LOCALNET_CLI:-movement}
+CLI=${LOCALNET_CLI:-aptos}
 PORT=${LOCALNET_PORT:-18080}
 MEM=${LOCALNET_MEM:-1G}
 NODE_URL=http://127.0.0.1:$PORT

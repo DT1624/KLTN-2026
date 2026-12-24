@@ -74,7 +74,7 @@ async function suite(mutant, quiet) {
     check("A6 module thieu -> 400 dung chuoi that", badm.status === 400 && badm.json.message === `The given transaction is invalid: Failed to parse transaction payload: Module ModuleId { address: ${FXPKG.replace(/^0x0*/, "")}, name: Identifier("khong_co_module") } can't be found`, badm.json.message);
   } finally { await f4.close(); }
 
-  // ============ B. luong co trang thai, chain id 250, hoi dong 2/3 ============
+  // ============ B. luong co trang thai, chain id 2 (Aptos testnet), hoi dong 2/3 ============
   const f = await startFakeChainV3Http({ mutant });
   try {
     const C = f.chain.C; const [m0, m1, m2] = f.members;
@@ -92,7 +92,7 @@ async function suite(mutant, quiet) {
     const seq0 = (await accountOf(f, U)).json.sequence_number;
     const p1 = regDid(f, U);
     // (a) chu ky cua thong diep KHAC (ky giao dich da bi doi tham so)
-    const tamper = await send(f, user, p1, { signMsg: signingMessageV3({ ...(await build(f, user, p1)).tx, payload: regDid(f, addrOf(other)) }, 250, f.contract) });
+    const tamper = await send(f, user, p1, { signMsg: signingMessageV3({ ...(await build(f, user, p1)).tx, payload: regDid(f, addrOf(other)) }, 2, f.contract) });
     eq("B4a chu ky khong khop thong diep -> INVALID_SIGNATURE (1)", [tamper.status, tamper.json.message, tamper.json.error_code, tamper.json.vm_error_code], [400, "Invalid transaction: Type: Validation Code: INVALID_SIGNATURE", "vm_error", 1]);
     // (b) khoa cong khai khai bao khong phai khoa ky
     const wrongPub = await send(f, user, p1, { claimPub: other.pub });
@@ -122,6 +122,20 @@ async function suite(mutant, quiet) {
     const t2 = again.json?.hash ? await byHash(f, again.json.hash) : null;
     eq("B7a abort 2007: success=false, vm_status that 'Move abort in <goi>::did_registry: 0x7d7'", [t2?.success, t2?.vm_status], [false, `Move abort in ${C}::did_registry: 0x7d7`]);
     check("B7b abort khong doi trang thai chuoi, van tinh phi + so thu tu", (await view(f, "did_registry::total_dids", []))[0] === "1" && (await accountOf(f, U)).json.sequence_number === "2" && (await balanceOf(f, U)) === bal0 - 20000n, `total=${(await view(f, "did_registry::total_dids", []))[0]}`);
+
+    // ---- 0x1::aptos_account::transfer co trang thai (voi gas phia Go). Abort/so du khong chuyen tai khoan chua co do tren Aptos testnet 24/12/2026 ----
+    const rcv = addrOf(keyOf("nhan-gas")); const balU = await balanceOf(f, U); const seqU = Number((await accountOf(f, U)).json.sequence_number);
+    eq("D0 so du tai khoan chua co = 200 '0' (Aptos that), khong phai 404", [(await get(f.base, `/accounts/${rcv}/balance/0x1::aptos_coin::AptosCoin`)).status, (await get(f.base, `/accounts/${rcv}/balance/0x1::aptos_coin::AptosCoin`)).json], [200, "0"]);
+    const xfer = (to, n) => entry(f, "0x1::aptos_account::transfer", [to, String(n)]);
+    const tr = await send(f, user, xfer(rcv, 5_000_000)); const trT = tr.json?.hash ? await byHash(f, tr.json.hash) : null;
+    check("D1 transfer: 202 + success 'Executed successfully'", tr.status === 202 && trT?.success === true && trT.vm_status === "Executed successfully", JSON.stringify(tr.json)?.slice(0, 160));
+    check("D2 transfer tru gui (so chuyen + phi 10000), cong nhan, tao tai khoan nhan, tang seq", (await balanceOf(f, U)) === balU - 5_000_000n - 10000n && (await balanceOf(f, rcv)) === 5_000_000n && (await accountOf(f, rcv)).status === 200 && Number((await accountOf(f, U)).json.sequence_number) === seqU + 1, `gui=${await balanceOf(f, U)} nhan=${await balanceOf(f, rcv)}`);
+    const balU2 = await balanceOf(f, U);
+    const tr2 = await send(f, user, xfer(rcv, 10n ** 15n)); const tr2T = tr2.json?.hash ? await byHash(f, tr2.json.hash) : null;
+    eq("D3 het tien: abort THAT cua fungible_asset (success=false, vm_status nguyen van)", [tr2.status, tr2T?.success, tr2T?.vm_status], [202, false, "Move abort in 0x1::fungible_asset: EINSUFFICIENT_BALANCE(0x10004): Insufficient balance to withdraw or transfer."]);
+    check("D4 abort: van tinh phi + tang seq, nguoi nhan khong doi", (await balanceOf(f, U)) === balU2 - 10000n && (await balanceOf(f, rcv)) === 5_000_000n && Number((await accountOf(f, U)).json.sequence_number) === seqU + 2);
+    const viewMiss = await post(f.base, "/view", { function: "0x1::multisig_account::khong_co_ham", type_arguments: [], arguments: [] });
+    eq("D5 view ham thieu: chuoi THAT cua Aptos 'could not find view function by'", [viewMiss.status, viewMiss.json], [400, { message: "could not find view function by 0x1::multisig_account::khong_co_ham", error_code: "invalid_input", vm_error_code: null }]);
 
     // ---- hoi dong multisig 2/3 ----
     const info = (await post(f.base, "/__council", { action: "info" })).json;
@@ -200,6 +214,7 @@ const MUTANTS = [
   ["no-effect", /^B6b|^B7b|^C8b/, "khong ap he qua len trang thai (giao dich chay thu roi hoan tac)"],
   ["no-seq-check", /^B5a/, "bo kiem so thu tu"],
   ["no-fee", /^B6c|^B7b/, "khong tru phi gas"],
+  ["no-credit", /^D2/, "transfer khong cong tien cho nguoi nhan"],
 ];
 console.log("== Mutant cua fake ==");
 const results = [];

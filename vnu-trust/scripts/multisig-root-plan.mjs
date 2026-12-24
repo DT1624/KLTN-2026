@@ -83,34 +83,34 @@ const R = rootAddr || "<root hiện tại>";
 const O = owner || "<chủ gói hiện tại>";
 console.log(`
 == Kế hoạch (KHÔNG chạy gì ở đây; mỗi lệnh dưới đây người dùng tự chạy sau khi duyệt) ==
-Lệnh dùng 'movement'; có thể thay bằng 'aptos'. Cờ --profile/--url do bạn điền.
-Chưa kiểm định dạng payload Multisig trên Movement: diễn tập trên gói THỬ RIÊNG trước.
+Lệnh dùng 'aptos'. Cờ --profile/--url do bạn điền.
+Chưa kiểm định dạng payload Multisig trên Aptos testnet: diễn tập trên gói THỬ RIÊNG trước.
 
 Bước 1. Tạo multisig ${TH}/${Math.max(owners.length, 5)} (ký bởi chủ sở hữu 1; địa chỉ multisig lấy từ sự kiện/kết quả)
-  movement multisig create --additional-owners ${[1, 2, 3, 4].map(slot).join(" ")} --num-signatures-required ${TH}
+  aptos multisig create --additional-owners ${[1, 2, 3, 4].map(slot).join(" ")} --num-signatures-required ${TH}
   # tương đương on-chain: 0x1::multisig_account::create_with_owners
   # Chủ sở hữu 1 là ${slot(0)}. Địa chỉ multisig KHÔNG được giữ vai trò admin/issuer sống.
 
 Bước 2. Root hiện tại đề cử multisig (ký bởi ${R})
-  movement move run --function-id ${PKG}::authority::propose_root --args address:${MS}
+  aptos move run --function-id ${PKG}::authority::propose_root --args address:${MS}
   # mô phỏng trước: POST ${NODE}/transactions/simulate, chữ ký toàn 0 + khoá công khai thật (bài học 17)
 
 Bước 3. Multisig chấp nhận: đề xuất, phê duyệt đủ ${TH}, thực thi
-  movement multisig create-transaction --multisig-address ${MS} --function-id ${PKG}::authority::accept_root
-  movement multisig approve --multisig-address ${MS} --sequence-number <điền: số thứ tự giao dịch>   # lặp cho đủ ${TH} chủ sở hữu
-  movement multisig execute --multisig-address ${MS}
+  aptos multisig create-transaction --multisig-address ${MS} --function-id ${PKG}::authority::accept_root
+  aptos multisig approve --multisig-address ${MS} --sequence-number <điền: số thứ tự giao dịch>   # lặp cho đủ ${TH} chủ sở hữu
+  aptos multisig execute --multisig-address ${MS}
 
 Bước 4. Kiểm lại (chạy lại script này; mong đợi get_root_admin = ${MS}, get_pending_root = 0x0)
-  movement move view --function-id ${PKG}::authority::get_root_admin
-  movement move view --function-id ${PKG}::authority::get_pending_root
+  aptos move view --function-id ${PKG}::authority::get_root_admin
+  aptos move view --function-id ${PKG}::authority::get_pending_root
 
 Bước 5. Khoá gói, KHÔNG ĐẢO NGƯỢC (ký bởi chủ gói ${O}); chỉ sau khi qua danh sách kiểm trong tài liệu
-  movement move run --function-id 0x1::object_code_deployment::freeze_code_object --args address:${PKG}
+  aptos move run --function-id 0x1::object_code_deployment::freeze_code_object --args address:${PKG}
   # mô phỏng trước như bước 2. Sau khi khoá: scripts/deploy.sh verify đòi policy 1, cần chấp nhận 2.
 
 Bước 6. Lưu lạnh hoặc huỷ khoá deployer: CHỈ khi người dùng quyết định, sau bước 4 và 5.
 
 Đảo ngược: trước bước 3, root chạy
-  movement move run --function-id ${PKG}::authority::cancel_root_transfer
+  aptos move run --function-id ${PKG}::authority::cancel_root_transfer
 Bước 3 (đổi root) chỉ đảo lại được bằng cách multisig tự propose_root cho địa chỉ khác. Bước 5 không đảo ngược.
 `);

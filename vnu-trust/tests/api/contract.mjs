@@ -1068,6 +1068,33 @@ console.log("\n=== v3. POST /entities/by-address (tra gộp hồ sơ công khai)
   expect("không cần đăng nhập (như tuyến đơn), có token vẫn 200", await BA({ addresses: [A.address] }, A.token), 200);
 }
 
+// Vòi phí giao dịch (docs/API.md "Vòi phí giao dịch"). Profile offline không đặt GAS_TAP_KEY ⇒ vòi tắt: ca 200/409/hạn mức nằm ở
+// bước kiểm thật của dịch vụ (Go unit + e2e `tests/e2e-ui/phase1.mjs` ca 2.1 có vòi bật bằng khoá thử ngẫu nhiên); ở đây chỉ hợp đồng không cần chuỗi.
+console.log("\n=== v3. Vòi phí giao dịch: hình dạng, thứ tự kiểm, vòi tắt ===");
+{
+  const G = await actor("holder", "Nguoi hoc voi gas");
+  const h = await call("GET", "/health");
+  const tap = h.data?.data?.gasTap;
+  check("/health: gasTap có đúng 3 khoá {amountOctas, enabled, minBalanceOctas}, không có địa chỉ ví vòi",
+    h.status === 200 && JSON.stringify(Object.keys(tap ?? {}).sort()) === '["amountOctas","enabled","minBalanceOctas"]' && !/0x[0-9a-f]{40,}|address/i.test(JSON.stringify(h.data)), JSON.stringify(tap));
+  check("/health: vòi tắt ⇒ enabled=false, amountOctas và minBalanceOctas là số nguyên ≥ 0",
+    tap?.enabled === false && Number.isInteger(tap?.amountOctas) && tap.amountOctas >= 0 && Number.isInteger(tap?.minBalanceOctas) && tap.minBalanceOctas >= 0, JSON.stringify(tap));
+  const DRIP_OFF = /^Dịch vụ chưa bật cấp phí giao dịch; hãy xin token ở trang faucet của Aptos testnet rồi thử lại$/;
+  const drip = (b, t) => call("POST", "/gas/drip", b, t);
+  expect("1. không JWT → 401 (kể cả khi thân hợp lệ)", await drip({}), 401);
+  expect("1b. không JWT + thân có trường lạ → 401, không phải 400 (JWT kiểm trước thân)", await drip({ to: G.address }), 401);
+  expect("1c. JWT sai chữ ký → 401", await drip({}, G.token.slice(0, -2) + (G.token.endsWith("AA") ? "BB" : "AA")), 401);
+  expect("2. thân có trường lạ `to` → 400 'Thân yêu cầu không đọc được' (không có ô người nhận)", await drip({ to: G.address }, G.token), 400, /^Thân yêu cầu không đọc được/);
+  expect("2b. thân có trường lạ `amount` → 400", await drip({ amount: 1 }, G.token), 400, /^Thân yêu cầu không đọc được/);
+  expect("2c. thân có cả `address` + `amount` → 400, thân kiểm TRƯỚC 'vòi tắt'", await drip({ address: G.address, amount: 1 }, G.token), 400, /^Thân yêu cầu không đọc được/);
+  expect("3. vòi tắt, thân {} → 503 đúng nguyên văn", await drip({}, G.token), 503, DRIP_OFF);
+  const raw = await fetch(API + "/gas/drip", { method: "POST", headers: { authorization: "Bearer " + G.token } });
+  check("3b. vòi tắt, thân rỗng (không có thân) → 503 đúng nguyên văn", raw.status === 503 && DRIP_OFF.test((await raw.json()).error ?? ""), `HTTP ${raw.status}`);
+  check("3c. 503 không mang trường mã: phong bì đúng 4 khoá {success,data,error,timestamp}, data null", await (async () => { const r = await drip({}, G.token); return JSON.stringify(Object.keys(r.data).sort()) === '["data","error","success","timestamp"]' && r.data.success === false && r.data.data === null; })());
+  const rows503 = dbqEarly(`SELECT count(*) FROM gas_drips WHERE address = '${G.address}'`);
+  check("CSDL: các lần bị từ chối không để lại hàng gas_drips (không giữ chỗ hạn mức)", rows503 === "0", `gas_drips=${rows503}`);
+}
+
 // Đặt CUỐI bộ: lô 1024 làm đơn vị này đứng đầu top 5 (R143 B1 tính số cần cấp thêm theo đơn vị đứng đầu hiện có).
 console.log("\n=== v3. Lô 1024 và tải theo cụm ≤ 128 ===");
 {

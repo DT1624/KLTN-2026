@@ -145,7 +145,7 @@ async function part429() {
   const base = `http://127.0.0.1:${PORT}/v1`;
   const bundled = buildSync({
     entryPoints: [resolve(here, "../src/lib/verify.ts")], bundle: true, format: "esm", platform: "node", write: false,
-    define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CHAIN_FAUCET: base, VITE_CONTRACT_ADDRESS: "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e" }) },
+    define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CONTRACT_ADDRESS: "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e" }) },
   }).outputFiles[0].text;
   const V = (await import("data:text/javascript;base64," + Buffer.from(bundled).toString("base64"))) as { chainViews: () => ChainViews; readBatchStatuses: typeof readBatchStatuses; resetChainBreaker: () => void };
   // Cau dao la trang thai MODULE (singleton, ton tai suot phien): moi ca phai dua ve ban dau, khong thi ca sau bi "nut dang treo" cua ca truoc.

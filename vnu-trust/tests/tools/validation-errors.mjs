@@ -3,7 +3,7 @@
 //
 //   node tests/tools/validation-errors.mjs --env <tep chain env> (--key-file <tep khoa> | --wallets <tep vi> --name <ten vi>) [--out <tep json>]
 //
-// Chay duoc tren localnet (127.0.0.1) va testnet (chain_id 250): rao NHU scripts/lib/chain-tx.mjs (connect -> guardPackage:
+// Chay duoc tren localnet (127.0.0.1) va testnet (Aptos testnet, chain_id 2): rao NHU scripts/lib/chain-tx.mjs (connect -> guardPackage:
 // tep env KHAC chain.env / chain.local.env, goi KHAC 0x9ef9… / 0x4dea… / 0xd46f… / 0x1fce…). Khoa chi doc tu tep, KHONG in.
 // Mac dinh --key-file = <thu muc cua --env>/root.key (localnet).
 //

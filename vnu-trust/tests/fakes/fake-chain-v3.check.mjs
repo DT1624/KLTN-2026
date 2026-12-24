@@ -244,7 +244,7 @@ const main = async () => {
 
   // view khong ton tai -> chuoi that
   const miss = await viewCall(chain, "authority::get_admins", []);
-  check("view v2 da bo (get_admins) -> 400 'could not find entry function by'", miss.status === 400 && /^could not find entry function by 0x[0-9a-f]+::authority::get_admins$/.test(miss.body.message) && miss.body.error_code === "invalid_input");
+  check("view v2 da bo (get_admins) -> 400 'could not find view function by' (chuoi THAT cua Aptos testnet; Movement tra 'entry function')", miss.status === 400 && /^could not find view function by 0x[0-9a-f]+::authority::get_admins$/.test(miss.body.message) && miss.body.error_code === "invalid_input");
   const modMiss = await (await fetch(chain.base + "/view", { method: "POST", body: JSON.stringify({ function: "0x9ef9::verifier_view::get_overview", arguments: [] }) })).json();
   check("goi khac -> 'Module ModuleId {...} can't be found'", /^Module ModuleId \{ address: 9ef9, name: Identifier\("verifier_view"\) \} can't be found$/.test(modMiss.message));
   const big = await viewCall(chain, "verifier_view::get_batch_status", [Array(65).fill(R.b2)]);

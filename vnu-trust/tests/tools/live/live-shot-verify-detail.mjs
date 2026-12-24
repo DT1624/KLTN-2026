@@ -21,7 +21,7 @@ const browser = await chromium.launch({ executablePath: findChrome(), headless: 
 
 async function open(link, { blockChain = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "vi-VN" });
-  if (blockChain) await ctx.route(/movementnetwork\.xyz/, (r) => r.abort("connectionrefused"));
+  if (blockChain) await ctx.route(/movementnetwork\.xyz|aptoslabs\.com/, (r) => r.abort("connectionrefused"));
   const page = await ctx.newPage();
   await page.goto(link, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Xác minh", exact: true }).click();

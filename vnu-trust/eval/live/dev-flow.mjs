@@ -14,7 +14,7 @@
 //   testnet  : CHAIN_ENV=$PWD/chain.dev.env            LIVE_HOME=~/.vnu-trust-dev
 // Dich vu: API_BASE (mac dinh http://localhost:4001/api, BAT BUOC loopback) chay VOI GOI NAY va CSDL dev trong (DEV_DB, mac dinh
 // vnu_trust_dev, doc bang `docker exec vnu_trust_postgres psql`; khong doc duoc thi bo qua cac buoc doi chieu CSDL).
-// Rao (scripts/lib/chain-tx.mjs): nut la 127.0.0.1 hoac chain_id 250; goi KHAC chain.env, chain.local.env, 0xd46f..., 0x1fce...;
+// Rao (scripts/lib/chain-tx.mjs): nut la 127.0.0.1 hoac chain_id 2 (Aptos testnet); goi KHAC chain.env, chain.local.env, 0xd46f..., 0x1fce...;
 // get_root_admin = COUNCIL_ADDRESS; owners/nguong hoi dong khop vi council-1..3. Khong dung faucet. Khoa vi nam o
 // $LIVE_HOME/wallets.json (do dev-chain-seed.mjs / council-setup.mjs tao), khoa "vi local" (cap gas cho vi tam thoi o A7) o
 // <thu muc CHAIN_ENV>/root.key hoac ~/.vnu-trust-local/key.hex (hoac ROOT_KEY_FILE); khong bao gio in khoa.

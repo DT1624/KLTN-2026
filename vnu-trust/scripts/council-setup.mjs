@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // CONG CU DEV (P4): dung hoi dong da chu ky (multisig 2/3) lam root + chu object cua goi THU, tren localnet hoac
 // goi dev tren testnet. KHONG dung cho production (rao trong scripts/lib/chain-tx.mjs tu choi chain.env / chain.local.env /
-// 0xd46f… / 0x1fce… va moi nut khong phai 127.0.0.1 hoac chain_id 250).
+// 0xd46f… / 0x1fce… va moi nut khong phai 127.0.0.1 hoac chain_id 2 = Aptos testnet).
 //
 //   node scripts/council-setup.mjs <lenh> --env <tep chain env> --wallets <tep vi> [--go] [tuy chon]
 //
 //   wallets          them <prefix>-1..N vao tep vi neu chua co (ghi nguyen tu + .bak, 600; khong sua/xoa khoa cu)
-//   fund             cap gas cho vi hoi dong (faucet truoc, roi ve aptos_account::transfer tu vi local). CONG CU DEV:
+//   fund             cap gas cho vi hoi dong (aptos_account::transfer tu vi local; chi thu faucet khi CHAIN_FAUCET co gia tri, Aptos testnet khong co). CONG CU DEV:
 //                    san pham khong co chuc nang chuyen token; lenh nay chi cap gas cho vi thu cua chinh du an
 //   create           tao multisig K/N (mac dinh 2/3; create_with_owners_then_remove_bootstrapper), ghi COUNCIL_ADDRESS vao tep env
 //   status           in root, pending, owners, nguong, chu object, upgrade_number, so du
@@ -20,8 +20,9 @@
 //   Cac lenh dung multisig da co (accept-root, upgrade-noop) doi owners/nguong tren chuoi khop cac co nay, khong thi dung.
 //   Vi du 3/5: wallets|fund|create --owners 5 --threshold 3 ... ; accept-root can 1 phe duyet (c3) + c2 thuc thi.
 // Tuy chon: --root-key <tep> (khoa "vi local": mac dinh <thu muc cua --env>/root.key neu co, khong thi ~/.vnu-trust-local/key.hex),
-//   --multisig <dia chi> (thay COUNCIL_ADDRESS), --amount <octas> (fund, mac dinh 25000000 = 0,25 MOVE), --to c1,c2 (fund: ten vi),
-//   --no-faucet, --cli <movement> --root-admin <dia chi> (upgrade-noop: gia tri root_admin luc build, mac dinh dia chi vi local).
+//   --multisig <dia chi> (thay COUNCIL_ADDRESS), --amount <octas> (fund, mac dinh 25000000 = 0,25 APT), --to c1,c2 (fund: ten vi),
+//   --resume-seq <N> (accept-root/upgrade-noop: noi tiep de xuat #N dang cho, kiem payload khop),
+//   --no-faucet, --cli <aptos> --root-admin <dia chi> (upgrade-noop: gia tri root_admin luc build, mac dinh dia chi vi local).
 // Khoa chi doc tu tep, KHONG bao gio in.
 import { existsSync, readFileSync, writeFileSync, renameSync, copyFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -167,7 +168,31 @@ async function viaCouncil(ms, inner, label, { withHash = false, maxGas = 200_000
   const bytes = await chain.multisigPayloadBytes(inner);
   console.log(`  payload ${label}: ${bytes.length} byte, sha3 ${sha3hex(bytes)}`);
   if (bytes.length > 55_000) blocked(`payload ${bytes.length} byte vượt ~55 KB: giao dịch thực thi (kèm payload) sẽ vượt trần 64 KB của giao dịch; cần đường chia nhỏ (chưa có trong công cụ này)`);
-  const seq = Number(await first(MA + "next_sequence_number", [ms]));
+  // --resume-seq N: nối tiếp đề xuất #N đang chờ (vd. lượt trước dừng vì 429 sau khi đã tạo/phê duyệt) thay vì tạo đề xuất trùng.
+  // Chỉ nối khi đề xuất trên chuỗi chứa ĐÚNG payload này (so payload hoặc payload_hash), không thì dừng.
+  const resume = opt("--resume-seq", null);
+  let seq, votes = 1;
+  if (resume !== null) {
+    seq = Number(resume);
+    const tx = await first(MA + "get_transaction", [ms, String(seq)]);
+    const onPayload = tx?.payload?.vec?.[0], onHash = tx?.payload_hash?.vec?.[0];
+    const same = (onPayload && onPayload.toLowerCase() === hex(bytes).toLowerCase()) || (onHash && onHash.toLowerCase() === sha3hex(bytes).toLowerCase());
+    if (!same) blocked(`đề xuất #${seq} trên chuỗi không chứa đúng payload ${label}; không nối tiếp`);
+    const yes = (tx?.votes?.data ?? []).filter((e) => e.value === true).map((e) => pad64(e.key));
+    votes = yes.length;
+    console.log(`  nối tiếp đề xuất #${seq} (${label}): payload khớp, đã có ${votes} phiếu thuận (${yes.map(short).join(", ")})`);
+    if (yes.includes(pad64(c2.address))) blocked(`${c2.name} đã bỏ phiếu cho #${seq}; công cụ chỉ cho ${c2.name} thực thi`);
+    if (!GO) { console.log(`  (khô) khi --go: phê duyệt thêm nếu thiếu rồi ${c2.name} thực thi`); return null; }
+    let i = 2;
+    while (votes + 1 < THRESHOLD) {
+      while (i < COUNCIL.length && yes.includes(pad64(wallet(COUNCIL[i]).address))) i++;
+      if (i >= COUNCIL.length) blocked(`không đủ thành viên chưa bỏ phiếu để đạt ngưỡng ${THRESHOLD}`);
+      await doTx(wallet(COUNCIL[i]), entryPayload(MA + "approve_transaction", [ms, String(seq)]), `phê duyệt #${seq}`);
+      i++; votes++;
+    }
+    return doTx(c2, multisigPayload(ms, inner), `thực thi #${seq} (${label})`, { maxGas });
+  }
+  seq = Number(await first(MA + "next_sequence_number", [ms]));
   const create = withHash
     ? entryPayload(MA + "create_transaction_with_hash", [ms, sha3hex(bytes)])
     : entryPayload(MA + "create_transaction", [ms, hex(bytes)]);
@@ -179,7 +204,6 @@ async function viaCouncil(ms, inner, label, { withHash = false, maxGas = 200_000
   // Người tạo đã tính 1 phiếu, người thực thi tự được tính 1 phiếu (đo localnet): chỉ phê duyệt khi 1 + 1 < ngưỡng.
   // Tổng = 1 (tạo) + (K-2) phê duyệt bởi c3..cK + 1 (thực thi) = K khi K >= 2.
   // Không phê duyệt thừa: mỗi giao dịch thừa tốn gas và thêm một bước có thể hỏng.
-  let votes = 1;
   while (votes + 1 < THRESHOLD) {
     const voter = wallet(COUNCIL[votes + 1]); // bỏ c2: c2 là người thực thi, phiếu của c2 đã tính ở dòng trên
     await doTx(voter, entryPayload(MA + "approve_transaction", [ms, String(seq)]), `phê duyệt #${seq}`);
@@ -208,13 +232,13 @@ async function fund() {
   for (const n of names) if (!st[n]) die(`ví ${n} không có trong ${WFILE} (fund chỉ cấp cho ví trong tệp ví)`);
   const local = localWallet();
   const useFaucet = !chain.local && !!chain.env.CHAIN_FAUCET && !flag("--no-faucet");
-  console.log(`CÔNG CỤ DEV: cấp gas cho ví thử (mục tiêu ${amount} octas = ${moves(amount)} MOVE/ví), nguồn ${useFaucet ? "faucet rồi " : ""}ví local ${short(local.address)} (số dư ${moves(await chain.balance(local.address))} MOVE)`);
+  console.log(`CÔNG CỤ DEV: cấp gas cho ví thử (mục tiêu ${amount} octas = ${moves(amount)} APT/ví), nguồn ${useFaucet ? "faucet rồi " : ""}ví local ${short(local.address)} (số dư ${moves(await chain.balance(local.address))} APT)`);
   for (const n of names) {
     const a = pad64(st[n].address);
     const bal = await chain.balance(a);
     const need = amount - bal;
-    if (need <= 0n) { console.log(`  ${n} ${short(a)}: ${moves(bal)} MOVE, đủ`); continue; }
-    console.log(`  ${n} ${short(a)}: ${moves(bal)} MOVE, thiếu ${need} octas`);
+    if (need <= 0n) { console.log(`  ${n} ${short(a)}: ${moves(bal)} APT, đủ`); continue; }
+    console.log(`  ${n} ${short(a)}: ${moves(bal)} APT, thiếu ${need} octas`);
     if (!GO) {
       const s = await chain.simulate(local, entryPayload("0x1::aptos_account::transfer", [a, String(need)]), { maxGas: 20_000 });
       console.log(`    (khô) mô phỏng transfer từ ví local: ${s.ok ? "đạt" : "ABORT " + s.abort.text}${useFaucet ? "; faucet được thử trước khi --go" : ""}`);
@@ -228,7 +252,7 @@ async function fund() {
           for (let i = 0; i < 20 && !done; i++) { await sleep(700); done = (await chain.balance(a)) > bal; }
         } else console.log(`    faucet từ chối (${r.status}), chuyển sang ví local`);
       } catch (e) { console.log(`    faucet lỗi (${String(e.message).slice(0, 80)}), chuyển sang ví local`); }
-      if (done) console.log(`    faucet: số dư ${moves(await chain.balance(a))} MOVE`);
+      if (done) console.log(`    faucet: số dư ${moves(await chain.balance(a))} APT`);
     }
     if (!done) await doTx(local, entryPayload("0x1::aptos_account::transfer", [a, String(need)]), `cấp gas ${n}`, { maxGas: 20_000 });
   }
@@ -246,7 +270,7 @@ async function create() {
   const predicted = pad64(await first(MA + "get_next_multisig_account_address", [local.address]));
   if (await chain.account(predicted)) blocked(`địa chỉ dự đoán ${predicted} đã tồn tại (multisig phải là địa chỉ mới)`);
   console.log(`bootstrapper (ví local): ${local.address}\n  chủ sở hữu: ${owners.join(", ")}  ngưỡng ${THRESHOLD}/${owners.length}\n  địa chỉ multisig dự đoán: ${predicted}`);
-  for (const o of owners) console.log(`  số dư ${short(o)}: ${moves(await chain.balance(o))} MOVE`);
+  for (const o of owners) console.log(`  số dư ${short(o)}: ${moves(await chain.balance(o))} APT`);
   const r = await doTx(local, entryPayload(MA + "create_with_owners_then_remove_bootstrapper", [owners, String(THRESHOLD), [], []]), "tạo multisig");
   if (!r) { console.log(`(khô) khi --go sẽ ghi COUNCIL_ADDRESS=${predicted} vào ${ENV}`); return; }
   if (!(await chain.account(predicted))) blocked(`giao dịch thành công nhưng tài khoản ${predicted} không xuất hiện`);
@@ -271,10 +295,10 @@ async function status() {
   await tryv("owners", async () => (await first(MA + "owners", [ms])).map(pad64).join(", "));
   await tryv("ngưỡng", async () => await first(MA + "num_signatures_required", [ms]));
   await tryv("last_resolved/next_seq", async () => `${await first(MA + "last_resolved_sequence_number", [ms])} / ${await first(MA + "next_sequence_number", [ms])}`);
-  await tryv("số dư hội đồng", async () => `${moves(await chain.balance(ms))} MOVE`);
+  await tryv("số dư hội đồng", async () => `${moves(await chain.balance(ms))} APT`);
   const st = readStore();
-  for (const n of COUNCIL) if (st[n]) await tryv(`số dư ${n}`, async () => `${moves(await chain.balance(pad64(st[n].address)))} MOVE`);
-  await tryv("số dư ví local", async () => `${moves(await chain.balance(localWallet().address))} MOVE`);
+  for (const n of COUNCIL) if (st[n]) await tryv(`số dư ${n}`, async () => `${moves(await chain.balance(pad64(st[n].address)))} APT`);
+  await tryv("số dư ví local", async () => `${moves(await chain.balance(localWallet().address))} APT`);
 }
 
 async function proposeRoot() {
@@ -327,7 +351,7 @@ async function upgradeNoop() {
   let meta, code;
   try {
     console.log(`build payload: vnu=${PKG}, root_admin=${rootAdm}`);
-    execFileSync(opt("--cli", "movement"), ["move", "build-publish-payload", "--skip-fetch-latest-git-deps", "--named-addresses", `vnu=${PKG},root_admin=${rootAdm}`,
+    execFileSync(opt("--cli", "aptos"), ["move", "build-publish-payload", "--skip-fetch-latest-git-deps", "--named-addresses", `vnu=${PKG},root_admin=${rootAdm}`,
       "--included-artifacts", "none", "--json-output-file", join(dir, "payload.json")], { cwd: join(REPO, "contracts-v2"), stdio: ["ignore", "inherit", "inherit"] });
     const j = JSON.parse(readFileSync(join(dir, "payload.json"), "utf8"));
     meta = j.args?.[0]?.value; code = j.args?.[1]?.value;

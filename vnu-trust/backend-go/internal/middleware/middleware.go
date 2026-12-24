@@ -336,6 +336,11 @@ func (rl *RateLimiter) allow(ip string) bool {
 	return v.limiter.Allow()
 }
 
+// Allow dùng cho tuyến phải kiểm hạn mức IP SAU các phép kiểm rẻ hơn (xác thực, thân yêu cầu) thay vì bọc ngoài bằng Wrap.
+func (rl *RateLimiter) Allow(r *http.Request) bool {
+	return rl.allow(ClientIP(r, rl.TrustProxyHops))
+}
+
 func (rl *RateLimiter) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !rl.allow(ClientIP(r, rl.TrustProxyHops)) {

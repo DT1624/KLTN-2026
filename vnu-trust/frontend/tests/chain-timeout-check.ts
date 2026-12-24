@@ -1,7 +1,7 @@
 // Kiem gioi han thoi gian cua moi fetch toi fullnode/faucet trong src/lib/chain.ts.
 //   ../tests/node_modules/.bin/tsx tests/chain-timeout-check.ts
-// Dac ta: doc (accounts, balance, estimate_gas_price, by_hash, /view) 8 s; ghi (encode_submission, /transactions,
-// faucet /mint) 20 s; het gio => reject loi tieng Viet chua "khong phan hoi" (khong lo AbortError/aborted/signal).
+// Dac ta: doc (accounts, balance, estimate_gas_price, by_hash, /view) 8 s; ghi (encode_submission, /transactions) 20 s;
+// requestGas (POST /gas/drip cua dich vu, khong phai fullnode) chi doc so du bang duong doc 8 s => khong treo khi fullnode treo; het gio => reject loi tieng Viet chua "khong phan hoi" (khong lo AbortError/aborted/signal).
 // De test khong cho 8-20 s that, chain.ts phai export `FULLNODE_TIMEOUT_MS = { read: 8000, write: 20000 }`
 // (doi tuong doc/ghi duoc); test dat 300/600 ms. Ban chua co hang => FAIL ro + van thu lenh doc voi tran cho 3 s.
 // Ky vong KHONG lay tu ket qua ham: server gia treo that (khong tra loi), va do thoi gian that.
@@ -26,6 +26,8 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   if (url.includes("/by_hash/")) return void res.end(JSON.stringify(++polls < 3 ? { type: "pending_transaction" } : { type: "user_transaction", success: true, vm_status: "Executed successfully" }));
   if (/\/accounts\/0x[0-9a-f]+$/i.test(url)) return void res.end(JSON.stringify({ sequence_number: "7" }));
   if (url === "/view") return void res.end(JSON.stringify(["42", true]));
+  // Dich vu gia: /gas/drip tra 409 (vi da du phi) ngay, khong treo; requestGas chi con phu thuoc duong doc so du.
+  if (url === "/api/gas/drip") { res.statusCode = 409; return void res.end(JSON.stringify({ success: false, error: "Ví đã đủ phí giao dịch" })); }
   res.statusCode = 404; res.end(JSON.stringify({ message: "khong co" }));
 });
 server.on("connection", (s) => { sockets.add(s); s.on("close", () => sockets.delete(s)); });
@@ -37,7 +39,7 @@ const bundled = buildSync({
   entryPoints: [resolve(here, "../src/lib/chain.ts")],
   bundle: true, format: "esm", platform: "node", write: false,
   define: { "import.meta.env": JSON.stringify({
-    VITE_CHAIN_FULLNODE: base, VITE_CHAIN_FAUCET: base,
+    VITE_CHAIN_FULLNODE: base, VITE_API_GO_URL: base + "/api",
     VITE_CONTRACT_ADDRESS: "0x162ce175219a893486017e7f6cb62ac8907a15afb07b304238a02b34ea94541e",
   }) },
 }).outputFiles[0].text;
@@ -79,6 +81,12 @@ const expectTimeout = (name: string, o: Outcome, limit: number) => {
   check(`${name}: thong diep tieng Viet co "không phản hồi"`, /không phản hồi/.test(o.msg), JSON.stringify(o.msg));
   check(`${name}: khong lo AbortError/aborted/signal`, !/abort|signal|timeout/i.test(o.msg), JSON.stringify(o.msg));
 };
+const store = new Map<string, string>(); // phien gia cho api.ts (Node khong co sessionStorage)
+(globalThis as any).sessionStorage = {
+  getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+};
 const fakeWallet = { address: "0x" + "ab".repeat(32), publicKeyHex: "00".repeat(32), keyPair: { privateKey: new Uint8Array(32) } };
 
 // Lam nong mot lan (server tra nhanh) truoc khi do: ca A1 la loi goi DAU TIEN nen tung ganh ca thoi gian khoi dong
@@ -105,8 +113,16 @@ console.log("B. chi treo duong ghi:");
 hangs = (r) => (r.url ?? "").startsWith("/transactions/encode_submission") || (r.url ?? "").startsWith("/transactions") && r.method === "POST";
 expectTimeout("B1 submitEntry (POST encode_submission, ghi)",
   await timed(c.submitEntry(fakeWallet, c.ENTRY?.registerDid ?? "0x1::m::f", [], { live: true })), WRITE);
-hangs = (r) => (r.url ?? "").startsWith("/mint");
-expectTimeout("B2 faucet (POST /mint, ghi)", await timed(c.faucet(fakeWallet.address, 1)), WRITE);
+// B2: requestGas = doc so du (fullnode) + POST /gas/drip (dich vu, tra 409 ngay). Fullnode treo duong balance => so du
+// doc ra 0n sau READ ms (nuot loi theo thiet ke), roi 409 => tra ve so du truoc (0n); KHONG treo, khong lo AbortError.
+sessionStorage.setItem("vnu_trust_session", "tok-b2");
+hangs = (r) => (r.url ?? "").includes("/balance/");
+{
+  const g = await timed(c.requestGas(fakeWallet.address));
+  check("B2 requestGas (balance treo, drip 409): tra 0n trong han, khong treo",
+    g.kind === "resolve" && g.val === 0n && g.ms >= READ - 50 && g.ms <= READ + 1200,
+    `${g.kind} sau ${g.ms} ms val=${String(g.val)} ${g.msg}`);
+}
 
 // ---- C. hoi quy: server tra nhanh ----
 console.log("C. server tra nhanh (khong hoi quy):");

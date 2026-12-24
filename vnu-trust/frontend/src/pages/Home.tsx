@@ -125,7 +125,7 @@ export default function Home() {
         )}
         {stats.data && (
           <p className="mt-4 text-sm text-muted">
-            Sổ đăng ký <Mono value={stats.data.contract} /> trên Movement testnet, chain id {stats.data.chainId},
+            Sổ đăng ký <Mono value={stats.data.contract} /> trên Aptos testnet, chain id {stats.data.chainId},
             phiên bản sổ cái {stats.data.ledgerVersion}.
           </p>
         )}

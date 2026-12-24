@@ -4,7 +4,7 @@ SH := ./scripts
 NPM_CACHE ?= /tmp/vnu-trust-npm-cache
 
 .PHONY: help install build up down restart status \
-        db db-shell test test-all test-quick test-step test-list hooks mut mut-all clean clean-all sync-env deploy-check deploy-simulate deploy-contract deploy-upgrade chain-probe local-account local-faucet chain-which dev-chain-publish dev-chain-seed
+        db db-shell test test-all test-quick test-step test-list hooks mut mut-all clean clean-all sync-env deploy-check deploy-simulate deploy-contract deploy-upgrade chain-probe local-account local-faucet gas-tap-fund chain-which dev-chain-publish dev-chain-seed
 
 help: ## Danh sách lệnh
 	@grep -hE '^[a-z%-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-15s\033[0m %s\n", $$1, $$2}'
@@ -121,11 +121,19 @@ dev-chain-seed: ## [dev] Dữ liệu thử trên gói dev: mặc định chỉ i
 
 local-account: ## [local] Địa chỉ, số dư ví local và địa chỉ gói local
 	@echo "Ví local : $(LOCAL_ADDR)  (khoá: $(LOCAL_DIR)/key.hex)"
-	@echo "Số dư    : $$(curl -fsS $(LOCAL_NODE)/accounts/$(LOCAL_ADDR)/balance/0x1::aptos_coin::AptosCoin | awk '{printf "%.4f MOVE", $$1/1e8}')"
+	@echo "Số dư    : $$(curl -fsS $(LOCAL_NODE)/accounts/$(LOCAL_ADDR)/balance/0x1::aptos_coin::AptosCoin | awk '{printf "%.4f APT", $$1/1e8}')"
 	@echo "Gói local: $$(grep -E '^CONTRACT_ADDRESS=' $(LOCAL_CHAIN) | cut -d= -f2-)"
 
-local-faucet: ## [local] Xin faucet 10 MOVE cho ví local (testnet)
-	@curl -sS --max-time 60 -w '  HTTP=%{http_code}\n' -X POST "$(LOCAL_FAUCET)/mint?amount=1000000000&address=$(LOCAL_ADDR)"
+# Aptos testnet không có faucet API (chỉ trang web): khi CHAIN_FAUCET rỗng chỉ in hướng dẫn, không gọi mạng.
+local-faucet: ## [local] Xin faucet cho ví local (Aptos testnet không có API: in hướng dẫn)
+	@if [ -z "$(LOCAL_FAUCET)" ]; then \
+	  echo "Aptos testnet không có faucet API. Nạp APT cho ví local $(LOCAL_ADDR) bằng trang faucet web (aptos.dev/network/faucet) hoặc chuyển từ ví khác."; \
+	else \
+	  curl -sS --max-time 60 -w '  HTTP=%{http_code}\n' -X POST "$(LOCAL_FAUCET)/mint?amount=1000000000&address=$(LOCAL_ADDR)"; \
+	fi
+
+gas-tap-fund: ## [dev] Nạp APT cho ví vòi gas: KEY_FILE=<tệp khoá 600> TO=<địa chỉ vòi> AMOUNT_APT=<số> [GO=1]; mặc định chỉ mô phỏng
+	@node scripts/gas-tap-fund.mjs --env $(DEV_CHAIN) --key-file "$(KEY_FILE)" --to "$(TO)" --amount-apt "$(AMOUNT_APT)" $(if $(GO),--go,)
 
 chain-probe: ## [local] Mô phỏng giao dịch với gói local trên fullnode thật (không ghi lên chuỗi)
 	CONTRACT_ADDRESS=$$(grep -E '^CONTRACT_ADDRESS=' $(LOCAL_CHAIN) | cut -d= -f2-) node frontend/tools/chain-probe.mjs

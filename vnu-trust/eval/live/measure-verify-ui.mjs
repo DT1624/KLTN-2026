@@ -24,7 +24,7 @@ const browser = await chromium.launch({ executablePath: findChrome(), headless: 
 
 async function verify(link, { block = false, reload = false, watch = null, afterFirst = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "vi-VN" });
-  if (block) await ctx.route(/movementnetwork\.xyz/, (r) => r.abort("connectionrefused"));
+  if (block) await ctx.route(/movementnetwork\.xyz|aptoslabs\.com/, (r) => r.abort("connectionrefused"));
   const page = await ctx.newPage();
   if (watch) watch(page);
   await page.goto(link, { waitUntil: "networkidle" });
@@ -47,7 +47,7 @@ for (let n = START; n < START + N; n++) {
   const rows = []; const views = {}; let s429 = 0, tx = 0;
   const row = (id, ok, ms, note = "") => { rows.push({ id, ok, ms, note }); console.log(n, id, ok, ms, note); };
   const watch = (page) => {
-    page.on("request", (r) => { if (/movementnetwork/.test(r.url()) && r.method() === "POST") { if (/\/view$/.test(r.url())) { const f = JSON.parse(r.postData()).function.split("::").pop(); views[f] = (views[f] ?? 0) + 1; } if (/\/transactions(\?|$)/.test(r.url())) tx++; } });
+    page.on("request", (r) => { if (/movementnetwork|aptoslabs/.test(r.url()) && r.method() === "POST") { if (/\/view$/.test(r.url())) { const f = JSON.parse(r.postData()).function.split("::").pop(); views[f] = (views[f] ?? 0) + 1; } if (/\/transactions(\?|$)/.test(r.url())) tx++; } });
     page.on("response", (r) => { if (r.status() === 429) s429++; });
   };
   let viewsCold = null;

@@ -2,7 +2,7 @@
 
 ```
 Giao diện (Vercel) ──► Dịch vụ Go (Render) ──► Postgres (Neon)
-        └── tự ký giao dịch, gọi view ──► Movement testnet (gói hợp đồng v2)
+        └── tự ký giao dịch, gọi view ──► Aptos testnet (gói hợp đồng v3; chưa publish, xem docs/HUONG-DAN-TRIEN-KHAI-V3.md)
 ```
 
 | Phần | Host | Gói free |
@@ -23,7 +23,7 @@ Giao diện (Vercel) ──► Dịch vụ Go (Render) ──► Postgres (Neon)
 | `check.sh` | Kiểm sau triển khai: backend sống, đúng chế độ chuỗi, CORS, giao diện |
 | `.env.example` | Mẫu `deploy/.env` cho hai tập lệnh trên (không đưa lên GitHub) |
 | `vercel/vercel.json` | Cấu hình build giao diện trên Vercel |
-| `render.yaml` | Blueprint Render, CHỈ dịch vụ Go `vnu-trust-go` (không có backend TS, không có trang tĩnh), trỏ gói hợp đồng mới; các biến `sync:false` (DB_*, PINATA_JWT, IPFS_GATEWAY, FRONTEND_ORIGIN) điền trên Render |
+| `render.yaml` | Blueprint Render, CHỈ dịch vụ Go `vnu-trust-go` (không có backend TS, không có trang tĩnh), trỏ gói hợp đồng mới; các biến `sync:false` (DB_*, PINATA_JWT, GAS_TAP_KEY, IPFS_GATEWAY, FRONTEND_ORIGIN) điền trên Render; `GAS_TAP_KEY` = khoá ví VÒI GAS (không phải deployer), thiếu thì vòi tắt |
 
 Render chỉ chạy backend Go. Giao diện ở Vercel, đặt biến `VITE_API_GO_URL=https://<dịch-vụ>.onrender.com/api` (không phải `VITE_API_BASE`) cùng `VITE_CONTRACT_ADDRESS`, `VITE_CHAIN_*`. Neon là CSDL mới, chỉ cần áp `db/schema.sql` (`init-db.sh`).
 

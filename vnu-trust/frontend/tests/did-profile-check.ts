@@ -527,7 +527,7 @@ console.log("\n=== V. DidProfileView.readGrant — số lời gọi chuỗi (cha
   const out = buildSync({
     stdin: { contents: readFileSync(srcPath, "utf8") + "\nexport { readGrant };\n", resolveDir: path.dirname(srcPath), sourcefile: srcPath, loader: "tsx" },
     bundle: true, format: "esm", platform: "node", write: false, jsx: "automatic",
-    define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CHAIN_FAUCET: base, VITE_CONTRACT_ADDRESS: "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01" }) },
+    define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: base, VITE_CONTRACT_ADDRESS: "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01" }) },
   }).outputFiles[0]!.text;
   const mod = (await import("data:text/javascript;base64," + Buffer.from(out).toString("base64"))) as { readGrant: (a: string) => Promise<{ record: RoleRecord; delegator: string | null; rootAdmin: string } | null> };
   const rg = () => mod.readGrant(SUBJ).catch(() => null); // gọi hàm lạ ⇒ fullnode giả 404 ⇒ ném: vẫn để các phép đếm bên dưới báo lệch
@@ -612,7 +612,7 @@ console.log("\n=== K. Chứng thư do hội đồng phê duyệt ===");
   await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
   const baseUrl = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
   const out = buildSync({ entryPoints: [path.resolve(hereDir, "../src/lib/verify.ts")], bundle: true, format: "esm", platform: "node", write: false,
-    define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: baseUrl, VITE_CHAIN_FAUCET: baseUrl, VITE_CONTRACT_ADDRESS: "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01" }) } }).outputFiles[0]!.text;
+    define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: baseUrl, VITE_CONTRACT_ADDRESS: "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01" }) } }).outputFiles[0]!.text;
   const V = (await import("data:text/javascript;base64," + Buffer.from(out).toString("base64"))) as { chainViews: () => { getMultisigOwners(a: string): Promise<string[] | "single" | null> }; resetChainBreaker: () => void };
   const ADDR0 = fx40.cases[0]!.request.arguments[0]!, ADDRX = fx40.cases[2]!.request.arguments[0]!;
   V.resetChainBreaker(); askAddr = ADDR0; mode = "fixture"; hits = 0;

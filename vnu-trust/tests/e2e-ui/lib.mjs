@@ -151,7 +151,7 @@ export function createHarness(phase) {
     page.on("request", (r) => { t0.set(r, Date.now()); if (r.isNavigationRequest() && r.frame() === page.mainFrame()) navAt = Date.now(); });
     page.on("requestfailed", (r) => {
       const err = r.failure()?.errorText ?? "";
-      if (/movementnetwork\.xyz/.test(r.url())) return;
+      if (/movementnetwork\.xyz|aptoslabs\.com/.test(r.url())) return;
       if (/net::ERR_ABORTED/.test(err) && !r.isNavigationRequest() && navAt && Date.now() - navAt <= NAV_WINDOW_MS) {
         H.noise.push({ who, method: r.method(), url: r.url(), startedAfterNavMs: (t0.get(r) ?? 0) - navAt, failedAfterNavMs: Date.now() - navAt }); return;
       }
@@ -181,7 +181,7 @@ export function createHarness(phase) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "vi-VN", acceptDownloads: true });
     await ctx.route("**/*", (route) => {
       const u = new URL(route.request().url());
-      if (/movementnetwork\.xyz/.test(u.hostname)) { H.find("CHAM-CHUOI-THAT", `[${who}] ${route.request().method()} ${u.href}`); return route.abort(); }
+      if (/movementnetwork\.xyz|aptoslabs\.com/.test(u.hostname)) { H.find("CHAM-CHUOI-THAT", `[${who}] ${route.request().method()} ${u.href}`); return route.abort(); }
       if (!["localhost", "127.0.0.1"].includes(u.hostname) && u.protocol.startsWith("http")) { H.find("REQUEST-RA-NGOAI", `[${who}] ${route.request().method()} ${u.href}`); return route.abort(); }
       if (opts.reroute) { const o = opts.reroute(u); if (o) return route.continue({ url: o }); }
       return route.continue();

@@ -76,8 +76,18 @@ JWT=$(head -c 48 /dev/urandom | base64 | tr -d '/+=' | head -c 48)
 start_svc ui-chain "$ROOT" env CONTRACT_ADDRESS="$CONTRACT" PORT=4189 "$ROOT/tests/node_modules/.bin/tsx" "$ROOT/tests/fakes/fake-chain-v3-http.mjs"
 wait_up "http://127.0.0.1:4189/v1/" "fullnode gia (:4189)" 30 || exit 1
 
+# 1b) Voi phi giao dich (POST /api/gas/drip): khoa thu NGAU NHIEN sinh luc chay (seed 32 byte hex, khong commit, khong ghi dia),
+# dia chi voi = SHA3-256(khoa cong khai || 0x00), nap san APT cho dia chi do qua /mint cua fullnode gia (khong goi mang that).
+TAP_KEY=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+TAP_ADDR=$(cd "$ROOT/tests" && TAP_KEY=$TAP_KEY node --input-type=module -e 'import { ed25519 } from "@noble/curves/ed25519"; import { sha3_256 } from "@noble/hashes/sha3";
+  const pub = ed25519.getPublicKey(Buffer.from(process.env.TAP_KEY, "hex")); console.log("0x" + Buffer.from(sha3_256(new Uint8Array([...pub, 0]))).toString("hex"))')
+[[ "$TAP_ADDR" =~ ^0x[0-9a-f]{64}$ ]] || { echo "khong suy ra duoc dia chi voi"; exit 1; }
+export TAP_ADDR
+curl -fsS -X POST "http://127.0.0.1:4189/v1/mint?address=$TAP_ADDR&amount=100000000000" >/dev/null || { echo "khong nap duoc cho voi"; exit 1; }
+ok "voi gas: dia chi $TAP_ADDR da nap san (khoa thu ngau nhien)"
+
 # 2) backend Go (VERIFY_ONCHAIN=true tro vao fullnode gia)
-start_go() { start_svc ui-go "$ROOT/backend-go" env DB_NAME=$UI_DB PORT=4181 FRONTEND_ORIGIN=http://localhost:4180 \
+start_go() { start_svc ui-go "$ROOT/backend-go" env GAS_TAP_KEY="$TAP_KEY" CHAIN_ID=2 GAS_TAP_PER_IP_DAY=1000 GAS_TAP_DAILY_MAX=1000 DB_NAME=$UI_DB PORT=4181 FRONTEND_ORIGIN=http://localhost:4180 \
   CHAIN_FULLNODE=http://localhost:4189/v1 VERIFY_ONCHAIN=true RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 \
   LOG_LEVEL=warn IPFS_PROVIDER=mock PINATA_JWT= CONTRACT_ADDRESS="$CONTRACT" JWT_SECRET="$JWT" ./run.sh
   wait_up "http://localhost:4181/api/health" "backend Go (:4181)" 120; }
@@ -92,7 +102,7 @@ wait_up "http://localhost:4182/api/health" "backend Go #2 (:4182, han muc dang n
 
 # 3) Vite dev server; bien shell thang frontend/.env; khong dat VITE_API_BASE
 start_svc ui-vite "$ROOT/frontend" env VITE_API_GO_URL=http://localhost:4181/api VITE_CHAIN_FULLNODE=http://127.0.0.1:4189/v1 \
-  VITE_CHAIN_FAUCET=http://127.0.0.1:4189 VITE_CHAIN_ID=250 VITE_CONTRACT_ADDRESS="$CONTRACT" \
+  VITE_CHAIN_ID=2 VITE_CONTRACT_ADDRESS="$CONTRACT" \
   ./node_modules/.bin/vite --config "$HERE/vite.e2e.config.mjs" --port 4180 --strictPort
 wait_up "http://localhost:4180/" "Vite (:4180)" 60 || exit 1
 

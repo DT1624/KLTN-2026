@@ -85,6 +85,8 @@ async function openHolderFresh(browser, who, words, opts = {}) {
 }
 // 05/12/2026: van bang moi nam o muc cho nhan; nhan het roi moi dem so van bang trong ket.
 const waitVault = async (page, n, ms = 90000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if ((await vaultCount(page)) === n) return true; await acceptPending(page, 3000); await sleep(500); } return false; };
+// Ket co the co them van bang ngoai N (vd 3 van bang Q gieo o R143a cho vi H): cho IT NHAT n.
+const waitVaultAtLeast = async (page, n, ms = 90000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if ((await vaultCount(page)) >= n) return true; await acceptPending(page, 3000); await sleep(500); } return false; };
 const titles = (page) => page.locator("article h3").allInnerTexts();
 const certOf = (t) => (t.match(/P3-[A-Z]-\d{3}/) ?? [])[0];
 async function waitTitles(page, n, ms = 60000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { const t = (await titles(page)).filter((x) => certOf(x)); if (t.length >= n) return t; await sleep(400); } return (await titles(page)).filter((x) => certOf(x)); }
@@ -734,10 +736,13 @@ try {
   const issuerTab = (page, name) => page.getByRole("tab", { name }).click();
 
   await seg("R143a-issuer-so-lieu-trong-tab-da-cap", async () => {
-    const pg = A.B.page; await H.relogin(A.B);
-    // 3 van bang moi (1 lo, nguoi nhan = H, chi so 7000..7002): moi nhat cua B, phong bi con cho nhan (delivered_at NULL)
+    const pg = A.B.page;
+    // 3 van bang moi (1 lo, nguoi nhan = H, chi so 7000..7002): moi nhat cua B, phong bi con cho nhan (delivered_at NULL).
+    // Gieo TRUOC khi mo lai vi: B la don vi cap nen mo vi xong vao thang /issuer va tai /issuer/stats ngay; gieo sau do thi
+    // trang giu so cu trong bo dem (do 24/12: UI 47, SQL 50 khi relogin cho phien vi ghi xong). Truoc day xanh nho canh gio.
     R143.seed = seedHolderVault(WORDS.B.join(" "), WORDS.H.join(" "), 3, 7000, "Q", false);
     await postJson("/v1/__seed", R143.seed.chain);
+    await H.relogin(A.B);
     await spaGo(pg, "/issuer"); await visible(pg.getByRole("tab", { name: /^Văn bằng đã cấp/ }), 20000); await sleep(1500);
     const onCap = { tong: await pg.getByText("Tổng đã cấp").count(), hetHan: await pg.getByText("Hết hạn", { exact: true }).count(), thang: await pg.getByRole("heading", { name: "Văn bằng cấp theo tháng" }).count(), nguon: await pg.getByText(/^Số liệu theo chỉ mục dịch vụ/).count() };
     rec("R143.1a", "/issuer tab mac dinh 'Cap van bang moi': KHONG co cum so lieu (Ledger, bieu do thang, ghi nguon) — F1",
@@ -835,9 +840,12 @@ try {
   await seg("R143d-admin-tong-quan-can-xu-ly", async () => {
     const pg = A.AD.page; await H.relogin(A.AD);
     const ovRe = /\/api\/admin\/overview/;
-    const wait = pg.waitForResponse((r) => ovRe.test(r.url()) && r.status() === 200, { timeout: 30000 });
-    await pg.goto(UI + "/admin?tab=tong-quan"); // nap moi: bo nho dem react-query khong che mat phan hoi that
-    const ov = (await (await wait).json()).data; // phan hoi dang {success, data} await visible(pg.getByRole("heading", { name: "Cần xử lý" }), 20000); await sleep(800);
+    // relogin dua admin vao thang /admin: trang CU tu goi overview; cho phan hoi truoc goto se bat nham phan hoi cua trang cu,
+    // goto dieu huong di thi trinh duyet bo than ("Network.getResponseBody: No resource…", chap chon 24/12). Dieu huong toi
+    // 'commit' roi moi cho phan hoi cua trang MOI, doc than ngay khi ve.
+    await pg.goto(UI + "/admin?tab=tong-quan", { waitUntil: "commit" }); // nap moi: bo nho dem react-query khong che mat phan hoi that
+    const ovResp = await pg.waitForResponse((r) => ovRe.test(r.url()) && r.status() === 200, { timeout: 30000 });
+    const ov = (await ovResp.json()).data; // phan hoi dang {success, data} await visible(pg.getByRole("heading", { name: "Cần xử lý" }), 20000); await sleep(800);
     const s = ov.roster?.issuers; const exp = [[s?.expiringSoon ?? 0, "đơn vị sắp hết hạn uỷ quyền (≤ 30 ngày)"], [s?.byStatus?.suspended ?? 0, "đơn vị đang tạm ngưng"], [s?.byStatus?.parent_lost ?? 0, "đơn vị mất quyền theo đơn vị uỷ quyền"]].filter(([n]) => n > 0).map(([n, t]) => `${n} ${t}`);
     const sec = pg.locator("section", { has: pg.getByRole("heading", { name: "Cần xử lý" }) });
     const lines = await sec.locator("li").allInnerTexts();
@@ -1081,16 +1089,20 @@ try {
       return { before, after: await calls(), n: await line(A.AD.page).count() };
     };
     // Lien ket chia se 3 van bang cung don vi B, dung lai cho hai luot (goi co / khong co module).
-    const h = await openHolderFresh(browser, "H-kn", WORDS.H); await waitVault(h.page, N); await waitTitles(h.page, 12);
-    // Chan doan (lan chay day du lam doan nay ngat o .check() sau 30 s): checkbox chi mo khi trang thai da tra ve 'active' tu chuoi;
-    // doi toi 90 s va neu van khoa thi ghi so checkbox khoa + chu cua 3 the dau de phan loai (tai may / van bang khong con hieu luc).
+    const h = await openHolderFresh(browser, "H-kn", WORDS.H);
+    if (!(await waitVaultAtLeast(h.page, N))) throw new Error(`KN: ket H chua du ${N} van bang sau 90 s (co ${await vaultCount(h.page)})`);
+    await waitTitles(h.page, 12);
+    // Chi chon the van bang loai A (P3-A-...): ket H con 3 van bang Q gieo o R143a, trong do co van bang bi tam ngung CO CHU DICH
+    // (R143.5c: tam ngung 5, mo lai 2). Thu tu the theo UUID ngau nhien nen lay "3 the dau" luc dinh the Q tam ngung => checkbox
+    // khoa dung thiet ke (do 24/12: 2/4 luot do). Checkbox chi mo khi chuoi tra 'active': doi toi 90 s, con khoa thi ghi chu the.
+    const artsA = h.page.locator("article", { hasText: /P3-A-\d{3}/ });
     {
-      const cbs = h.page.locator("article").locator("input[type=checkbox]");
+      const cbs = artsA.locator("input[type=checkbox]");
       let off = -1;
       for (let t = 0; t < 180; t++) { off = await cbs.evaluateAll((bs) => bs.slice(0, 3).filter((b) => b.disabled).length); if (off === 0) break; await sleep(500); }
-      if (off !== 0) throw new Error(`KN: ${off}/3 checkbox dau con khoa sau 90 s; ${(await h.page.locator("article").evaluateAll((a) => a.slice(0, 3).map((x) => x.innerText.replace(/\s+/g, " ").slice(0, 160)))).join(" | ")}`);
+      if (off !== 0) throw new Error(`KN: ${off}/3 checkbox the P3-A dau con khoa sau 90 s; ${(await artsA.evaluateAll((a) => a.slice(0, 3).map((x) => x.innerText.replace(/\s+/g, " ").slice(0, 160)))).join(" | ")}`);
     }
-    for (let i = 0; i < 3; i++) await h.page.locator("article").nth(i).getByRole("checkbox").check();
+    for (let i = 0; i < 3; i++) await artsA.nth(i).getByRole("checkbox").check();
     await h.page.getByRole("button", { name: "Tạo liên kết chia sẻ" }).click();
     const l = h.page.getByLabel("Liên kết chia sẻ"); await l.waitFor({ timeout: 30000 });
     const link = await l.inputValue(); await h.ctx.close();

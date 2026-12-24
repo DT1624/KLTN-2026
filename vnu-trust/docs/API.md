@@ -34,7 +34,7 @@ Mọi phản hồi đều dùng chung một phong bì:
 
 | Phương thức | Đường dẫn | Mô tả |
 |---|---|---|
-| `GET` | `/health` | Kiểm tra sống |
+| `GET` | `/health` · `/api/health` | Kiểm tra sống: `{status, backend, verifyOnChain, gasTap: {enabled, amountOctas, minBalanceOctas}}`. `gasTap.enabled` = vòi phí giao dịch có bật không (xem mục "Vòi phí giao dịch"); cố ý không có địa chỉ ví vòi |
 | `GET` | `/api/stats` | gói v3, một lời gọi `verifier_view::get_overview` (bộ đếm O(1), đệm 5 s): `admins`/`issuers` = **tổng ba trạng thái** (active + suspended + revoked), `activeAdmins`/`activeIssuers`/`activeDids` = số **đang hoạt động** theo bộ đếm, `dids` = tổng ba trạng thái DID, `rootAdmin` = root (địa chỉ multisig của hội đồng, `null` nếu chưa có), `rosterVersion` = `roster_version` (tăng khi danh sách vai trò đổi); `credentials` là số VC trong **chỉ mục** (`credentialsSource: "db-index"`), `batches` là số gốc Merkle đã neo (`batch_count`, `batchesSource: "chain"` hoặc `"db-index"` khi offline) |
 | `GET` | `/api/status/{issuer}/{purpose}` | Danh sách trạng thái W3C Bitstring Status List của một issuer — xem mục "Cấp lô và danh sách trạng thái" bên dưới. `purpose` = `revocation` \| `suspension`, khác → 400. Trả **thẳng** tài liệu, không bọc phong bì |
 | `GET` | `/api/lookup?q=` | Tra cứu hợp nhất: DID, địa chỉ ví, CID, mã VC, mã giao dịch. CID chỉ trả `content` khi là DID Document đã ghi nhận; nội dung văn bằng trả `content: null, private: true` (dữ liệu cá nhân). Tra theo mã VC trả `merkleRoot`, `anchorTxHash`, `txHash` (không còn `ipfsCid`) |
@@ -84,6 +84,8 @@ Tuyến **ghi** (`POST`/`PUT`/`PATCH`/`DELETE`) còn so khoá của phiên với
 | `POST` | `/api/holder/presentations` | holder — thân `{vpId, verifierDid?, blob, vpHash, proofValue, challenge?, ttlSeconds?}`. C4: `blob` **thay** `ipfsCid` (gửi `ipfsCid` → 400, trường lạ): đối tượng đúng 4 khoá `v, alg, iv, ct`, `v = 1`, `alg = "A256GCM"`, `iv` 12 byte, `ct` 16 byte..256 KiB (base64); thiếu/thừa khoá hay sai → 400. GD4: **bỏ `vcIds`** (gửi → 400, trường lạ) và bỏ kiểm sở hữu / trạng thái VC; bảng `presentations` không còn cột `vc_ids`. `proofValue` = chữ ký của holder: VP có `proof` Data Integrity (`proofPurpose = authentication`, `verificationMethod = <holder_did>#key-1`) thì là bản sao `proof.proofValue` (`z`+base58btc), VP cũ thì hex; `vpHash` vẫn băm cả VP kể cả `proof`. Thứ tự kiểm: schema → ttl → cấu trúc `blob` → ghi. Blob nằm ở bảng `share_blobs` (hạn = hạn chia sẻ), ghi cùng giao dịch với VP và token |
 | `DELETE` | `/api/holder/shares/{token}` | holder — đặt `revoked_at` **và xoá blob** cùng giao dịch; không có → 404, của holder khác → 403 |
 | `POST` | `/api/vp-requests` | mọi tài khoản đã đăng nhập — mở hộp trả lời cho một yêu cầu xác minh. Thân `.strict()` `{id (22 ký tự base64url), readHash (^0x[0-9a-f]{64}$), ttlSeconds (60..3600)}` → 201 `{id, expiresAt}`; `id` đã có → 409; tài khoản đang có 50 hộp còn hạn chưa đọc → 429 (đếm trong bộ nhớ tiến trình, không ghi ai tạo vào CSDL) |
+| `POST` | `/api/gas/drip` | mọi tài khoản đã đăng nhập — xin phí giao dịch (APT) cho CHÍNH ví đang đăng nhập; xem mục "Vòi phí giao dịch" |
+| `GET` | `/api/admin/gas-tap` | `staff` — tình trạng ví vòi: xem mục "Vòi phí giao dịch" |
 | `POST` | `/api/verify/share/{token}/record` | mọi tài khoản đã đăng nhập |
 | `GET` | `/api/verify/history?limit=&offset=` | mọi tài khoản đã đăng nhập — chỉ lịch sử của chính mình; phân trang như mục "Phân trang danh sách (S2)" ở mục "Cấp lô và danh sách trạng thái" (ORDER BY `created_at` giảm dần, rồi `id`) |
 | `GET` | `/api/admin/overview` · `/analytics` · `/issuers` · `/admins` · `/check/{address}` · `/audit` | `staff` (`/admins`: `council`) — `overview.onChain` = `{admins, issuers (tổng ba trạng thái), activeAdmins, activeIssuers, rootAdmin, rosterVersion}` từ MỘT lời gọi `get_overview`; `analytics` là số liệu biểu đồ: `credentials` (như `issuer/stats`, theo trạng thái đếm có `expired`), `topIssuers` (5 mục `{did, label, count, revoked, suspended}`, đếm theo cùng trạng thái đếm), `verifications`. `overview.roster.issuers` có thêm `expiringSoon` = số đơn vị `active` có `0 < expiresAt <= now + 30 ngày`, tính trên ảnh chụp sẵn có (không thêm lời gọi chuỗi) |
@@ -421,6 +423,31 @@ Làm theo tinh thần OpenID4VP, **không tuyên bố tương thích**. Giới h
 - Mọi lời gọi từ trang trả lời tới dịch vụ đều không kèm phiên đăng nhập (trừ `/auth/*`), nhưng máy chủ vẫn thấy địa chỉ IP, thời điểm và kích thước bản mã.
 - Nút chuỗi công khai thấy IP của người học hỏi về địa chỉ bên hỏi (để kiểm DID và tên), cùng gốc Merkle và dải bit của các văn bằng đang hiện để chọn.
 - `fields` là lời đề nghị, không phải ràng buộc: người học tự quyết đưa gì. Với văn bằng dạng cũ (không tiết lộ chọn lọc) thì phải đưa cả văn bằng.
+
+### Vòi phí giao dịch (Aptos testnet)
+
+Aptos testnet không có faucet gọi bằng máy nên giao dịch đầu tiên của ví mới (`register_did`) thiếu gas. Dịch vụ giữ khoá MỘT ví vòi riêng (không phải ví triển khai) và gửi một lượng APT nhỏ cho **chính ví đang đăng nhập** bằng `0x1::aptos_account::transfer`. Không có trường người nhận hay số lượng ở bất kỳ tầng nào (không có chức năng chuyển token giữa người dùng): người nhận luôn là địa chỉ trong JWT, số lượng là cấu hình. Vòi tắt (thiếu `GAS_TAP_KEY`) thì dịch vụ vẫn chạy bình thường.
+
+`POST /api/gas/drip` (đăng nhập; `Cache-Control: no-store`). Thân rỗng hoặc `{}`; trường lạ → 400 như các tuyến khác. Thứ tự kiểm (rẻ trước, đắt sau):
+
+| # | Điều kiện | Mã | Thông điệp |
+|---|---|---|---|
+| 1 | JWT | 401 | như mọi tuyến đăng nhập |
+| 2 | Thân | 400 | "Thân yêu cầu không đọc được: …" |
+| 3 | Vòi tắt | 503 (`GAS_TAP_DISABLED`) | "Dịch vụ chưa bật cấp phí giao dịch; hãy xin token ở trang faucet của Aptos testnet rồi thử lại" |
+| 4 | Hạn mức tức thời theo IP (bộ nhớ, 6/phút, bùng phát 3) | 429 | "Quá nhiều yêu cầu, thử lại sau" |
+| 5 | Số dư của ví ≥ `GAS_TAP_MIN_BALANCE_OCTAS` (đọc từ chuỗi; ví chưa tồn tại = 0; không đọc được ⇒ 502) | 409 (`GAS_TAP_NOT_NEEDED`) | "Ví đã đủ phí giao dịch" |
+| 6 | Hạn mức mỗi ngày UTC (giữ chỗ nguyên tử trong CSDL, chỉ đếm lần cấp `pending` + `sent`): ví đang có một lần cấp chưa xong, ví quá `GAS_TAP_PER_ADDR_DAY`, mạng quá `GAS_TAP_PER_IP_DAY`, tổng quá `GAS_TAP_DAILY_MAX` | 429 (`GAS_TAP_LIMIT`) | "Ví này đang được cấp phí giao dịch, thử lại sau 10 giây" · "Ví này đã nhận đủ số lần cấp phí giao dịch trong ngày, thử lại sau N giây" · "Địa chỉ mạng này đã nhận đủ số lần cấp phí giao dịch trong ngày, thử lại sau N giây" · "Vòi cấp phí giao dịch đã hết lượt trong ngày, thử lại sau N giây". Kèm tiêu đề `Retry-After: N` (giây tới 00:00 UTC kế tiếp; riêng "đang được cấp" là 10) |
+| 7 | Số dư ví vòi < `GAS_TAP_FLOOR_OCTAS` + lượng cấp (lần giữ chỗ bị đánh dấu `failed`, không trừ hạn mức; ghi log cảnh báo) | 503 (`GAS_TAP_EMPTY`) | "Vòi cấp phí giao dịch tạm hết; hãy xin token ở trang faucet của Aptos testnet rồi thử lại" |
+| 8 | Gửi và chờ giao dịch lên chuỗi lỗi (`failed`; riêng kết quả không rõ thì để `pending` tới khi quá 5 phút) | 502 (`GAS_TAP_SEND_FAILED`) | "Không cấp được phí giao dịch, thử lại sau" |
+
+Mã trong ngoặc là `Code` nội bộ của lỗi; phong bì JSON chỉ mang thông điệp, nên giao diện phân biệt bằng mã HTTP và thông điệp. Thành công: 200 `{txHash, amountOctas, balanceBefore}` (`balanceBefore` = số dư octas trước khi cấp) và nhật ký kiểm toán `gas.drip` (người thực hiện = ví nhận, target = `txHash`, detail `{amountOctas, ipHash}`).
+
+Cấu hình (đọc cùng chỗ với `JWT_SECRET`): `GAS_TAP_KEY` (seed Ed25519 32 byte hex; không bao giờ log), `GAS_TAP_AMOUNT_OCTAS` (30000000), `GAS_TAP_MIN_BALANCE_OCTAS` (20000000, phải ≥ 20000000 vì giao diện coi ví đủ gas từ mức này), `GAS_TAP_PER_ADDR_DAY` (3), `GAS_TAP_PER_IP_DAY` (10), `GAS_TAP_DAILY_MAX` (150), `GAS_TAP_FLOOR_OCTAS` (500000000, số vòi giữ lại cho gas của chính nó). Có `GAS_TAP_KEY` mà `VERIFY_ONCHAIN=false`, số ≤ 0, `GAS_TAP_MIN_BALANCE_OCTAS` < 20000000, `CHAIN_ID` hoặc chain id thật của fullnode không thuộc {2, 4} (cấm 1 = mainnet), hoặc ví vòi trùng root hiện hành ⇒ dịch vụ từ chối khởi động.
+
+`ip_hash` = HMAC-SHA256(khoá suy từ `JWT_SECRET` + ngày UTC, IP) cắt 16 byte hex; không lưu IP gốc; sổ `gas_drips` quá 7 ngày bị dọn.
+
+`GET /api/admin/gas-tap` (`staff`): vòi tắt → 200 `{enabled: false}`; bật → 200 `{enabled: true, address, balanceOctas (null nếu không đọc được), dripsToday, dailyMax, amountOctas, minBalanceOctas, floorOctas}`.
 
 ### Danh mục ngành và xếp loại (v3)
 

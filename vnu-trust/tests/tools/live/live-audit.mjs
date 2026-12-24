@@ -53,12 +53,12 @@ async function newCtx(browser) {
   page.on("response", (r) => {
     const s = r.status(), u = r.url();
     if (s >= 400) {
-      if (/movementnetwork/.test(u) && s === 404) return; // tai nguyen chua co tren chuoi: binh thuong
+      if (/movementnetwork|aptoslabs/.test(u) && s === 404) return; // tai nguyen chua co tren chuoi: binh thuong
       issue(s === 429 ? "http429" : "http" + s, `${r.request().method()} ${u}`);
     }
   });
   page.on("request", (r) => {
-    if (/movementnetwork/.test(r.url()) && r.method() === "POST" && /\/transactions/.test(r.url())) issue("GIAO-DICH-CHUOI", r.url());
+    if (/movementnetwork|aptoslabs/.test(r.url()) && r.method() === "POST" && /\/transactions/.test(r.url())) issue("GIAO-DICH-CHUOI", r.url());
   });
   return { ctx, page };
 }
@@ -138,7 +138,7 @@ async function captureScreen(page, vai, pagePath, tab, muc) {
   const dup = {}; for (const h of d.heads) if (h.tag !== "h1") dup[h.text] = (dup[h.text] ?? 0) + 1;
   scr.repeats = Object.entries(dup).filter(([, n]) => n >= 2).map(([t, n]) => `${t} x${n}`);
   scr.outOfAccount = [];
-  if (!/^\/account/.test(pagePath)) for (const re of [/Phí giao dịch/i, /faucet/i, /\b\d[\d.,]*\s*MOVE\b/]) { const m = d.text.match(re); if (m) scr.outOfAccount.push(m[0]); }
+  if (!/^\/account/.test(pagePath)) for (const re of [/Phí giao dịch/i, /faucet/i, /\b\d[\d.,]*\s*(MOVE|APT)\b/]) { const m = d.text.match(re); if (m) scr.outOfAccount.push(m[0]); }
   scr.textLen = d.text.length;
   report.screens.push(scr);
   const w1 = scr.widths[1440], w2 = scr.widths[390];

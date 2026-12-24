@@ -113,7 +113,7 @@ jobs:
             vnu-trust/tests/package-lock.json
             vnu-trust/frontend/package-lock.json
 
-      # Thư viện Move (framework Movement, ~550 MB) tải về ~/.move ở lần đầu.
+      # Thư viện Move (framework Aptos, ~550 MB) tải về ~/.move ở lần đầu.
       - uses: actions/cache@v6
         with:
           path: ~/.move

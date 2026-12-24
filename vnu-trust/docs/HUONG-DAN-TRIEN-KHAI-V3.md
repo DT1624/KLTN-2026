@@ -11,7 +11,7 @@ Quyết định của người dùng (DECISION_LOG, 23/12):
 
 ## Mục lục
 
-0. Điều kiện tiên quyết (allowlist publish)
+0. Mạng Aptos testnet và nạp vòi gas
 1. Công cụ còn thiếu (làm TRƯỚC P5)
 2. Quy ước và biến dùng chung
 3. Các bước (a)–(k)
@@ -21,22 +21,31 @@ Quyết định của người dùng (DECISION_LOG, 23/12):
 
 ---
 
-## 0. Điều kiện tiên quyết: allowlist publish
+## 0. Mạng: Aptos testnet (thay Movement testnet)
 
-Testnet Movement đang bật `0x1::code::PublishAllowlist` (chỉ `0xa550c18…`). Gói v3 **không nâng cấp từ gói
-`0x9ef94ab3…` được** (bố cục khác v2) nên **bắt buộc publish gói mới**.
+Movement testnet đã **khoá publish** từ 10/12/2026 14:02 (giao dịch quản trị của `0xa550c18…`, ledger 272993469), nên gói v3
+**không publish được ở đó**. Hệ thống chuyển sang **Aptos testnet**: fullnode `https://api.testnet.aptoslabs.com/v1`, chain id **2**,
+token **APT** (8 chữ số thập phân, 1 APT = 100.000.000 octas), explorer `https://explorer.aptoslabs.com/txn?network=testnet`.
+Gói v3 **không nâng cấp từ gói `0x9ef94ab3…` được** (gói đó ở Movement; bố cục cũng khác v2) nên **bắt buộc publish gói mới**;
+`chain.env` giữ `CONTRACT_ADDRESS=TBD` cho tới khi publish xong.
 
-Kiểm (chỉ đọc):
+- CLI: `aptos` (mặc định của `deploy.sh`, `VNU_CLI` đổi được). Rào công cụ chỉ cho `api.testnet.aptoslabs.com` hoặc 127.0.0.1,
+  chain id 2; chain id 1 (mainnet, token thật) bị từ chối.
+- **Aptos testnet không có faucet API** (chỉ trang web): không có bước tự xin token bằng lệnh. Gas lấy từ trang faucet web
+  vào ví nguồn, rồi chuyển đi bằng công cụ dòng lệnh (xem "Nạp vòi gas" dưới).
+
+### Nạp vòi gas (làm trước khi mở giao diện cho người dùng)
+
+Giao diện/dịch vụ cấp gas qua vòi `POST /api/gas/drip`, ký bằng ví vòi (`GAS_TAP_KEY` trên Render; **không phải khoá deployer**).
+Ví vòi cần có APT: chuyển từ ví nguồn (vd. deployer) bằng công cụ, mặc định chỉ mô phỏng:
 
 ```bash
-curl -s https://testnet.movementnetwork.xyz/v1/accounts/0x1/resource/0x1::code::PublishAllowlist
+# tệp khoá hex quyền 600 ngoài repo; --to là địa chỉ ví vòi (công khai)
+make gas-tap-fund KEY_FILE=<TEP_KHOA_NGUON> TO=<DIA_CHI_VOI> AMOUNT_APT=100          # khô (mô phỏng, in số dư trước)
+make gas-tap-fund KEY_FILE=<TEP_KHOA_NGUON> TO=<DIA_CHI_VOI> AMOUNT_APT=100 GO=1     # gửi thật, in số dư trước và sau
 ```
 
-- Đọc kết quả: nếu có tài nguyên và danh sách **không chứa địa chỉ deployer** `0x0ede7f6b…` (đầy đủ 64 hex lấy từ
-  `deploy.sh check`, không đọc khoá) thì **DỪNG, không làm bước nào sau**.
-- Chỉ tiếp tục khi: tài nguyên không tồn tại (allowlist tắt), hoặc deployer có trong danh sách.
-- Người dùng có thể: (1) xin Movement thêm deployer vào allowlist; (2) chờ mở lại; (3) đổi mạng (ảnh hưởng lớn, ngoài P5).
-- Lệnh kiểm này phải chạy lại ngay trước bước (b), vì allowlist có thể đổi.
+Công cụ không in khoá, trần 1000 APT một lần. Đây là công cụ vận hành cấp gas cho ví vòi của dự án; sản phẩm không có chức năng chuyển token.
 
 ## 1. Công cụ còn thiếu (làm TRƯỚC P5, bằng task fixer riêng)
 
@@ -91,20 +100,20 @@ chmod 600 "$COUNCIL_WALLETS"
 tệp ra nơi an toàn ngoài máy** (mất 3 trong 5 khoá = kẹt, xem mục 5). Lùi: chưa có gì trên chuỗi; xoá tệp nếu muốn làm lại
 (chỉ khi người dùng cho phép xoá).
 
-Cấp gas cho 5 ví (≥ 0,25 MOVE/ví; upgrade qua hội đồng trần gas 2.000.000 đơn vị) — [DUYỆT TỪNG LỆNH], cần duyệt riêng về nguồn gas (T3):
+Cấp gas cho 5 ví (≥ 0,25 APT/ví; upgrade qua hội đồng trần gas 2.000.000 đơn vị) — [DUYỆT TỪNG LỆNH], cần duyệt riêng về nguồn gas (T3):
 
 ```bash
 node scripts/council-setup.mjs fund --env "$PROD_ENV" --wallets "$COUNCIL_WALLETS" --root-key <TEP_KHOA_DEPLOYER_HEX> --owners 5          # khô
 node scripts/council-setup.mjs fund --env "$PROD_ENV" --wallets "$COUNCIL_WALLETS" --root-key <TEP_KHOA_DEPLOYER_HEX> --owners 5 --go
 ```
 
-Ví ký: faucet (nếu có), rồi ví deployer. Kiểm: `status` in số dư. Không lùi được (token đã chuyển; số lượng nhỏ).
+Ví ký: ví deployer (Aptos testnet không có faucet API; `CHAIN_FAUCET` trống nên công cụ bỏ bước faucet). Kiểm: `status` in số dư. Không lùi được (token đã chuyển; số lượng nhỏ).
 
 ### (b) Publish gói production — [DUYỆT TỪNG LỆNH] — ví ký: deployer (`~/.vnu-trust-deployer`)
 
 Mục đích: tạo object gói v3 MỚI, `root_admin` = deployer lúc đầu.
 
-Trước hết lặp lại kiểm allowlist (mục 0). Rồi:
+Trước hết kiểm deployer có APT trên Aptos testnet (mục 0). Rồi (CLI `aptos`):
 
 ```bash
 # 1) không gửi gì: công cụ, chain id, ASCII, abi-check, số dư, biên dịch thử
@@ -113,10 +122,10 @@ CHAIN_ENV_FILE=$PROD_ENV scripts/deploy.sh simulate publish
 CHAIN_ENV_FILE=$PROD_ENV scripts/deploy.sh publish --skip-tests
 ```
 
-- `--skip-tests` chỉ khi `aptos`/`movement move test` đã xanh ở cùng commit (P1/P4); bỏ cờ nếu muốn chạy lại.
+- `--skip-tests` chỉ khi `aptos move test` đã xanh ở cùng commit (P1/P4); bỏ cờ nếu muốn chạy lại.
 - Công cụ tự `verify` (root_admin, module `authority`, `upgrade_policy`=1 compatible, source rỗng) và ghi `CONTRACT_ADDRESS=<GOI_V3>`
   vào `$PROD_ENV` (không đụng `chain.env`).
-- Lưu ý script: `simulate` chỉ biên dịch thử, **không** mô phỏng thực thi (movement 3.5.0 `--local` gửi thật); không dùng `--local`.
+- Lưu ý script: `simulate` chỉ biên dịch thử, **không** mô phỏng thực thi (`--local` của CLI, đã gặp ở movement 3.5.0, gửi thật); không dùng `--local`.
 - Nếu không tách được địa chỉ: `CHAIN_ENV_FILE=$PROD_ENV scripts/deploy.sh verify --object <GOI_V3> --root-admin <DEPLOYER> --write`.
 - Kiểm thêm: `node frontend/tools/chain-probe.mjs` với `CONTRACT_ADDRESS=<GOI_V3>`; `cd frontend && ../tests/node_modules/.bin/tsx tests/bcs-check.ts --live`.
 - Lùi: không lùi được (hiện vật công khai). Gói bỏ lại, không ảnh hưởng gói cũ (mục 4).
@@ -188,14 +197,17 @@ Render (bảng điều khiển dịch vụ `vnu-trust-go`):
 
 | Biến | Giá trị |
 |---|---|
+| `CHAIN_FULLNODE`, `CHAIN_ID` | `https://api.testnet.aptoslabs.com/v1`, `2` (đổi từ Movement) |
+| `GAS_TAP_KEY` | khoá ví vòi gas (mới; không phải deployer; thiếu thì vòi tắt) |
+| `CHAIN_API_KEY` | khoá API Aptos, tuỳ chọn (tạo ở tài khoản Geomi/Aptos Build, khoá cho testnet); nâng hạn mức gọi fullnode, tránh 429 ẩn danh 40.000 đơn vị/300 giây/IP |
 | `CONTRACT_ADDRESS` | `<GOI_V3>` (đổi) |
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | của nhánh Neon MỚI (đổi) |
 | `JWT_SECRET` | đề xuất xoay (dữ liệu mới, đăng xuất mọi phiên cũ) |
 | `VERIFY_ONCHAIN` | giữ `true` (production từ chối `false`) |
-| `CHAIN_*`, `NODE_ENV`, `DID_METHOD`, `JWT_EXPIRY`, `TRUST_PROXY_HOPS`, `IPFS_PROVIDER`, `PINATA_JWT`, `IPFS_GATEWAY`, `FRONTEND_ORIGIN` | giữ nguyên (Go v3 không thêm/bỏ biến) |
+| `NODE_ENV`, `DID_METHOD`, `JWT_EXPIRY`, `TRUST_PROXY_HOPS`, `IPFS_PROVIDER`, `PINATA_JWT`, `IPFS_GATEWAY`, `FRONTEND_ORIGIN` | giữ nguyên (Go v3 không thêm/bỏ biến) |
 
-Vercel (Root Directory `vnu-trust/deploy/vercel`, Node 24): đổi `VITE_CONTRACT_ADDRESS` = `<GOI_V3>`; giữ `VITE_API_GO_URL`,
-`VITE_CHAIN_*`; **kiểm `VITE_IPFS_GATEWAY` có đặt**. Đổi biến Vercel chưa đủ: phải build lại (bước h gọi hook).
+Vercel (Root Directory `vnu-trust/deploy/vercel`, Node 24): đổi `VITE_CONTRACT_ADDRESS` = `<GOI_V3>` và `VITE_CHAIN_*` sang Aptos
+(`VITE_CHAIN_FULLNODE`, `VITE_CHAIN_ID=2`, `VITE_CHAIN_EXPLORER=https://explorer.aptoslabs.com/txn`, `VITE_CHAIN_FAUCET` để trống); giữ `VITE_API_GO_URL`; tuỳ chọn `VITE_CHAIN_API_KEY` (khoá loại frontend tạo ở Geomi/Aptos Build, giới hạn origin `https://vnu-trust.vercel.app`); **kiểm `VITE_IPFS_GATEWAY` có đặt**. Đổi biến Vercel chưa đủ: phải build lại (bước h gọi hook).
 
 Kiểm: đọc lại từng biến trên bảng điều khiển (không in `PINATA_JWT`, `DB_PASSWORD`, `JWT_SECRET`). Lùi: mục 4.
 
@@ -264,15 +276,16 @@ Chuỗi không lùi được, nhưng gói/hội đồng mới **bỏ lại** kh�
 - **Khoá hội đồng một người giữ.** 5 khoá cùng một người giữ ở `~/.vnu-trust-council/` nghĩa là 3/5 **chỉ có hình thức**:
   không có tách quyền thật giữa các bên. Khi trình bày phải nói rõ đây là mô hình và nền cho việc phân phối khoá về sau.
   Kẻ lấy được tệp ví có 5 khoá ⇒ có quyền gốc + nâng cấp gói. Quyền 600, sao lưu ngoại tuyến, không chép vào repo/đám mây.
-- **Gas.** Publish cần số dư deployer ≥ 0,5 MOVE (`VNU_MIN_BALANCE`, mặc định 50.000.000 octas); mỗi ví hội đồng ≥ 0,25 MOVE
-  (create ~, phê duyệt, thực thi); nâng cấp qua hội đồng trần 2.000.000 đơn vị gas. Faucet testnet có thể hạn chế.
+- **Gas.** Publish cần số dư deployer ≥ 0,5 APT (`VNU_MIN_BALANCE`, mặc định 50.000.000 octas); mỗi ví hội đồng ≥ 0,25 APT
+  (create ~, phê duyệt, thực thi); nâng cấp qua hội đồng trần 2.000.000 đơn vị gas. Aptos testnet không có faucet API: token lấy
+  qua trang faucet web (có hạn mức) rồi chuyển bằng công cụ; vòi gas của dịch vụ (`GAS_TAP_KEY`) cần nạp trước.
 - **Nâng cấp qua hội đồng (~41 KB).** Công cụ giới hạn ~55 KB cho giao dịch thực thi (trần giao dịch 64 KB);
-  gói lớn hơn cần đường chia nhỏ hoặc `create_transaction_with_hash` (đã dùng `withHash`); chưa kiểm trên testnet khi allowlist chặn.
+  gói lớn hơn cần đường chia nhỏ hoặc `create_transaction_with_hash` (đã dùng `withHash`); chưa kiểm trên Aptos testnet.
 - **Mất ngưỡng = kẹt.** Mất 3 trong 5 khoá thì không còn ai đề cử root, thêm quản trị viên cấp cao, hay nâng cấp gói; không có
   đường cứu trong hợp đồng. Sao lưu cả 5 khoá ở hai nơi.
 - **Multisig phải là địa chỉ mới** (công cụ đã kiểm: địa chỉ dự đoán chưa tồn tại).
 - **Thứ tự c3 → c4:** chuyển object trước khi chấp nhận root khiến hội đồng giữ quyền nâng cấp mà chưa có root; làm đúng thứ tự.
-- **Allowlist đổi giữa chừng:** publish có thể hỏng; kiểm lại ngay trước (b). Hỏng giữa chừng publish thì `verify --object` rồi mới ghi.
+- **Publish hỏng giữa chừng:** `verify --object` rồi mới ghi `CONTRACT_ADDRESS`.
 - **Rào schema CI** dừng deploy ở (f) là đúng thiết kế; đừng "sửa" bằng cách bỏ rào.
 - **Máy 3 GB RAM:** không chạy `aptos move test`/bộ đo song song khi làm các bước này.
 

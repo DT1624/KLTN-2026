@@ -4,9 +4,9 @@
 //   tsx scripts/lib/localnet-wallet.mts http://127.0.0.1:<cổng>/v1 <thư mục .run/localnet>
 //   tsx scripts/lib/localnet-wallet.mts --testnet --env <tệp chuỗi của gói thử> [--root-key <khoá ví local>] [--amount <octas>] [--go]
 //
-// Chế độ testnet (rào): tệp env qua scripts/lib/chain-tx.mjs (nút phải là chain_id 250, gói KHÁC chain.env, chain.local.env, 0xd46f…,
+// Chế độ testnet (rào): tệp env qua scripts/lib/chain-tx.mjs (nút phải là chain_id 2 = Aptos testnet, gói KHÁC chain.env, chain.local.env, 0xd46f…,
 // 0x1fce…); mặc định KHÔ (chỉ in kế hoạch, không gửi gì); --go mới gửi. Ví sinh mới trong bộ nhớ (không ghi đĩa ngoài IndexedDB giả),
-// cấp gas nhỏ (mặc định 0,2 MOVE) từ ví local bằng aptos_account::transfer — công cụ dev, sản phẩm không có chức năng chuyển token;
+// cấp gas nhỏ (mặc định 0,2 APT) từ ví local bằng aptos_account::transfer — công cụ dev, sản phẩm không có chức năng chuyển token;
 // không dùng faucet. Nghỉ giữa các bước để không dồn nút công khai (bài học 23). Ví thử bị bỏ lại sau khi chạy.
 // In thân lỗi thật của nút để đối chiếu với fullnode giả (tests/fakes/fake-chain-v3-http.mjs).
 import { execFileSync } from "node:child_process";

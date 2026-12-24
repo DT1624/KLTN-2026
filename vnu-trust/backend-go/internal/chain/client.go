@@ -140,6 +140,10 @@ func (c *Client) rpcOnce(ctx context.Context, method, path string, payload []byt
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// Mọi lời gọi của Client chỉ đi tới CHAIN_FULLNODE nên gắn khoá API ở đây một lần.
+	if k := c.cfg.ChainAPIKey.Reveal(); k != "" {
+		req.Header.Set("Authorization", "Bearer "+k)
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
 		// Chi tiết (có cả URL fullnode) chỉ vào log, không trả cho client.

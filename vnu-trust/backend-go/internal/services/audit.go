@@ -39,6 +39,8 @@ const (
 	AuditDIDMigrate  = "did.migrate"
 	AuditShareCreate = "share.create"
 	AuditShareRevoke = "share.revoke"
+	// Vòi phí giao dịch: dịch vụ cấp APT cho chính ví đăng nhập (target = mã giao dịch).
+	AuditGasDrip = "gas.drip"
 
 	// GĐ4 (D4): tra liên kết chuyển ví của một địa chỉ (máy chủ không còn chặn theo "đã cấp cho ví đó").
 	AuditHolderMigrationLookup = "holder.migration.lookup"

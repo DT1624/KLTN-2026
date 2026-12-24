@@ -64,10 +64,45 @@ REG = {
 }
 
 # Muc MOI (khong co trong engine/): (id, nhom, loai, tham so). ts: (tep trong frontend/src/lib, bo test frontend/tests/<bo>.ts, [(nguyen van, thay bang)]).
+# go: (loai test cua engine/backend.py vd "unit-Go", tep tu vnu-trust/, nguyen van (xuat hien DUNG MOT lan), thay bang, [tep test chon theo --files]).
+_TAP = "backend-go/internal/chain/tap.go"
+_GAS_H = "backend-go/internal/handlers/gas.go"
+_GAS_S = "backend-go/internal/services/gasdrip.go"
+_GAS_T = ["backend-go/internal/chain/tap_test.go", "backend-go/internal/handlers/gas_test.go", "backend-go/internal/config/gastap_test.go"]
 NEW = [
     ("z1_card_trusted_not_false", "A", "ts",
      ("verifyView.ts", "verify-view-check",
       [("const trusted = client?.authenticByVcId?.[id] === true;", "const trusted = client?.authenticByVcId?.[id] !== false;")])),
+    # 24/12/2026: voi phi giao dich (Aptos testnet) + khoa API fullnode. Moi rao mot muc; ca bat nam o tap_test.go, gas_test.go, gastap_test.go.
+    ("GAS-tap-no-mutex", "A", "go",
+     ("unit-Go", _TAP, "\tt.mu.Lock()\n\tdefer t.mu.Unlock()\n", "", _GAS_T)),                                           # TestTapDripConcurrentUniqueSeq
+    ("GAS-tap-post-unknown-no-cooldown", "A", "go",
+     ("unit-Go", _TAP, "\t\t\tt.coolUntil = time.Unix(int64(expiry), 0).Add(time.Second)\n\t\t\tslog.Warn(\"vòi: POST giao dịch không rõ kết quả",
+      "\t\t\tslog.Warn(\"vòi: POST giao dịch không rõ kết quả", _GAS_T)),                                              # TestTapDripPostTimeoutCoolsDown
+    ("GAS-reserve-no-advisory-lock", "A", "go",
+     ("unit-Go", _GAS_S, "\tif _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(727276)`); err != nil {\n\t\treturn 0, \"\", err\n\t}\n", "", _GAS_T)),   # TestReserveGasDripConcurrentTotalLimit
+    ("GAS-balance-threshold-gt", "A", "go",
+     ("unit-Go", _GAS_H, "if before >= uint64(cfg.GasTapMinBalanceOctas) {", "if before > uint64(cfg.GasTapMinBalanceOctas) {", _GAS_T)),   # TestGasDripBalanceThreshold
+    ("GAS-recipient-from-query", "A", "go",
+     ("unit-Go", _GAS_H, "\tto, err := chain.NormalizeAddress(claims.Address)\n",
+      "\twho := claims.Address\n\tif q := r.URL.Query().Get(\"to\"); q != \"\" {\n\t\twho = q\n\t}\n\tto, err := chain.NormalizeAddress(who)\n", _GAS_T)),   # TestGasDripRecipientIsAlwaysJWTAddress
+    ("GAS-failed-counts-quota", "A", "go",
+     ("unit-Go", _GAS_S, "WHERE status IN ('pending', 'sent') AND created_at >=", "WHERE status IN ('pending', 'sent', 'failed') AND created_at >=", _GAS_T)),   # TestGasDripTapEmptyAndSendFailureDoNotChargeQuota
+    ("GAS-tap-floor-le", "A", "go",
+     ("unit-Go", _GAS_H, "if tapBal < uint64(cfg.GasTapFloorOctas)+amount {", "if tapBal <= uint64(cfg.GasTapFloorOctas)+amount {", _GAS_T)),   # cung ca, dung nguong FLOOR + amount
+    ("GAS-allow-mainnet-chain-id", "A", "go",
+     ("unit-Go", "backend-go/internal/config/config.go", "func GasTapChainAllowed(id int) bool { return id == 2 || id == 4 }",
+      "func GasTapChainAllowed(id int) bool { return id == 1 || id == 2 || id == 4 }", _GAS_T)),                          # TestGasTapGuards "chain id 1 (mainnet)"
+    # 24/12/2026: voi phi giao dich phia giao dien (chain.ts requestGas/ensureGas); ca bat o frontend/tests/unit/gas.test.ts (UT.gas-01..08).
+    ("GAS-ui-409-not-success", "A", "ts", ("chain.ts", "unit/gas.test", [("    if (e.status === 409) return before;\n", "")])),
+    ("GAS-ui-503-no-faucet-page", "A", "ts", ("chain.ts", "unit/gas.test", [("throw new ChainError(`${e.message}. Trang faucet: ${FAUCET_PAGE}`);", "throw new ChainError(e.message);")])),
+    ("GAS-ui-body-has-recipient", "A", "ts", ("chain.ts", "unit/gas.test", [('("/gas/drip", {});', '("/gas/drip", { to: address });')])),
+    ("GAS-ui-ensure-always-drip", "A", "ts", ("chain.ts", "unit/gas.test", [("  if (bal >= min) return bal;\n  return requestGas(address);", "  return requestGas(address);")])),
+    ("GAS-ui-ensure-gt", "A", "ts", ("chain.ts", "unit/gas.test", [("  if (bal >= min) return bal;\n  return requestGas(address);", "  if (bal > min) return bal;\n  return requestGas(address);")])),
+    ("GAS-ui-wrap-429-502", "A", "ts", ("chain.ts", "unit/gas.test", [("    if (e.status === 503) throw new ChainError(`${e.message}. Trang faucet: ${FAUCET_PAGE}`);\n    throw e;", "    if (e.status === 503) throw new ChainError(`${e.message}. Trang faucet: ${FAUCET_PAGE}`);\n    throw new ChainError(e.message);")])),
+    ("GAS-ui-no-balance-poll", "A", "ts", ("chain.ts", "unit/gas.test", [("  for (let i = 0; i < 20; i++) {\n    const now = await getBalance(address);\n    if (now > before) return now;\n    await sleep(700);\n  }\n  return before;", "  return before;")])),
+    ("GAS-chain-api-key-header", "A", "go",
+     ("unit-Go", "backend-go/internal/chain/client.go", "\t\treq.Header.Set(\"Authorization\", \"Bearer \"+k)\n", "\t\t_ = k\n", _GAS_T)),   # TestChainAPIKeyHeader
 ]
 
 
@@ -128,6 +163,12 @@ def build_items():
         it = Item(mid, "go", nhom_of["go"][mid], path, tests, [(old, new)])
         it.run = (lambda ctx, m=m: backend.run_item(*m))
         add(it)
+    for (i, n, k, p) in NEW:
+        if k == "go":
+            it = Item(i, "go", n, p[1], list(p[4]), [(p[2], p[3])])
+            it.run = (lambda ctx, a=(i, p[0], p[1], p[2], p[3]): backend.run_item(*a))
+            it.kind_go = p[0]
+            add(it)
     ts_defs = [(m[0], m[1], m[2], m[3]) for m in frontend.M if m[0] in nhom_of["ts"]]
     for (i, n, k, p) in NEW:
         if k == "ts":
@@ -235,7 +276,8 @@ def baseline(bo, its, ctx):
     if bo == "move":
         return contracts.baseline(ctx["base"])
     if bo == "go":
-        return backend.baseline([m[1] for m in backend.MUTATIONS if m[0] in {i.id for i in its}])
+        ids = {i.id for i in its}
+        return backend.baseline([m[1] for m in backend.MUTATIONS if m[0] in ids] + [i.kind_go for i in its if hasattr(i, "kind_go")])
     if bo == "ts":
         for t in sorted({i.suite for i in its}):
             ok, why = frontend.baseline_suite(t)

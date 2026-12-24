@@ -7,7 +7,10 @@ interface ImportMetaEnv {
   readonly VITE_CONTRACT_ADDRESS?: string;
   readonly VITE_CHAIN_FULLNODE?: string;
   readonly VITE_CHAIN_ID?: string;
-  readonly VITE_CHAIN_FAUCET?: string;
+  /** Khoá API fullnode tuỳ chọn (công khai, giới hạn theo origin), gửi ở Authorization: Bearer. */
+  readonly VITE_CHAIN_API_KEY?: string;
+  /** Trang faucet web của Aptos testnet (liên kết hướng dẫn khi dịch vụ không bật vòi phí giao dịch). */
+  readonly VITE_CHAIN_FAUCET_PAGE?: string;
   readonly VITE_CHAIN_EXPLORER?: string;
 }
 

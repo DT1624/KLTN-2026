@@ -18,7 +18,7 @@ const UI = process.env.UI_LIVE ?? "http://localhost:5173";
 const API = process.env.API_LIVE ?? "http://localhost:4001/api";
 const SHOT = process.env.SHOT_DIR ?? path.join(os.tmpdir(), "vnu-live-check-shots");
 // Dia chi nut chuoi de dem view / chan giao dich / gia lap chuoi khong tra loi: testnet cong khai hoac nut tren may (mac dinh localnet :18080)
-const CHAIN_RE = new RegExp(process.env.CHAIN_RE ?? "movementnetwork\\.xyz|127\\.0\\.0\\.1:\\d+/v1");
+const CHAIN_RE = new RegExp(process.env.CHAIN_RE ?? "movementnetwork\\.xyz|aptoslabs\\.com|127\\.0\\.0\\.1:\\d+/v1");
 const PASS = "Live-Check!2026-xyz9"; // mat khau ephemeral cua keystore trong ho so trinh duyet tam, khong phai bi mat
 const W = JSON.parse(fs.readFileSync(path.join(process.env.LIVE_HOME ?? path.join(os.homedir(), ".vnu-trust-dev"), "wallets.json"), "utf8"));
 const WS = (n) => Object.keys(W).find((k) => k.endsWith("-" + n) || k === n);

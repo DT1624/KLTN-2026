@@ -35,7 +35,7 @@ Object.assign(globalThis, { localStorage: storage(local), sessionStorage: storag
 const code = buildSync({
   stdin: { contents: ["wallet", "keyRotation", "accountKey", "auth", "chain", "backup", "verify", "vault", "inbox", "vcStore", "vcCrypto", "vcBuild", "recoverIssued", "approvalVc", "merkle", "vcid", "vpRequest", "vpAnswer", "recipient", "didProfile"].map((m) => `export * from "./src/lib/${m}";`).join("\n"), resolveDir: resolve(here, ".."), loader: "ts" },
   bundle: true, format: "esm", platform: "node", write: false,
-  define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: NODE, VITE_CHAIN_FAUCET: NODE, VITE_CONTRACT_ADDRESS: CONTRACT, VITE_API_GO_URL: SERVICE }) },
+  define: { "import.meta.env": JSON.stringify({ VITE_CHAIN_FULLNODE: NODE, VITE_CONTRACT_ADDRESS: CONTRACT, VITE_API_GO_URL: SERVICE }) },
 }).outputFiles[0].text;
 export type App = typeof import("../../src/lib/wallet") & typeof import("../../src/lib/keyRotation") & typeof import("../../src/lib/accountKey")
   & typeof import("../../src/lib/auth") & typeof import("../../src/lib/chain") & typeof import("../../src/lib/backup") & typeof import("../../src/lib/verify")

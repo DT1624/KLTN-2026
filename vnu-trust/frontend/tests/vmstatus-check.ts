@@ -136,6 +136,14 @@ console.log(`  (7. bat bien kiem tren ${inputs.length} dau vao)`);
   // 4005 từ verifier_view (view get_recipients / get_verify_bundle_multi quá cỡ): mã hex 0xfa5 = 4005
   t("10. verifier_view abort 0xfa5 ⇒ moveAbortCode = 4005 (chỉ nhận module của gói)", moveAbortCode(`Move abort in ${PKG}::verifier_view: 0xfa5`) === 4005 && (0xfa5 === 4005), String(moveAbortCode(`Move abort in ${PKG}::verifier_view: 0xfa5`)));
   t("10. … và có tên lỗi ở giữa: 'E_RESULT_TOO_LARGE(0xfa5)' cũng ra 4005", moveAbortCode(`Move abort in ${PKG}::verifier_view: E_RESULT_TOO_LARGE(0xfa5): x`) === 4005);
+  // Aptos testnet (đo 24/12/2026, simulate chữ ký 0): vm_status abort CÓ TÊN LỖI + mô tả: "Move abort in <gói>::<mod>: E_TÊN(0x<mã>): <mô tả>".
+  // Tên/mã lấy từ errors.move (nguồn độc lập), không chép tay.
+  const rootName = moveCodes.get(1001)!;
+  t("10. Aptos: 'E_TÊN(0x3e9): ' (mô tả rỗng) ⇒ moveAbortCode = 1001 và dịch đúng câu của 1001", moveAbortCode(`Move abort in ${PKG}::authority: ${rootName}(0x3e9): `) === 1001 && readableVmStatus(`Move abort in ${PKG}::authority: ${rootName}(0x3e9): `) === `${ABORT_MESSAGES[1001]} (mã lỗi 1001)`, readableVmStatus(`Move abort in ${PKG}::authority: ${rootName}(0x3e9): `));
+  t("10. Aptos: có mô tả chữ sau mã ⇒ vẫn ra 1001", moveAbortCode(`Move abort in ${PKG}::authority: ${rootName}(0x3e9): Only root can call`) === 1001);
+  const REAL_COIN = "Move abort in 0x1::fungible_asset: EINSUFFICIENT_BALANCE(0x10004): Insufficient balance to withdraw or transfer.";
+  t("10. Aptos THẬT: abort của fungible_asset (hết tiền khi chuyển) ⇒ moveAbortCode = null (không dịch bằng bảng của gói, dù 0x10004 là số)", moveAbortCode(REAL_COIN) === null);
+  t("10. … readableVmStatus của nó nói thiếu gas/số dư, không dùng câu của gói", /gas/i.test(readableVmStatus(REAL_COIN)) && !Object.values(ABORT_MESSAGES).some((m) => readableVmStatus(REAL_COIN).includes(m)), readableVmStatus(REAL_COIN));
   t("10. … readableVmStatus dịch 4005 đúng câu, không 'Giao dịch bị chuỗi từ chối'", readableVmStatus(`Move abort in ${PKG}::verifier_view: 0xfa5`) === "Kết quả quá lớn — dùng bản phân trang (mã lỗi 4005)");
   // Module lạ hoặc của framework (0x1) ⇒ KHÔNG dịch theo bảng của gói (mã trùng số với mã của framework không được dịch nhầm).
   const ZERO1 = "0x0000000000000000000000000000000000000000000000000000000000000001";

@@ -4,7 +4,7 @@
 # Tạo trên Render: New → Blueprint → chọn repo → Blueprint Path = vnu-trust/deploy/render.yaml
 # Hướng dẫn đầy đủ: vnu-trust/deploy/HUONG-DAN-TRIEN-KHAI-V2.md
 #
-#   Vercel (giao diện) ──► vnu-trust-go (Render) ──► Postgres (Neon) + Movement testnet
+#   Vercel (giao diện) ──► vnu-trust-go (Render) ──► Postgres (Neon) + Aptos testnet
 #
 # Địa chỉ hợp đồng chép từ vnu-trust/chain.env. Đổi chain.env thì sửa cả ở đây.
 # Biến sync:false do người triển khai điền trên bảng điều khiển Render.
@@ -27,11 +27,14 @@ services:
       - key: VERIFY_ONCHAIN
         value: "true"
       - key: CHAIN_FULLNODE
-        value: https://testnet.movementnetwork.xyz/v1
+        value: https://api.testnet.aptoslabs.com/v1
+      # Khoá API Aptos (tuỳ chọn): tăng hạn mức gọi fullnode so với gọi ẩn danh theo IP.
+      - key: CHAIN_API_KEY
+        sync: false
       - key: CHAIN_ID
-        value: "250"
+        value: "2"
       - key: CONTRACT_ADDRESS
-        value: "0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630"
+        value: "0x6d9b64dc728b78814222f1fa295f98317f720fdc4caaf1f15f4a2143b476ac14"
       - key: DID_METHOD
         value: did:vnu
       # Kho tài liệu DID ghim qua Pinata. Nên dùng gateway riêng (dạng https://<tên>.mypinata.cloud/ipfs).
@@ -40,6 +43,9 @@ services:
       - key: IPFS_GATEWAY
         sync: false
       - key: PINATA_JWT
+        sync: false
+      # Khoá ví VÒI GAS (không phải deployer), chỉ để cấp gas nhỏ; thiếu thì vòi tắt.
+      - key: GAS_TAP_KEY
         sync: false
       # Render sinh chuỗi ngẫu nhiên (>= 32 ký tự).
       - key: JWT_SECRET

@@ -1,4 +1,5 @@
 // Cau hinh chung cho bo do tren HE THONG THAT (khong phu thuoc goi ngoai, chay duoc bang node thuong).
+// LUU Y: so do cu trong eval/results la tren Movement; do tren Aptos testnet dung thu muc ket qua moi.
 //
 // Moi gia tri co the ghi de bang bien moi truong. Gia tri mac dinh la moi truong da trien khai
 // (Render + Vercel + Neon + Pinata, hop dong object tren Movement testnet), TRU dia chi goi (PKG):
@@ -29,7 +30,7 @@ export const HOME = process.env.LIVE_HOME ?? `${homedir()}/.vnu-trust-prod-9ef9`
 export const CFG = {
   API: (process.env.API_BASE ?? "https://vnu-trust-go.onrender.com/api").replace(/\/$/, ""),
   FRONTEND: process.env.FRONTEND_URL ?? "https://vnu-trust.vercel.app",
-  NODE: (process.env.CHAIN_FULLNODE ?? CE.CHAIN_FULLNODE ?? "https://testnet.movementnetwork.xyz/v1").replace(/\/$/, ""),
+  NODE: (process.env.CHAIN_FULLNODE ?? CE.CHAIN_FULLNODE ?? "https://api.testnet.aptoslabs.com/v1").replace(/\/$/, ""),
   // Cung mac dinh voi frontend/src/lib/chain.ts; chain.env khong duoc doc o day (vung cam; CHAIN_ENV la tep khac).
   FAUCET: (process.env.CHAIN_FAUCET ?? CE.CHAIN_FAUCET ?? "https://faucet.testnet.movementnetwork.xyz").replace(/\/$/, ""),
   PKG: String(process.env.CONTRACT_ADDRESS ?? CE.CONTRACT_ADDRESS ?? "").toLowerCase(),

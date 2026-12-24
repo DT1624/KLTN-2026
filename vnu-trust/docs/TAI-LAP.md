@@ -19,8 +19,8 @@ Tài liệu này liệt kê phiên bản mã, môi trường, lệnh và dữ li
 
 | Mục | Giá trị | Nguồn |
 |---|---|---|
-| Mạng | Movement testnet, chain id 250 | `chain.env` |
-| Fullnode | `https://testnet.movementnetwork.xyz/v1` | `chain.env` |
+| Mạng | Aptos testnet, chain id 2 (số đo cũ ở Movement testnet, chain id 250) | `chain.env` |
+| Fullnode | `https://api.testnet.aptoslabs.com/v1` | `chain.env` |
 | Gói production | `0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630` | `chain.env` |
 | Gói local | `0x4dea68fe63040bd4b38fcf0aa894e0ce025ac8a7b96c25a13afc0a0366406231` | `chain.local.env` |
 | Gói v2 thử (số đo Chương 4, `data/eval-v2`) | `0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c` | `../CLAUDE.md` (không có trong `.env`) |
@@ -35,7 +35,7 @@ Lưu ý: `eval/live/config.mjs` có giá trị mặc định `CONTRACT_ADDRESS` 
 | Node | 22 trở lên (`package.json` không khai `engines`) | `README.md` |
 | Postgres | 16 (`postgres:16-alpine`), container `vnu_trust_postgres`, DB/user `vnu_trust` | `docker-compose.yml` |
 | Docker | cần cho CSDL và `test.sh` | `README.md` |
-| Move | `aptos` CLI 7.x và Movement CLI (lõi aptos 3.5); chỉ ASCII trong mã Move | `contracts-v2/README.md` |
+| Move | `aptos` CLI (framework ghim commit `be243488`); chỉ ASCII trong mã Move | `contracts-v2/README.md` |
 | Gói npm | `npm install --cache <thư mục tạm>` nếu cache npm có tệp của root; `tests/` có `node_modules` riêng (kèm `tsx`) | `../CLAUDE.md` |
 | Khoá luận | Tectonic (XeLaTeX) ở `~/.local/bin/tectonic`, phông Times New Roman, Python 3; bản Word cần thêm `pandoc` | `$K/README.md` |
 | Máy đo | 3 GB RAM, 4 lõi (bộ đo ghim CPU: dịch vụ và Postgres ở lõi 0,1; bộ sinh tải ở lõi 2,3) | `eval/v2/run-go.sh` |
@@ -56,7 +56,7 @@ Các lệnh chạy tuần tự, không song song (cổng và CSDL cố định).
 | Đột biến lõi theo tệp đã đổi | `make mut` (hoặc `python3 tests/mutation/core.py --files <tệp đổi>`); chọn loại: `make mut K=ts` | mọi mục bị bắt (exit 0); 1 = có mục sống; 2 = vỡ |
 | Đột biến lõi toàn bộ (133 mục: Move 24, Go 65, TS 40, UI 4) | `make mut-all` (hoặc `python3 tests/mutation/core.py --all [--kind move\|go\|ts\|ui]`) | mọi mục bị bắt; chạy tuần tự |
 | Danh sách mục lõi | `python3 tests/mutation/core.py --list [--all\|--files …] [--json]` | mỗi mục: id, loại, nhóm, tệp nguồn, bộ test bắt |
-| Test Move | `cd contracts-v2 && aptos move test --skip-fetch-latest-git-deps` và `movement move test --skip-fetch-latest-git-deps` | cùng xanh |
+| Test Move | `cd contracts-v2 && aptos move test --skip-fetch-latest-git-deps` | xanh |
 
 ### 4.2 Số đo Chương 4 (gói v2 thử, không ghi lên chuỗi)
 

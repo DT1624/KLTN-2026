@@ -1,0 +1,45 @@
+{
+ "_source": "POST https://api.testnet.aptoslabs.com/v1/transactions/encode_submission (chi doc, fullnode Aptos testnet chain_id 2), lay 2026-12-24. signingMessageHex = SHA3-256('APTOS::RawTransaction') || BCS(RawTransaction). Nguon doc lap voi Go.",
+ "vectors": [
+  {
+   "request": {
+    "sender": "0x00000000000000000000000000000000000000000000000000000000000000a1",
+    "sequence_number": "7",
+    "max_gas_amount": "2000",
+    "gas_unit_price": "100",
+    "expiration_timestamp_secs": "1800000000",
+    "payload": {
+     "type": "entry_function_payload",
+     "function": "0x1::aptos_account::transfer",
+     "type_arguments": [],
+     "arguments": [
+      "0x00000000000000000000000000000000000000000000000000000000000000b2",
+      "30000000"
+     ]
+    }
+   },
+   "chainId": 2,
+   "signingMessageHex": "0xb5e97db07fa0bd0e5598aa3643a9bc6f6693bddc1a9fec9e674a461eaa00b19300000000000000000000000000000000000000000000000000000000000000a107000000000000000200000000000000000000000000000000000000000000000000000000000000010d6170746f735f6163636f756e74087472616e7366657200022000000000000000000000000000000000000000000000000000000000000000b20880c3c90100000000d007000000000000640000000000000000d2496b0000000002"
+  },
+  {
+   "request": {
+    "sender": "0xabababababababababababababababababababababababababababababababab",
+    "sequence_number": "300",
+    "max_gas_amount": "2000",
+    "gas_unit_price": "1000",
+    "expiration_timestamp_secs": "1799999999",
+    "payload": {
+     "type": "entry_function_payload",
+     "function": "0x1::aptos_account::transfer",
+     "type_arguments": [],
+     "arguments": [
+      "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "18446744073709551615"
+     ]
+    }
+   },
+   "chainId": 2,
+   "signingMessageHex": "0xb5e97db07fa0bd0e5598aa3643a9bc6f6693bddc1a9fec9e674a461eaa00b193abababababababababababababababababababababababababababababababab2c010000000000000200000000000000000000000000000000000000000000000000000000000000010d6170746f735f6163636f756e74087472616e73666572000220cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd08ffffffffffffffffd007000000000000e803000000000000ffd1496b0000000002"
+  }
+ ]
+}

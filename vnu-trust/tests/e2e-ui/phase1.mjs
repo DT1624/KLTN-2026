@@ -69,7 +69,7 @@ function watch(page, who) {
   page.on("request", (r) => { t0.set(r, Date.now()); if (r.isNavigationRequest() && r.frame() === page.mainFrame()) navAt = Date.now(); });
   page.on("requestfailed", (r) => {
     const u = r.url(), err = r.failure()?.errorText ?? "";
-    if (/movementnetwork\.xyz/.test(u)) return; // da bi route chan va ghi la LOI o route
+    if (/movementnetwork\.xyz|aptoslabs\.com/.test(u)) return; // da bi route chan va ghi la LOI o route
     if (/net::ERR_ABORTED/.test(err) && !r.isNavigationRequest() && navAt && Date.now() - navAt <= NAV_WINDOW_MS) {
       noise.push({ who, method: r.method(), url: u, startedAfterNavMs: (t0.get(r) ?? 0) - navAt, failedAfterNavMs: Date.now() - navAt }); return;
     }
@@ -94,7 +94,7 @@ async function newActor(browser, who) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "vi-VN", permissions: ["clipboard-read", "clipboard-write"] });
   await ctx.route("**/*", (route) => {
     const u = new URL(route.request().url());
-    if (/movementnetwork\.xyz/.test(u.hostname)) { find("CHAM-CHUOI-THAT", `[${who}] ${route.request().method()} ${u.href}`); return route.abort(); }
+    if (/movementnetwork\.xyz|aptoslabs\.com/.test(u.hostname)) { find("CHAM-CHUOI-THAT", `[${who}] ${route.request().method()} ${u.href}`); return route.abort(); }
     if (!["localhost", "127.0.0.1"].includes(u.hostname) && u.protocol.startsWith("http")) {
       find("REQUEST-RA-NGOAI", `[${who}] ${route.request().method()} ${u.href}`); return route.abort();
     }
@@ -290,14 +290,21 @@ try {
   // ============ (2) DID cua A ============
   step = "2-gas-va-did-A";
   const balBefore = await bodyText(A.page);
-  const mint0 = (await chainLog()).faucetMints;
-  await A.page.getByRole("button", { name: "Nhận token thử nghiệm" }).click();
-  const gotTok = await visible(A.page.getByText("Đã nhận token thử nghiệm"), 20000);
-  const mint1 = (await chainLog()).faucetMints;
-  // 101.9: so du lam moi sau thong bao (truy van chay sau); doc ngay sau toast thi dua (run2: soDu="0"). Doi toi da 15 s cho so du > 0, KHONG noi kiem tra.
+  // Voi phi cua dich vu (POST /api/gas/drip): fullnode gia ghi nhan DUNG MOT giao dich 0x1::aptos_account::transfer tu dia chi voi
+  // (TAP_ADDR, khoa thu ngau nhien do run.sh sinh) toi vi A; so du A tren fullnode gia tang dung bang so luong; khong con /mint.
+  const TAP = process.env.TAP_ADDR;
+  const balOf = async (a) => BigInt(await (await fetch(`${CHAIN}/v1/accounts/${a}/balance/0x1::aptos_coin::AptosCoin`)).json());
+  const drips = async () => (await chainLog()).log.filter((l) => l.fn === "aptos_account::transfer" && l.sender === TAP && String(l.args[0]).toLowerCase() === addrA && l.success);
+  const dripBefore = (await drips()).length, balChain0 = await balOf(addrA), mint0 = (await chainLog()).faucetMints;
+  await A.page.getByRole("button", { name: "Nhận phí giao dịch" }).click();
+  const gotTok = await visible(A.page.getByText("Đã nhận phí giao dịch"), 20000);
+  const dripAfter = await drips(), mint1 = (await chainLog()).faucetMints, balChain1 = await balOf(addrA);
+  const sent = dripAfter.length ? BigInt(dripAfter[dripAfter.length - 1].args[1]) : -1n;
+  // Vong cap 0,3 APT hien "0,3" (vi-VN) nen 'so du > 0' = bat dau bang 1-9 HOAC 0,x khac 0. // 101.9: so du lam moi sau thong bao (truy van chay sau); doc ngay sau toast thi dua (run2: soDu="0"). Doi toi da 15 s cho so du > 0, KHONG noi kiem tra.
   let balAfter = await bodyText(A.page);
-  for (let i = 0; i < 30 && !/Số dư\s*\n*\s*[1-9]/.test(balAfter); i++) { await sleep(500); balAfter = await bodyText(A.page); }
-  rec("2.1", "faucet gia cap gas qua nut 'Nhan token'", "thong bao da nhan + so du > 0 + 1 lan mint", `thongbao=${gotTok}; mints=${mint1 - mint0}; soDu="${(balAfter.match(/Số dư\s*\n*\s*([\d.,]+)/) ?? [])[1]}" (truoc="${(balBefore.match(/Số dư\s*\n*\s*([\d.,…]+)/) ?? [])[1]}")`, gotTok && mint1 - mint0 === 1 && /Số dư\s*\n*\s*[1-9]/.test(balAfter));
+  for (let i = 0; i < 30 && !/Số dư\s*\n*\s*(?:0[.,]\d*[1-9]|[1-9])/.test(balAfter); i++) { await sleep(500); balAfter = await bodyText(A.page); }
+  rec("2.1", "voi phi cua dich vu cap gas qua nut 'Nhan phi giao dich'", "thong bao da nhan + so du UI > 0 + dung 1 giao dich aptos_account::transfer tu dia chi voi toi A, so du chuoi tang dung bang so luong, khong /mint", `thongbao=${gotTok}; transfer=${dripAfter.length - dripBefore}; soLuong=${sent}; soDuChuoi ${balChain0}->${balChain1}; mints=${mint1 - mint0}; soDu="${(balAfter.match(/Số dư\s*\n*\s*([\d.,]+)/) ?? [])[1]}" (truoc="${(balBefore.match(/Số dư\s*\n*\s*([\d.,…]+)/) ?? [])[1]}")`,
+    gotTok && /^0x[0-9a-f]{64}$/.test(TAP ?? "") && dripAfter.length - dripBefore === 1 && sent > 0n && balChain0 === 0n && balChain1 - balChain0 === sent && mint1 === mint0 && /Số dư\s*\n*\s*(?:0[.,]\d*[1-9]|[1-9])/.test(balAfter));
   await inspect(A, "account-sau-faucet");
   const regBtn = A.page.getByRole("button", { name: "Ký và đăng ký DID" });
   await regBtn.dblclick();
@@ -508,7 +515,7 @@ try {
 
   // ============ tong hop ============
   const ext = findings.filter((f) => ["CHAM-CHUOI-THAT", "REQUEST-RA-NGOAI"].includes(f.kind));
-  rec("X.1", "khong request nao toi movementnetwork.xyz / ngoai localhost", "0", ext.length ? ext.map((f) => f.text).join(" ; ") : "0", ext.length === 0);
+  rec("X.1", "khong request nao toi movementnetwork.xyz | aptoslabs.com / ngoai localhost", "0", ext.length ? ext.map((f) => f.text).join(" ; ") : "0", ext.length === 0);
   const jsErr = findings.filter((f) => ["console.error", "pageerror", "requestfailed"].includes(f.kind));
   rec("X.2", "khong co console.error/pageerror/requestfailed", "0", jsErr.length ? jsErr.map((f) => f.text).join(" ; ") : "0", jsErr.length === 0);
   const http = findings.filter((f) => /^http\d/.test(f.kind));

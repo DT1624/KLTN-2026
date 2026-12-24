@@ -922,7 +922,7 @@ export async function startFakeChain(opts = {}) {
         }
         return false;
       };
-      if (url === "/v1/" || url === "/v1") return send(200, { chain_id: 250, epoch: "1", ledger_version: String(ledger), oldest_ledger_version: "0", ledger_timestamp: String(W().now * 1_000_000), node_role: "full_node", oldest_block_height: "0", block_height: String(ledger), git_hash: "fake" });
+      if (url === "/v1/" || url === "/v1") return send(200, { chain_id: 2, epoch: "1", ledger_version: String(ledger), oldest_ledger_version: "0", ledger_timestamp: String(W().now * 1_000_000), node_role: "full_node", oldest_block_height: "0", block_height: String(ledger), git_hash: "fake" });
       const acc = url.match(/^\/v1\/accounts\/(0x[0-9a-f]+)$/i);
       if (acc) { const a = norm(acc[1]); return send(200, { sequence_number: String(W().seq.get(a) ?? 0), authentication_key: authKeyOf(a) }); }
       const m = url.match(/^\/v1\/transactions\/(?:wait_)?by_hash\/(0x[0-9a-f]+)$/i);
@@ -947,7 +947,7 @@ export async function startFakeChain(opts = {}) {
           if (state.failViews.has(vname) || (vname === "get_status_list" && state.failPurposes.has(Number(args?.[1])))) return send(400, { message: "Move abort", error_code: "invalid_input", vm_error_code: null });
           try { return send(200, mutate(runView(fn, args ?? []))); }
           catch (e) {
-            if (e instanceof MissingFn) { const [pk, mo, nm] = String(fn).split("::"); return send(400, { message: `could not find entry function by ${shortAddr(pk)}::${mo}::${nm}`, error_code: "invalid_input", vm_error_code: null }); }
+            if (e instanceof MissingFn) { const [pk, mo, nm] = String(fn).split("::"); return send(400, { message: `could not find view function by ${shortAddr(pk)}::${mo}::${nm}`, error_code: "invalid_input", vm_error_code: null }); }
             if (e instanceof MissingMod) return send(400, { message: `Module ModuleId { address: ${shortAddr(e.pk).replace(/^0x/, "")}, name: Identifier("${e.mod}") } can't be found`, error_code: "invalid_input", vm_error_code: null });
             if (e instanceof NotMultisig) return send(400, { message: `Failed to execute function: VMError { major_status: MISSING_DATA, sub_status: None, message: Some("Failed to borrow global resource from ${e.addr.replace(/^0x/, "")}"), exec_state: Some(ExecutionState { stack_trace: [] }), location: Module(ModuleId { address: ${"0".repeat(63)}1, name: Identifier("multisig_account") }), indices: [], offsets: [(FunctionDefinitionIndex(${e.fdi}), 1)] }`, error_code: "invalid_input", vm_error_code: null });
             if (e instanceof Abort) return send(400, viewAbortBody(e));
@@ -967,6 +967,7 @@ export async function startFakeChain(opts = {}) {
     get world() { return eng.w; },
     // Gieo mot de xuat co payload tuy y (vd ham la khong co trong ABI): bo qua kiem payload cua create_transaction. Chi cho bo thu e2e.
     seedProposal: (multisig, creator, payloadHex) => { const m = W().ms.get(norm(multisig)); const seq = m.next++; m.txs.set(seq, { creator: norm(creator), payload: payloadHex, creation_time: W().now, votes: new Map([[norm(creator), true]]) }); return seq; },
+    record,
     tx, submit, bcsEntry: (fn, args) => bcsEntry(contract, fn, args),
     createMultisig({ owners, threshold, address }) {
       const addr = address ? norm(address) : msAddrFor(norm(owners[0]), W().msNonce.get(norm(owners[0])) ?? 0);

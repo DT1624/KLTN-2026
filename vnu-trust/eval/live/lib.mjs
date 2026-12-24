@@ -153,27 +153,39 @@ export function listWallets() { return Object.entries(readStore()).map(([name, v
 export const nodeStats = { n429: 0, retries: 0 };
 const jpost = (b) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
 
-/** Goi fullnode. GET va /view thu lai (429/5xx/loi mang) co lui; POST giao dich KHONG thu lai. */
+/** Goi fullnode. GET va /view thu lai (429/5xx/loi mang) co lui; POST giao dich CHI thu lai khi 429 (bi tu choi truoc khi
+ *  nut nhan nen khong the gui doi). Aptos testnet an danh: 40.000 compute units / 300 s / IP => CHAIN_GAP_MS gian nhip,
+ *  CHAIN_API_KEY (moi truong) gan Authorization: Bearer. */
+let lastNodeCall = 0;
 export async function node(path, init, o = {}) {
   const retry = o.retry ?? (!init || (init.method ?? "GET") === "GET");
-  const max = retry ? 6 : 1;
+  const max = retry ? 10 : 8;
+  const gap = Number(process.env.CHAIN_GAP_MS) > 0 ? Number(process.env.CHAIN_GAP_MS) : 0;
+  const key = process.env.CHAIN_API_KEY;
   let lastErr;
   for (let k = 0; k < max; k++) {
+    const wait = lastNodeCall + gap - Date.now();
+    if (wait > 0) await sleep(wait);
     let res;
     try {
-      res = await fetch(CFG.NODE + path, { ...init, signal: AbortSignal.timeout(30_000) });
+      const headers = key ? { ...init?.headers, authorization: `Bearer ${key}` } : init?.headers;
+      res = await fetch(CFG.NODE + path, { ...init, headers, signal: AbortSignal.timeout(30_000) });
     } catch (e) {
+      lastNodeCall = Date.now();
       lastErr = e;
-      if (k === max - 1) throw e;
+      if (!retry || k === max - 1) throw e;
       nodeStats.retries++;
       await sleep(800 * 2 ** k);
       continue;
     }
-    if (retry && (res.status === 429 || res.status >= 500) && k < max - 1) {
+    lastNodeCall = Date.now();
+    if ((res.status === 429 || (retry && res.status >= 500)) && k < max - 1) {
       if (res.status === 429) nodeStats.n429++;
       nodeStats.retries++;
       const ra = Number(res.headers.get("retry-after"));
-      await sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 20_000) : 1000 * 2 ** k);
+      const ms = Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 60_000) : Math.min(2000 * 2 ** k, 60_000);
+      if (res.status === 429) console.error(`  (429 tu fullnode: cho ${Math.round(ms / 1000)} s roi thu lai)`);
+      await sleep(ms);
       continue;
     }
     const text = await res.text();

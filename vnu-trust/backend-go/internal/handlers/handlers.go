@@ -15,6 +15,7 @@ import (
 	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/config"
 	"github.com/vnu-trust/backend-go/internal/httpx"
+	"github.com/vnu-trust/backend-go/internal/middleware"
 	"github.com/vnu-trust/backend-go/internal/services"
 )
 
@@ -38,6 +39,13 @@ type API struct {
 
 	// Số yêu cầu xác minh còn hạn theo tài khoản (vprequest.go), chỉ trong bộ nhớ.
 	vpOpen vpOpenCount
+
+	// Ví vòi phí giao dịch (gas.go); nil = vòi tắt. main.go gán sau khi qua các rào khởi động.
+	Tap *chain.Tap
+
+	// Hạn mức IP trong bộ nhớ của POST /gas/drip, dựng lười.
+	gasOnce    sync.Once
+	gasLimiter *middleware.RateLimiter
 }
 
 func New(cfg *config.Config, st *services.Store, cc *chain.Client, ip *services.IPFS) *API {
@@ -91,6 +99,12 @@ func (a *API) Health(w http.ResponseWriter, _ *http.Request) error {
 		"status":        "ok",
 		"backend":       "go",
 		"verifyOnChain": a.Cfg.VerifyOnChain,
+		// Công khai để giao diện biết có xin được phí giao dịch không; cố ý KHÔNG có địa chỉ ví vòi.
+		"gasTap": map[string]any{
+			"enabled":         a.Tap != nil,
+			"amountOctas":     a.Cfg.GasTapAmountOctas,
+			"minBalanceOctas": a.Cfg.GasTapMinBalanceOctas,
+		},
 	})
 	return nil
 }

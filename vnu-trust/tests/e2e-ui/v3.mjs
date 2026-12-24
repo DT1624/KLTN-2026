@@ -406,7 +406,7 @@ try {
 finally {
   H.step = "tong-hop";
   const ext = H.findings.filter((f) => ["CHAM-CHUOI-THAT", "REQUEST-RA-NGOAI"].includes(f.kind));
-  rec("Xv3.1", "khong request nao toi movementnetwork.xyz / ngoai localhost", "0", ext.length ? ext.map((f) => f.text).join(" ; ") : "0", ext.length === 0);
+  rec("Xv3.1", "khong request nao toi movementnetwork.xyz | aptoslabs.com / ngoai localhost", "0", ext.length ? ext.map((f) => f.text).join(" ; ") : "0", ext.length === 0);
   const js = H.findings.filter((f) => ["console.error", "pageerror", "requestfailed"].includes(f.kind));
   rec("Xv3.2", "khong co console.error/pageerror/requestfailed ngoai cac loi co chu y", "0", js.length ? js.map((f) => f.text).join(" ; ") : "0", js.length === 0);
   const http = H.findings.filter((f) => /^http\d/.test(f.kind));

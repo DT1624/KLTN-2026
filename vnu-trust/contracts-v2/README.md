@@ -8,7 +8,7 @@ Gói v1 cũ ở `../archive/contracts-v1/` (chỉ tham chiếu).
 
 | Mục | Giá trị |
 |---|---|
-| Mạng | Movement testnet, chain id 250, fullnode `https://testnet.movementnetwork.xyz/v1` |
+| Mạng | Aptos testnet, chain id 2, fullnode `https://api.testnet.aptoslabs.com/v1` (Movement testnet đã khoá publish; các gói địa chỉ dưới đây là của Movement, đã bỏ). Framework ghim `aptos-framework` commit `be243488` |
 | Gói đang dùng | `0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630` (object, xuất bản 04/12/2026, tx `0x15cd5657…4b77`); gói trước `0x162ce175…4541e` (30/11/2026) |
 | Gói thử cũ (số đo khoá luận) | `0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c` (25/11/2026), không còn dùng |
 | Gốc | ví deployer `0x0ede7f6b…08e3` (`root_admin` bắt buộc khác `0x0`; cũng là chủ object = quyền nâng cấp) |
@@ -123,13 +123,11 @@ Chuỗi DID: `did:vnu:` + phần giữa tuỳ ý + địa chỉ chủ (`0x` + 64
 máy 3 GB RAM): `python3 ../tests/mutation/core.py --all --kind move` (hoặc `make mut-all K=move` từ thư mục gốc) — 24 mục lõi; bộ 42 mục cũ lưu ở `tests/mutation/engine/contracts.py` (42/42 bị bắt, 28/11/2026).
 
 ```bash
-aptos move test --skip-fetch-latest-git-deps      # aptos 7.x
-movement move test --skip-fetch-latest-git-deps   # Movement CLI (lõi aptos 3.5)
+aptos move test --skip-fetch-latest-git-deps      # aptos CLI
 ```
 
-⚠️ Movement CLI dùng trình biên dịch cũ, **từ chối mọi ký tự ngoài ASCII, kể cả
-trong chú thích** (`E01001 invalid character`). `aptos` 7.x thì chấp nhận nên
-lỗi chỉ lộ ra ở `movement`. Viết chú thích tiếng Việt **không dấu**. Kiểm nhanh:
+⚠️ Quy ước dự án: chú thích và chuỗi trong Move chỉ dùng **ASCII** (bản CLI Movement từng từ chối ký tự
+ngoài ASCII, `E01001 invalid character`; giữ quy ước để mã dùng được với mọi CLI). Viết chú thích tiếng Việt **không dấu**. Kiểm nhanh:
 
 ```bash
 grep -rnP '[^\x00-\x7F]' sources tests || echo "ASCII sạch"
@@ -206,8 +204,8 @@ Số đo giao dịch thật trên gói hiện dùng `0x162ce175…4541e`, p50 c�
 Lưu ý: gas phụ thuộc trạng thái chuỗi và chỉ số được chọn nên không đơn điệu theo N (vd. `anchor_batch(1)` p50 cao hơn
 N=4). Bảng "Đánh đổi kích thước lô" bên dưới là số đo của gói thử cũ (25/11/2026).
 
-Lấy gas thử: giao diện có nút "Nhận token thử nghiệm" (faucet testnet). Faucet chỉ cấp cho **ví của chính mình**,
-để có gas; hệ thống không có chức năng chuyển token.
+Lấy gas thử: Aptos testnet không có faucet API; giao diện nhận gas qua vòi của dịch vụ (`POST /api/gas/drip`) hoặc
+trang faucet web. Vòi chỉ cấp cho **ví của chính người xin**, để có gas; hệ thống không có chức năng chuyển token.
 
 ## Đánh đổi kích thước lô
 
