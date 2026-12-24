@@ -43,3 +43,6 @@ KLTN_TranAnhDuong_22028334/out/
 *.fls
 *.fdb_latexmk
 *.xdv
+
+# Báo cáo của người khác, chỉ để đọc ở máy
+KLTN_TranAnhDuong_22028334/tham-khao/
