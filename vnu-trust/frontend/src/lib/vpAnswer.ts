@@ -3,10 +3,12 @@
  * dưới tsx; lời gọi chuỗi đi qua `ChainViews` truyền vào.
  */
 import { presentationPayload, type ChainViews, type IssuerKeys, type PresentItem, type SharePayload } from "./verify";
-import { addressOfAud, requestProblem, type SignedRequest } from "./vpRequest";
+import { addressOfAud, requestProblem, type SignedRequest, type VpRequest } from "./vpRequest";
 import { approvedName } from "./didProfile";
-import { attributeNames } from "./selectiveDisclosure";
-import type { UnlockedWallet } from "./wallet";
+import { attributeNames, credentialContent, disclosedSubject } from "./selectiveDisclosure";
+import { GPA_COMMIT } from "./catalog";
+import { openingOf, proveGpaAtLeast, type GpaProofEntry } from "./gpaProof";
+import { sha3_256Hex, type UnlockedWallet } from "./wallet";
 
 /** Tiết lộ chọn lọc: nhận văn bằng đã mở và danh sách thuộc tính bên hỏi muốn xem, trả bản sẽ gửi đi. Không truyền ⇒ gửi nguyên văn bằng. */
 export type SelectDisclosure = (item: PresentItem, fields: string[] | undefined) => Record<string, unknown>;
@@ -29,7 +31,44 @@ export function buildAnswer(
   if (items.length === 0) throw new Error("Chưa chọn văn bằng nào.");
   const { req } = signed;
   const sent = opts.select ? items.map((it) => ({ ...it, plain: opts.select!(it, req.fields) })) : items;
-  return presentationPayload(wallet, sent, issuerKeys, undefined, { domain: req.aud, challenge: req.nonce });
+  return presentationPayload(wallet, sent, issuerKeys, undefined, { domain: req.aud, challenge: req.nonce }, gpaProofsFor(req, items, sent));
+}
+
+/**
+ * Bằng chứng cho từng mốc GPA được hỏi, trên văn bằng gửi cam kết mà không gửi điểm. Giá trị mở lấy từ bản đầy đủ (`full`),
+ * bản gửi đi đã không còn. Điểm thấp hơn mốc thì không lập được nên bỏ qua: bên hỏi thấy "chưa đáp ứng".
+ */
+function gpaProofsFor(req: VpRequest, full: PresentItem[], sent: PresentItem[]): GpaProofEntry[] {
+  const marks = [...new Set((req.conditions ?? []).flatMap((c) => (c.field === "gpa" ? [c.value] : [])))];
+  if (marks.length === 0) return [];
+  return sent.flatMap((s, i) => {
+    const subj = disclosedSubject(s.plain);
+    const open = openingOf(full[i]!.plain);
+    const vcId = s.plain.id;
+    if (!open || typeof vcId !== "string" || subj[GPA_COMMIT] === undefined || subj["vnu:gpa"] !== undefined) return [];
+    const ctx = { contentHash: sha3_256Hex(credentialContent(s.plain)), vcId, aud: req.aud, nonce: req.nonce };
+    return marks.filter((t) => open.g >= t).map((t) => ({ vcId, proof: proveGpaAtLeast({ ...open, t, ctx }) }));
+  });
+}
+
+// Mốc GPA đã đáp cho từng bên hỏi, nhớ trên thiết bị: hỏi nhiều mốc thì khoanh được điểm.
+const GPA_ASKED_PREFIX = "vnu-gpa-asked:";
+function askedMap(store: Pick<Storage, "getItem">, address: string): Record<string, number[]> {
+  try {
+    const m = JSON.parse(store.getItem(GPA_ASKED_PREFIX + address.toLowerCase()) ?? "{}") as unknown;
+    return typeof m === "object" && m !== null ? (m as Record<string, number[]>) : {};
+  } catch {
+    return {};
+  }
+}
+export function askedGpaMarks(store: Pick<Storage, "getItem">, address: string, aud: string): number[] {
+  const m = askedMap(store, address)[aud];
+  return Array.isArray(m) ? m.filter((t) => Number.isInteger(t)) : [];
+}
+export function rememberGpaMarks(store: Pick<Storage, "getItem" | "setItem">, address: string, aud: string, marks: number[]): void {
+  if (marks.length === 0) return;
+  const all = { ...askedMap(store, address), [aud]: [...new Set([...askedGpaMarks(store, address, aud), ...marks])] };
+  try { store.setItem(GPA_ASKED_PREFIX + address.toLowerCase(), JSON.stringify(all)); } catch { /* chế độ riêng tư có thể chặn */ }
 }
 
 export interface AskerInfo {

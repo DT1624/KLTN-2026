@@ -20,6 +20,7 @@ import {
   attributeNames, checkDisclosures, concealSubject, credentialContent, disclosedSubject, disclosureDigest, isSelective,
   MAX_ATTRIBUTES, selectDisclosures, stripDisclosures, type Disclosure,
 } from "../src/lib/selectiveDisclosure";
+import { GPA_COMMIT, gpaMarkOf } from "../src/lib/catalog";
 import DisclosurePicker from "../src/components/DisclosurePicker";
 
 (globalThis as any).location ??= { origin: "https://vnu-trust.test" };
@@ -81,7 +82,10 @@ for (const type of [1, 8, 16]) {
 }
 {
   const shuffled = Array.from({ length: 40 }, () => { const b = build(1); return itemsOf(b.vc).map(disclosureDigest).join() === (b.vc.credentialSubject as any)["vnu:sd"].digests.join(); });
-  check("đối chứng: phép dò tìm thấy giá trị khi bản chia sẻ giữ đủ mục", itemsOf(build(8).vc).flatMap((d) => scalars(d[2])).every((x) => inText(canonicalize(build(8).vc), x)));
+  // 24/12/2026 (C2 bước 1): cam kết GPA ngẫu nhiên mỗi lần cấp nên phải dò trên CÙNG một bản. Mục mốc GPA (B1) là boolean,
+  // phép dò theo giá trị không thấy được boolean (chúng được dò bằng TÊN mục ở các ca rò bên dưới).
+  const one = build(8).vc;
+  check("đối chứng: phép dò tìm thấy giá trị khi bản chia sẻ giữ đủ mục", itemsOf(one).filter((d) => typeof d[2] !== "boolean").flatMap((d) => scalars(d[2])).every((x) => inText(canonicalize(one), x)));
   check("đối chứng: thứ tự mục thường khác thứ tự băm (phép xếp có tác dụng)", shuffled.some((same) => !same));
   check("bảng điểm không có học phần thì không có mục học phần", !attributeNames(buildCredential(issuer, 8, { ...FORMS[8]!, courses: "" }, 7, "", null).vc).includes("vnu:courses"));
   let n = 0; const salt = () => String(n++).padStart(22, "A");
@@ -98,10 +102,13 @@ for (const type of [1, 8, 16]) {
 }
 
 console.log("== Cấp lại từ văn bằng mới và cũ");
+/** Bỏ các mục thêm ở B1/C2 (mốc GPA, cam kết): chúng suy ra từ `vnu:gpa`, cam kết ngẫu nhiên mỗi lần cấp. */
+const withoutGpaExtras = (s: Record<string, unknown>) => Object.fromEntries(Object.entries(s).filter(([k]) => gpaMarkOf(k) === null && k !== GPA_COMMIT));
 /** Văn bằng DẠNG CŨ: thuộc tính để phẳng trong credentialSubject, đơn vị cấp ký như trước khi có tiết lộ chọn lọc. */
 function legacy(type: number, idx = 7) {
   const b = build(type, idx);
-  const raw = { ...credentialContent(b.vc), credentialSubject: disclosedSubject(b.vc) };
+  // 24/12/2026: văn bằng cũ không có mục mốc GPA và cam kết.
+  const raw = { ...credentialContent(b.vc), credentialSubject: withoutGpaExtras(disclosedSubject(b.vc)) };
   const vc = createProof(raw, { wallet: issuer, purpose: "assertionMethod", created: b.issuedAt });
   return { ...b, vc, contentHash: sha3_256Hex(raw), proofValue: (vc.proof as any).proofValue as string };
 }
@@ -112,7 +119,9 @@ for (const type of [1, 8, 16]) {
     check(`loại ${type}, văn bằng ${kind}: điền lại đúng mọi trường`, JSON.stringify(form) === JSON.stringify(want), form);
     const re = buildCredential(issuer, type, form, 9, "", old.vcId);
     check(`loại ${type}, văn bằng ${kind}: bản cấp lại là dạng mới, muối mới, trỏ về bản cũ`,
-      isSelective(re.vc) && re.vc["vnu:replaces"] === old.vcId && JSON.stringify(disclosedSubject(re.vc)) === JSON.stringify(disclosedSubject(old.vc))
+      isSelective(re.vc) && re.vc["vnu:replaces"] === old.vcId && JSON.stringify(withoutGpaExtras(disclosedSubject(re.vc))) === JSON.stringify(withoutGpaExtras(disclosedSubject(old.vc)))
+      // Cấp lại sinh r mới: cam kết khác bản trước (đặc tả C2: hai lần cấp không liên kết được qua cam kết).
+      && (type !== 8 || (typeof disclosedSubject(re.vc)[GPA_COMMIT] === "string" && disclosedSubject(re.vc)[GPA_COMMIT] !== disclosedSubject(old.vc)[GPA_COMMIT]))
       && !itemsOf(re.vc).some((d) => (itemsOf(old.vc) ?? []).some((o) => o[0] === d[0])));
   }
 }
@@ -123,7 +132,8 @@ console.log("== Hiển thị");
   check("bản đủ mục hiển thị y như văn bằng cũ", JSON.stringify(subjectView(full)) === JSON.stringify(subjectView(old)) && subjectView(full).rows.length === 4 && subjectView(full).courses.length === 2, subjectView(full));
   const part = selectDisclosures(full, ["vnu:gpa"]);
   const v = subjectView(part);
-  check("bản chọn một thuộc tính: một dòng, 4 thuộc tính không được tiết lộ, không có học phần", v.rows.length === 1 && v.rows[0]!.label === "Điểm trung bình (GPA)" && v.hidden === 4 && v.courses.length === 0, v);
+  // 24/12/2026: bảng điểm có 10 mục (thêm 4 mốc GPA và cam kết), trước là 5.
+  check("bản chọn một thuộc tính: một dòng, 9 thuộc tính không được tiết lộ, không có học phần", v.rows.length === 1 && v.rows[0]!.label === "Điểm trung bình (GPA)" && v.hidden === 9 && v.courses.length === 0, v);
   check("không hiện khối băm thành dòng", !JSON.stringify(subjectView(full)).includes("vnu:sd"));
   check("họ tên: có khi tiết lộ, rỗng khi giấu", subjectName(full) === FORMS[8]!.fullName && subjectName(part) === "");
   check("tiêu đề trong két lấy ngành từ mục thuộc tính", vaultTitle(build(1).vc, 1) === "Bằng cử nhân: Khoa học máy tính" && vaultTitle(selectDisclosures(build(1).vc, []), 1) === "Bằng cử nhân");
@@ -212,7 +222,8 @@ const forgeries: Array<[string, (vc: any) => void, string]> = [
   ["mục tên id", (vc) => { vc["vnu:disclosures"].push(["A".repeat(22), "id", "did:vnu:0x1"]); }, "tên không được phép"],
   ["mục tên __proto__", (vc) => { vc["vnu:disclosures"].push(["A".repeat(22), "__proto__", { "vnu:gpa": "4.00" }]); }, "tên không được phép"],
   ["mục sai kiểu", (vc) => { vc["vnu:disclosures"] = { "vnu:gpa": "4.00" }; }, "sai cấu trúc"],
-  ["quá số băm", (vc) => { const d = itemsOf(vc); vc["vnu:disclosures"] = Array.from({ length: 6 }, () => d[0]); }, "nhiều hơn số băm"],
+  // Một mục nhiều hơn số băm đã ký (tính từ văn bằng, không ghi cứng).
+  ["quá số băm", (vc) => { const d = itemsOf(vc); vc["vnu:disclosures"] = Array.from({ length: vc.credentialSubject["vnu:sd"].digests.length + 1 }, () => d[0]); }, "nhiều hơn số băm"],
 ];
 for (const [name, mutate, why] of forgeries) {
   const s = resign(send([build(8)], 8, (vc) => selectDisclosures(vc, ["vnu:gpa"])), mutate);
@@ -268,7 +279,7 @@ console.log("== Hộp thư và két đòi đủ mục");
   const short = selectDisclosures(b.vc, ["vnu:gpa"]);
   const forged = structuredClone(b.vc); itemsOf(forged)[2]![2] = "4.00";
   check("bản đủ mục: không có lỗi, cất được", checkCredential(b.vc, exp).length === 0 && (await put(b.vc)) === "");
-  check("thiếu mục: báo đúng số thuộc tính thiếu, không cất", checkCredential(short, exp).join() === "Thiếu 4 thuộc tính so với bản đơn vị cấp đã ký" && (await put(short)).includes("Thiếu 4 thuộc tính"), [checkCredential(short, exp), await put(short)]);
+  check("thiếu mục: báo đúng số thuộc tính thiếu, không cất", checkCredential(short, exp).join() === "Thiếu 9 thuộc tính so với bản đơn vị cấp đã ký" && (await put(short)).includes("Thiếu 9 thuộc tính"), [checkCredential(short, exp), await put(short)]);
   check("mục bị sửa: báo lỗi, không cất", checkCredential(forged, exp).length === 1 && (await put(forged)).includes("không khớp băm"), checkCredential(forged, exp));
 }
 
@@ -279,8 +290,9 @@ console.log("== Giao diện chọn thuộc tính");
     renderToStaticMarkup(createElement(DisclosurePicker, { vc, title: "Bảng điểm", selected, requested, onChange: () => {} }));
   const previewOf = (h: string) => h.slice(h.indexOf('role="group"'));
   const none = html(b.vc, []);
-  check("mặc định: không ô nào được đánh dấu, xem trước không có giá trị nào, nêu 5 thuộc tính không tiết lộ",
-    !none.includes("checked") && !["Hoàng", "3.42", "Giải tích"].some((x) => previewOf(none).includes(x)) && previewOf(none).includes("5 thuộc tính không được tiết lộ"));
+  // 24/12/2026: 10 mục (thêm mốc GPA, cam kết).
+  check("mặc định: không ô nào được đánh dấu, xem trước không có giá trị nào, nêu 10 thuộc tính không tiết lộ",
+    !none.includes("checked") && !["Hoàng", "3.42", "Giải tích"].some((x) => previewOf(none).includes(x)) && previewOf(none).includes("10 thuộc tính không được tiết lộ"));
   const one = html(b.vc, ["vnu:gpa"]);
   check("chọn GPA: xem trước chỉ có GPA", (one.match(/checked/g) ?? []).length === 1 && previewOf(one).includes("3.42") && !previewOf(one).includes("Hoàng"));
   check("liệt kê mọi thuộc tính kèm giá trị cho người học", ["Họ và tên", "Mã sinh viên", "Điểm trung bình (GPA)", "Tổng số tín chỉ", "Danh sách học phần", "2 học phần"].every((x) => none.includes(x)));

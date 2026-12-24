@@ -37,7 +37,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.onrender.com https://api.testnet.aptoslabs.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.onrender.com https://api.testnet.aptoslabs.com https://aptos-testnet.g.alchemy.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
         },
         {
           "key": "X-Frame-Options",

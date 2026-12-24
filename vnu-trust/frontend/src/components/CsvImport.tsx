@@ -128,6 +128,7 @@ export default function CsvImport({ vcType, postgrad, catalog, existing, disable
               <ul className="list-disc pl-5">{result.general.map((m, i) => <li key={i}>{m}</li>)}</ul>
             </Alert>
           )}
+          {result.warnings.map((m) => <p key={m} className="text-sm text-son" role="alert">{m}</p>)}
           {result.ignoredColumns.length > 0 && (
             <p className="text-sm text-muted">Cột bị bỏ qua (không thuộc loại văn bằng này): {result.ignoredColumns.join(", ")}.</p>
           )}

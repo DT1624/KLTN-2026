@@ -22,6 +22,8 @@ import Seal from "../components/Seal";
 import SuccessorNote from "../components/SuccessorNote";
 import QrScanner from "../components/QrScanner";
 import Pager from "../components/Pager";
+import BulkVerify from "../components/BulkVerify";
+import { TabBar, TabPanel, useTabs } from "../components/Tabs";
 import { PAGE_SIZE } from "../lib/pageSize";
 import { maskLabel, VC_TYPES } from "../lib/constants";
 
@@ -422,6 +424,8 @@ export function ClientResult({ result, verdictRef }: { result: VerifyResult; ver
   const ok = client.overallValid;
   const failed = client.checks.find((c) => c.passed === false && !c.advisory);
   const summary = t(summarizeStates(statusByCard), summarizeStatesEn(statusByCard));
+  // Đối chiếu hai nút (chỉ có khi bật nút phụ): nói ngay dưới kết luận là hai nguồn, một nguồn hay lệch nhau.
+  const sources = client.checks.find((c) => c.id === "chain-sources");
   return (
     <div className="space-y-6">
       <section className="sheet shadow-raised p-6 sm:p-8">
@@ -442,6 +446,7 @@ export function ClientResult({ result, verdictRef }: { result: VerifyResult; ver
               {ok === false && (failed ? t(`${failed.name}: ${failed.detail}`, `${checkNameEn(failed)}: ${checkDetailEn(failed)}`) : t("Có phép kiểm không đạt.", "A check failed."))}
             </p>
             {summary && <Note className="mt-1">{summary}</Note>}
+            {sources && <Note className="mt-1">{t(sources.detail, checkDetailEn(sources))}</Note>}
           </div>
         </div>
 
@@ -483,13 +488,20 @@ function VerifyPage({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void 
   const [scanning, setScanning] = useState(false);
   const serverVerdictRef = useRef<HTMLHeadingElement>(null);
 
+  // Mã hoá: liên kết kiểu /verify/..%2F..%2Fadmin%2Faudit từng khiến trình duyệt
+  // gửi kèm token của người đang đăng nhập sang tuyến khác (W-08).
+  const fetchShare = (id: string) => api.getAnonymous<{ expiresAt: string; blob: ShareBlob }>(`/verify/share/${encodeURIComponent(id)}`);
+  // Bản vừa tải cho phần xem trước: lượt bấm Xác minh đầu tiên dùng lại (trong 60 giây) thay vì tải lần nữa.
+  // Bấm lại thì tải mới; trạng thái chuỗi luôn đọc mới.
+  const loaded = useRef<{ id: string; at: number; share: ReturnType<typeof fetchShare> } | null>(null);
+
   const preview = useQuery({
     queryKey: ["share", routeToken],
     queryFn: async () => {
-      const s = await api.getAnonymous<{ expiresAt: string; blob?: ShareBlob }>(
-        // Mã hoá: liên kết kiểu /verify/..%2F..%2Fadmin%2Faudit từng khiến trình duyệt
-        // gửi kèm token của người đang đăng nhập sang tuyến khác (W-08).
-        `/verify/share/${encodeURIComponent(routeToken ?? "")}`);
+      const share = fetchShare(routeToken ?? "");
+      loaded.current = { id: routeToken ?? "", at: performance.now(), share };
+      share.catch(() => { if (loaded.current?.share === share) loaded.current = null; });
+      const s = await share;
       // Máy chủ không biết có bao nhiêu văn bằng: đếm từ bản trình bày sau khi giải mã bằng khoá trong liên kết.
       let vcCount: number | null = null;
       if (routeKey && s.blob) {
@@ -509,9 +521,11 @@ function VerifyPage({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void 
     mutationFn: async (input: string) => {
       const { token: id, key } = parseShareInput(input);
       if (!key) throw new BiError("Liên kết thiếu khoá giải mã (#k=…). Hãy dùng đúng liên kết hoặc mã QR người sở hữu gửi.", "The link has no decryption key (#k=…). Use the exact link or QR code the holder sent you.");
+      const kept = loaded.current;
+      loaded.current = null;
       let share: { blob: ShareBlob };
       try {
-        share = await api.getAnonymous<{ blob: ShareBlob }>(`/verify/share/${encodeURIComponent(id)}`);
+        share = await (kept?.id === id && performance.now() - kept.at < 60_000 ? kept.share : fetchShare(id));
       } catch (e) {
         throw e instanceof ApiError && e.status === 410 ? goneError() : e;
       }
@@ -528,7 +542,7 @@ function VerifyPage({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void 
       let client: ClientReport | null = null;
       if (isV2) {
         const seen = wallet ? seenOf(wallet.address) : undefined;
-        client = await verifyPayload(p as unknown as SharePayload, chainViews(), undefined,
+        client = await verifyPayload(p as unknown as SharePayload, chainViews({ crossCheck: true }), undefined,
           { verifierDid: wallet?.did, seenChallenges: seen });
         // Ghi mã đã thấy sau khi kiểm xong (lần đầu thôi, giữ thời điểm đầu tiên) để lần mở lại sau bị cảnh báo.
         const ch = isRecord(vp.proof) ? vp.proof.challenge : undefined;
@@ -568,6 +582,14 @@ function VerifyPage({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void 
     if (result) verdictRef.current?.focus();
   }, [result]);
 
+  // Thẻ một / nhiều liên kết: chỉ ở /verify (mở thẳng một liên kết thì không chen thẻ). Thẻ nhiều liên kết dựng lần đầu
+  // mới mount rồi giữ nguyên, để chuyển thẻ không huỷ lượt đang chạy.
+  const tabs = [{ id: "one", label: t("Một liên kết", "Single link") }, { id: "many", label: t("Nhiều liên kết", "Many links") }];
+  const { active, select } = useTabs(tabs);
+  const many = !routeToken && active === "many";
+  const manyOpened = useRef(false);
+  if (many) manyOpened.current = true;
+
   return (
     <div className="max-w-4xl space-y-10">
       <header>
@@ -583,6 +605,10 @@ function VerifyPage({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void 
         </p>
       </header>
 
+      {!routeToken && <TabBar tabs={tabs} active={active} onSelect={select} />}
+      {!routeToken && manyOpened.current && <div hidden={!many}><TabPanel id="many"><BulkVerify /></TabPanel></div>}
+
+      <div hidden={many} className="space-y-10" {...(routeToken ? {} : { role: "tabpanel", id: "panel-one", "aria-labelledby": "tab-one" })}>
       <section className="sheet p-5">
         <form className="flex flex-col sm:flex-row sm:items-end gap-3"
           onSubmit={(e) => { e.preventDefault(); run.mutate(token.trim()); }}>
@@ -636,6 +662,7 @@ function VerifyPage({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void 
             </div>
           </details>
         )}
+      </div>
       </div>
     </div>
   );

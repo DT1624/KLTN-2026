@@ -11,7 +11,9 @@
  */
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, verifySignature, type UnlockedWallet } from "./wallet";
 import { createProof, stripProof, verifyProof as verifyDI } from "./dataIntegrity";
-import { checkDisclosures, credentialContent, stripDisclosures } from "./selectiveDisclosure";
+import { checkDisclosures, credentialContent, disclosedSubject, OPENINGS_KEY, stripDisclosures, stripOpenings } from "./selectiveDisclosure";
+import { GPA_COMMIT } from "./catalog";
+import { GPA_PROOFS_KEY, verifyGpaAtLeast, type GpaClaim, type GpaProofEntry } from "./gpaProof";
 import { leafOf, verifyProof } from "./merkle";
 import { approvalCheckWithCouncil, approverPastKeys, keyFromVerificationMethod } from "./didProfile";
 import { approvalNameOf } from "./approvalVc";
@@ -66,6 +68,8 @@ export type IssuerKeys = Map<string, string | readonly string[]>;
 export function presentationPayload(
   wallet: UnlockedWallet, items: PresentItem[], issuerKeys: IssuerKeys, created: string = new Date().toISOString(),
   audience?: { domain?: string; challenge?: string },
+  /** Bằng chứng "GPA từ mốc" (chỉ khi trả lời yêu cầu); vào bản trình bày TRƯỚC khi ký. */
+  gpaProofs?: GpaProofEntry[],
 ): SharePayload {
   const signerOf = (x: PresentItem): string => {
     const k = issuerKeys.get(x.meta.issuerAddress) ?? "";
@@ -76,7 +80,9 @@ export function presentationPayload(
     "@context": ["https://www.w3.org/ns/credentials/v2"],
     type: ["VerifiablePresentation"],
     holder: wallet.did,
-    verifiableCredential: items.map((x) => x.plain),
+    // Giá trị mở cam kết là bí mật: không đường nào đưa nó vào bản trình bày.
+    verifiableCredential: items.map((x) => stripOpenings(x.plain)),
+    ...(gpaProofs?.length ? { [GPA_PROOFS_KEY]: gpaProofs } : {}),
   }, { wallet, purpose: "authentication", created, domain: audience?.domain, challenge: audience?.challenge });
   return {
     v: 2,
@@ -181,13 +187,18 @@ export interface VerifyBundleMulti {
   holderAuthKey: string;
   roots: RootBundle[];
   issuers: IssuerBundleInfo[];
+  /** Chỉ có khi bộ đọc bật đối chiếu hai nút. "diverged" ⇒ KHÔNG được dùng dữ liệu kèm theo. */
+  sources?: ChainSources;
 }
+
+/** Mức đối chiếu của một lượt đọc: hai nút khớp, chỉ một nút trả lời, hay hai nút lệch nhau. */
+export type ChainSources = "two" | "single" | "diverged";
 
 /** authority::get_role: bản ghi vai trò của một địa chỉ (phê duyệt đơn vị cấp). */
 export interface RoleInfo { approvedBy: string; vcTypeMask: number; cid: string; hash: string; expiresAt: number; status: number }
 
 /** verifier_view::get_identity (phần bên hỏi cần): DID, quyền cấp, khoá xác thực hiện hành. */
-export interface IdentityInfo { didActive: boolean; issuerActive: boolean; authKey: string }
+export interface IdentityInfo { didActive: boolean; issuerActive: boolean; authKey: string; sources?: ChainSources }
 
 /**
  * Giới hạn mỗi lời gọi (vượt ⇒ chuỗi abort 4005): bên gọi tự chia cụm, `getBundleMulti`/`getBatchStatus` không chia hộ.
@@ -272,6 +283,8 @@ export interface ClientReport {
   vcTypeByVcId: Record<string, number>;
   /** Thời điểm neo (giây Unix, từ chuỗi) theo vcId; chỉ để hiển thị, không ảnh hưởng kết luận. */
   anchoredAtByVcId?: Record<string, number>;
+  /** Kết quả kiểm bằng chứng "GPA từ mốc" theo vcId, chỉ cho mốc mà yêu cầu của mình hỏi; `ok: false` = bằng chứng hỏng. */
+  gpaProofsByVcId?: Record<string, GpaClaim[]>;
   /**
    * Nội dung văn bằng có xác thực không, theo vcId: true khi MỌI phép kiểm chính (không tính tham khảo) của
    * nhóm toàn vẹn và nhóm đơn vị cấp cho văn bằng đó đều đạt, VÀ mọi phép toàn vẹn của cả bản trình bày đều đạt.
@@ -469,6 +482,8 @@ export async function verifyPayload(
   // Khoá xác thực hiện hành của người giữ: null = chưa đọc được; undefined = DID người giữ không cho ra địa chỉ dùng được.
   let holderAuth: string | null | undefined;
   let holderDidActive: boolean | null = null;
+  // Mức đối chiếu của các lượt đọc; rỗng khi không bật nút phụ (không thêm phép kiểm nào).
+  const sources = new Set<ChainSources>();
   if (ADDR_RE.test(holderAddr)) {
     holderAuth = null;
     const roots = [...new Set(evs.flatMap((e) => { const k = isObj(e) ? rootKey(e.merkleRoot) : null; return k === null ? [] : [k]; }))];
@@ -477,6 +492,9 @@ export async function verifyPayload(
     const got = await Promise.all(parts.map((c) => safe(() => views.getBundleMulti(holderAddr, c))));
     for (let i = 0; i < parts.length; i++) {
       const r = got[i];
+      if (r?.sources) sources.add(r.sources);
+      // Hai nút lệch nhau: không nạp gói này, mọi phép dựa vào nó ra "chưa kiểm được".
+      if (r?.sources === "diverged") continue;
       if (!r || r.roots.length !== parts[i]!.length) continue;
       if (holderAuth === null) { holderAuth = r.holderAuthKey; holderDidActive = r.holderDidActive; }
       parts[i]!.forEach((k, j) => bundleOf.set(k, r.roots[j]!));
@@ -670,6 +688,11 @@ export async function verifyPayload(
     else add("validity", "request-answered", r.passed, r.detail, r.passed ? {} : { code: "request-mismatch" });
   }
 
+  // Bằng chứng GPA: chỉ kiểm khi đang mở trả lời cho yêu cầu của mình, và chỉ mốc yêu cầu hỏi (đỡ tính).
+  const askedGpa = [...new Set((ctx?.request?.conditions ?? []).flatMap((c) => (c.field === "gpa" ? [c.value] : [])))];
+  const gpaEntries: unknown[] = Array.isArray(vp[GPA_PROOFS_KEY]) ? (vp[GPA_PROOFS_KEY] as unknown[]) : [];
+  const gpaProofsByVcId: Record<string, GpaClaim[]> = {};
+
   // ---------- từng văn bằng ----------
   for (let i = 0; i < vcs.length; i++) {
     const vc = vcs[i];
@@ -704,7 +727,22 @@ export async function verifyPayload(
       ] });
 
     // Các mục thuộc tính nằm ngoài phần băm và ký của văn bằng nên phải khớp danh sách băm đã ký (phép CHÍNH).
-    const sd = checkDisclosures(vc);
+    const checkedSd = checkDisclosures(vc);
+    // Giá trị mở cam kết là bí mật của người học: bản trình bày còn mang nó thì không nhận.
+    const sd = Object.hasOwn(vc, OPENINGS_KEY)
+      ? { ...checkedSd, problem: `Văn bằng gửi kèm giá trị mở cam kết (${OPENINGS_KEY}), thứ không được có trong bản trình bày.` }
+      : checkedSd;
+    // Cam kết lấy từ mục đã khớp băm; ngữ cảnh lấy từ YÊU CẦU của mình, không lấy từ bằng chứng.
+    if (ctx?.request && typeof vc.id === "string") {
+      const commit = sd.problem === null ? disclosedSubject(vc)[GPA_COMMIT] : undefined;
+      for (const t of askedGpa) {
+        const mine = gpaEntries.filter((x): x is GpaProofEntry => isObj(x) && x.vcId === vcId && isObj(x.proof) && x.proof.t === t);
+        if (mine.length === 0) continue;
+        const ok = mine.length === 1 && verifyGpaAtLeast(mine[0]!.proof,
+          { commit, t, ctx: { contentHash, vcId, aud: ctx.request.aud, nonce: ctx.request.nonce } });
+        (gpaProofsByVcId[vcId] ??= []).push({ t, ok });
+      }
+    }
     if (sd.selective || sd.problem) {
       add("integrity", "vc-disclosures", sd.problem === null,
         sd.problem ?? `Mọi thuộc tính được tiết lộ khớp băm đơn vị cấp đã ký; ${sd.hidden} thuộc tính không được tiết lộ.`,
@@ -744,7 +782,8 @@ export async function verifyPayload(
       // kèm cảnh báo "issuer-key-uncertain"; lệch ⇒ không đạt; không đọc được ⇒ chưa kiểm được (null). Status 1 thì giữ: phải suy ra địa chỉ.
       if (!keyOk && rb.issuerKeyStatus === 2 && views.getIdentity) {
         const id = await safe(() => views.getIdentity!(issuerAddr));
-        if (id === null) keyOk = null;
+        if (id?.sources) sources.add(id.sources);
+        if (id === null || id.sources === "diverged") keyOk = null;
         else if (normAddr(id.authKey) === keyAddr) { keyOk = true; keyUncertain = true; }
       }
     } else {
@@ -929,6 +968,21 @@ export async function verifyPayload(
       { ...ex, facts: [...hex("DID chủ thể văn bằng", subj), ...hex("DID người trình bày", holderDid)] });
   }
 
+  // Đối chiếu hai nút: phát theo từng văn bằng để lệch nhau thì không văn bằng nào được coi là thật (nội dung, trạng thái).
+  if (sources.size > 0) {
+    const ids = [...new Set(checks.flatMap((c) => (c.vcId !== undefined ? [c.vcId] : [])))];
+    for (const vcId of ids.length > 0 ? ids : [undefined]) {
+      const of = vcId === undefined ? {} : { vcId };
+      if (sources.has("diverged")) {
+        add("issuer", "chain-sources", null, "Hai nguồn lệch nhau: hai nút chuỗi trả dữ liệu khác nhau nên không dùng dữ liệu đó. Hãy thử lại sau.", of);
+      } else if (sources.has("single")) {
+        add("issuer", "chain-sources", true, "Chỉ đối chiếu được một nguồn: một trong hai nút chuỗi không trả lời.", { ...of, advisory: true, code: "single-source" });
+      } else {
+        add("issuer", "chain-sources", true, "Hai nguồn xác nhận: hai nút chuỗi trả cùng dữ liệu.", { ...of, advisory: true });
+      }
+    }
+  }
+
   const core = checks.filter((c) => !c.advisory);
   const overallValid: boolean | null = core.some((c) => c.passed === false)
     ? false
@@ -949,7 +1003,7 @@ export async function verifyPayload(
   for (const id of new Set(core.filter((c) => c.vcId !== undefined).map((c) => c.vcId!))) {
     statusByVcId[id] = statusOf(core.filter((c) => c.vcId === id), vpCore);
   }
-  return { overallValid, checks, vcTypeByVcId, anchoredAtByVcId, authenticByVcId, issuerNameByAddress, statusByVcId };
+  return { overallValid, checks, vcTypeByVcId, anchoredAtByVcId, authenticByVcId, issuerNameByAddress, statusByVcId, gpaProofsByVcId };
 }
 
 /**
@@ -963,11 +1017,13 @@ export async function verifyMany(
   now: number,
   onResult?: (id: string, report: ClientReport) => void,
   onError?: (id: string, error: unknown) => void,
+  /** Ngữ cảnh chung cho mọi mục (bên đang kiểm, mã đã thấy), như verifyPayload. */
+  ctx?: Parameters<typeof verifyPayload>[3],
 ): Promise<void> {
   await Promise.all(items.map(async (it) => {
     let rep: ClientReport;
     try {
-      rep = await verifyPayload(it.payload, views, now);
+      rep = await verifyPayload(it.payload, views, now, ctx);
     } catch (e) {
       onError?.(it.id, e);
       return;
@@ -976,7 +1032,7 @@ export async function verifyMany(
   }));
 }
 
-// Cầu dao và suất đồng thời dùng chung CẢ MODULE (một giao diện = một nút fullnode): mỗi lần xác minh/làm mới dựng
+// Cầu dao và suất đồng thời dùng chung CẢ MODULE (cho nút chính; nút phụ đối chiếu có trần và cầu dao riêng ở chain.ts): mỗi lần xác minh/làm mới dựng
 // `chainViews()` mới nhưng cùng nhịp tới một nút, nên nếu mỗi instance tự giữ thì 429 ở trang này không cản trang khác.
 // Tối đa 3 lời gọi view đồng thời (nút công khai giới hạn tần suất).
 const MAX_INFLIGHT = 3;
@@ -1028,7 +1084,7 @@ const retryable = (e: unknown): boolean => {
   const m = e instanceof Error ? e.message : String(e);
   return /429|too many|rate.?limit|Không kết nối được fullnode|failed to fetch|networkerror/i.test(m);
 };
-const call = async (pick: ViewKey, args: unknown[], definiteNo?: (e: unknown) => boolean): Promise<unknown[] | null> => {
+const call = async (pick: ViewKey, args: unknown[], definiteNo?: (e: unknown) => boolean, version?: string): Promise<unknown[] | null> => {
   try {
     const c = await import("./chain");
     if (!c.chainConfigured()) return null;
@@ -1043,7 +1099,7 @@ const call = async (pick: ViewKey, args: unknown[], definiteNo?: (e: unknown) =>
       if (hardDown() || (chainDown && tripEpoch !== myEpoch)) { release(); return null; }
       const t0 = performance.now(); // đồng hồ đơn điệu: giờ máy bị chỉnh không đổi phân loại nhanh/chậm
       try {
-        const r = await c.view<unknown[]>(fn, args);
+        const r = await c.view<unknown[]>(fn, args, version);
         chainDown = false; // nút đã trả lời: các lời gọi sau thử lại bình thường
         hardDownUntil = 0;
         return Array.isArray(r) ? r : null;
@@ -1070,6 +1126,41 @@ const call = async (pick: ViewKey, args: unknown[], definiteNo?: (e: unknown) =>
   } catch {
     return null;
   }
+};
+
+/** Dạng tất định để so hai câu trả lời đã phân tích: khoá sắp xếp, byte thành mảng số. */
+const stable = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) =>
+  v instanceof Uint8Array ? Array.from(v) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
+/** Hai nút chênh quá ngần này (giây) thì không đọc lại ở phiên bản cũ hơn: nút báo chậm sẽ che được việc thu hồi. */
+const MAX_LEDGER_SKEW_S = 60;
+
+/**
+ * Một lượt đọc quyết định kết luận. Bật đối chiếu và có nút phụ thì hỏi song song cả hai; lệch nhau vì trễ khối là bình
+ * thường nên hỏi lại cả hai ở CÙNG phiên bản sổ cái (bản nhỏ hơn). Một nút im lặng ⇒ dùng nút kia. Không bật ⇒ đúng một
+ * lời gọi như thường, không gắn `sources`.
+ */
+const readChecked = async <T extends object>(
+  cross: boolean, pick: ViewKey, args: unknown[], parse: (r: unknown[]) => T | null,
+): Promise<(T & { sources?: ChainSources }) | null> => {
+  const read = (r: unknown[] | null) => (r === null ? null : parse(r));
+  const c = cross ? await import("./chain").catch(() => null) : null;
+  if (!c || !c.secondaryEnabled() || !c.chainConfigured()) return read(await call(pick, args));
+  const both = (version?: string) => Promise.all([
+    call(pick, args, undefined, version).then(read),
+    c.secondaryView(c.VIEW[pick], args, version).then(read),
+  ]);
+  const [a, b] = await both();
+  if (a === null || b === null) {
+    const one = a ?? b;
+    return one === null ? null : { ...one, sources: "single" };
+  }
+  if (stable(a) === stable(b)) return { ...a, sources: "two" };
+  const [ha, hb] = await Promise.all([c.ledgerHead(), c.secondaryLedgerHead()]);
+  if (ha && hb && Math.abs(ha.timestamp - hb.timestamp) <= MAX_LEDGER_SKEW_S) {
+    const [a2, b2] = await both(BigInt(ha.version) < BigInt(hb.version) ? ha.version : hb.version);
+    if (a2 !== null && b2 !== null && stable(a2) === stable(b2)) return { ...a2, sources: "two" };
+  }
+  return { ...a, sources: "diverged" };
 };
 
 /** u64/u8 của view: chuỗi số hoặc số nguyên không âm; sai dạng ⇒ null. */
@@ -1153,8 +1244,12 @@ const parseBundle = (w: unknown): VerifyBundleMulti | null => {
   return { holderDidActive: w.holder_did_active, holderKeyState: state, holderAuthKey: w.holder_auth_key.toLowerCase(), roots, issuers };
 };
 
-/** Bọc `view()` của chain.ts. Không cấu hình chuỗi hoặc lỗi mạng ⇒ null, không ném. */
-export function chainViews(): Required<ChainViews> {
+/**
+ * Bọc `view()` của chain.ts. Không cấu hình chuỗi hoặc lỗi mạng ⇒ null, không ném.
+ * `crossCheck`: đối chiếu gói gọn và khoá đơn vị cấp với nút phụ (bên XÁC MINH bật; nhận văn bằng và các trang khác không).
+ */
+export function chainViews(opts: { crossCheck?: boolean } = {}): Required<ChainViews> {
+  const cross = opts.crossCheck === true;
   // Gom theo khoá trong một instance: các lời gọi song song cùng đối số dùng chung một Promise.
   const listMemo = new Map<string, Promise<Uint8Array | null>>();
   const didMemo = new Map<string, Promise<boolean | null>>();
@@ -1188,10 +1283,10 @@ export function chainViews(): Required<ChainViews> {
         } catch {
           return null;
         }
-        const r = await call("getVerifyBundleMulti", [holder, args]);
-        if (r === null) return null;
-        const b = parseBundle(r[0]);
-        return b !== null && b.roots.length === roots.length ? b : null;
+        return readChecked(cross, "getVerifyBundleMulti", [holder, args], (r) => {
+          const b = parseBundle(r[0]);
+          return b !== null && b.roots.length === roots.length ? b : null;
+        });
       });
     },
     getBatchStatus(roots) {
@@ -1242,13 +1337,12 @@ export function chainViews(): Required<ChainViews> {
       return v;
     },
     getIdentity(address) {
-      return memo(identityMemo, address.toLowerCase(), async () => {
-        const r = await call("getIdentity", [address]);
-        const w = r?.[0];
+      return memo(identityMemo, address.toLowerCase(), () => readChecked(cross, "getIdentity", [address], (r) => {
+        const w = r[0];
         if (!isObj(w) || typeof w.did_active !== "boolean" || typeof w.issuer_active !== "boolean"
           || typeof w.auth_key !== "string" || !AUTH_RE.test(w.auth_key)) return null;
         return { didActive: w.did_active, issuerActive: w.issuer_active, authKey: w.auth_key.toLowerCase() };
-      });
+      }));
     },
     getIssuerInfo(address) {
       // Chưa có vai trò ⇒ chuỗi abort 2006: cũng null (bên gọi chỉ hỏi khi đã biết đơn vị đang hoạt động).

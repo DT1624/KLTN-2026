@@ -40,6 +40,26 @@ export const CHAIN = {
   apiKey: env.VITE_CHAIN_API_KEY ?? "",
 } as const;
 
+/**
+ * Nút phụ để đối chiếu: địa chỉ https đầu tiên trong danh sách (cách nhau bằng dấu phẩy) có máy chủ KHÁC nút chính;
+ * không có ⇒ "" (tắt đối chiếu). Hai địa chỉ cùng máy chủ không tăng an toàn.
+ */
+export function pickSecondary(list: string, primary: string): string {
+  let main = "";
+  try { main = new URL(primary).host; } catch { /* nút chính sai dạng: không có máy chủ để trùng */ }
+  for (const raw of list.split(",")) {
+    try {
+      const u = new URL(raw.trim());
+      if (u.protocol === "https:" && u.host !== main && !u.search && !u.hash) return u.href.replace(/\/+$/, "");
+    } catch { /* mục sai dạng: bỏ qua */ }
+  }
+  return "";
+}
+
+/** URL mang khoá API: không xuất ra ngoài module, không đưa vào thông điệp lỗi hay log. */
+const SECONDARY_URL = pickSecondary(env.VITE_CHAIN_FULLNODES ?? "", CHAIN.fullnode);
+export const secondaryEnabled = (): boolean => SECONDARY_URL !== "";
+
 /** Có cấu hình đủ để nói chuyện với chuỗi hay không. */
 export const chainConfigured = (): boolean =>
   /^0x[0-9a-fA-F]{1,64}$/.test(CHAIN.contract) && CHAIN.contract !== "0x0";
@@ -412,9 +432,80 @@ export async function ensureGas(address: string, min = GAS_BUDGET_OCTAS): Promis
 
 // ---------- Hàm view ----------
 
-export async function view<T = unknown[]>(fn: string, args: unknown[] = []): Promise<T> {
-  return node<T>("/view", jsonPost({ function: fn, type_arguments: [], arguments: args }));
+/** `version`: đọc tại đúng phiên bản sổ cái đó (dùng khi đối chiếu hai nút). */
+const viewPath = (version?: string) => (version ? `/view?ledger_version=${version}` : "/view");
+const viewBody = (fn: string, args: unknown[]) => jsonPost({ function: fn, type_arguments: [], arguments: args });
+
+export async function view<T = unknown[]>(fn: string, args: unknown[] = [], version?: string): Promise<T> {
+  return node<T>(viewPath(version), viewBody(fn, args));
 }
+
+// ---------- Nút phụ (chỉ để đối chiếu khi xác minh) ----------
+//
+// Đứng riêng khỏi nút chính: hạn chờ ngắn, không gắn khoá Aptos, suất đồng thời và cầu dao riêng. Khoá của nút phụ hết hạn mức
+// hay nút treo thì ngừng hỏi một lúc để không làm chậm xác minh. Không ném lỗi: mọi hỏng hóc đều là "không trả lời".
+
+const SECONDARY_TIMEOUT_MS = 4000;
+const SECONDARY_MAX_INFLIGHT = 2;
+const SECONDARY_PAUSE_MS = 60_000;
+const SECONDARY_MAX_FAILS = 3;
+let secondaryInflight = 0;
+const secondaryWaiting: Array<() => void> = [];
+let secondaryFails = 0;
+let secondaryPausedUntil = 0; // performance.now
+
+async function secondary(path: string, init?: RequestInit): Promise<unknown> {
+  const paused = () => performance.now() < secondaryPausedUntil;
+  if (!SECONDARY_URL || paused()) return null;
+  if (secondaryInflight < SECONDARY_MAX_INFLIGHT) secondaryInflight++;
+  else await new Promise<void>((ok) => secondaryWaiting.push(ok));
+  const failed = (hard: boolean) => {
+    if (hard || ++secondaryFails >= SECONDARY_MAX_FAILS) {
+      secondaryPausedUntil = performance.now() + SECONDARY_PAUSE_MS;
+      secondaryFails = 0;
+    }
+  };
+  try {
+    if (paused()) return null;
+    const res = await withTimeout("Nút phụ", SECONDARY_TIMEOUT_MS, async (signal) => {
+      const r = await fetch(SECONDARY_URL + path, { ...init, signal });
+      return { ok: r.ok, status: r.status, text: await r.text() };
+    });
+    if (res.ok) {
+      const body: unknown = JSON.parse(res.text);
+      secondaryFails = 0;
+      return body;
+    }
+    // 401/403/429: khoá bị từ chối hoặc hết hạn mức, ngừng ngay. 4xx khác là nút vẫn trả lời.
+    if (res.status === 401 || res.status === 403 || res.status === 429) failed(true);
+    else if (res.status >= 500) failed(false);
+    else secondaryFails = 0;
+    return null;
+  } catch {
+    failed(false);
+    return null;
+  } finally {
+    const next = secondaryWaiting.shift();
+    if (next) next(); // chuyển nguyên suất cho người chờ
+    else secondaryInflight--;
+  }
+}
+
+export async function secondaryView(fn: string, args: unknown[], version?: string): Promise<unknown[] | null> {
+  const r = await secondary(viewPath(version), viewBody(fn, args));
+  return Array.isArray(r) ? r : null;
+}
+
+/** Đầu sổ cái của một nút: phiên bản và giờ (giây). */
+export interface LedgerHead { version: string; timestamp: number }
+const headOf = (x: unknown): LedgerHead | null => {
+  const h = x as { ledger_version?: unknown; ledger_timestamp?: unknown } | null;
+  const version = String(h?.ledger_version ?? "");
+  const timestamp = Number(h?.ledger_timestamp) / 1e6;
+  return /^\d+$/.test(version) && timestamp > 0 ? { version, timestamp } : null;
+};
+export const ledgerHead = (): Promise<LedgerHead | null> => node<unknown>("/").then(headOf, () => null);
+export const secondaryLedgerHead = (): Promise<LedgerHead | null> => secondary("/").then(headOf);
 
 // ---------- Ký và gửi giao dịch ----------
 

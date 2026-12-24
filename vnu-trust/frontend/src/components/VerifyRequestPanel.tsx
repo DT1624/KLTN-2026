@@ -13,7 +13,7 @@ import {
   conditionOk, CONDITION_OP, describeCondition, MAX_CONDITIONS, MAX_ISSUERS, MAX_MAJOR_CODES, MIN_GRAD_YEAR,
   type Condition, type ConditionField, type PendingRequest, type ReceivedAnswer, type VpAnswerBlob, type VpRequest,
 } from "../lib/vpRequest";
-import { CLASSIFICATION_RANKS, sortClassifications } from "../lib/catalog";
+import { CLASSIFICATION_RANKS, formatGpa, gpaTo100, sortClassifications } from "../lib/catalog";
 import { EACH_TYPE_NOTE, fieldsOfType, matchRequest, requiredFields } from "../lib/requestMatch";
 import { ClientResult, type VerifyResult } from "../pages/Verify";
 import RequestMatch from "./RequestMatch";
@@ -32,7 +32,7 @@ const toggle = <T,>(xs: T[], x: T, on: boolean) => (on ? [...xs, x] : xs.filter(
 /** Dòng điều kiện đang soạn: `a` là giá trị (hoặc năm bắt đầu), `b` là năm kết thúc. */
 interface CondDraft { field: ConditionField; a: string; b: string }
 const COND_LABEL: Record<ConditionField, string> = {
-  issuer: "Đơn vị cấp", majorCode: "Mã ngành", classification: "Xếp loại từ mức", graduationYear: "Năm tốt nghiệp",
+  issuer: "Đơn vị cấp", majorCode: "Mã ngành", classification: "Xếp loại từ mức", graduationYear: "Năm tốt nghiệp", gpa: "GPA từ",
 };
 const tokens = (s: string) => s.split(/[\s,;]+/).filter((x) => x !== "");
 
@@ -48,6 +48,7 @@ function draftsToConditions(drafts: CondDraft[]): { conds: Condition[]; error: s
         case "majorCode": return { field: d.field, op: CONDITION_OP.majorCode, value: tokens(d.a) };
         case "classification": return { field: d.field, op: CONDITION_OP.classification, value: d.a.trim() };
         case "graduationYear": return { field: d.field, op: CONDITION_OP.graduationYear, value: [Number(d.a), Number(d.b === "" ? d.a : d.b)] };
+        case "gpa": return { field: d.field, op: CONDITION_OP.gpa, value: gpaTo100(d.a) };
       }
     })();
     if (!conditionOk(c)) {
@@ -55,6 +56,7 @@ function draftsToConditions(drafts: CondDraft[]): { conds: Condition[]; error: s
         d.field === "issuer" ? `Nhập 1 đến ${MAX_ISSUERS} DID đơn vị cấp, đúng dạng did:vnu:0x… (64 ký tự hex), cách nhau bằng dấu cách.`
           : d.field === "majorCode" ? `Nhập 1 đến ${MAX_MAJOR_CODES} mã ngành, mỗi mã đúng 7 chữ số, không trùng.`
             : d.field === "classification" ? "Chọn một mức xếp loại."
+              : d.field === "gpa" ? "Nhập điểm theo thang 4, từ 0 đến 4, tối đa hai chữ số thập phân (ví dụ 3,07)."
               : `Nhập hai năm nguyên từ ${MIN_GRAD_YEAR} đến năm sau, năm đầu không lớn hơn năm cuối.`}` };
     }
     conds.push(c);
@@ -65,7 +67,7 @@ function draftsToConditions(drafts: CondDraft[]): { conds: Condition[]; error: s
 
 /** Chạy bộ xác minh sẵn có, thêm ngữ cảnh yêu cầu: bản trình bày phải đáp ứng đúng yêu cầu này. */
 async function check(wallet: UnlockedWallet, req: VpRequest, payload: SharePayload, received: ReceivedAnswer): Promise<Answered> {
-  const client = await verifyPayload(payload, chainViews(), undefined,
+  const client = await verifyPayload(payload, chainViews({ crossCheck: true }), undefined,
     { verifierDid: wallet.did, request: { ...req, receivedAt: received.at, inTime: received.inTime } });
   return {
     req, payload, received,
@@ -204,8 +206,8 @@ function RequestForm({ wallet, onCreated }: { wallet: UnlockedWallet; onCreated:
         <fieldset>
           <legend className="label">Điều kiện về giá trị (tuỳ chọn)</legend>
           <p className="text-sm text-muted mb-3">
-            Ví dụ "xếp loại từ Giỏi trở lên". Mọi điều kiện phải đạt trên cùng một văn bằng. Với xếp loại, bạn chỉ biết đạt hay không đạt mức
-            đã đặt; với mã ngành và năm tốt nghiệp, người học phải cho xem giá trị thật.
+            Ví dụ "xếp loại từ Giỏi trở lên". Mọi điều kiện phải đạt trên cùng một văn bằng. Với xếp loại và GPA, bạn chỉ cần biết đạt hay không đạt mức
+            đã đặt (bảng điểm cấp trước đây thì người học phải cho xem điểm thật); với mã ngành và năm tốt nghiệp, người học phải cho xem giá trị thật.
           </p>
           <ul className="space-y-3">
             {drafts.map((d, i) => (
@@ -236,6 +238,11 @@ function RequestForm({ wallet, onCreated }: { wallet: UnlockedWallet; onCreated:
                       <input id={`vpr-c-b${i}`} className="input" inputMode="numeric" value={d.b} placeholder="2025" onChange={(e) => setDraft(i, { b: e.target.value })} />
                     </div>
                   </>
+                ) : d.field === "gpa" ? (
+                  <div className="w-28">
+                    <label className="label" htmlFor={`vpr-c-a${i}`}>Thang 4</label>
+                    <input id={`vpr-c-a${i}`} className="input" inputMode="decimal" value={d.a} placeholder="3,20" onChange={(e) => setDraft(i, { a: e.target.value })} />
+                  </div>
                 ) : (
                   <div className="flex-1 min-w-[16rem]">
                     <label className="label" htmlFor={`vpr-c-a${i}`}>
@@ -295,7 +302,7 @@ function Waiting({ active, wallet, opening, onAnswer, onEnd }: {
   }, []);
 
   // Tự nhận trả lời cho tới khi có trả lời hoặc máy chủ báo hết hạn (410): máy chủ mới biết có trả lời nộp sát hạn hay không.
-  // Tab ẩn thì hỏi thưa (pollDelay), hiện lại thì hỏi ngay.
+  // Tab ẩn thì ngừng hỏi, hiện lại thì hỏi ngay.
   useEffect(() => {
     const keys = keysOfPending(wallet, active);
     if (!keys) { cb.current.onEnd({ tone: "bad", text: "Khoá ví đã đổi từ khi tạo yêu cầu nên không mở được trả lời nữa. Hãy tạo yêu cầu mới." }); return; }
@@ -402,6 +409,12 @@ function AnswerReport({ answered, verdictRef, onRecheck }: {
   return (
     <div className="space-y-6" aria-live="polite">
       <RequestMatch match={matchRequest(req, client, result.vp)} />
+      {/* Nói rõ mức tin: bằng chứng là mật mã tự ghép, chưa được bên ngoài rà soát. */}
+      {[...new Set(Object.values(client.gpaProofsByVcId ?? {}).flat().filter((p) => p.ok).map((p) => p.t))].map((t) => (
+        <Alert key={t} tone="warn" title="Thử nghiệm">
+          Người học gửi bằng chứng GPA từ {formatGpa(t)} mà không gửi điểm, và bằng chứng đã kiểm đúng. Cách chứng minh này đang thử nghiệm.
+        </Alert>
+      ))}
       <ClientResult result={result} verdictRef={verdictRef} />
       {client.overallValid === null && (
         <button type="button" className="btn-secondary" disabled={recheck.isPending} onClick={() => recheck.mutate()}>

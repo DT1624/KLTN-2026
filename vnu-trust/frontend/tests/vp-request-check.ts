@@ -217,7 +217,10 @@ console.log("\n=== E. Giu yeu cau dang cho tren thiet bi ===");
   const dead = { get length(): number { throw new Error("bi chan"); }, key: () => null, getItem: () => { throw new Error("bi chan"); }, setItem: () => { throw new Error("bi chan"); }, removeItem: () => { throw new Error("bi chan"); } };
   check("E5 kho bi chan => khong nem loi", errOf(() => { savePending(dead, V.address, full); clearPending(dead, V.address); if (loadPending(dead, V.address) !== null) throw new Error("khac null"); }) === "");
 }
-check("E7 tham do: 3 giay luc dau, 10 giay sau 2 phut, tab an 30 giay", pollDelay(0) === 3000 && pollDelay(119_999) === 3000 && pollDelay(120_000) === 10_000 && pollDelay(0, true) === 30_000);
+// 150.11: dac ta gian nhip doi (gioi han luu luong): 3 s trong 30 s dau, 5 s toi phut 2, sau do 15 s; tab an 60 s.
+check("E7 tham do: 3 giay trong 30 giay dau, 5 giay toi phut 2, sau do 15 giay, tab an 60 giay",
+  pollDelay(0) === 3000 && pollDelay(29_999) === 3000 && pollDelay(30_000) === 5000 && pollDelay(119_999) === 5000 && pollDelay(120_000) === 15_000
+  && pollDelay(0, true) === 60_000 && pollDelay(600_000, true) === 60_000);
 
 // ---------- F. bo xac minh ----------
 console.log("\n=== F. Phep CHINH trong bo xac minh ===");

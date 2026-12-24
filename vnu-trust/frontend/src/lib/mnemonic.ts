@@ -24,7 +24,7 @@ import { wordlist } from "@scure/bip39/wordlists/english";
 import { hmac } from "@noble/hashes/hmac";
 import { sha512 } from "@noble/hashes/sha512";
 
-/** Đường dẫn dẫn xuất chuẩn Aptos/Movement. */
+/** Đường dẫn dẫn xuất chuẩn Aptos. */
 export const APTOS_PATH = "m/44'/637'/0'/0'/0'";
 
 const HARDENED = 0x80000000;

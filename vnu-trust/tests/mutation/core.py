@@ -59,7 +59,7 @@ REG = {
           "x3_inbox_marks_no_month_filter s4_salt_cached kn_b_name_of_issuer vpr_t_note_type kr_a_promote_before_chain "
           "kv_x_export_hides_rekey_error"),
     "ui": dict(
-        A="v2 y3 n2 yc1",   # z1 da chuyen sang TS (z1_card_trusted_not_false, bat boi verify-view-check); 4 muc con lai o thanh phan .tsx khong co ca TS
+        A="v2 y3 n2 yc1 rv1",   # z1 da chuyen sang TS (z1_card_trusted_not_false, bat boi verify-view-check); 4 muc con lai o thanh phan .tsx khong co ca TS
         C=""),
 }
 
@@ -149,10 +149,115 @@ NEW = [
     ("XLS-1904-ignored", "A", "ts", ("xlsx.ts", "xlsx-import-check", [("(date1904 ? 1462 :", "(date1904 ? 0 :")])),
     ("XLS-hidden-sheet", "A", "ts", ("xlsx.ts", "xlsx-import-check", [('if (s.state === "hidden" ||', 'if (s.state === "an" ||')])),
     ("XLS-macro-ok", "A", "ts", ("xlsx.ts", "xlsx-import-check", [('entries.has("xl/vbaproject.bin")', 'entries.has("xl/vba")')])),
+    # 24/12/2026: A1 phat hien lo la. Dich vu: tests/api/chain-watch.mjs (tu bat dich vu); giao dien: foreign-batches-check.
+    ("WATCH-no-grace", "A", "go", ("watch-Go", "backend-go/internal/services/chainalert.go", "first_seen <= now() - make_interval(secs => $2)", "$2::float8 >= 0", ["tests/api/chain-watch.mjs"])),
+    ("WATCH-issuer-filter-off", "A", "go", ("watch-Go", "backend-go/internal/services/chainalert.go", "($3::text = '' OR issuer_address = $3::text)", "($3::text = '' OR true)", ["tests/api/chain-watch.mjs"])),
+    ("WATCH-no-tail-gap", "A", "go", ("watch-Go", "backend-go/internal/handlers/chainwatch.go", "if covered < next {", "if false && covered < next {", ["tests/api/chain-watch.mjs"])),
+    ("WATCH-failed-scan-is-ok", "A", "go", ("watch-Go", "backend-go/internal/handlers/chainwatch.go", "a.Store.TouchChainWatch(wctx, contract, false)", "a.Store.TouchChainWatch(wctx, contract, true)", ["tests/api/chain-watch.mjs"])),
+    ("WATCH-no-batch-count-gate", "A", "go", ("watch-Go", "backend-go/internal/handlers/chainwatch.go", "if watch != nil && watch.BatchCount == ov.BatchCount && !hasOpen {", "if false && watch != nil && watch.BatchCount == ov.BatchCount && !hasOpen {", ["tests/api/chain-watch.mjs"])),
+    ("WATCH-ui-empty-vault-flags", "A", "ts", ("foreignBatches.ts", "foreign-batches-check", [("if (!records.length) return [];\n  const first = Math.min(", "const first = !records.length ? 0 : Math.min(")])),
+    # 24/12/2026 (TASK 150.13): tran chong spam. spam-Go = tests/api/spam-limits.mjs (tu bat dich vu); unit-Go = go test.
+    ('SPAM-pin-other-did', "A", "go", ('spam-Go', 'backend-go/internal/handlers/handlers.go', 'id != e.DID {', 'id == "" {', ['tests/api/spam-limits.mjs'])),
+    ('SPAM-pin-any-signer', "A", "go", ('spam-Go', 'backend-go/internal/handlers/handlers.go', 'isDelegationCredential(body.JSON) && !signedByKey(body.JSON, e.PublicKeyHex)', 'false && !signedByKey(body.JSON, e.PublicKeyHex)', ['tests/api/spam-limits.mjs'])),
+    ('SPAM-pin-no-dedup', "A", "go", ('spam-Go', 'backend-go/internal/handlers/handlers.go', 'if res := a.IPFS.Pinned(r.Context(), body.JSON); res != nil {', 'if res := a.IPFS.Pinned(r.Context(), body.JSON); res != nil && false {', ['tests/api/spam-limits.mjs'])),
+    ('SPAM-pin-no-release', "A", "go", ('spam-Go', 'backend-go/internal/handlers/handlers.go', 'a.pinQuota.release(e.Address)', '_ = e.Address', ['tests/api/spam-limits.mjs'])),
+    ('SPAM-pin-no-quota', "A", "go", ('unit-Go', 'backend-go/internal/handlers/limits.go', 'if perKey > 0 && q.used[key] >= perKey {', 'if false && perKey > 0 && q.used[key] >= perKey {', ['backend-go/internal/handlers/spam_limits_test.go'])),
+    ('SPAM-ipfs-cache-uncapped', "A", "go", ('unit-Go', 'backend-go/internal/services/ipfscache.go', 'for c.bytes > c.maxBytes || c.order.Len() > c.maxEntries {', 'for false && (c.bytes > c.maxBytes || c.order.Len() > c.maxEntries) {', ['backend-go/internal/services/spam_limits_test.go'])),
+    ('SPAM-ipfs-cache-private', "A", "go", ('spam-Go', 'backend-go/internal/handlers/handlers.go', 'return ok && (isPublicPinned(m) || isDelegationCredential(m))', '_ = m\n\t\t\treturn ok || !ok', ['tests/api/spam-limits.mjs'])),
+    ('SPAM-ipfs-no-coalesce', "A", "go", ('unit-Go', 'backend-go/internal/services/ipfscache.go', 's.flights[cid] = f\n', '_ = f\n', ['backend-go/internal/services/spam_limits_test.go'])),
+    ('SPAM-ipfs-scrub-off', "A", "go", ('unit-Go', 'backend-go/internal/services/ipfs.go', 'msg = strings.ReplaceAll(msg, v, "[ẩn]")', '_ = v', ['backend-go/internal/services/spam_limits_test.go'])),
+    ('SPAM-no-ipv6-64', "A", "go", ('unit-Go', 'backend-go/internal/middleware/middleware.go', 'p, err := a.Prefix(64)', 'p, err := a.Prefix(128)', ['backend-go/internal/middleware/spam_limits_test.go'])),
+    ('SPAM-xff-first', "A", "go", ('unit-Go', 'backend-go/internal/middleware/middleware.go', 'return max(n-hops, 0)', 'return 0', ['backend-go/internal/middleware/spam_limits_test.go'])),
+    ('SPAM-public-gate-off', "A", "go", ('unit-Go', 'backend-go/internal/handlers/limits.go', 'if g.slots != nil {\n', 'if false && g.slots != nil {\n', ['backend-go/internal/handlers/spam_limits_test.go'])),
+    ('SPAM-no-retry-after', "A", "go", ('unit-Go', 'backend-go/internal/httpx/httpx.go', 'w.Header().Set("Retry-After", strconv.Itoa(he.RetryAfter))', '_ = strconv.Itoa(he.RetryAfter)', ['backend-go/internal/httpx/safepath_test.go'])),
+    ('SPAM-log-token', "A", "go", ('unit-Go', 'backend-go/internal/httpx/httpx.go', 'parts[i] = parts[i][:6] + "…"', 'parts[i] = parts[i] + ""', ['backend-go/internal/httpx/safepath_test.go'])),
+    ('SPAM-share-no-cap', "A", "go", ('spam-Go', 'backend-go/internal/handlers/credential.go', 'if n >= lim.ShareMaxActivePerWallet {', 'if false && n >= lim.ShareMaxActivePerWallet {', ['tests/api/spam-limits.mjs'])),
+    ('SPAM-share-no-field-len', "A", "go", ('spam-Go', 'backend-go/internal/handlers/credential.go', 'if f.value != nil && len(*f.value) > maxStoredField {', 'if false && f.value != nil && len(*f.value) > maxStoredField {', ['tests/api/spam-limits.mjs'])),
+    ('SPAM-challenge-key-no-ip', "A", "go", ('spam-Go', 'backend-go/internal/handlers/auth.go', 'rl.AllowKey(a.ipKey(r)+"|"+address)', 'rl.AllowKey(address)', ['tests/api/spam-limits.mjs'])),
+    ('SPAM-box-key-no-ip', "A", "go", ('spam-Go', 'backend-go/internal/handlers/limits.go', 'return a.ipKey(r) + "|" + kind + id', 'return kind + id', ['tests/api/spam-limits.mjs'])),
+    ('SPAM-wallet-limit-off', "A", "go", ('unit-Go', 'backend-go/internal/middleware/middleware.go', 'if a := TokenWallet(r, secret); a != "" && !rl.allow(a) {', 'if a := TokenWallet(r, secret); a != "" && !rl.allow(a) && false {', ['backend-go/internal/middleware/spam_limits_test.go'])),
+    ('SPAM-root-cache-stale', "A", "go", ('unit-Go', 'backend-go/internal/handlers/roster.go', 'a.rootView.invalidate()', '_ = 0', ['backend-go/internal/handlers/spam_limits_test.go'])),
+    ('SPAM-status-stale-forever', "A", "go", ('unit-Go', 'backend-go/internal/handlers/status.go', 'time.Since(at) < chain.StaleListMax', 'time.Since(at) < chain.StaleListMax*100000', ['backend-go/internal/handlers/stale_status_test.go'])),
+    ('SPAM-status-stale-invalidated', "A", "go", ('unit-Go', 'backend-go/internal/handlers/status.go', 'prev != nil && k.stillValid(key)', 'prev != nil && (k.stillValid(key) || true)', ['backend-go/internal/handlers/stale_status_test.go'])),
+    ('SPAM-live-stale-forever', "A", "go", ('unit-Go', 'backend-go/internal/chain/cache.go', 'return c.n, time.Since(c.at) < StaleListMax', 'return c.n, time.Since(c.at) >= 0', ['backend-go/internal/chain/stale_live_test.go'])),
+    ('SPAM-reissue-status-err-409', "A", "go", ('mock-Go', 'backend-go/internal/handlers/review.go', 'st, err := a.Chain.GetStatus(ctx, old.IssuerAddress, *old.StatusIndex)\n\t\tif err != nil {', 'st, err := a.Chain.GetStatus(ctx, old.IssuerAddress, *old.StatusIndex)\n\t\tif err != nil && false {', ['tests/api/tx-binding.mjs'])),
+    ('SPAM-did-unreadable-404', "A", "go", ('spam-Go', 'backend-go/internal/chain/registry.go', 'return nil, httpx.Upstream("%s", msgDIDUnreadable)', 'return nil, nil', ['tests/api/spam-limits.mjs'])),
+    ('SPAM-tap-nextseq-stuck', "A", "go", ('unit-Go', 'backend-go/internal/chain/tap.go', 't.nextSeq = seq + 1', 't.nextSeq = seq', ['backend-go/internal/chain/tap_parallel_test.go'])),
+    ('SPAM-tap-no-drain', "A", "go", ('unit-Go', 'backend-go/internal/chain/tap.go', 'if stale && inflight > 0 {', 'if false && stale && inflight > 0 {', ['backend-go/internal/chain/tap_parallel_test.go'])),
+    ('SPAM-tap-unknown-no-cool', "A", "go", ('unit-Go', 'backend-go/internal/chain/tap.go', 't.coolUntil = time.Unix(int64(expiry), 0).Add(time.Second)\n\t\t\tslog.Warn', '_ = expiry\n\t\t\tslog.Warn', ['backend-go/internal/chain/tap_parallel_test.go'])),
+    ('SPAM-tap-hold-ignored', "A", "go", ('unit-Go', 'backend-go/internal/chain/tap.go', 'avail := bal - min(bal, t.held)', 'avail := bal', ['backend-go/internal/chain/tap_parallel_test.go'])),
+    ('SPAM-tap-queue-unbounded', "A", "go", ('unit-Go', 'backend-go/internal/chain/tap.go', 'default:\n\t\treturn false\n\t}\n\tselect {\n\tcase t.slots', 'case <-ctx.Done():\n\t\treturn false\n\t}\n\tselect {\n\tcase t.slots', ['backend-go/internal/chain/tap_parallel_test.go'])),
     ("GAS-chain-api-key-header", "A", "go",
      ("unit-Go", "backend-go/internal/chain/client.go", "\t\treq.Header.Set(\"Authorization\", \"Bearer \"+k)\n", "\t\t_ = k\n", _GAS_T)),   # TestChainAPIKeyHeader
+    # 150.11: A2 doi chieu hai nut chuoi (chain-sources-check) va B2 xac minh hang loat (bulk-verify-check).
+    ("XNODE-no-compare", "A", "ts", ("verify.ts", "chain-sources-check", [("if (stable(a) === stable(b)) return", "if (stable(a) !== \"\") return")])),
+    ("XNODE-no-skew-cap", "A", "ts", ("verify.ts", "chain-sources-check", [("Math.abs(ha.timestamp - hb.timestamp) <= MAX_LEDGER_SKEW_S", "Number.isFinite(ha.timestamp + hb.timestamp + MAX_LEDGER_SKEW_S)")])),
+    ("XNODE-diverged-loaded", "A", "ts", ("verify.ts", "chain-sources-check", [('if (r?.sources === "diverged") continue;', "")])),
+    ("XNODE-single-as-two", "A", "ts", ("verify.ts", "chain-sources-check", [('return one === null ? null : { ...one, sources: "single" };', 'return one === null ? null : { ...one, sources: "two" };')])),
+    ("XNODE-secondary-auth", "A", "ts", ("chain.ts", "chain-sources-check", [("await fetch(SECONDARY_URL + path, { ...init, signal });", "await fetch(SECONDARY_URL + path, { ...init, signal, headers: { \"content-type\": \"application/json\", Authorization: `Bearer ${CHAIN.apiKey}` } });")])),
+    ("BULK-csv-formula", "A", "ts", ("csvImport.ts", "bulk-verify-check", [("const v = /^\\s*[=+\\-@]|^[\\t\\r]/.test(s) ?", "const v = /(?!)/.test(s) ?")])),
+    ("BULK-no-cap", "A", "ts", ("bulkVerify.ts", "bulk-verify-check", [("over: links.length > BULK_MAX };", "over: false };")])),
+    ("BULK-unknown-passed", "A", "ts", ("bulkVerify.ts", "bulk-verify-check", [('s.state === "unknown" ? "unchecked" : "failed"', 's.state === "unknown" ? "passed" : "failed"')])),
+    ("BULK-api-retry-on", "A", "ts", ("../components/BulkVerify.tsx", "bulk-verify-check", [("`/verify/share/${encodeURIComponent(token)}`, { retry: false }),", "`/verify/share/${encodeURIComponent(token)}`),")])),
+    ("API-retry-no-cap", "A", "ts", ("api.ts", "unit/api-retry.test", [("e.retryAfter > MAX_WAIT_S", "false")])),
+    ("API-retry-any-post", "A", "ts", ("api.ts", "unit/api-retry.test", [('method === "POST" && RETRY_POSTS.includes(path)', 'method === "POST"')])),
 ]
 
+
+# 24/12/2026: B1 (nguong GPA) va C2 buoc 1 (bang chung GPA >= t), canh bao GPA khi nhap tep. Ca bat: gpa-range-check, gpa-answer-check, gpa-import-check.
+# sendsFlatGpa (canh bao lo diem cua van bang phang): ca "bang diem ... khong" trong gpa-answer-check.
+NEW += [
+    ('GPA-flat-warn-selective', "A", "ts", ('requestMatch.ts', 'gpa-answer-check', [('!isSelective(vc) && hasField(vc, "vnu:gpa");', 'hasField(vc, "vnu:gpa");')])),
+    ('GPA-flat-warn-never', "A", "ts", ('requestMatch.ts', 'gpa-answer-check', [('!isSelective(vc) && hasField(vc, "vnu:gpa");', 'false;')])),
+]
+# KHONG co muc "bo kiem vo huong < L" trong gpaProof.scalar(): tuong duong, vi noble multiply tu tu choi vo huong >= bac nhom (da thu).
+NEW += [
+    ('GPA-prove-gte-strict', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('if (g < t) throw', 'if (g <= t) throw')])),
+    ('GPA-claim-gte-strict', "A", "ts", ('catalog.ts', 'gpa-range-check', [('[gpaClaimName(m), g >= m]', '[gpaClaimName(m), g > m]')])),
+    ('GPA-claim-covers-strict', "A", "ts", ('requestMatch.ts', 'gpa-answer-check', [('claim === true && mark >= t', 'claim === true && mark > t')])),
+    ('GPA-value-gte-strict', "A", "ts", ('requestMatch.ts', 'gpa-answer-check', [('return g >= t ? met : below;', 'return g > t ? met : below;')])),
+    ('GPA-way-gte-strict', "A", "ts", ('requestMatch.ts', 'gpa-answer-check', [('open.g >= t ? "proof"', 'open.g > t ? "proof"')])),
+    ('GPA-answer-gte-strict', "A", "ts", ('vpAnswer.ts', 'gpa-answer-check', [('open.g >= t)', 'open.g > t)')])),
+    ('GPA-drop-false-claims', "A", "ts", ('catalog.ts', 'gpa-range-check', [('Object.fromEntries(GPA_MARKS.map((m) => [gpaClaimName(m), g >= m]))', 'Object.fromEntries(GPA_MARKS.filter((m) => g >= m).map((m) => [gpaClaimName(m), true]))')])),
+    ('GPA-fs-no-C', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('H.toBytes(), C.toBytes(), ', 'H.toBytes(), ')])),
+    ('GPA-fs-no-t', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('utf8ToBytes(String(t)),', '')])),
+    ('GPA-fs-no-contentHash', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('...[ctx.contentHash, ctx.vcId, ctx.aud, ctx.nonce].map', '...[ctx.vcId, ctx.aud, ctx.nonce].map')])),
+    ('GPA-fs-no-vcId', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('...[ctx.contentHash, ctx.vcId, ctx.aud, ctx.nonce].map', '...[ctx.contentHash, ctx.aud, ctx.nonce].map')])),
+    ('GPA-fs-no-aud', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('...[ctx.contentHash, ctx.vcId, ctx.aud, ctx.nonce].map', '...[ctx.contentHash, ctx.vcId, ctx.nonce].map')])),
+    ('GPA-fs-no-nonce', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('...[ctx.contentHash, ctx.vcId, ctx.aud, ctx.nonce].map', '...[ctx.contentHash, ctx.vcId, ctx.aud].map')])),
+    ('GPA-fs-no-Ci', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('...points.map((P) => P.toBytes()),', '...points.filter((_, i) => i >= BITS).map((P) => P.toBytes()),')])),
+    ('GPA-fs-no-A0', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('...points.map((P) => P.toBytes()),', '...points.filter((_, i) => i < BITS || i >= 2 * BITS).map((P) => P.toBytes()),')])),
+    ('GPA-fs-no-A1', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('...points.map((P) => P.toBytes()),', '...points.filter((_, i) => i < 2 * BITS).map((P) => P.toBytes()),')])),
+    ('GPA-no-sum-check', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('return sum.equals(C.subtract(mul(G, BigInt(t))));', 'return true;')])),
+    ('GPA-no-or-branch0', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('if (!mul(H, b.z0).equals(b.a0.add(mul(b.c, b.e0)))) return false;', '')])),
+    ('GPA-no-or-branch1', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('if (!mul(H, b.z1).equals(b.a1.add(mul(b.c.subtract(G), e1)))) return false;', '')])),
+    ('GPA-extra-field-ok', "A", "ts", ('gpaProof.ts', 'gpa-range-check', [('isObj(x) && Object.keys(x).length === keys.length && keys.every', 'isObj(x) && keys.every')])),
+    ('GPA-vp-keeps-openings', "A", "ts", ('verify.ts', 'gpa-answer-check', [('verifiableCredential: items.map((x) => stripOpenings(x.plain)),', 'verifiableCredential: items.map((x) => x.plain),')])),
+    ('GPA-verify-openings-ok', "A", "ts", ('verify.ts', 'gpa-answer-check', [('const sd = Object.hasOwn(vc, OPENINGS_KEY)', 'const sd = false')])),
+    ('GPA-t-from-proof', "A", "ts", ('verify.ts', 'gpa-answer-check', [('x.vcId === vcId && isObj(x.proof) && x.proof.t === t);', 'x.vcId === vcId && isObj(x.proof));'), ('{ commit, t, ctx: { contentHash', '{ commit, t: mine[0]!.proof.t, ctx: { contentHash')])),
+    ('GPA-duplicate-proof-ok', "A", "ts", ('verify.ts', 'gpa-answer-check', [('const ok = mine.length === 1 && verifyGpaAtLeast', 'const ok = verifyGpaAtLeast')])),
+    ('GPA-nothing-is-met', "A", "ts", ('requestMatch.ts', 'gpa-answer-check', [('return { ok: false, why: `không xác định được GPA: ${couldHide', 'return { ok: true, why: `không xác định được GPA: ${couldHide')])),
+    ('GPA-bad-proof-ignored', "A", "ts", ('requestMatch.ts', 'gpa-answer-check', [('if (own.some((p) => !p.ok)) return { ok: false, why: "bằng chứng GPA kèm theo không hợp lệ" };', '')])),
+    ('GPA-import-no-warning', "A", "ts", ('csvImport.ts', 'gpa-import-check', [('gpaTo100(r.form.gpa) === null).map', 'false).map')])),
+    ('GPA-xlsx-no-round', "A", "ts", ('xlsx.ts', 'gpa-import-check', [('s = String(Math.abs(n - r) < 1e-6 ? r : n);', 's = String(n);')])),
+    ('GPA-xlsx-round-all', "A", "ts", ('xlsx.ts', 'gpa-import-check', [('s = String(Math.abs(n - r) < 1e-6 ? r : n);', 's = String(r);')])),
+]
+
+
+# 24/12/2026 (TASK 150.16): trang giam sat. Ca bat: Go metrics_test.go (middleware, handlers), frontend/tests/metrics-check.ts.
+_MON_T = ["backend-go/internal/middleware/metrics_test.go", "backend-go/internal/handlers/metrics_test.go", "tests/api/metrics.mjs"]
+NEW += [
+    ('MON-429-as-4xx', "A", "go", ("unit-Go", "backend-go/internal/middleware/metrics.go",
+     "\tcase status == http.StatusTooManyRequests:\n\t\tone.Limited = 1\n", "", _MON_T)),      # TestMetricsStatusClasses, TestMetrics429FromBothLimiters
+    ('MON-p95-average', "A", "go", ("unit-Go", "backend-go/internal/handlers/metrics.go",
+     "P95Ms:        services.Percentile(all.Hist, 0.95),",
+     "P95Ms: func() *int64 { var s, n int64; for _, p := range points { if p.P95Ms != nil { s += *p.P95Ms; n++ } }; if n == 0 { return nil }; v := s / n; return &v }(),", _MON_T)),   # TestMetricsSummarizeMergesHistogram
+    ('MON-route-no-staff', "A", "go", ("unit-Go", "backend-go/internal/handlers/router.go",
+     "noStore(staff(a.AdminMetrics))", "noStore(httpx.Handler(a.AdminMetrics))", _MON_T)),         # TestMetricsRouteStaffOnly
+    ('MON-upsert-overwrite', "A", "go", ("unit-Go", "backend-go/internal/services/metrics.go",
+     "requests       = m.requests + EXCLUDED.requests,", "requests       = EXCLUDED.requests,", _MON_T)),   # TestMetricsSaveUpsertAtomicRetry
+    ('MON-gap-bridged', "A", "ts", ('metrics.ts', 'metrics-check', [('else if (run.length) { out.push(run); run = []; }', '')])),   # "chia doan tai null"
+]
 
 class Item:
     def __init__(self, id, bo, nhom, src, tests, subs):

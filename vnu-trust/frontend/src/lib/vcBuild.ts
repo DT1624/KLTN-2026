@@ -13,8 +13,9 @@ import { sha3_256Hex, type UnlockedWallet } from "./wallet";
 import { createProof } from "./dataIntegrity";
 import { getBackend } from "./backend";
 import { credentialNaming } from "./vcDisplay";
-import { concealSubject, DISCLOSURES_KEY } from "./selectiveDisclosure";
-import { classificationThresholds, MAJOR_CODE_RE, type CatalogView } from "./catalog";
+import { concealSubject, DISCLOSURES_KEY, OPENINGS_KEY } from "./selectiveDisclosure";
+import { classificationThresholds, GPA_COMMIT, gpaThresholds, gpaTo100, MAJOR_CODE_RE, type CatalogView } from "./catalog";
+import { commitGpa } from "./gpaProof";
 
 export type VcKind = "degree" | "transcript" | "micro";
 
@@ -121,6 +122,7 @@ function buildAttributes(kind: VcKind, r: RecipientForm): Record<string, unknown
       ...base,
       "vnu:studentId": t(r.studentId),
       "vnu:gpa": t(r.gpa),
+      ...gpaThresholds(r.gpa),
       "vnu:totalCredits": t(r.totalCredits),
       ...(courses.length ? { "vnu:courses": courses } : {}),
     };
@@ -210,7 +212,11 @@ export function buildCredential(
   // Không chứa thuộc tính nào của người nhận (người học có thể giấu) và không ghi tên đơn vị tự khai
   // (tên đơn vị lấy từ chứng thư phê duyệt khi xác minh).
   const { name: credName, description: credDescription } = credentialNaming(vcType);
-  const { credentialSubject, disclosures } = concealSubject(r.holderDid.trim(), buildAttributes(kind, r), newSalt);
+  // Cam kết GPA là một thuộc tính được đơn vị cấp ký; giá trị mở đi riêng. Mỗi lần cấp (kể cả cấp lại) sinh r mới.
+  const g = kind === "transcript" ? gpaTo100(r.gpa) : null;
+  const sealed = g === null ? null : { g, ...commitGpa(g) };
+  const { credentialSubject, disclosures } = concealSubject(
+    r.holderDid.trim(), { ...buildAttributes(kind, r), ...(sealed ? { [GPA_COMMIT]: sealed.commit } : {}) }, newSalt);
 
   const vc: Record<string, unknown> = {
     "@context": [
@@ -240,7 +246,8 @@ export function buildCredential(
   // contentHash và chữ ký tính trên VC CHƯA có proof và CHƯA có các mục thuộc tính; cả hai gắn vào bản niêm phong sau khi ký.
   const secured = createProof(vc, { wallet, purpose: "assertionMethod", created: issuedAt });
   return {
-    vcId, issuedAt, expiresIso, vc: { ...secured, [DISCLOSURES_KEY]: disclosures },
+    vcId, issuedAt, expiresIso,
+    vc: { ...secured, [DISCLOSURES_KEY]: disclosures, ...(sealed ? { [OPENINGS_KEY]: { [GPA_COMMIT]: { g: sealed.g, r: sealed.r } } } : {}) },
     contentHash: sha3_256Hex(vc),
     proofValue: (secured.proof as { proofValue: string }).proofValue,
   };

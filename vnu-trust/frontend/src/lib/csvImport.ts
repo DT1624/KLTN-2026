@@ -10,6 +10,7 @@ import {
   emptyRecipient, recipientProblem, vcKindOf,
   type RecipientCheckOpts, type RecipientForm, type VcKind,
 } from "./vcBuild";
+import { gpaTo100 } from "./catalog";
 import { writeXlsx, type SheetRecord } from "./xlsx";
 
 /** Số dòng tối đa của một tệp = số văn bằng tối đa của một lô (MAX_BATCH_ITEMS ở issueBatch.ts; không import để giữ module thuần). */
@@ -80,9 +81,14 @@ export function parseCsv(text: string): { records: CsvRecord[]; delimiter: CsvDe
   return { records, delimiter, error: null };
 }
 
-/** Thoát một ô khi ghi CSV: bọc ngoặc kép nếu có dấu phân cách, ngoặc kép hoặc xuống dòng. */
-const csvCell = (s: string, d: CsvDelimiter): string =>
-  s.includes(d) || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+/**
+ * Thoát một ô khi ghi CSV, dùng chung cho mọi tệp xuất. Ô mà bảng tính sẽ hiểu là công thức (bắt đầu bằng = + - @, kể cả sau
+ * khoảng trắng, hoặc bằng TAB/CR) được thêm ' phía trước; bọc ngoặc kép nếu có dấu phân cách, ngoặc kép hoặc xuống dòng.
+ */
+export const csvCell = (s: string, d: CsvDelimiter = ","): string => {
+  const v = /^\s*[=+\-@]|^[\t\r]/.test(s) ? `'${s}` : s;
+  return v.includes(d) || /["\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+};
 
 // ---------- Cột ----------
 
@@ -138,6 +144,8 @@ export interface CsvParseResult {
   rows: CsvRowResult[];
   /** Lỗi chung của tệp (thiếu cột, quá trần, sai định dạng…): có lỗi chung thì `rows` rỗng. */
   general: string[];
+  /** Cảnh báo, không chặn dòng nào (khác `problems`): dòng vẫn cấp được. */
+  warnings: string[];
   /** Tiêu đề cột không dùng (lạ, hoặc của loại văn bằng khác): bỏ qua, chỉ báo. */
   ignoredColumns: string[];
   delimiter: CsvDelimiter;
@@ -186,7 +194,7 @@ function canonicalClassification(v: string, list: string[] | null | undefined): 
  */
 export function parseRecipientsCsv(text: string, o: CsvParseOpts): CsvParseResult {
   const { records, delimiter, error } = parseCsv(text);
-  if (error) return { rows: [], general: [error], ignoredColumns: [], delimiter };
+  if (error) return { rows: [], general: [error], warnings: [], ignoredColumns: [], delimiter };
   return parseRecipientRecords(records, o, delimiter);
 }
 
@@ -194,7 +202,7 @@ export function parseRecipientsCsv(text: string, o: CsvParseOpts): CsvParseResul
 export function parseRecipientRecords(records: (CsvRecord & Partial<SheetRecord>)[], o: CsvParseOpts, delimiter: CsvDelimiter = ","): CsvParseResult {
   const kind = vcKindOf(o.vcType);
   const postgrad = !!o.check?.postgrad;
-  if (records.length === 0) return { rows: [], general: ["Tệp trống"], ignoredColumns: [], delimiter };
+  if (records.length === 0) return { rows: [], general: ["Tệp trống"], warnings: [], ignoredColumns: [], delimiter };
 
   // Tiêu đề → trường.
   const header = records[0]!.cells;
@@ -220,7 +228,7 @@ export function parseRecipientRecords(records: (CsvRecord & Partial<SheetRecord>
   const data = records.slice(1);
   if (data.length === 0) general.push("Tệp chỉ có dòng tiêu đề, chưa có người nhận nào");
   if (data.length > CSV_MAX_ROWS) general.push(`Tệp có ${data.length} dòng, quá trần ${CSV_MAX_ROWS} dòng của một lô — hãy chia tệp`);
-  if (general.length) return { rows: [], general, ignoredColumns: ignored, delimiter };
+  if (general.length) return { rows: [], general, warnings: [], ignoredColumns: ignored, delimiter };
 
   const firstLineOf = new Map<string, number>();
   const existing = new Set((o.existingAddresses ?? []).filter((a) => a.trim() !== "").map(normAddr));
@@ -264,7 +272,12 @@ export function parseRecipientRecords(records: (CsvRecord & Partial<SheetRecord>
     }
     return { line: rec.line, form, problems };
   });
-  return { rows, general: [], ignoredColumns: ignored, delimiter };
+  // Cùng điều kiện với gợi ý ở ô nhập tay (RecipientFields); gộp một câu để tệp nhiều dòng không thành danh sách dài.
+  const badGpa = rows.filter((r) => r.form.gpa !== "" && gpaTo100(r.form.gpa) === null).map((r) => r.line);
+  const warnings = badGpa.length
+    ? [`Dòng ${badGpa.join(", ")}: không đọc được điểm theo thang 4, văn bằng sẽ không chứng minh được ngưỡng GPA.`]
+    : [];
+  return { rows, general: [], warnings, ignoredColumns: ignored, delimiter };
 }
 
 // ---------- CSV mẫu ----------

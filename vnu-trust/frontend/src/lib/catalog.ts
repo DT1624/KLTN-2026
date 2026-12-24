@@ -40,6 +40,26 @@ export function classificationThresholds(value: string): Record<string, boolean>
   return have ? Object.fromEntries(CLASSIFICATION_RANKS.map((r) => [thresholdName(r.rank), have.rank >= r.rank])) : {};
 }
 
+/** Mốc GPA (thang 4, nhân 100) được đơn vị cấp ký sẵn trên bảng điểm. So sánh luôn bằng số nguyên. */
+export const GPA_MARKS = [200, 250, 320, 360] as const;
+/** Thuộc tính mang cam kết Pedersen của GPA, dùng cho bằng chứng mốc bất kỳ (gpaProof.ts). */
+export const GPA_COMMIT = "vnu:gpaCommit";
+export const gpaClaimName = (mark: number): string => `vnu:gpaGte${mark}`;
+export const gpaMarkOf = (name: string): number | null => GPA_MARKS.find((m) => gpaClaimName(m) === name) ?? null;
+/** "3,2" hay "3.20" → 320. Ghép chuỗi thay vì nhân số thực; dạng khác hoặc quá 4,00 ⇒ null (không đoán). */
+export function gpaTo100(value: string): number | null {
+  const m = /^([0-4])(?:[.,](\d{1,2}))?$/.exec(value.trim());
+  if (!m) return null;
+  const n = Number(m[1]! + (m[2] ?? "").padEnd(2, "0"));
+  return n > 400 ? null : n;
+}
+export const formatGpa = (t: number): string => `${Math.floor(t / 100)},${String(t % 100).padStart(2, "0")}`;
+/** Luôn đủ MỌI mốc kể cả `false`, cùng lý do như classificationThresholds; GPA không đọc được ⇒ không có mục nào. */
+export function gpaThresholds(value: string): Record<string, boolean> {
+  const g = gpaTo100(value);
+  return g === null ? {} : Object.fromEntries(GPA_MARKS.map((m) => [gpaClaimName(m), g >= m]));
+}
+
 /** Ảnh chụp danh mục dùng để kiểm một dòng người nhận; `null` = không đọc được (chỉ kiểm dạng). */
 export interface CatalogView {
   classifications: string[] | null;

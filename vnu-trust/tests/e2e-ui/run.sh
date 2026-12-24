@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bo test trinh duyet cach ly: Postgres (CSDL vnu_trust_ui) + backend Go :4181 (+ :4182 han muc dang nhap thap) + fullnode gia :4189 + Vite :4180.
 #   ./tests/e2e-ui/run.sh                  chay moi pha theo tests/e2e-ui/phases.tsv (nguon duy nhat cua danh sach pha)
-#   ./tests/e2e-ui/run.sh --shard E4       chi cac pha cua manh E4 (v3 yc dk; E1 = 1 a2, E2 = 2, E3 = 3) -- CI goi theo manh
+#   ./tests/e2e-ui/run.sh --shard E4       chi cac pha cua manh E4 (v3 yc dk; E1 = 1 a2 b2, E2 = 2, E3 = 3) -- CI goi theo manh
 #   ./tests/e2e-ui/run.sh --list           in bang pha, khong chay
 #   PHASES="1 a2" ./tests/e2e-ui/run.sh   chon pha bang bien moi truong (tuong thich ban cu)
 # Moi pha ghi tests/e2e-ui/out/report-phase<id>.json; ma thoat != 0 neu co ca HONG.
@@ -86,9 +86,12 @@ export TAP_ADDR
 curl -fsS -X POST "http://127.0.0.1:4189/v1/mint?address=$TAP_ADDR&amount=100000000000" >/dev/null || { echo "khong nap duoc cho voi"; exit 1; }
 ok "voi gas: dia chi $TAP_ADDR da nap san (khoa thu ngau nhien)"
 
+# Tran chong spam: bo e2e dan moi thao tac tu mot IP nen mac dinh nang/tat. E2E_DEFAULT_LIMITS=1 chay voi GIA TRI MAC DINH cua
+# dich vu (chi giu han muc dang nhap/chung cua bo) de chac nguoi dung giao dien khong dinh 429.
+if [ "${E2E_DEFAULT_LIMITS:-0}" = 1 ]; then E2E_LIMITS=(); else E2E_LIMITS=(REGISTER_RATE_PER_MIN=100000 PUBLIC_CHAIN_RATE_PER_MIN=100000 PUBLIC_CHAIN_BURST=100000 PUBLIC_CHAIN_TOTAL_PER_MIN=1000000 WALLET_RATE_PER_MIN=0 AUTH_ADDR_RATE_PER_MIN=0 IPFS_READ_RATE_PER_MIN=0 BOX_READ_RATE_PER_MIN=0 BOX_CREATE_RATE_PER_MIN=0 ANSWER_RATE_PER_MIN=0 PIN_RATE_PER_MIN=0 PRESENTATION_RATE_PER_MIN=0 SHARE_VERIFY_RATE_PER_MIN=0 VERIFY_RECORD_RATE_PER_MIN=0 WRITE_RATE_PER_MIN=0 ITEMS_RATE_PER_MIN=0 REGISTER_DAILY_TOTAL=0); fi
 # 2) backend Go (VERIFY_ONCHAIN=true tro vao fullnode gia)
 start_go() { start_svc ui-go "$ROOT/backend-go" env GAS_TAP_KEY="$TAP_KEY" CHAIN_ID=2 GAS_TAP_PER_IP_DAY=1000 GAS_TAP_DAILY_MAX=1000 DB_NAME=$UI_DB PORT=4181 FRONTEND_ORIGIN=http://localhost:4180 \
-  CHAIN_FULLNODE=http://localhost:4189/v1 VERIFY_ONCHAIN=true RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 \
+  CHAIN_FULLNODE=http://localhost:4189/v1 VERIFY_ONCHAIN=true RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 ${E2E_LIMITS[@]+"${E2E_LIMITS[@]}"} \
   LOG_LEVEL=warn IPFS_PROVIDER=mock PINATA_JWT= CONTRACT_ADDRESS="$CONTRACT" JWT_SECRET="$JWT" ./run.sh
   wait_up "http://localhost:4181/api/health" "backend Go (:4181)" 120; }
 start_go || exit 1
@@ -96,12 +99,12 @@ start_go || exit 1
 # 2b) backend Go thu hai chi de thu 429 dang nhap (AUTH_RATE_LIMIT_PER_MIN thap). Dung binary da build o buoc 2.
 DBPW=${DB_PASSWORD:-}
 start_svc ui-go2 "$ROOT/backend-go" env ${DBPW:+DB_PASSWORD=$DBPW} DB_NAME=$UI_DB PORT=4182 FRONTEND_ORIGIN=http://localhost:4180 \
-  CHAIN_FULLNODE=http://localhost:4189/v1 VERIFY_ONCHAIN=true RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=3 \
+  CHAIN_FULLNODE=http://localhost:4189/v1 VERIFY_ONCHAIN=true RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=3 ${E2E_LIMITS[@]+"${E2E_LIMITS[@]}"} \
   LOG_LEVEL=warn IPFS_PROVIDER=mock PINATA_JWT= CONTRACT_ADDRESS="$CONTRACT" JWT_SECRET="$JWT" ./bin/server
 wait_up "http://localhost:4182/api/health" "backend Go #2 (:4182, han muc dang nhap thap)" 60 || exit 1
 
 # 3) Vite dev server; bien shell thang frontend/.env; khong dat VITE_API_BASE
-start_svc ui-vite "$ROOT/frontend" env VITE_API_GO_URL=http://localhost:4181/api VITE_CHAIN_FULLNODE=http://127.0.0.1:4189/v1 \
+start_svc ui-vite "$ROOT/frontend" env VITE_API_GO_URL=http://localhost:4181/api VITE_CHAIN_FULLNODE=http://127.0.0.1:4189/v1 VITE_CHAIN_FULLNODES= \
   VITE_CHAIN_ID=2 VITE_CONTRACT_ADDRESS="$CONTRACT" \
   ./node_modules/.bin/vite --config "$HERE/vite.e2e.config.mjs" --port 4180 --strictPort
 wait_up "http://localhost:4180/" "Vite (:4180)" 60 || exit 1

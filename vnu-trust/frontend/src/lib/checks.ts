@@ -26,5 +26,6 @@ export const CHECK_NAMES = {
   "vc-not-suspended": "Văn bằng không bị tạm ngưng",
   "vc-dates": "Văn bằng trong thời hạn hiệu lực",
   "vc-subject": "Văn bằng cấp cho đúng người giữ",
+  "chain-sources": "Đối chiếu hai nguồn dữ liệu chuỗi",
 } as const;
 export type CheckId = keyof typeof CHECK_NAMES;

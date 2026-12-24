@@ -5,12 +5,13 @@
  * chuỗi không trả lời thì "chưa kiểm được", không bao giờ là đủ. Thuần, chạy được dưới tsx.
  */
 import { maskLabel } from "./constants";
-import { attributeNames, checkDisclosures, disclosedSubject } from "./selectiveDisclosure";
+import { attributeNames, checkDisclosures, disclosedSubject, isSelective } from "./selectiveDisclosure";
 import { fieldLabel } from "./vcDisplay";
 import { statusOf, type ClientReport } from "./verify";
 import { ownChecksOf } from "./verifyView";
 import { conditionFields, describeCondition, offTypes, type Condition, type VpRequest } from "./vpRequest";
-import { CLASSIFICATION_RANKS, thresholdName } from "./catalog";
+import { CLASSIFICATION_RANKS, formatGpa, GPA_COMMIT, GPA_MARKS, gpaClaimName, gpaTo100, thresholdName } from "./catalog";
+import { openingOf, type GpaClaim } from "./gpaProof";
 
 const FIELDS = {
   degree: ["vnu:fullName", "vnu:dateOfBirth", "vnu:studentId", "vnu:majorCode", "vnu:major", "vnu:faculty", "vnu:graduationYear", "vnu:classification"],
@@ -46,10 +47,16 @@ const hasField = (vc: Record<string, unknown>, name: string): boolean => {
 };
 /** Văn bằng còn mục bị giấu và không đưa mục tên `name`; mục đã đưa mà trống là đơn vị cấp để trống, không phải người học giấu. */
 const couldHide = (vc: Record<string, unknown>, name: string): boolean => checkDisclosures(vc).hidden > 0 && !Object.hasOwn(disclosedSubject(vc), name);
-/** Văn bằng ghi đủ số thuộc tính của loại, nên mục vắng chắc chắn là bị giấu. Ít hơn (bảng điểm không ghi học phần) thì không biết. */
+/**
+ * Văn bằng ghi đủ số thuộc tính của loại, nên mục vắng chắc chắn là bị giấu. Ít hơn (bảng điểm không ghi học phần) thì không biết.
+ * Bảng điểm có hai dạng (đếm theo vcBuild): cũ = 4 + học phần (đủ khi 5); GPA đọc được thì thêm 4 mục mốc và 1 cam kết
+ * (9 không học phần, 10 có học phần), nên 6..9 là chưa đủ.
+ */
 const isComplete = (vc: Record<string, unknown>, type: number): boolean => {
   const { disclosed, hidden } = checkDisclosures(vc);
-  return disclosed + hidden >= fieldsOfType(type).length;
+  const n = disclosed + hidden;
+  if (type === 8) return n === fieldsOfType(type).length || n >= fieldsOfType(type).length + GPA_MARKS.length + 1;
+  return n >= fieldsOfType(type).length;
 };
 const typeNames = (bits: number[]) => bits.map(maskLabel).join(", ");
 const fieldNames = (names: string[]) => names.map(fieldLabel).join(", ");
@@ -58,24 +65,46 @@ const fieldNames = (names: string[]) => names.map(fieldLabel).join(", ");
 export const requiredFields = (req: Pick<VpRequest, "fields" | "conditions">): string[] =>
   [...new Set([...(req.fields ?? []), ...conditionFields(req.conditions)])];
 
-/** Thuộc tính phải nhận được đúng giá trị. Xếp loại chỉ do điều kiện cần thì không tính ở đây: mục khẳng định cũng đủ, điều kiện tự báo đạt hay không. */
+/** Thuộc tính phải nhận được đúng giá trị. Xếp loại, GPA chỉ do điều kiện cần thì không tính ở đây: mục khẳng định hay bằng chứng cũng đủ, điều kiện tự báo đạt hay không. */
 export const exactFields = (req: Pick<VpRequest, "fields" | "conditions">): string[] =>
-  requiredFields(req).filter((f) => f !== "vnu:classification" || req.fields?.includes(f));
+  requiredFields(req).filter((f) => (f !== "vnu:classification" && f !== "vnu:gpa") || req.fields?.includes(f));
 
 /**
  * Tên các mục mà yêu cầu này cần ở MỘT văn bằng (có thể gồm mục văn bằng không có). Điều kiện xếp loại dùng mục khẳng định đúng bậc nếu
- * văn bằng có; văn bằng cấp trước khi có mục này thì phải lộ xếp loại thật.
+ * văn bằng có; văn bằng cấp trước khi có mục này thì phải lộ xếp loại thật. Điều kiện GPA: mục khẳng định đúng mốc, không có thì cam kết
+ * (ví còn giá trị mở để lập bằng chứng), không nữa thì phải lộ điểm.
  */
 export function askedNames(vc: Record<string, unknown>, req: Pick<VpRequest, "fields" | "conditions">): string[] {
   const names = attributeNames(vc), exact = exactFields(req);
-  if (exact.includes("vnu:classification")) return exact;
-  const forRank = (req.conditions ?? []).flatMap((c) => {
+  const forRank = exact.includes("vnu:classification") ? [] : (req.conditions ?? []).flatMap((c) => {
     if (c.field !== "classification") return [];
     const need = CLASSIFICATION_RANKS.find((r) => r.value === c.value);
     return [need && names.includes(thresholdName(need.rank)) ? thresholdName(need.rank) : "vnu:classification"];
   });
-  return [...new Set([...exact, ...forRank])];
+  const forGpa = exact.includes("vnu:gpa") ? [] : (req.conditions ?? []).flatMap((c) => {
+    if (c.field !== "gpa") return [];
+    const mark = gpaClaimName(c.value);
+    return [names.includes(mark) ? mark : names.includes(GPA_COMMIT) && openingOf(vc) ? GPA_COMMIT : "vnu:gpa"];
+  });
+  return [...new Set([...exact, ...forRank, ...forGpa])];
 }
+
+/** Ví đáp một mốc GPA bằng gì, với văn bằng đầy đủ và các mục sẽ gửi: lộ điểm, mục ký sẵn, bằng chứng, không đạt nên không chứng minh được, hay không có gì. */
+export type GpaWay = "value" | "claim" | "proof" | "below" | "none";
+export function gpaWay(vc: Record<string, unknown>, names: readonly string[], t: number): GpaWay {
+  const sent = attributeNames(vc).filter((n) => names.includes(n));
+  if (sent.includes("vnu:gpa")) return "value";
+  if (sent.includes(gpaClaimName(t))) return "claim";
+  const open = sent.includes(GPA_COMMIT) ? openingOf(vc) : null;
+  return open ? (open.g >= t ? "proof" : "below") : "none";
+}
+
+/** Văn bằng dạng cũ (phẳng) không bỏ được thuộc tính nào nên gửi là lộ điểm, dù `gpaWay` trả "none" vì không có mục để chọn. */
+export const sendsFlatGpa = (vc: Record<string, unknown>): boolean => !isSelective(vc) && hasField(vc, "vnu:gpa");
+
+/** Phía người học, trước khi gửi: các mốc ví sẽ chứng minh được bằng bằng chứng (chưa lập, chỉ để tự đối chiếu). */
+export const localGpaClaims = (vc: Record<string, unknown>, names: readonly string[], conds: Condition[] | undefined): GpaClaim[] =>
+  (conds ?? []).flatMap((c) => (c.field === "gpa" && gpaWay(vc, names, c.value) === "proof" ? [{ t: c.value, ok: true }] : []));
 
 const addressIn = (did: unknown): string => (typeof did === "string" ? /0x[0-9a-f]{64}$/i.exec(did)?.[0].toLowerCase() ?? "" : "");
 
@@ -84,11 +113,12 @@ const addressIn = (did: unknown): string => (typeof did === "string" ? /0x[0-9a-
  * có thật sự đạt. Đơn vị cấp lấy từ `issuer` của văn bằng; với văn bằng đã qua phép kiểm của bộ xác minh thì địa chỉ này đã bị buộc
  * khớp khoá ký và gốc Merkle trên chuỗi. Giá trị ngoài danh mục (xếp loại lạ, năm không phải số) ⇒ không đạt, không đoán.
  */
-export function conditionHolds(c: Condition, vc: Record<string, unknown>): { ok: boolean; why: string } {
+export function conditionHolds(c: Condition, vc: Record<string, unknown>, proofs?: GpaClaim[]): { ok: boolean; why: string } {
   if (c.field === "issuer") {
     const a = addressIn(vc.issuer);
     return c.value.some((d) => addressIn(d) === a && a !== "") ? { ok: true, why: "" } : { ok: false, why: "đơn vị cấp văn bằng không nằm trong danh sách" };
   }
+  if (c.field === "gpa") return gpaHolds(c.value, vc, proofs ?? []);
   const key = `vnu:${c.field}`;
   const subj = disclosedSubject(vc);
   const raw = subj[key];
@@ -115,11 +145,37 @@ export function conditionHolds(c: Condition, vc: Record<string, unknown>): { ok:
   return year >= c.value[0] && year <= c.value[1] ? { ok: true, why: "" } : { ok: false, why: `tốt nghiệp năm ${year}` };
 }
 
+/**
+ * GPA từ mốc `t`: mục khẳng định ký sẵn (đạt ở mốc ≥ t, hoặc không đạt ở mốc ≤ t), bằng chứng đã kiểm, hoặc điểm được tiết lộ.
+ * Không có gì thì không xác định được, không bao giờ coi là đạt.
+ */
+function gpaHolds(t: number, vc: Record<string, unknown>, proofs: GpaClaim[]): { ok: boolean; why: string } {
+  const subj = disclosedSubject(vc);
+  const met = { ok: true, why: "" }, below = { ok: false, why: `GPA dưới ${formatGpa(t)}` };
+  const own = proofs.filter((p) => p.t === t);
+  if (own.some((p) => !p.ok)) return { ok: false, why: "bằng chứng GPA kèm theo không hợp lệ" };
+  for (const mark of GPA_MARKS) {
+    const claim = subj[gpaClaimName(mark)];
+    if (claim === true && mark >= t) return met;
+    if (claim === false && mark <= t) return below;
+  }
+  if (own.length > 0) return met;
+  const raw = subj["vnu:gpa"];
+  if (raw === undefined || raw === null || raw === "") {
+    return { ok: false, why: `không xác định được GPA: ${couldHide(vc, "vnu:gpa") ? "điểm không được tiết lộ và không kèm bằng chứng" : "văn bằng không ghi điểm"}` };
+  }
+  const g = gpaTo100(String(raw));
+  if (g === null) return { ok: false, why: `không xác định được GPA: "${String(raw)}" không đọc được theo thang 4` };
+  return g >= t ? met : below;
+}
+
 /** Đối chiếu mọi điều kiện trên một tập văn bằng: từng điều kiện có văn bằng nào đạt không, và có văn bằng nào đạt ĐỒNG THỜI mọi điều kiện không. */
-export function evalConditions(conds: Condition[], vcs: Record<string, unknown>[]): {
+export function evalConditions(
+  conds: Condition[], vcs: Record<string, unknown>[], proofsOf?: (vc: Record<string, unknown>, i: number) => GpaClaim[] | undefined,
+): {
   items: { cond: Condition; met: boolean; why: string }[]; together: boolean;
 } {
-  const per = vcs.map((vc) => conds.map((c) => conditionHolds(c, vc)));
+  const per = vcs.map((vc, i) => conds.map((c) => conditionHolds(c, vc, proofsOf?.(vc, i))));
   const items = conds.map((cond, i) => ({
     cond, met: per.some((r) => r[i]!.ok),
     why: per.length === 0 ? "chưa có văn bằng hợp lệ nào" : (per.find((r) => !r[i]!.ok) ?? per[0]!)[i]!.why,
@@ -168,7 +224,9 @@ export function matchRequest(
   const fieldsIn = (s: FieldState) => fields.filter((f) => f.state === s).map((f) => f.name);
   const invalid = list.filter((x) => x.own === false).length;
   // Điều kiện chỉ xét trên văn bằng đã được tính và đúng loại; còn văn bằng chưa kiểm được thì chưa kết luận "không đạt".
-  const ev = evalConditions(req.conditions ?? [], received.map((x) => x.vc));
+  const proven = report.gpaProofsByVcId ?? {};
+  const ev = evalConditions(req.conditions ?? [], received.map((x) => x.vc),
+    (vc) => (typeof vc.id === "string" && Object.hasOwn(proven, vc.id) ? proven[vc.id] : undefined));
   const conditions = ev.items.map((it) => {
     const text = describeCondition(it.cond);
     return it.met ? { text, state: "met" as const } : pending.length > 0 ? { text, state: "unknown" as const, why: it.why } : { text, state: "unmet" as const, why: it.why };
@@ -204,9 +262,9 @@ export function matchRequest(
 
 /** Phía người học, trước khi gửi: loại và thuộc tính bên hỏi nêu mà các bản sắp gửi chưa có. */
 export function answerGaps(
-  req: Pick<VpRequest, "types" | "fields" | "conditions">, items: { vcType: number; vc: Record<string, unknown> }[],
+  req: Pick<VpRequest, "types" | "fields" | "conditions">, items: { vcType: number; vc: Record<string, unknown>; claims?: GpaClaim[] }[],
 ): { types: number[]; fields: string[]; conditions: string[] } {
-  const ev = evalConditions(req.conditions ?? [], items.map((x) => x.vc));
+  const ev = evalConditions(req.conditions ?? [], items.map((x) => x.vc), (_vc, i) => items[i]!.claims);
   return {
     types: (req.types ?? []).filter((bit) => !items.some((x) => x.vcType === bit)),
     fields: exactFields(req).filter((name) => !items.some((x) => hasField(x.vc, name))),
