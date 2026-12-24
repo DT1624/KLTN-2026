@@ -54,6 +54,9 @@ Mọi phản hồi đều dùng chung một phong bì:
 | `POST` | `/api/inbox/{tag}/ack` | **Không đăng nhập.** Thân `.strict()` `{ackSecret: ^0x[0-9a-f]{64}$, keep: boolean}`. Thứ tự: định dạng `tag` (400) → thân (400) → `tag` tồn tại (404) → `SHA3-256(32 byte thô của ackSecret)` = `ack_hash` (403 "Bí mật xác nhận không đúng") → `delivered_at = coalesce(delivered_at, now())`, `purge_after = keep ? NULL : now() + INBOX_RETENTION_DAYS` (mặc định 30 ngày; mỗi lần ack đặt lại). 200 `{deliveredAt, purgeAfter}`. Ticker (`PURGE_INTERVAL_SEC`, mặc định 3600) xoá `vc_envelopes` có `purge_after < now()`, và (nếu `INBOX_UNCLAIMED_TTL_DAYS` > 0, mặc định 90, `0` = tắt; âm hoặc không phải số → lỗi cấu hình lúc khởi động) xoá phong bì **chưa ai nhận** (`delivered_at IS NULL`) tạo quá số ngày đó; phong bì đã nhận / giữ hộ không bị đụng |
 | `POST` | `/api/vp-requests/{id}/answer` | **Yêu cầu xác minh, không đăng nhập.** Thân `.strict()` `{blob: {v:1, alg:"A256GCM", epk (32 byte), iv (12 byte), ct (16 byte..256 KiB)}}` (base64). 201 `{id}`. Nộp được đúng MỘT lần: không có / đã đọc → 404, hết hạn → 410, đã có trả lời → 409. Xem mục "Yêu cầu xác minh" |
 | `POST` | `/api/vp-requests/{id}/read` | **Yêu cầu xác minh, không đăng nhập.** Thân `.strict()` `{readSecret: ^0x[0-9a-f]{64}$}`. 200 `{blob, inTime}`: `blob = null` khi chưa có trả lời; có thì trả **và xoá hàng** trong cùng câu lệnh, `inTime = true` (đã nộp trong hạn). Trả lời nộp trong hạn còn đọc được thêm **10 phút** sau hạn. Không có → 404, bí mật sai → 403, hết hạn mà không có gì để lấy (hoặc quá ân hạn) → 410 |
+| `POST` | `/api/pairings/{id}/answer` | **Ghép mã sinh viên, không đăng nhập.** `{id}` là mã HỘP. Thân `.strict()` `{blob}` cùng dạng với trả lời yêu cầu xác minh, bản mã ≤ 2048 byte. 201 `{id}`. Nộp được đúng MỘT lần: không có / đã huỷ → 404, hết hạn → 410, đã có trả lời → 409. Xem mục "Ghép mã sinh viên với ví" |
+| `POST` | `/api/pairings/{id}/read` | **Ghép mã sinh viên, không đăng nhập.** `{id}` là mã ĐỢT. Thân `.strict()` `{readSecret (^0x[0-9a-f]{64}$), after ("" hoặc mã hộp cuối của trang trước)}` → 200 `{items: [{id, blob}], next}`: mỗi trang tối đa 128 hộp đã có trả lời, `next = ""` khi hết. Đọc **không** xoá. Bí mật sai → 403, đợt không còn → 404 |
+| `POST` | `/api/pairings/{id}/close` | **Ghép mã sinh viên, không đăng nhập.** Thân `.strict()` `{readSecret, ids (1..1024 mã hộp)}` → 200 `{closed}`. Xoá hộp đã lưu xong trả lời, hoặc huỷ liên kết chưa dùng; chỉ xoá hộp thuộc đúng đợt |
 | `GET` | `/api/ipfs/{cid}` | Gateway: chỉ trả DID Document; JSON khác → 404. Từ C4 **không** phát lại phong bì văn bằng `{aad,alg,ct,iv,recipients,v}` và bản trình bày đã mã hoá `{alg,ct,iv,v}` (→ 404) |
 | `GET` | `/api/approvals/{cid}` | Công khai, không cần token: chỉ trả chứng thư `VNUDelegationCredential` (`type` chỉ nhận dạng mảng chứa nó; `type` là chuỗi ⇒ 404 như JSON loại khác) (để trình duyệt tự băm và so với `get_info` trên chuỗi). CID sai dạng → 400; không có CID / JSON loại khác → 404 "Không có chứng thư phê duyệt tại CID này" |
 
@@ -84,6 +87,7 @@ Tuyến **ghi** (`POST`/`PUT`/`PATCH`/`DELETE`) còn so khoá của phiên với
 | `POST` | `/api/holder/presentations` | holder — thân `{vpId, verifierDid?, blob, vpHash, proofValue, challenge?, ttlSeconds?}`. C4: `blob` **thay** `ipfsCid` (gửi `ipfsCid` → 400, trường lạ): đối tượng đúng 4 khoá `v, alg, iv, ct`, `v = 1`, `alg = "A256GCM"`, `iv` 12 byte, `ct` 16 byte..256 KiB (base64); thiếu/thừa khoá hay sai → 400. GD4: **bỏ `vcIds`** (gửi → 400, trường lạ) và bỏ kiểm sở hữu / trạng thái VC; bảng `presentations` không còn cột `vc_ids`. `proofValue` = chữ ký của holder: VP có `proof` Data Integrity (`proofPurpose = authentication`, `verificationMethod = <holder_did>#key-1`) thì là bản sao `proof.proofValue` (`z`+base58btc), VP cũ thì hex; `vpHash` vẫn băm cả VP kể cả `proof`. Thứ tự kiểm: schema → ttl → cấu trúc `blob` → ghi. Blob nằm ở bảng `share_blobs` (hạn = hạn chia sẻ), ghi cùng giao dịch với VP và token |
 | `DELETE` | `/api/holder/shares/{token}` | holder — đặt `revoked_at` **và xoá blob** cùng giao dịch; không có → 404, của holder khác → 403 |
 | `POST` | `/api/vp-requests` | mọi tài khoản đã đăng nhập — mở hộp trả lời cho một yêu cầu xác minh. Thân `.strict()` `{id (22 ký tự base64url), readHash (^0x[0-9a-f]{64}$), ttlSeconds (60..3600)}` → 201 `{id, expiresAt}`; `id` đã có → 409; tài khoản đang có 50 hộp còn hạn chưa đọc → 429 (đếm trong bộ nhớ tiến trình, không ghi ai tạo vào CSDL) |
+| `POST` | `/api/issuer/pairings` | đơn vị cấp còn hiệu lực (kiểm trên chuỗi) — mở một đợt ghép mã sinh viên. Thân `.strict()` `{id, readHash, days (1..30), ids (1..1024 mã hộp, không trùng)}` → 201 `{id, count, expiresAt}`; mã đã có → 409; đang có 20 đợt còn hạn → 429 (đếm trong bộ nhớ tiến trình, không ghi ai tạo vào CSDL) |
 | `POST` | `/api/gas/drip` | mọi tài khoản đã đăng nhập — xin phí giao dịch (APT) cho CHÍNH ví đang đăng nhập; xem mục "Vòi phí giao dịch" |
 | `GET` | `/api/admin/gas-tap` | `staff` — tình trạng ví vòi: xem mục "Vòi phí giao dịch" |
 | `POST` | `/api/verify/share/{token}/record` | mọi tài khoản đã đăng nhập |
@@ -427,6 +431,25 @@ Làm theo tinh thần OpenID4VP, **không tuyên bố tương thích**. Giới h
 - Mọi lời gọi từ trang trả lời tới dịch vụ đều không kèm phiên đăng nhập (trừ `/auth/*`), nhưng máy chủ vẫn thấy địa chỉ IP, thời điểm và kích thước bản mã.
 - Nút chuỗi công khai thấy IP của người học hỏi về địa chỉ bên hỏi (để kiểm DID và tên), cùng gốc Merkle và dải bit của các văn bằng đang hiện để chọn.
 - `fields` là lời đề nghị, không phải ràng buộc: người học tự quyết đưa gì. Với văn bằng dạng cũ (không tiết lộ chọn lọc) thì phải đưa cả văn bằng.
+
+### Ghép mã sinh viên với ví (24/12/2026)
+
+Đơn vị cấp phát cho mỗi mã sinh viên một liên kết riêng, trường tự gửi (vd. email); sinh viên mở bằng ví, ký, đơn vị cấp nhận được cặp {mã sinh viên,
+địa chỉ ví, DID}. Dịch vụ không biết cặp nào. Cài đặt ở `frontend/src/lib/pairing.ts`.
+
+1. **Liên kết** `/pair#p=1.batch.epk.exp.iss.student.code.pk.sig`: nằm trọn trong phần `#`. `epk` = khoá X25519 của đợt, `code` = 16 byte ngẫu nhiên riêng từng
+   sinh viên, `sig` = Ed25519 của ví đơn vị cấp trên `"vnu-trust/pair-link/v1\n"` + tuần tự hoá tất định; khoá ký phải là khoá hiện hành trên chuỗi của `iss`.
+2. **Mã hộp** = 16 byte đầu của SHA3-256(`"vnu-trust/pair-box/v1|" + code`), base64url: không có liên kết thì không nộp được.
+3. **Trả lời**: ví ký {nội dung liên kết, DID, địa chỉ} (nhãn `vnu-trust/pair/v1`), mã hoá cho `epk` như trả lời yêu cầu xác minh, ngữ cảnh
+   `"vnu-trust/pair-answer/v1|"` + băm liên kết.
+4. **Máy chủ** giữ bảng `pair_boxes` (`id`, `batch_id`, `read_hash`, `blob`, `expires_at`): không ghi ai tạo, không nhật ký kiểm toán. Trả lời nộp trong hạn còn đọc được
+   thêm 14 ngày, sau đó bị dọn.
+5. **Đơn vị cấp** giải mã trong trình duyệt, kiểm chữ ký theo khoá **hiện hành trên chuỗi** của ví; chuỗi không trả lời thì để nguyên hộp cho lần sau. Lưu bảng ghép
+   (mã hoá, trên máy) xong mới đóng hộp. Một mã hai ví, hoặc một ví hai mã: không tự chọn, cán bộ quyết. Khi nhập danh sách người nhận, tệp không ghi địa chỉ ví
+   thì điền từ bảng ghép; tệp ghi ví khác ví đã ghép là lỗi.
+
+Giới hạn đã biết: chỉ chứng minh "người cầm liên kết sở hữu ví này", gốc tin cậy là kênh gửi; liên kết bị chuyển cho người khác thì không chống được. Dịch vụ thấy
+số hộp mỗi đợt, giờ nộp và địa chỉ mạng. Bảng ghép chỉ nằm trên máy của đơn vị cấp: mất máy thì dùng tệp CSV đã tải về, hoặc phát lại liên kết.
 
 ### Vòi phí giao dịch (Aptos testnet)
 

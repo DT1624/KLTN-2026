@@ -96,6 +96,12 @@ func (a *API) Routes() http.Handler {
 	mux.Handle("POST "+vpRequestsPath, noStore(authed(a.CreateVPRequest)))
 	mux.Handle("POST "+vpRequestsPath+"/{id}/answer", noStore(httpx.Handler(a.AnswerVPRequest)))
 	mux.Handle("POST "+vpRequestsPath+"/{id}/read", noStore(httpx.Handler(a.ReadVPRequest)))
+	// Ghép mã sinh viên với ví: mở đợt cần đơn vị cấp đang hoạt động trên chuỗi; nộp, đọc và đóng hộp thì không đăng nhập
+	// (người học không lộ danh tính, đơn vị cấp chứng minh bằng bí mật đọc của đợt).
+	mux.Handle("POST /api/issuer/pairings", noStore(onchain(a.CreatePairing, "issuer", "issuer")))
+	mux.Handle("POST "+pairingsPath+"/{id}/answer", noStore(httpx.Handler(a.AnswerPairing)))
+	mux.Handle("POST "+pairingsPath+"/{id}/read", noStore(httpx.Handler(a.ReadPairing)))
+	mux.Handle("POST "+pairingsPath+"/{id}/close", noStore(httpx.Handler(a.ClosePairing)))
 
 	// --- Cần đăng nhập ---
 	mux.Handle("GET /api/auth/me", authed(a.AuthMe))

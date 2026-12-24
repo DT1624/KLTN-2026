@@ -18,6 +18,7 @@ import {
 import { useClassifications, useIssuerMajors } from "../hooks/useCatalog";
 import { Section, StatusBadge, RoleStatusBadge, Alert, Spinner, Empty, Mono, Ledger, Field, Badge, Row } from "../components/ui";
 import { TabBar, TabPanel, useTabs } from "../components/Tabs";
+import PairingPanel from "../components/PairingPanel";
 import TxProgress, { SignSheet } from "../components/ChainTx";
 import Pager from "../components/Pager";
 import { PAGE_SIZE } from "../lib/pageSize";
@@ -111,6 +112,7 @@ export default function Issuer() {
   const { active, select, visible } = useTabs([
     { id: "cap", label: "Cấp văn bằng mới" },
     { id: "da-cap", label: "Văn bằng đã cấp", count: stats.data?.total },
+    { id: "ghep", label: "Ghép mã sinh viên" },
     // Chỉ issuer có bit uỷ quyền (do root cấp) mới cấp được sub-issuer.
     { id: "uy-quyen", label: "Uỷ quyền", hidden: !me.data?.onChain.canDelegate },
   ]);
@@ -159,6 +161,7 @@ export default function Issuer() {
           </div>
         </TabPanel>
       )}
+      {active === "ghep" && <TabPanel id="ghep"><PairingPanel /></TabPanel>}
       {active === "uy-quyen" && <TabPanel id="uy-quyen"><DelegationPanel /></TabPanel>}
     </div>
   );

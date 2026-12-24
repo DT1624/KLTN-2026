@@ -17,6 +17,7 @@ import TxProgress, { SignSheet } from "./ChainTx";
 import Pager from "./Pager";
 import RecipientFields from "./RecipientFields";
 import CsvImport from "./CsvImport";
+import { usePairs } from "../hooks/usePairs";
 
 /** Từ ngần này dòng trở lên không vẽ từng khung nhập (1024 khung làm trình duyệt đơ) mà vẽ bảng xem trước + sửa từng dòng. */
 const INLINE_MAX = 12;
@@ -91,6 +92,7 @@ export default function IssueBatch({ rows: rowsProp, onRowsChange }: {
     classifications: classifications.data?.map((c) => c.value) ?? null,
     majors: majors.data ?? null,
   }), [classifications.data, majors.data]);
+  const pairs = usePairs().table?.pairs;
   const checkOpts = useMemo(() => ({ postgrad, catalog }), [postgrad, catalog]);
   // Dòng đã có nội dung (bỏ dòng trống mặc định) — nhập CSV nối vào sau các dòng này.
   const filledRows = useMemo(
@@ -268,7 +270,7 @@ export default function IssueBatch({ rows: rowsProp, onRowsChange }: {
           </div>
         </fieldset>
 
-        <CsvImport vcType={vcType} postgrad={postgrad} catalog={catalog} existing={filledRows} disabled={tx.busy}
+        <CsvImport vcType={vcType} postgrad={postgrad} catalog={catalog} existing={filledRows} disabled={tx.busy} pairs={pairs}
           onImport={(imported) => {
             clearMarks();
             setEditing(null);

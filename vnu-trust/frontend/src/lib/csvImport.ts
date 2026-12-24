@@ -149,6 +149,8 @@ export interface CsvParseOpts {
   check?: RecipientCheckOpts;
   /** Địa chỉ ví người nhận đã có trong lô (để bắt trùng với dòng nhập tay). */
   existingAddresses?: string[];
+  /** Bảng ghép mã sinh viên (chữ thường) → ví (pairing.ts): có thì tệp được bỏ cột địa chỉ và DID, điền theo mã sinh viên. */
+  pairs?: Map<string, { address: string; did: string }>;
 }
 
 const normAddr = (a: string) => "0x" + a.trim().replace(/^0x/i, "").toLowerCase().padStart(64, "0");
@@ -201,6 +203,7 @@ export function parseRecipientRecords(records: (CsvRecord & Partial<SheetRecord>
   const seen = new Map<keyof RecipientForm, string>();
   const general: string[] = [];
   const accepted = new Set(KIND_COLS[kind]);
+  if (o.pairs?.size) accepted.add("studentId"); // chứng chỉ không có trường này nhưng vẫn dùng để tra ví
   for (const raw of header) {
     const f = KEY_TO_FIELD.get(headerKey(raw)) ?? null;
     if (!f || !accepted.has(f)) { colField.push(null); if (raw.trim()) ignored.push(raw.trim()); continue; }
@@ -209,7 +212,9 @@ export function parseRecipientRecords(records: (CsvRecord & Partial<SheetRecord>
     seen.set(f, raw.trim());
     colField.push(f);
   }
-  const missing = requiredCols(kind, postgrad).filter((k) => !seen.has(k)).map(labelOf);
+  const pairs = seen.has("studentId") && o.pairs?.size ? o.pairs : null;
+  const byPair = (k: keyof RecipientForm) => pairs !== null && (k === "holderAddress" || k === "holderDid");
+  const missing = requiredCols(kind, postgrad).filter((k) => !seen.has(k) && !byPair(k)).map(labelOf);
   if (missing.length) general.push(`Thiếu cột bắt buộc: ${missing.join(", ")}`);
 
   const data = records.slice(1);
@@ -239,6 +244,12 @@ export function parseRecipientRecords(records: (CsvRecord & Partial<SheetRecord>
       }
       form.classification = canonicalClassification(form.classification, o.check?.catalog?.classifications);
     }
+    const pair = pairs?.get(form.studentId.toLowerCase());
+    if (pair) {
+      // Tệp ghi ví khác với ví sinh viên đã tự ký xác nhận: không tự chọn bên nào.
+      if (form.holderAddress !== "" && normAddr(form.holderAddress) !== pair.address) problems.push(`Địa chỉ ví khác với ví mà mã sinh viên ${form.studentId} đã ghép`);
+      else { form.holderAddress = pair.address; if (form.holderDid === "") form.holderDid = pair.did; }
+    } else if (pairs && form.studentId !== "" && form.holderAddress === "") problems.push(`Mã sinh viên ${form.studentId} chưa ghép với ví nào`);
     const blanks = requiredCols(kind, postgrad).filter((k) => form[k] === "").map(labelOf);
     if (blanks.length) problems.push(`Thiếu giá trị: ${blanks.join(", ")}`);
     const p = recipientProblem(kind, form, o.check);

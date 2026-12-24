@@ -9,6 +9,7 @@ import Issuer from "./pages/Issuer";
 import Verifier from "./pages/Verifier";
 import Verify from "./pages/Verify";
 import AnswerRequest from "./pages/AnswerRequest";
+import PairWallet from "./pages/PairWallet";
 import Admin from "./pages/Admin";
 import Account from "./pages/Account";
 import Council from "./pages/Council";
@@ -23,6 +24,7 @@ export default function App() {
         <Route path="verify" element={<Verify />} />
         <Route path="verify/:token" element={<Verify />} />
         <Route path="request" element={<AnswerRequest />} />
+        <Route path="pair" element={<PairWallet />} />
         <Route path="holder" element={<Protected><Holder /></Protected>} />
         <Route path="holder/print" element={<Protected><PrintCredential /></Protected>} />
         <Route path="issuer" element={<Protected roles={["issuer"]}><Issuer /></Protected>} />

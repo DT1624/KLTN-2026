@@ -270,10 +270,10 @@ export function parseRequestLink(text: string): string {
   return code;
 }
 
-/** Đường dẫn quay lại sau khi mở ví (state của router). Chỉ nhận đúng trang trả lời yêu cầu. */
+/** Đường dẫn quay lại sau khi mở ví (state của router). Chỉ nhận đúng trang trả lời yêu cầu và trang ghép mã sinh viên (pairing.ts). */
 export function requestReturnPath(state: unknown): string | null {
   const to = (state as { returnTo?: unknown } | null)?.returnTo;
-  return typeof to === "string" && to.startsWith(`${REQUEST_PATH}#r=`) ? to : null;
+  return typeof to === "string" && (to.startsWith(`${REQUEST_PATH}#r=`) || to.startsWith("/pair#p=")) ? to : null;
 }
 
 // ---------- Phía bên xác minh ----------
@@ -372,26 +372,28 @@ export function loadPending(store: KV, address: string, now: number = Date.now()
 
 // ---------- Trả lời mã hoá cho khoá tạm ----------
 
-function answerKey(shared: Uint8Array, senderPub: Uint8Array, req: VpRequest): { key: Uint8Array; aad: string } {
-  const ctx = `${ANSWER_LABEL}|${sha3_256Hex(req)}`;
-  return { key: hkdf(sha256, shared, concat(senderPub, fromB64url(req.epk)), ctx, 32), aad: ctx };
-}
+/** Mã hoá cho khoá X25519 `epk`; `ctx` (nhãn + băm nội dung liên quan) vào cả HKDF lẫn aad nên bản mã không dùng lại được chỗ khác. */
+const sealKey = (shared: Uint8Array, senderPub: Uint8Array, epk: string, ctx: string) => hkdf(sha256, shared, concat(senderPub, fromB64url(epk)), ctx, 32);
 
-export async function sealAnswer(payload: object, req: VpRequest): Promise<VpAnswerBlob> {
+export async function sealTo(payload: object, epk: string, ctx: string): Promise<VpAnswerBlob> {
   const eph = x25519.utils.randomPrivateKey();
   const pub = x25519.getPublicKey(eph);
-  const { key, aad } = answerKey(x25519.getSharedSecret(eph, fromB64url(req.epk)), pub, req);
   const iv = randomBytes(12);
-  const ct = await gcm("encrypt", key, iv, enc.encode(canonicalize(payload)), aad);
+  const ct = await gcm("encrypt", sealKey(x25519.getSharedSecret(eph, fromB64url(epk)), pub, epk, ctx), iv, enc.encode(canonicalize(payload)), ctx);
   return { v: 1, alg: VC_ALG, epk: b64(pub), iv: b64(iv), ct: b64(ct) };
 }
 
-/** Mở trả lời bằng khoá tạm; sai khoá, bản mã bị sửa hoặc mã hoá cho yêu cầu khác thì ném lỗi. */
-export async function openAnswer(blob: VpAnswerBlob, req: VpRequest, epkPriv: string): Promise<Record<string, unknown>> {
+/** Mở bản mã của `sealTo`; sai khoá, bản mã bị sửa hoặc khác `ctx` thì ném lỗi. */
+export async function openSealed(blob: VpAnswerBlob, epk: string, epkPriv: string, ctx: string): Promise<Record<string, unknown>> {
   const pub = unb64(blob.epk);
-  const { key, aad } = answerKey(x25519.getSharedSecret(fromB64url(epkPriv), pub), pub, req);
-  return JSON.parse(new TextDecoder().decode(await gcm("decrypt", key, unb64(blob.iv), unb64(blob.ct), aad))) as Record<string, unknown>;
+  const key = sealKey(x25519.getSharedSecret(fromB64url(epkPriv), pub), pub, epk, ctx);
+  return JSON.parse(new TextDecoder().decode(await gcm("decrypt", key, unb64(blob.iv), unb64(blob.ct), ctx))) as Record<string, unknown>;
 }
+
+const answerCtx = (req: VpRequest) => `${ANSWER_LABEL}|${sha3_256Hex(req)}`;
+export const sealAnswer = (payload: object, req: VpRequest): Promise<VpAnswerBlob> => sealTo(payload, req.epk, answerCtx(req));
+/** Mở trả lời bằng khoá tạm; sai khoá, bản mã bị sửa hoặc mã hoá cho yêu cầu khác thì ném lỗi. */
+export const openAnswer = (blob: VpAnswerBlob, req: VpRequest, epkPriv: string): Promise<Record<string, unknown>> => openSealed(blob, req.epk, epkPriv, answerCtx(req));
 
 // ---------- Bộ xác minh ----------
 
