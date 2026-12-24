@@ -132,9 +132,14 @@ jobs:
           if-no-files-found: ignore
 
   dot-bien-go:
-    name: dot-bien-go
+    name: dot-bien-go (${{ matrix.manh }}/4)
     needs: chon
     if: ${{ needs.chon.outputs.go == 'true' }}
+    # Chia 4 máy vì đây là job chậm nhất của PR (~36 phút khi chạy một máy). Một mảnh đỏ là cả khối đỏ; fail-fast tắt để thấy hết mục sống.
+    strategy:
+      fail-fast: false
+      matrix:
+        manh: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -194,18 +199,18 @@ jobs:
         run: |
           set -uo pipefail
           if [ "$TAT_CA" = true ]; then
-            python3 tests/mutation/core.py --all --kind go
+            python3 tests/mutation/core.py --all --kind go --shard ${{ matrix.manh }}/4
           else
             files=$(git diff --name-only "$SO_VOI"...HEAD)
             if [ -z "$files" ]; then echo "Không có tệp đổi so với $SO_VOI: không có gì để đột biến"; exit 0; fi
-            python3 tests/mutation/core.py --files "$files" --kind go
+            python3 tests/mutation/core.py --files "$files" --kind go --shard ${{ matrix.manh }}/4
           fi
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: dot-bien-go-logs
+          name: dot-bien-go-logs-${{ matrix.manh }}
           path: |
             vnu-trust/.run/*.log
             vnu-trust/.run/agent/*mut*.log
@@ -272,9 +277,14 @@ jobs:
           if-no-files-found: ignore
 
   dot-bien-ui:
-    name: dot-bien-ui
+    name: dot-bien-ui (${{ matrix.manh }}/4)
     needs: chon
     if: ${{ needs.chon.outputs.ui == 'true' }}
+    # Chia 4 máy vì đây là job chậm nhất của PR (~36 phút khi chạy một máy). Một mảnh đỏ là cả khối đỏ; fail-fast tắt để thấy hết mục sống.
+    strategy:
+      fail-fast: false
+      matrix:
+        manh: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -329,18 +339,18 @@ jobs:
         run: |
           set -uo pipefail
           if [ "$TAT_CA" = true ]; then
-            python3 tests/mutation/core.py --all --kind ui
+            python3 tests/mutation/core.py --all --kind ui --shard ${{ matrix.manh }}/4
           else
             files=$(git diff --name-only "$SO_VOI"...HEAD)
             if [ -z "$files" ]; then echo "Không có tệp đổi so với $SO_VOI: không có gì để đột biến"; exit 0; fi
-            python3 tests/mutation/core.py --files "$files" --kind ui
+            python3 tests/mutation/core.py --files "$files" --kind ui --shard ${{ matrix.manh }}/4
           fi
 
       - name: Lưu log khi đỏ
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: dot-bien-ui-logs
+          name: dot-bien-ui-logs-${{ matrix.manh }}
           path: |
             vnu-trust/.run/*.log
             vnu-trust/.run/agent/*mut*.log

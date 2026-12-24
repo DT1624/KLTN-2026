@@ -9,7 +9,7 @@ import { openVault } from "../lib/vault";
 import { openRecord } from "../lib/vcStore";
 import { chainViews, type IssuerKeys } from "../lib/verify";
 import { selectDisclosures } from "../lib/selectiveDisclosure";
-import { answerGaps, requiredFields } from "../lib/requestMatch";
+import { answerGaps, askedNames, exactFields } from "../lib/requestMatch";
 import { buildAnswer, lookupAsker, requestedNames, type AskerInfo } from "../lib/vpAnswer";
 import { decodeRequest, describeCondition, parseRequestLink, REQUEST_PATH, requestProblem, sealAnswer, type SignedRequest } from "../lib/vpRequest";
 import { maskLabel } from "../lib/constants";
@@ -80,7 +80,7 @@ function OpenRequest() {
 function RequestView({ signed, returnTo }: { signed: SignedRequest; returnTo: string }) {
   const { wallet } = useWallet();
   const { req } = signed;
-  const want = requiredFields(req);
+  const want = exactFields(req);
   // Mốc giờ lấy một lần lúc mở: hết hạn giữa chừng không được đè lên thông báo "đã gửi"; buildAnswer vẫn kiểm lại trước khi ký.
   const [openedAt] = useState(() => Date.now());
   // DID, tên và khoá hiện hành chỉ tra khi chữ ký đúng: yêu cầu giả thì DID trong đó không có nghĩa.
@@ -124,7 +124,7 @@ function RequestView({ signed, returnTo }: { signed: SignedRequest; returnTo: st
             <Row label="Điều kiện">
               <ul className="list-disc pl-5">{req.conditions.map((c) => <li key={c.field + JSON.stringify(c.value)}>{describeCondition(c)}</li>)}</ul>
               <span className="block text-sm text-muted">
-                Mọi điều kiện phải đạt trên cùng một văn bằng. Bạn phải tiết lộ giá trị thật của thuộc tính liên quan thì bên hỏi mới kiểm được;
+                Mọi điều kiện phải đạt trên cùng một văn bằng. Với xếp loại, ví chỉ đưa mục đạt hay không đạt mức được hỏi; mã ngành và năm tốt nghiệp thì phải đưa giá trị thật bên hỏi mới kiểm được;
                 giấu đi hoặc không đạt thì họ thấy "chưa đáp ứng". Bạn vẫn gửi được.
               </span>
             </Row>
@@ -207,9 +207,14 @@ function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
 
   const recs = matching.filter((r) => picked.includes(r.vcId));
   const pickedPlains = usePickedPlains(recs, wallet, MAX_SHARE_VCS);
-  // Thuộc tính điều kiện cần lộ được chọn sẵn; người học vẫn bỏ chọn được (khi đó bên hỏi thấy "không đạt").
-  const wanted = requiredFields(req);
-  const namesOf = (id: string, vc: Record<string, unknown>) => disclose[id] ?? requestedNames(vc, wanted);
+  // Mục điều kiện cần được chọn sẵn; người học vẫn bỏ chọn được (khi đó bên hỏi thấy "không đạt").
+  const namesOf = (id: string, vc: Record<string, unknown>) => disclose[id] ?? requestedNames(vc, askedNames(vc, req));
+  // Văn bằng cấp trước khi có mục khẳng định: muốn đạt điều kiện xếp loại thì phải lộ xếp loại thật, dù bên hỏi không đòi.
+  const exposesRank = recs.some((r) => {
+    const vc = pickedPlains.plains?.get(r.vcId);
+    return vc !== undefined && !exactFields(req).includes("vnu:classification") && askedNames(vc, req).includes("vnu:classification")
+      && namesOf(r.vcId, vc).includes("vnu:classification");
+  });
   const gaps = answerGaps(req, recs.flatMap((r) => {
     const vc = pickedPlains.plains?.get(r.vcId);
     return vc ? [{ vcType: r.meta.vcType, vc: selectDisclosures(vc, namesOf(r.vcId, vc)) }] : [];
@@ -283,10 +288,15 @@ function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
         {recs.map((r) => {
           const vc = pickedPlains.plains?.get(r.vcId);
           return vc && (
-            <DisclosurePicker key={r.vcId} vc={vc} title={vaultTitle(vc, r.meta.vcType)} requested={wanted.length > 0 ? wanted : undefined} selected={namesOf(r.vcId, vc)}
+            <DisclosurePicker key={r.vcId} vc={vc} title={vaultTitle(vc, r.meta.vcType)} requested={askedNames(vc, req)} selected={namesOf(r.vcId, vc)}
               onChange={(names) => setDisclose((d) => ({ ...d, [r.vcId]: names }))} />
           );
         })}
+        {exposesRank && (
+          <Alert tone="warn" title="Trả lời này lộ xếp loại thật">
+            Bên hỏi chỉ cần biết bạn đạt mức nào, nhưng văn bằng này được cấp trước khi có mục khẳng định riêng cho từng mức. Bỏ chọn Xếp loại nếu bạn không muốn đưa.
+          </Alert>
+        )}
         {pickedPlains.error && <Alert tone="bad">{pickedPlains.error}</Alert>}
         {picked.length > 0 && pickedPlains.ready && (gaps.types.length > 0 || gaps.fields.length > 0 || gaps.conditions.length > 0) && (
           <Alert tone="warn" title="Trả lời còn thiếu so với yêu cầu">

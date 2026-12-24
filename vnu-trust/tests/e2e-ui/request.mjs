@@ -113,9 +113,9 @@ try {
     await cb.check();
     const preview = p.getByRole("group", { name: /^Bên nhận sẽ thấy/ }); await preview.waitFor({ timeout: 20000 });
     const pv = (await preview.innerText()).replace(/\s+/g, " ");
-    // Doi ky vong 5 -> 6 (dac ta doi): bang cu nhan v3 co them thuoc tinh "Ma nganh" (vnu:majorCode) => 8 thuoc tinh, hoi 2 => 6 khong duoc tiet lo.
-    rec("Y3a", "tich san DUNG phan duoc hoi (ho ten, xep loai); xem truoc khong co ma SV, nganh", "co 'Nguyễn Văn Yêu Cầu', 'Giỏi'; '6 thuộc tính không được tiết lộ'; khong '21020123'", pv.slice(0, 200),
-      /Nguyễn Văn Yêu Cầu/.test(pv) && /Giỏi/.test(pv) && /6 thuộc tính không được tiết lộ/.test(pv) && !/21020123|Công nghệ thông tin/.test(pv));
+    // Dac ta doi 24/12/2026: bang cu nhan co 8 thuoc tinh + 4 muc khang dinh xep loai = 12 muc, hoi 2 => 10 khong duoc tiet lo.
+    rec("Y3a", "tich san DUNG phan duoc hoi (ho ten, xep loai); xem truoc khong co ma SV, nganh", "co 'Nguyễn Văn Yêu Cầu', 'Giỏi'; '10 thuộc tính không được tiết lộ'; khong '21020123'", pv.slice(0, 200),
+      /Nguyễn Văn Yêu Cầu/.test(pv) && /Giỏi/.test(pv) && /\b10 thuộc tính không được tiết lộ/.test(pv) && !/21020123|Công nghệ thông tin/.test(pv));
     const locked = await sendBtn(p).isDisabled();
     await p.getByLabel("Tôi đã đối chiếu DID ở trên với bên đang hỏi tôi.").check();
     rec("Y3", "chi hien dung loai duoc hoi; chua xac nhan DID thi chua gui duoc", "1 muc 'Bằng cử nhân'; nut tat roi bat", `${items.length} muc; tat=${locked}; bat=${await sendBtn(p).isEnabled()}`,
@@ -197,7 +197,7 @@ try {
     const list = p.locator("section", { hasText: "Chọn văn bằng để gửi" });
     const cb = list.locator("li", { hasText: "Bằng cử nhân" }).getByRole("checkbox"); await cb.waitFor({ timeout: 20000 });
     for (let i = 0; i < 60 && !(await cb.isEnabled()); i++) await sleep(500);
-    await cb.check(); const xl = list.getByRole("checkbox", { name: /^Xếp loại/ }); await xl.waitFor({ timeout: 20000 }); await xl.uncheck();
+    await cb.check(); const xl = list.getByRole("checkbox", { name: /^Xếp loại(?! từ)/ }); await xl.waitFor({ timeout: 20000 }); await xl.uncheck();
     await p.getByLabel(/Tôi đã đối chiếu DID/).check();
     const t = (await body(p)).replace(/\s+/g, " ");
     rec("Y10", "nguoi hoc thay cau 'can du moi loai' va phan con thieu truoc khi gui; van gui duoc", "'Cần đủ mỗi loại'; 'Chưa có loại văn bằng: Bảng điểm'; 'Chưa đưa thuộc tính: Xếp loại'; nut bat", t.match(/Trả lời còn thiếu.{0,160}/)?.[0],
@@ -445,6 +445,27 @@ try {
       `dieuKienBenHoi=${/Xếp loại|Giỏi/.test(tq)}; nguoiHocThayDK=${/Giỏi/.test(pt)}; xemTruoc=${/Giỏi/.test(shown)}; canhBao=${gapTxt}; gui=${sent}; ${r.t.replace(/\s+/g, " ").slice(0, 160)}`,
       /Giỏi/.test(pt) && /Giỏi/.test(shown) && gapTxt === 0 && sent && r.ok && /Đáp ứng đủ yêu cầu/.test(r.t) && /Giỏi/.test(r.t) && !/Không đáp ứng điều kiện/.test(r.t));
     await H.inspect(A.V, "yc-v2-dap-ung");
+  });
+  await seg("Y30b-khang-dinh-ky-san", async () => {
+    // Ben hoi CHI dat muc, khong doi xem xep loai: nguoi hoc dat ma khong lo xep loai that.
+    const l = await createReq(A.V, { types: ["Bằng cử nhân"], minClass: "Khá" });
+    await openReq(A.H, l);
+    const cb = A.H.page.locator("li", { hasText: "Bằng cử nhân" }).getByRole("checkbox");
+    await cb.check({ timeout: 50000 });   // tu cho toi khi o bat (trang thai van bang da doc xong)
+    const pv = A.H.page.getByRole("group", { name: /^Bên nhận sẽ thấy/ }); await pv.waitFor({ timeout: 20000 });
+    const shown = (await pv.innerText()).replace(/\s+/g, " ");
+    const real = await A.H.page.getByRole("checkbox", { name: /^Xếp loại(?! từ)/ }).isChecked(), claim = await A.H.page.getByRole("checkbox", { name: /^Xếp loại từ Khá trở lên/ }).isChecked();
+    const warn = await A.H.page.getByText(/Trả lời còn thiếu|lộ xếp loại thật/).count();
+    await A.H.page.getByLabel("Tôi đã đối chiếu DID ở trên với bên đang hỏi tôi.").check();
+    await sendBtn(A.H.page).click();
+    const sent = await visible(A.H.page.getByText("Đã gửi trả lời"), 20000);
+    const r = await okReport(A.V.page), t = r.t.replace(/\s+/g, " ");
+    // Chi xet phan van bang: bieu mau ben tren co cau goi y chua chu "Giỏi".
+    const card = (await A.V.page.locator("section", { hasText: "Văn bằng trong bản trình bày" }).last().innerText()).replace(/\s+/g, " ");
+    rec("Y30b", "chi hoi muc 'tu Kha tro len': vi tu mo muc khang dinh, khong mo Xep loai; ben hoi thay dat, khong thay xep loai that 'Giỏi'",
+      "o khang dinh duoc chon, o Xep loai khong; 0 canh bao; 'Đáp ứng đủ yêu cầu'; khong co chu 'Giỏi' o ca hai ben", `that=${real}; khangDinh=${claim}; canhBao=${warn}; gui=${sent}; xemTruoc=${shown.slice(0, 200)}; theVanBang=${card.slice(0, 300)}`,
+      !real && claim && warn === 0 && /Xếp loại từ Khá trở lên Đạt/.test(shown) && !/Giỏi/.test(shown) && sent && r.ok && /Đáp ứng đủ yêu cầu/.test(t) && /Xếp loại từ Khá trở lên Đạt/.test(card) && !/Giỏi/.test(card));
+    await H.inspect(A.V, "yc-khang-dinh-dat");
   });
   await seg("Y31-dieu-kien-nguoi-hoc-Kha", async () => {
     // K: bang cu nhan xep loai 'Khá' do B cap. Cung dieu kien >= Giỏi: giao dien noi ro khong dap ung nhung VAN cho gui; ben hoi thay 'khong dap ung'.

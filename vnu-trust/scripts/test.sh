@@ -395,7 +395,9 @@ profile_conf() { # profile_conf <profile> -> đặt PF_SVC PF_PORT PF_ENV PF_HEA
     offline)      PF_SVC=t-go;        PF_PORT=4011; PF_TITLE="Go offline (:4011)"
                   PF_ENV="$base $lim VERIFY_ONCHAIN=false IPFS_PROVIDER=mock PINATA_JWT=" ;;
     strict-live)  PF_SVC=t-go-strict; PF_PORT=4098; PF_TITLE="Go nghiêm ngặt (:4098, fullnode thật)"
-                  PF_ENV="$base VERIFY_ONCHAIN=true IPFS_PROVIDER=mock PINATA_JWT=" ;;
+                  # Chuỗi thật nên phải hỏi gói thật (chain.env), không phải địa chỉ của fullnode giả: gói không tồn tại thì mọi lần đọc quyền trả 502.
+                  local live; live=$(grep -E '^(CONTRACT_ADDRESS|CHAIN_FULLNODE|CHAIN_ID)=' "$ROOT/chain.env" | tr '\n' ' ')
+                  PF_ENV="$base $live VERIFY_ONCHAIN=true IPFS_PROVIDER=mock PINATA_JWT=" ;;
     strict-fake)  PF_SVC=t-go-mock;   PF_PORT=4096; PF_TITLE="Go nghiêm ngặt-giả (:4096, fullnode giả :4099)"
                   PF_ENV="$base $lim VERIFY_ONCHAIN=true CHAIN_FULLNODE=http://localhost:4099/v1 IPFS_PROVIDER=mock PINATA_JWT=" ;;
     pinata-fake)  PF_SVC=t-go-pin;    PF_PORT=4013; PF_TITLE="Go pinata-giả (:4013, Pinata giả :4192)"

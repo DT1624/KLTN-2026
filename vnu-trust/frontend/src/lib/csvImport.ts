@@ -1,5 +1,6 @@
 /**
- * Nhập danh sách người nhận từ tệp CSV (T4), chạy hoàn toàn trong trình duyệt: tệp không gửi đi đâu.
+ * Nhập danh sách người nhận từ tệp CSV (T4) hoặc Excel .xlsx (24/12/2026), chạy hoàn toàn trong trình duyệt: tệp không gửi đi đâu.
+ * Hai định dạng chỉ khác khâu đọc tệp; từ bản ghi trở đi dùng chung một đường kiểm (`parseRecipientRecords`).
  *
  * Thuần (không React, không mạng) nên chạy được dưới tsx. Luật kiểm từng dòng dùng chung `recipientProblem` của
  * vcBuild.ts (cùng luật với biểu mẫu nhập tay, gồm danh mục ngành/xếp loại); ở đây chỉ thêm phần riêng của tệp:
@@ -9,6 +10,7 @@ import {
   emptyRecipient, recipientProblem, vcKindOf,
   type RecipientCheckOpts, type RecipientForm, type VcKind,
 } from "./vcBuild";
+import { writeXlsx, type SheetRecord } from "./xlsx";
 
 /** Số dòng tối đa của một tệp = số văn bằng tối đa của một lô (MAX_BATCH_ITEMS ở issueBatch.ts; không import để giữ module thuần). */
 export const CSV_MAX_ROWS = 1024;
@@ -181,14 +183,16 @@ function canonicalClassification(v: string, list: string[] | null | undefined): 
  * thiếu cột bắt buộc của loại văn bằng, tiêu đề lặp, hoặc quá {@link CSV_MAX_ROWS} dòng là lỗi chung.
  */
 export function parseRecipientsCsv(text: string, o: CsvParseOpts): CsvParseResult {
+  const { records, delimiter, error } = parseCsv(text);
+  if (error) return { rows: [], general: [error], ignoredColumns: [], delimiter };
+  return parseRecipientRecords(records, o, delimiter);
+}
+
+/** Phần chung của CSV và Excel: ánh xạ tiêu đề và kiểm từng dòng. */
+export function parseRecipientRecords(records: (CsvRecord & Partial<SheetRecord>)[], o: CsvParseOpts, delimiter: CsvDelimiter = ","): CsvParseResult {
   const kind = vcKindOf(o.vcType);
   const postgrad = !!o.check?.postgrad;
-  const fail = (general: string[], delimiter: CsvDelimiter = ","): CsvParseResult =>
-    ({ rows: [], general, ignoredColumns: [], delimiter });
-
-  const { records, delimiter, error } = parseCsv(text);
-  if (error) return fail([error], delimiter);
-  if (records.length === 0) return fail(["Tệp trống"], delimiter);
+  if (records.length === 0) return { rows: [], general: ["Tệp trống"], ignoredColumns: [], delimiter };
 
   // Tiêu đề → trường.
   const header = records[0]!.cells;
@@ -222,6 +226,11 @@ export function parseRecipientsCsv(text: string, o: CsvParseOpts): CsvParseResul
     if (rec.cells.length > colField.length && rec.cells.slice(colField.length).some((c) => c.trim() !== "")) {
       problems.push("Có nhiều ô hơn số cột của tiêu đề (dấu phân cách nằm trong giá trị mà chưa bọc ngoặc kép?)");
     }
+    // Riêng Excel: ô lỗi, và mã sinh viên lưu dạng số (Excel đã bỏ số 0 đầu nếu có, không đoán lại được).
+    for (const e of rec.errors ?? []) if (colField[e.col]) problems.push(`Ô "${labelOf(colField[e.col]!)}" đang báo lỗi ${e.text}`);
+    if ((rec.numeric ?? []).some((c) => colField[c] === "studentId")) {
+      problems.push("Mã sinh viên đang là ô số nên có thể đã mất số 0 ở đầu. Hãy định dạng cột này thành Văn bản rồi nhập lại mã");
+    }
     if (kind === "degree") {
       const iso = normalizeDate(form.dateOfBirth);
       if (form.dateOfBirth !== "") {
@@ -254,8 +263,16 @@ export function parseRecipientsCsv(text: string, o: CsvParseOpts): CsvParseResul
  * (địa chỉ/DID giữ chỗ) để nhập nhầm tệp mẫu không tạo ra văn bằng. Dấu phân cách `;` (Excel tiếng Việt), bộ đọc vẫn nhận `,`.
  */
 export function csvTemplate(vcType: number, o: { postgrad?: boolean; sampleMajorCode?: string; delimiter?: CsvDelimiter } = {}): string {
-  const kind = vcKindOf(vcType);
   const d = o.delimiter ?? ";";
+  return "\ufeff" + templateRows(vcType, o).map((r) => r.map((c) => csvCell(c, d)).join(d)).join("\r\n") + "\r\n";
+}
+
+/** Tệp Excel mẫu: cùng nội dung CSV mẫu, mọi cột định dạng Văn bản. */
+export const xlsxTemplate = (vcType: number, o: { postgrad?: boolean; sampleMajorCode?: string } = {}): Uint8Array<ArrayBuffer> =>
+  writeXlsx("Người nhận", templateRows(vcType, o));
+
+function templateRows(vcType: number, o: { postgrad?: boolean; sampleMajorCode?: string }): string[][] {
+  const kind = vcKindOf(vcType);
   const cols = KIND_COLS[kind];
   const sample: Record<keyof RecipientForm, string> = {
     holderAddress: "0x(địa chỉ ví 64 ký tự hex)", holderDid: "did:vnu:0x(địa chỉ ví)", fullName: "Nguyễn Văn A",
@@ -264,6 +281,5 @@ export function csvTemplate(vcType: number, o: { postgrad?: boolean; sampleMajor
     gpa: "3.40", totalCredits: "130", courses: "Giải tích 1; 3; 8.5\nCấu trúc dữ liệu; 3; 9.0",
     certificateName: "Chứng chỉ ví dụ", result: "Đạt",
   };
-  const lines = [cols.map((k) => csvCell(labelOf(k), d)).join(d), cols.map((k) => csvCell(sample[k], d)).join(d)];
-  return "\ufeff" + lines.join("\r\n") + "\r\n";
+  return [cols.map(labelOf), cols.map((k) => sample[k])];
 }

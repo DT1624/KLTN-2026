@@ -1,6 +1,7 @@
 import { useId } from "react";
-import { attributeNames, isSelective, selectDisclosures } from "../lib/selectiveDisclosure";
-import { fieldLabel, subjectView } from "../lib/vcDisplay";
+import { thresholdOf } from "../lib/catalog";
+import { attributeNames, disclosedSubject, isSelective, selectDisclosures } from "../lib/selectiveDisclosure";
+import { fieldLabel, subjectView, thresholdText } from "../lib/vcDisplay";
 import CredentialFields from "./CredentialFields";
 import { Badge } from "./ui";
 
@@ -17,7 +18,9 @@ export default function DisclosurePicker({ vc, title, selected, onChange, reques
   const names = attributeNames(vc);
   const asked = names.filter((n) => requested.includes(n));
   const missing = isSelective(vc) ? requested.filter((n) => !names.includes(n)) : [];
-  const valueOf = (n: string) => (n === "vnu:courses" ? `${full.courses.length} học phần` : full.rows.find((r) => r.key === n)?.value ?? "");
+  const subj = disclosedSubject(vc);
+  const manyClaims = !selected.includes("vnu:classification") && selected.filter(thresholdOf).length > 1;
+  const valueOf = (n: string) => (thresholdOf(n) ? thresholdText(subj[n]) : n === "vnu:courses" ? `${full.courses.length} học phần` : full.rows.find((r) => r.key === n)?.value ?? "");
   // Giữ thứ tự của văn bằng, không theo thứ tự bấm.
   const toggle = (n: string, on: boolean) => onChange(names.filter((x) => (x === n ? on : selected.includes(x))));
 
@@ -49,6 +52,9 @@ export default function DisclosurePicker({ vc, title, selected, onChange, reques
               </li>
             ))}
           </ul>
+          {manyClaims && (
+            <p className="mt-3 text-sm text-son">Bạn đang đưa nhiều mức xếp loại cùng lúc. Bên nhận ghép lại có thể suy ra xếp loại thật; nên chỉ đưa mức được hỏi.</p>
+          )}
           {missing.length > 0 && (
             <p className="mt-3 text-sm text-son">Văn bằng này không có thuộc tính được hỏi: {missing.map(fieldLabel).join(", ")}.</p>
           )}

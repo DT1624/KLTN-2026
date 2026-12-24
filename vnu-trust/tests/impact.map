@@ -84,8 +84,9 @@ frontend/src/lib/issueBatch.ts          -> ts:issue-batch-check,ts:issue-form-ch
 frontend/src/lib/vcBuild.ts             -> ts:issue-batch-check,ts:issue-form-check,ts:verify-check,ts:vc-salt,mut:frontend,mut:ui
 frontend/src/lib/pendingIndex.ts        -> ts:pending-check,ts:pending-scale-check,mut:frontend,mut:ui
 frontend/src/lib/recipient.ts           -> ts:issue-batch-check,ts:csv-import-check,mut:frontend,mut:ui
-frontend/src/lib/csvImport.ts           -> ts:csv-import-check,mut:frontend,mut:ui
-frontend/src/lib/catalog.ts             -> ts:catalog-check,mut:frontend,mut:ui
+frontend/src/lib/xlsx.ts                -> ts:xlsx-import-check,ts:csv-import-check,mut:frontend
+frontend/src/lib/csvImport.ts           -> ts:csv-import-check,ts:xlsx-import-check,mut:frontend,mut:ui
+frontend/src/lib/catalog.ts             -> ts:catalog-check,ts:request-match-check,system:yc,mut:frontend,mut:ui
 frontend/src/lib/council.ts             -> ts:council-check,system:v3,mut:frontend,mut:ui
 frontend/src/lib/councilChain.ts        -> ts:council-check,ts:multisig-wait-check,system:v3,mut:frontend,mut:ui
 frontend/src/lib/approvalVc.ts          -> ts:council-check,ts:verify-check,system:v3,mut:frontend,mut:ui

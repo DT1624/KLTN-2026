@@ -62,8 +62,8 @@ const itemsOf = (vc: Record<string, unknown>) => vc["vnu:disclosures"] as Disclo
 const diOk = (vc: Record<string, unknown>) => verifyDI(vc, issuer.publicKeyHex, { purpose: "assertionMethod", controllerDid: issuer.did }).ok;
 /** Mọi giá trị vô hướng nằm trong một giá trị bất kỳ. */
 const scalars = (v: unknown): string[] => (typeof v === "object" && v !== null ? Object.values(v).flatMap(scalars) : [String(v)]);
-/** `x` có trong văn bản JSON: dạng chuỗi có ngoặc, hoặc nằm lẫn trong chuỗi khác (chỉ xét giá trị dài, vì "2026" còn là năm của validFrom và giá trị ngắn trùng ngẫu nhiên với mã hex). */
-const inText = (text: string, x: string) => text.includes(JSON.stringify(x)) || (x.length > 5 && text.includes(x));
+/** `x` có trong văn bản JSON: dạng chuỗi có ngoặc, hoặc nằm lẫn trong chuỗi khác (trừ tên mục: "vnu:classification" là phần đầu của tên mục khẳng định "vnu:classificationGte1"; chỉ xét giá trị dài, vì "2026" còn là năm của validFrom và giá trị ngắn trùng ngẫu nhiên với mã hex). */
+const inText = (text: string, x: string) => text.includes(JSON.stringify(x)) || (x.length > 5 && !x.startsWith("vnu:") && text.includes(x));
 
 console.log("== Cấp mới: ba loại văn bằng");
 for (const type of [1, 8, 16]) {

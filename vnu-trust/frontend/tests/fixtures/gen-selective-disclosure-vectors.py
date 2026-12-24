@@ -28,6 +28,8 @@ values = [
     ("bang hoc phan, khoa dao thu tu", "vnu:courses", [
         {"name": "Giải tích 1", "grade": "8.5", "credits": "3"}, {"credits": "4", "name": "Đại số tuyến tính", "grade": "9"}]),
     ("khoa ngoai BMP, xep theo UTF-16", "vnu:map", {"\U0001F393": "x", "\uFFFD": "y", "ắ": "z", "a": True}),
+    ("khang dinh ky san: dat", "vnu:classificationGte3", True),
+    ("khang dinh ky san: khong dat", "vnu:classificationGte3", False),
 ]
 digests = [{"name": n, "disclosure": [salt(i), k, v], "digest": digest([salt(i), k, v])} for i, (n, k, v) in enumerate(values)]
 

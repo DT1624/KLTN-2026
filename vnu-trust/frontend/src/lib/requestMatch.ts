@@ -5,12 +5,12 @@
  * chuỗi không trả lời thì "chưa kiểm được", không bao giờ là đủ. Thuần, chạy được dưới tsx.
  */
 import { maskLabel } from "./constants";
-import { checkDisclosures, disclosedSubject } from "./selectiveDisclosure";
+import { attributeNames, checkDisclosures, disclosedSubject } from "./selectiveDisclosure";
 import { fieldLabel } from "./vcDisplay";
 import { statusOf, type ClientReport } from "./verify";
 import { ownChecksOf } from "./verifyView";
 import { conditionFields, describeCondition, offTypes, type Condition, type VpRequest } from "./vpRequest";
-import { CLASSIFICATION_RANKS } from "./catalog";
+import { CLASSIFICATION_RANKS, thresholdName } from "./catalog";
 
 const FIELDS = {
   degree: ["vnu:fullName", "vnu:dateOfBirth", "vnu:studentId", "vnu:majorCode", "vnu:major", "vnu:faculty", "vnu:graduationYear", "vnu:classification"],
@@ -58,6 +58,25 @@ const fieldNames = (names: string[]) => names.map(fieldLabel).join(", ");
 export const requiredFields = (req: Pick<VpRequest, "fields" | "conditions">): string[] =>
   [...new Set([...(req.fields ?? []), ...conditionFields(req.conditions)])];
 
+/** Thuộc tính phải nhận được đúng giá trị. Xếp loại chỉ do điều kiện cần thì không tính ở đây: mục khẳng định cũng đủ, điều kiện tự báo đạt hay không. */
+export const exactFields = (req: Pick<VpRequest, "fields" | "conditions">): string[] =>
+  requiredFields(req).filter((f) => f !== "vnu:classification" || req.fields?.includes(f));
+
+/**
+ * Tên các mục mà yêu cầu này cần ở MỘT văn bằng (có thể gồm mục văn bằng không có). Điều kiện xếp loại dùng mục khẳng định đúng bậc nếu
+ * văn bằng có; văn bằng cấp trước khi có mục này thì phải lộ xếp loại thật.
+ */
+export function askedNames(vc: Record<string, unknown>, req: Pick<VpRequest, "fields" | "conditions">): string[] {
+  const names = attributeNames(vc), exact = exactFields(req);
+  if (exact.includes("vnu:classification")) return exact;
+  const forRank = (req.conditions ?? []).flatMap((c) => {
+    if (c.field !== "classification") return [];
+    const need = CLASSIFICATION_RANKS.find((r) => r.value === c.value);
+    return [need && names.includes(thresholdName(need.rank)) ? thresholdName(need.rank) : "vnu:classification"];
+  });
+  return [...new Set([...exact, ...forRank])];
+}
+
 const addressIn = (did: unknown): string => (typeof did === "string" ? /0x[0-9a-f]{64}$/i.exec(did)?.[0].toLowerCase() ?? "" : "");
 
 /**
@@ -71,7 +90,16 @@ export function conditionHolds(c: Condition, vc: Record<string, unknown>): { ok:
     return c.value.some((d) => addressIn(d) === a && a !== "") ? { ok: true, why: "" } : { ok: false, why: "đơn vị cấp văn bằng không nằm trong danh sách" };
   }
   const key = `vnu:${c.field}`;
-  const raw = disclosedSubject(vc)[key];
+  const subj = disclosedSubject(vc);
+  const raw = subj[key];
+  if (c.field === "classification" && (raw === undefined || raw === null || raw === "")) {
+    // Không có xếp loại thật thì xét mục khẳng định đơn vị cấp ký sẵn, đúng bậc được hỏi. Chỉ `true` là đạt.
+    const need = CLASSIFICATION_RANKS.find((r) => r.value === c.value);
+    const claim = need && subj[thresholdName(need.rank)];
+    if (claim === true) return { ok: true, why: "" };
+    if (claim === false) return { ok: false, why: `xếp loại dưới ${c.value}` };
+    if (claim !== undefined) return { ok: false, why: "mục khẳng định xếp loại sai kiểu nên không so được" };
+  }
   if (raw === undefined || raw === null || raw === "") {
     return { ok: false, why: couldHide(vc, key) ? `${fieldLabel(key)} không được tiết lộ` : `văn bằng không ghi ${fieldLabel(key).toLowerCase()}` };
   }
@@ -123,7 +151,7 @@ export function matchRequest(
     state: received.some((x) => x.type === bit) ? "received" as const
       : pending.some((x) => x.type === undefined || x.type === bit) ? "unknown" as const : "missing" as const,
   }));
-  const want = requiredFields(req);
+  const want = exactFields(req);
   const fields = want.map((name) => {
     const hiding = received.filter((x) => couldHide(x.vc, name) && fieldsOfType(x.type!).includes(name));
     return {
@@ -165,7 +193,7 @@ export function matchRequest(
   const state = wrong.length > 0 || report.overallValid === false ? false : report.overallValid === true && pending.length === 0 && answer?.passed === true ? true : null;
   const allHidden = list.every(({ vc }) => { const c = checkDisclosures(vc); return c.hidden > 0 && c.disclosed === 0; });
   return {
-    state, types, fields, conditions, noContent: want.length === 0 && list.length > 0 && allHidden,
+    state, types, fields, conditions, noContent: requiredFields(req).length === 0 && list.length > 0 && allHidden,
     problems: [
       ...wrong,
       ...(state === false && wrong.length === 0 ? ["Có phép kiểm không đạt, xem báo cáo bên dưới."] : []),
@@ -181,7 +209,7 @@ export function answerGaps(
   const ev = evalConditions(req.conditions ?? [], items.map((x) => x.vc));
   return {
     types: (req.types ?? []).filter((bit) => !items.some((x) => x.vcType === bit)),
-    fields: requiredFields(req).filter((name) => !items.some((x) => hasField(x.vc, name))),
+    fields: exactFields(req).filter((name) => !items.some((x) => hasField(x.vc, name))),
     // Ví tự kiểm trước khi gửi: chỉ báo, không chặn (người học vẫn có quyền gửi cái mình có).
     conditions: [
       ...ev.items.filter((i) => !i.met).map((i) => `${describeCondition(i.cond)} (${i.why})`),

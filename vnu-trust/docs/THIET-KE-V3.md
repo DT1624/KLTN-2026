@@ -107,7 +107,8 @@ Giới hạn kích thước trả về ghi trong chú thích, vượt thì abort
   đơn vị cấp `in` [DID]; `majorCode in` [mã]; `classification gte` mức; `graduationYear between` [a, b].
 - Mỗi điều kiện tự thêm thuộc tính tương ứng vào danh sách cần tiết lộ. Ví kiểm trước, báo "không đáp ứng" (không chặn gửi);
   bộ xác minh kiểm lại, trong ngữ cảnh "trả lời yêu cầu của tôi" là phép CHÍNH. Không so được (giá trị ngoài danh mục) = không đạt.
-- Người học phải lộ giá trị thật (băm có muối không chứng minh "≥" mà không lộ); ghi rõ trên màn hình người học.
+- Người học phải lộ giá trị thật (băm có muối không chứng minh "≥" mà không lộ); ghi rõ trên màn hình người học. Riêng xếp loại, từ 24/12/2026
+  đơn vị cấp ký sẵn các mục "từ mức X trở lên" nên không phải lộ (docs/API.md, "Khẳng định ký sẵn").
 
 ## 8. Thứ tự làm và cổng
 
