@@ -87,35 +87,35 @@ async function byCouncil(m, f, args) {
   for (const t of r.txs) { R.txs.push(t); console.log(`     tx ${t.label} ${t.by} gas=${t.gas} ${t.hash}`); }
   return r;
 }
-async function approve(w, code) {
-  const b = L.buildApproval(admin, w, { name: `Đơn vị cấp thử nghiệm ${code}`, code });
+async function approve(w, code, mask = 1) {
+  const b = L.buildApproval(admin, w, { name: `Đơn vị cấp thử nghiệm ${code}`, code, mask });
   const p = await L.pinApproval(call, admin, b, w.address.slice(0, 10)); ensure(p.verified, "chua doc lai duoc chung thu");
-  const t = await send(admin, "authority", "approve_issuer", [w.address, "1", L.utf8Hex(p.cid), b.hash, "0"]);
-  await POST(admin, "/admin/authority/issuers", { address: w.address, vcTypeMask: 1, expiresAt: 0, txHash: t.hash }, [200, 201]);
+  const t = await send(admin, "authority", "approve_issuer", [w.address, String(mask), L.utf8Hex(p.cid), b.hash, "0"]);
+  await POST(admin, "/admin/authority/issuers", { address: w.address, vcTypeMask: mask, expiresAt: 0, txHash: t.hash }, [200, 201]);
   await login(w); ensure(w.role === "issuer", "vai tro dich vu: " + w.role);
   return p.cid;
 }
 /** Cap mot lo n van bang tu `by` cho `to` (ma cap lo cua giao dien), nguoi hoc nhan qua hop thu mu. */
-async function issue(by, to, n) {
+async function issue(by, to, n, type = 1, over = {}) {
   const start = Number(await view0(`${MOD.sl}::next_index`, [by.address]) ?? 0);
   const rows = Array.from({ length: n }, (_, i) => ({ ...UI.emptyRecipient(), holderAddress: to.address, holderDid: to.did, fullName: "Nguyễn Văn A", dateOfBirth: "2004-05-17",
-    studentId: String(22000001 + start + i), majorCode: "7480201", major: "Công nghệ thông tin", faculty: "Khoa Công nghệ thông tin", year: "2026", classification: "Giỏi" }));
-  for (const r of rows) { const p = UI.recipientProblem(UI.vcKindOf(1), r); ensure(!p, p); }
+    studentId: String(22000001 + start + i), majorCode: "7480201", major: "Công nghệ thông tin", faculty: "Khoa Công nghệ thông tin", year: "2026", classification: "Giỏi", ...over }));
+  for (const r of rows) { const p = UI.recipientProblem(UI.vcKindOf(type), r); ensure(!p, p); }
   apiToken = by.token;
   const dirKeys = await UI.lookupDirectory(rows.map((r) => r.holderAddress));
-  const lot = await UI.buildBatch({ wallet: by, vcType: 1, rows, authKeys: rows.map(() => null), start, expiresAt: "", dirKeys });
+  const lot = await UI.buildBatch({ wallet: by, vcType: type, rows, authKeys: rows.map(() => null), start, expiresAt: "", dirKeys });
   const parts = UI.splitParts(lot.items);
   const dry = await UI.dryCheckParts(lot, parts, () => {});
   const bad = [...dry.problems.general, ...Object.values(dry.problems.byRow).flat()]; ensure(!dry.skipped && !bad.length, "kiem kho: " + bad.join(" | "));
   const after = await L.inboxEnd(call);
-  const t = await send(by, "vc_anchor", "anchor_batch", [lot.root, "1", String(start), String(n)]);
-  await POST(by, "/issuer/batches", { txHash: t.hash, root: lot.root, vcType: 1, start, count: n }, [201]);
+  const t = await send(by, "vc_anchor", "anchor_batch", [lot.root, String(type), String(start), String(n)]);
+  await POST(by, "/issuer/batches", { txHash: t.hash, root: lot.root, vcType: type, start, count: n }, [201]);
   for (const part of parts) await POST(by, `/issuer/batches/${lot.root}/items`, { items: part }, [200, 201]);
   const vault = new Map();
   const s = await L.syncHolder(call, to, vault, { after }, { expect: n, since: L.now(), timeoutMs: 90_000 });
   ensure(s.processed === n && !s.problems.length, `nhan ${s.processed}/${n} ${s.problems.join(" | ")}`);
   const ids = lot.items.map((it) => it.vcId);
-  return { start, ids, root: lot.root, entries: ids.map((id) => { const v = vault.get(id); ensure(v?.ok, "thieu " + id); return { plain: v.plain, meta: { ...v.meta, vcType: 1 } }; }) };
+  return { start, ids, root: lot.root, entries: ids.map((id) => { const v = vault.get(id); ensure(v?.ok, "thieu " + id); return { plain: v.plain, meta: { ...v.meta, vcType: type } }; }) };
 }
 const S = {};
 const verifyAs = async (who, entries) => {
@@ -203,8 +203,30 @@ await step("T2", "hoi dong cap quyen vi tam; quan tri vien khac tam ngung; hoi d
   return "dung";
 });
 await step("T3", "phe duyet don vi cap tam, cap lo 1 cho nguoi hoc tam, xac minh dat", async () => {
-  await approve(tIssuer, "TMP"); S.t = await issue(tIssuer, tHolder, 1);
+  await approve(tIssuer, "TMP", 9); S.t = await issue(tIssuer, tHolder, 1);
   const { report } = await verifyAs(tHolder, S.t.entries); ensure(report.overallValid === true, L.failedChecks(report).join(" | ")); return "dung";
+});
+await step("P13", "GPA: moc bat ky bang chung minh, moc ky san; khong gui diem, khong lo do mo", async () => {
+  const lot = await issue(tIssuer, tHolder, 1, 8, { gpa: "3.42", totalCredits: "136", courses: "Giải tích 1; 3; 8.5" }), entry = lot.entries[0];
+  const issuerKey = (await call("GET", `/entities/by-address/${tIssuer.address}`, null, null)).d.public_key_hex;
+  const ask = async (value) => {
+    const p = await RQ.createRequest(admin, { types: [8], conditions: [{ field: "gpa", op: "gte", value }], ttlSeconds: 900 }, async (b) => (await POST(admin, "/vp-requests", b, [200, 201])).d);
+    const signed = RQ.decodeRequest(p.code), { req } = signed, { epkPriv, readSecret } = RQ.requestKeys(admin, p.seed);
+    const payload = RQ.buildAnswer(tHolder, [{ vcId: entry.plain.id, plain: entry.plain, meta: entry.meta }], new Map([[tIssuer.address, issuerKey]]), signed,
+      { select: (it) => RQ.selectDisclosures(it.plain, RQ.askedNames(it.plain, req)) });
+    const a = await call("POST", `/vp-requests/${req.id}/answer`, { blob: await RQ.sealAnswer(payload, req) }, null); ensure([200, 201].includes(a.status), `nop: ${a.status} ${L.errText(a)}`);
+    const r = await call("POST", `/vp-requests/${req.id}/read`, { readSecret }, null); ensure(r.status === 200 && r.d.blob, `doc: ${r.status} ${L.errText(r)}`);
+    const got = await RQ.openAnswer(r.d.blob, req, epkPriv), text = JSON.stringify(got);
+    ensure(!text.includes("3.42") && !text.includes("vnu:openings"), "tra loi lo diem hoac do mo");
+    const report = await RQ.verifyPayload(got, RQ.chainViews(), Date.now(), { request: { ...req, receivedAt: Date.now() } });
+    return { ok: report.overallValid, m: RQ.matchRequest(req, report, got.vp), proofs: (got.vp["vnu:gpaProofs"] ?? []).length };
+  };
+  const seen = [];
+  for (const [value, met, proofs] of [[307, true, 1], [320, true, 0], [350, false, 0], [360, false, 0]]) {
+    const x = await ask(value); seen.push(`${value / 100}=${x.m.state}`);
+    ensure(x.ok === true && x.m.state === met && x.proofs === proofs, `moc ${value}: ` + JSON.stringify({ ok: x.ok, m: x.m, proofs: x.proofs }).slice(0, 400));
+  }
+  return "GPA that 3,42: " + seen.join(", ") + "; 3,07 dung bang chung, 3,2 dung muc ky san";
 });
 await step("T4", "tam giu goc Merkle roi mo lai", async () => {
   await send(admin, "root_hold", "suspend_root", [S.t.root, 7]);
@@ -287,5 +309,15 @@ await step("P12", "khang dinh ky san: hoi xep loai tu muc X, tra loi khong lo xe
   ensure(yes.ok === true && yes.m.state === true && yes.m.conditions[0].state === "met", "tu Kha phai dat: " + JSON.stringify(yes.m));
   ensure(no.ok === true && no.m.state === false && no.m.conditions[0].state === "unmet", "tu Xuat sac phai khong dat: " + JSON.stringify(no.m));
   return "van bang Gioi: tu Kha = dat, tu Xuat sac = khong dat; tra loi chi mo 1 muc, khong co xep loai that";
+});
+await step("P14", "giam sat, canh bao lo la, chan truy cap trai phep", async () => {
+  for (const path of ["/admin/metrics?range=24h", "/admin/chain-alerts"]) {
+    const none = await call("GET", path, null, null), low = await call("GET", path, null, holder.token);
+    ensure(none.status === 401 && low.status === 403, `${path}: khong dang nhap ${none.status}, nguoi hoc ${low.status}`);
+  }
+  const seen = [];
+  for (const range of ["15m", "1h", "24h", "7d", "30d"]) { const m = await call("GET", `/admin/metrics?range=${range}`, null, admin.token); ensure(m.status === 200 && m.d.status === "ok", `metrics ${range}: ${m.status} ${m.d?.status ?? L.errText(m)}`); if (range === "15m") seen.push(`${m.d.totals?.requests} yeu cau, loi 5xx ${m.d.totals?.serverErrors}`); }
+  const c = await call("GET", "/admin/chain-alerts", null, admin.token); ensure(c.status === 200 && c.d.status !== "unavailable", "chain-alerts: " + JSON.stringify(c.d ?? L.errText(c)).slice(0, 300));
+  return `15 phut: ${seen}; lo la: ${c.d.status}, ${c.d.items?.length} canh bao`;
 });
 console.log(`\nXONG ${R.steps.length} buoc, ${R.txs.length} giao dich, 429 chuoi: ${L.nodeStats.n429}. Ghi ${OUT}`);

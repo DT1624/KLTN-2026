@@ -114,7 +114,7 @@ const TONE: Record<Tone, { cls: string; Icon: typeof IconCheck }> = {
   muted: { cls: "bg-tint text-muted", Icon: IconInfo },
 };
 
-/** Cuộn tới dải cảnh báo lô lạ ở đầu trang Quản trị. */
+/** Cuộn tới dải cảnh báo lô lạ của trang đang mở (Quản trị hoặc Hội đồng). */
 function showAlerts() {
   const el = document.getElementById("canh-bao");
   el?.scrollIntoView({ block: "start" });
