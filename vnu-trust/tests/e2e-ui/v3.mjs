@@ -207,6 +207,19 @@ try {
     const nextBefore = Number((await H.view("status_list::next_index", [ADDR.B]))[0]);
     const v0 = await viewCalls(), n0 = itemsPosts.length, a0 = (await log()).filter((l) => l.fn === "vc_anchor::anchor_batch" && l.success).length;
     await spaGo(A.B.page, "/issuer"); await tab(A.B.page, "Cấp văn bằng mới");
+    // Excel: tep that do LibreOffice luu, doc bang DecompressionStream cua trinh duyet; ban mat so 0 dau phai bao loi dong.
+    await A.B.page.locator("#vt").selectOption("1");
+    const fxDir = new URL("../../frontend/tests/fixtures/", import.meta.url).pathname;
+    await A.B.page.locator('input[type=file]').setInputFiles(fxDir + "nguoi-nhan-libreoffice.xlsx");
+    const x1 = await visible(A.B.page.getByText(/nguoi-nhan-libreoffice\.xlsx: 3 dòng/), 15000), x1t = await body(A.B.page);
+    await A.B.page.locator('input[type=file]').setInputFiles(fxDir + "nguoi-nhan-libreoffice-mat-so-0.xlsx");
+    const x2 = await visible(A.B.page.getByText(/Mã sinh viên đang là ô số/).first(), 15000);
+    const dl = A.B.page.waitForEvent("download", { timeout: 15000 }); await A.B.page.getByRole("button", { name: "Tải Excel mẫu" }).click();
+    const mau = path.join(OUT, "mau.xlsx"); await (await dl).saveAs(mau); await A.B.page.locator('input[type=file]').setInputFiles(mau);
+    const x3 = await visible(A.B.page.getByText(/mau\.xlsx: 1 dòng/), 15000);
+    rec("b0", "nhap Excel: doc duoc tep that, ma sinh vien mat so 0 thi bao loi dong, tep mau tai ve doc lai duoc nhung dong vi du khong nhap duoc",
+      "3 dong, co ten 'Nguyễn Văn 1'; loi o so; tep mau 1 dong co loi; nut 'Nhập 0 người nhận' tat", `x1=${x1}; ten=${/Nguyễn Văn 1/.test(x1t)}; x2=${x2}; mau=${x3}`,
+      x1 && /Nguyễn Văn 1/.test(x1t) && !/đang là ô số/.test(x1t) && x2 && x3 && (await A.B.page.getByRole("button", { name: "Nhập 0 người nhận vào lô" }).isDisabled()));
     await A.B.page.locator("#vt").selectOption("16");
     await A.B.page.locator('input[type=file]').setInputFiles(file);
     const parsed = await visible(A.B.page.getByText(/300 hợp lệ/), 20000);
@@ -351,6 +364,8 @@ try {
       en && okh && txs.length === 1 && String(txs[0].args[0]).toLowerCase() === batchX.root && !!hrow && /Không đạt/.test(hrow.chip) && !isThat(vK3));
     await H.inspect(A.AD, "admin-tam-ngung-lo");
     // d4: fullnode treo/loi => khong bao gio dat
+    // Trang /council tu hoi lai chuoi moi 20 s: de mo thi nhip do co the roi vao luc co y lam chuoi loi va thanh "HTTP 500 bat ngo" (24/12).
+    for (const a of Object.values(A)) if (a?.page && !a.page.isClosed() && a.page.url().includes("/council")) await spaGo(a.page, "/");
     H.allow.push({ re: /^http500 \[ANON\] POST http:\/\/127\.0\.0\.1:4189\/v1\/view/, why: "d4 failViews" }, { re: /^console\.error \[ANON\]/, why: "d4" });
     await H.ctl({ failViews: true });
     const vK4 = await verifyLink(browser, links.K); await H.ctl({ failViews: false });

@@ -451,8 +451,7 @@ try {
     const l = await createReq(A.V, { types: ["Bằng cử nhân"], minClass: "Khá" });
     await openReq(A.H, l);
     const cb = A.H.page.locator("li", { hasText: "Bằng cử nhân" }).getByRole("checkbox");
-    await cb.waitFor({ timeout: 20000 }); for (let i = 0; i < 60 && !(await cb.isEnabled()); i++) await sleep(500);
-    await cb.check();
+    await cb.check({ timeout: 50000 });   // tu cho toi khi o bat (trang thai van bang da doc xong)
     const pv = A.H.page.getByRole("group", { name: /^Bên nhận sẽ thấy/ }); await pv.waitFor({ timeout: 20000 });
     const shown = (await pv.innerText()).replace(/\s+/g, " ");
     const real = await A.H.page.getByRole("checkbox", { name: /^Xếp loại(?! từ)/ }).isChecked(), claim = await A.H.page.getByRole("checkbox", { name: /^Xếp loại từ Khá trở lên/ }).isChecked();

@@ -109,6 +109,15 @@ NEW = [
     ("SDC-false-is-met", "A", "ts", ("requestMatch.ts", "request-match-check", [("if (claim === true) return", "if (claim !== undefined) return")])),
     ("SDC-ask-real-rank", "A", "ts", ("requestMatch.ts", "request-match-check", [('? thresholdName(need.rank) : "vnu:classification"]', '? "vnu:classification" : "vnu:classification"]')])),
     ("SDC-no-legacy-fallback", "A", "ts", ("requestMatch.ts", "request-match-check", [('? thresholdName(need.rank) : "vnu:classification"]', '? thresholdName(need.rank) : thresholdName(need!.rank)]')])),
+    # 24/12/2026: nhap Excel. Ca bat: xlsx-import-check.
+    ("XLS-numeric-id-ok", "A", "ts", ("csvImport.ts", "xlsx-import-check", [('colField[c] === "studentId"', 'colField[c] === "holderDid"')])),
+    ("XLS-error-cell-ok", "A", "ts", ("csvImport.ts", "xlsx-import-check", [("for (const e of rec.errors ?? [])", "for (const e of [] as { col: number; text: string }[])")])),
+    ("XLS-no-inflate-cap", "A", "ts", ("xlsx.ts", "xlsx-import-check", [("if (left < 0) {", "if (left < -Infinity) {")])),
+    ("XLS-doctype-ok", "A", "ts", ("xlsx.ts", "xlsx-import-check", [("if (/<!DOCTYPE/i.test(text))", "if (/<!DOCTYPE-/i.test(text))")])),
+    ("XLS-date-off-by-one", "A", "ts", ("xlsx.ts", "xlsx-import-check", [("n < 60 ? 1 : 0", "1")])),
+    ("XLS-1904-ignored", "A", "ts", ("xlsx.ts", "xlsx-import-check", [("(date1904 ? 1462 :", "(date1904 ? 0 :")])),
+    ("XLS-hidden-sheet", "A", "ts", ("xlsx.ts", "xlsx-import-check", [('if (s.state === "hidden" ||', 'if (s.state === "an" ||')])),
+    ("XLS-macro-ok", "A", "ts", ("xlsx.ts", "xlsx-import-check", [('entries.has("xl/vbaproject.bin")', 'entries.has("xl/vba")')])),
     ("GAS-chain-api-key-header", "A", "go",
      ("unit-Go", "backend-go/internal/chain/client.go", "\t\treq.Header.Set(\"Authorization\", \"Bearer \"+k)\n", "\t\t_ = k\n", _GAS_T)),   # TestChainAPIKeyHeader
 ]
@@ -227,7 +236,7 @@ def norm_files(tokens):
 
 
 def parse(argv):
-    o = dict(all=False, files=None, kind=None, list=False, json=False, ids=[], kiem_mau=False, mau_json=False)
+    o = dict(all=False, files=None, kind=None, list=False, json=False, ids=[], kiem_mau=False, mau_json=False, shard=None)
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -241,6 +250,12 @@ def parse(argv):
             if i >= len(argv) or argv[i] not in KINDS:
                 sys.exit(f"--kind can mot trong: {'|'.join(KINDS)}")
             o["kind"] = argv[i]
+        elif a == "--shard":            # i/n: chi manh thu i trong n manh (CI chay song song); xem select()
+            i += 1
+            m = re.fullmatch(r"([1-9]\d?)/([1-9]\d?)", argv[i] if i < len(argv) else "")
+            if not m or int(m[1]) > int(m[2]):
+                sys.exit("--shard can dang i/n voi 1 <= i <= n")
+            o["shard"] = (int(m[1]), int(m[2]))
         elif a == "--files":
             toks = []
             while i + 1 < len(argv) and not argv[i + 1].startswith("--"):
@@ -270,6 +285,10 @@ def select(items, o):
         sys.exit("can --all, --files <tep...> hoac id muc (xem --list)")
     if o["kind"]:
         sel = [it for it in sel if it.bo == o["kind"]]
+    if o["shard"]:
+        # Xoay vong theo thu tu muc: cac muc canh nhau cung bo test nen ton thoi gian gan bang nhau, chia the nay cac manh deu nhau.
+        i, n = o["shard"]
+        sel = sel[i - 1::n]
     return sel
 
 
