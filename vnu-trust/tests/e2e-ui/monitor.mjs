@@ -104,10 +104,11 @@ try {
   if (!granted.executed) throw new Error("hoi dong khong cap duoc quan tri vien: " + JSON.stringify(granted));
   await H.relogin(A);
   const { page } = A;
-  // G15 can hai hang tong 0: chay ca bo thi pha truoc da cap/thu hoi that trong cung CSDL, nen dat issued/revoked = 0 o cau tra loi.
+  // G15 can hai hang tong 0: chay ca bo thi pha truoc da cap/thu hoi that trong cung CSDL, nen dat issued/revoked = 0 o cau tra loi;
+  // ba hang con lai >= 1 vi chay rieng vai pha thi chua co luot xac minh nao.
   await page.route("**/api/admin/metrics**", async (r) => {
     const response = await r.fetch(); const json = await response.json();
-    for (const e of json.data?.events ?? []) { e.issued = 0; e.revoked = 0; }
+    for (const e of json.data?.events ?? []) { e.issued = 0; e.revoked = 0; for (const k of ["registered", "verified", "gasDrips"]) e[k] ||= 1; }
     await r.fulfill({ response, json });
   });
   const first = page.waitForResponse((r) => r.url().includes("/api/admin/metrics?range="), { timeout: 20000 }).then((r) => r.json(), () => null);

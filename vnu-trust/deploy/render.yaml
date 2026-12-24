@@ -70,6 +70,7 @@ services:
       # URL Vercel của giao diện (nhiều URL phân cách bằng dấu phẩy, không có dấu / cuối).
       - key: FRONTEND_ORIGIN
         sync: false
-      # Render đặt đúng MỘT proxy trước server; sai số này thì mọi người chung một hạn mức.
+      # Render gửi X-Forwarded-For = IP người dùng, rồi 2 proxy (đo 25/12/2026, nhật ký "chẩn đoán proxy");
+      # sai số này thì mọi người chung một hạn mức.
       - key: TRUST_PROXY_HOPS
-        value: "1"
+        value: "3"

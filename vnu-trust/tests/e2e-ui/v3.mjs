@@ -121,6 +121,23 @@ try {
       ex && gl.length === 1 && gl[0].by === ADDR.R && gl[0].via === "multisig" && isAdm === true && row === "admin" && Number(aud) >= 1);
     await H.inspect(A.R, "council-da-thuc-thi");
   });
+  await seg("a-giam-sat", async () => {
+    // Thanh vien hoi dong KHONG co quyen quan tri vien van xem duoc so lieu giam sat, ngay o trang Hoi dong; nguoi ngoai thi khong.
+    const adm = (await H.view("authority::is_active_admin", [ADDR.M1]))[0];
+    const p = A.M1.page;
+    await spaGo(p, "/council?muc=cho");
+    const wait = p.waitForResponse((r) => r.url().includes("/api/admin/metrics?range="), { timeout: 20000 }).then((r) => r.status(), () => null);
+    await p.getByRole("tab", { name: "Giám sát" }).click();
+    const st = await wait, seen = await visible(p.getByRole("heading", { name: "Lưu lượng", exact: true }), 20000);
+    const tiles = await p.locator("li.sheet").count();
+    await H.inspect(A.M1, "council-giam-sat");
+    rec("gs1", "thanh vien hoi dong (khong phai quan tri vien) mo the Giam sat o trang Hoi dong: dich vu tra 200, du 4 the trang thai", "admin=false; 200; hien; 4 the", `admin=${adm}; http=${st}; hien=${seen}; the=${tiles}; ${p.url().split("?")[1]}`,
+      adm === false && st === 200 && seen && tiles === 4 && p.url().includes("muc=giam-sat"));
+    await spaGo(A.B.page, "/council?muc=giam-sat");
+    const denied = await visible(A.B.page.getByText("Trang này chỉ dành cho thành viên Hội đồng"), 20000), leak = await A.B.page.getByRole("heading", { name: "Lưu lượng", exact: true }).count();
+    rec("gs2", "don vi cap (khong thuoc hoi dong) mo cung lien ket: bi tu choi, khong co so lieu", "tu choi; 0", `tuChoi=${denied}; ${leak}`, denied && leak === 0);
+    await spaGo(A.B.page, "/");
+  });
   const rejectAndRemove = async (id, label, seq) => {
     const rj = [await councilCall({ action: "reject", sequence: seq, by: 1 }), await councilCall({ action: "reject", sequence: seq, by: 2 })];
     await A.R.page.goto(UI + "/council?muc=cho"); // tai lai: tranh bang dem cu (hang doi lam moi moi 20 giay)

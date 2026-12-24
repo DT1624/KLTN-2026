@@ -14,6 +14,8 @@ import Rosette from "../components/Rosette";
 import { TabBar, TabPanel, useTabs } from "../components/Tabs";
 import { RoleRosterTable } from "../components/RosterView";
 import CouncilForm, { type CouncilDraft } from "../components/CouncilForm";
+import ChainAlertBanner from "../components/ChainAlertBanner";
+import MonitorTab from "./admin/MonitorTab";
 import CouncilQueue, { type ExecResult } from "../components/CouncilQueue";
 
 const safeNorm = (a: string | null | undefined): string | null => {
@@ -49,6 +51,7 @@ export default function Council() {
     { id: "cho", label: "Đề xuất chờ" },
     { id: "tao", label: "Tạo đề xuất" },
     { id: "quan-tri-vien", label: "Quản trị viên" },
+    { id: "giam-sat", label: "Giám sát" },
   ], "muc");
   const [prefill] = useState(() => parsePrefill(loc.search));
   const [draft, setDraft] = useState<CouncilDraft | null>(prefill ? { ...prefill, n: 0 } : null);
@@ -120,7 +123,7 @@ export default function Council() {
   const tabs = [
     ...(multisig ? [{ id: "cho", label: "Đề xuất chờ", count: queue.data?.items.length }] : []),
     { id: "tao", label: "Tạo đề xuất" },
-    ...(pendingMode ? [] : [{ id: "quan-tri-vien", label: "Quản trị viên" }]),
+    ...(pendingMode ? [] : [{ id: "quan-tri-vien", label: "Quản trị viên" }, { id: "giam-sat", label: "Giám sát" }]),
   ];
   const active = tabs.some((t) => t.id === sub.active) ? sub.active : tabs[0]!.id;
 
@@ -217,6 +220,17 @@ export default function Council() {
                 </span>
               ) : null} />
           </Section>
+        </TabPanel>
+      )}
+      {/* Cùng số liệu với tab Giám sát của trang Quản trị: dịch vụ cho cả quản trị viên lẫn thành viên hội đồng đọc. */}
+      {active === "giam-sat" && !pendingMode && (
+        <TabPanel id="giam-sat">
+          <div className="space-y-4">
+            <div id="canh-bao" tabIndex={-1} className="empty:hidden">
+              <ChainAlertBanner scope="council" />
+            </div>
+            <MonitorTab />
+          </div>
         </TabPanel>
       )}
     </div>

@@ -24,16 +24,16 @@ function readAck(address: string): string[] {
 const time = (s: string) => new Date(s).toLocaleString("vi-VN");
 
 /**
- * Dải cảnh báo lô lạ ở trang Quản trị và Cấp văn bằng. Chưa quét được thì nói là chưa quét được, không bao giờ
+ * Dải cảnh báo lô lạ ở trang Quản trị, Hội đồng và Cấp văn bằng. Chưa quét được thì nói là chưa quét được, không bao giờ
  * nói "không có gì lạ".
  */
-export default function ChainAlertBanner({ scope }: { scope: "admin" | "issuer" }) {
+export default function ChainAlertBanner({ scope }: { scope: "admin" | "council" | "issuer" }) {
   const { wallet } = useWallet();
   const [, setAckVersion] = useState(0);
   const q = useQuery({
     queryKey: [scope, "chain-alerts", wallet?.address],
     queryFn: async () => {
-      const res = await api.get<ChainAlertsResponse>(`/${scope}/chain-alerts`);
+      const res = await api.get<ChainAlertsResponse>(scope === "issuer" ? "/issuer/chain-alerts" : "/admin/chain-alerts");
       let foreign: IndexedRoot[] = [];
       if (scope === "issuer" && wallet) {
         // Đọc két SAU câu trả lời của dịch vụ: két được ghi trước khi lô được đăng ký, nên không thiếu lô vừa cấp.
@@ -106,6 +106,11 @@ export default function ChainAlertBanner({ scope }: { scope: "admin" | "issuer" 
               <>
                 Nếu đơn vị không nhận các lô này: tạm ngưng đơn vị ở tab{" "}
                 <Link className="link" to="?tab=cap-bang">Đơn vị cấp bằng</Link> và trình Hội đồng mở cửa sổ bất tín nhiệm.
+              </>
+            ) : scope === "council" ? (
+              <>
+                Nếu đơn vị không nhận các lô này:{" "}
+                <Link className="link" to="?muc=tao">tạo đề xuất</Link> mở cửa sổ bất tín nhiệm, và báo quản trị viên tạm ngưng đơn vị.
               </>
             ) : (
               "Nếu bạn không cấp các lô này, khoá của đơn vị có thể đã bị lộ: báo quản trị viên ngay."

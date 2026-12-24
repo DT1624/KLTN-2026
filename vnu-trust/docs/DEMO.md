@@ -689,6 +689,7 @@ kết.* → **Kết quả**, lọc theo nhóm *Đạt / Không đạt / Chưa ki
 
 **14.3 Trang Giám sát (có từ bản này).** **[AD1]** `/admin` → **Giám sát** → chọn khoảng thời gian → ô *Nút chuỗi*, *Cơ sở
 dữ liệu*, *Vòi phí*, *Lô lạ*; biểu đồ *Lưu lượng*, *Tỉ lệ lỗi*, *Thời gian phản hồi (p95)*, *Sự kiện chính theo ngày*.
+Thành viên Hội đồng xem cùng số liệu ở `/council` → **Giám sát**.
 
 **14.4 Cảnh báo lô lạ (có từ bản này).** Dịch vụ quét chuỗi định kỳ (mặc định mỗi 10 phút) tìm lô đã neo mà dịch vụ không
 có. Bình thường ô *Lô lạ* ghi *Không có*. Có lô lạ thì trang quản trị và trang đơn vị cấp hiện *N lô trên chuỗi không có
