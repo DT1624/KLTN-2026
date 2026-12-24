@@ -17,7 +17,7 @@ import { createProof } from "../src/lib/dataIntegrity";
 import { addressFromPublicKeyHex, sha3_256Hex, type UnlockedWallet } from "../src/lib/wallet";
 import { approvalNameOf, buildApprovalVc } from "../src/lib/approvalVc";
 import {
-  SIGNER_NOT_APPROVER, approvalCheckWithCouncil, approvalDocProblem, buildDidDocument, checkProfileAgainstChain, deriveProfile, didUpdateGuards, keyFromVerificationMethod,
+  SIGNER_NOT_APPROVER, approvalCheckWithCouncil, approvalDocProblem, buildDidDocument, checkProfileAgainstChain, profileRecheckMs, deriveProfile, didUpdateGuards, keyFromVerificationMethod,
   needsProfileUpdate, publicKeyMultibase, readIdentity, readRoleRecord,
   type DidProfile, type RoleRecord, type ViewFn,
 } from "../src/lib/didProfile";
@@ -369,6 +369,12 @@ console.log("\n=== N. needsProfileUpdate ===");
 
 // ---------- C. đối chiếu với chuỗi ----------
 console.log("\n=== C. checkProfileAgainstChain / readRoleRecord ===");
+{
+  const all = (x: "unknown" | "match" | "mismatch") => ({ role: x, grantedBy: x, grantedAt: x, roleVersion: x });
+  check("C0a chua hoi duoc chuoi => tu hoi lai", profileRecheckMs(all("unknown"), 1) === 5000 && profileRecheckMs(all("unknown"), 4) === 5000);
+  check("C0b du 5 lan thi thoi, khong hoi mai", profileRecheckMs(all("unknown"), 5) === false);
+  check("C0c da co ket luan (khop / khong khop) => khong hoi lai", profileRecheckMs(all("match"), 1) === false && profileRecheckMs(all("mismatch"), 1) === false && profileRecheckMs(undefined, 0) === false);
+}
 // JSON NGUYÊN VĂN của view get_role trên chuỗi thật (gói production, dò chỉ đọc vòng 121): u64 là chuỗi, status là số,
 // địa chỉ viết ngắn (không đệm 0), vector<u8> là hex '0x…'.
 const REAL_ROLE = [{

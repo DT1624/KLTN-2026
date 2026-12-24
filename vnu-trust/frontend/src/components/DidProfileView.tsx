@@ -5,7 +5,7 @@ import { useWallet } from "../hooks/useWallet";
 import { useChainMode, useMe } from "../hooks/useChain";
 import { VIEW, view, chainConfigured } from "../lib/chain";
 import {
-  approvedName, checkProfileAgainstChain, deriveProfile, didDocumentKey, keyFromVerificationMethod, needsProfileUpdate, normAddress,
+  approvedName, checkProfileAgainstChain, deriveProfile, didDocumentKey, keyFromVerificationMethod, needsProfileUpdate, normAddress, profileRecheckMs,
   readIdentity, readRoleRecord,
   type CheckState, type DidProfile, type RoleRecord,
 } from "../lib/didProfile";
@@ -110,7 +110,7 @@ export function useProfileState() {
     queryKey: ["did", "profile-grant", wallet?.address, isAdmin, isIssuer],
     queryFn: () => readGrant(wallet!.address),
     enabled,
-    retry: false,
+    retry: 3, retryDelay: 3000,
     staleTime: 10_000,
   });
 
@@ -148,7 +148,8 @@ export function ProfileUpdateBanner() {
 }
 
 /** Nhãn đối chiếu một trường hồ sơ với chuỗi. */
-export function CheckBadge({ state }: { state: CheckState | undefined }) {
+export function CheckBadge({ state, loading }: { state: CheckState | undefined; loading?: boolean }) {
+  if (loading) return <Badge tone="muted">Đang kiểm…</Badge>;
   if (state === "match") return <Badge tone="ok">Khớp chuỗi</Badge>;
   if (state === "mismatch") return <Badge tone="bad">Không khớp chuỗi</Badge>;
   return <Badge tone="muted">Chưa kiểm được</Badge>;
@@ -169,6 +170,7 @@ export default function DidProfileView({ document, did }: { document: unknown; d
     queryFn: () => checkProfileAgainstChain(profile!, address),
     enabled: Boolean(profile) && address !== "",
     retry: false,
+    refetchInterval: (q) => profileRecheckMs(q.state.data, q.state.dataUpdateCount),
     staleTime: 10_000,
   });
   if (!profile) return null;
@@ -191,22 +193,22 @@ export default function DidProfileView({ document, did }: { document: unknown; d
         {code && <Row label="Mã">{code} <span className="text-sm text-muted">(do chủ DID khai)</span></Row>}
         <Row label="Vai trò">
           <span className="inline-flex flex-wrap items-center gap-2">
-            {roleLabel(str(profile.role))}<CheckBadge state={c?.role} />
+            {roleLabel(str(profile.role))}<CheckBadge state={c?.role} loading={check.isLoading} />
           </span>
         </Row>
         <Row label="Được cấp bởi">
           <span className="inline-flex flex-wrap items-center gap-2">
             {grantedBy ? <Mono value={grantedBy} /> : "Không rõ"}
             {profile.grantedByRole && <span className="text-sm text-muted">({roleLabel(str(profile.grantedByRole))})</span>}
-            <CheckBadge state={c?.grantedBy} />
+            <CheckBadge state={c?.grantedBy} loading={check.isLoading} />
           </span>
         </Row>
         <Row label="Thời điểm cấp">
-          <span className="inline-flex flex-wrap items-center gap-2">{fmtTime(profile.grantedAt)}<CheckBadge state={c?.grantedAt} /></span>
+          <span className="inline-flex flex-wrap items-center gap-2">{fmtTime(profile.grantedAt)}<CheckBadge state={c?.grantedAt} loading={check.isLoading} /></span>
         </Row>
         <Row label="Phiên bản quyền">
           <span className="inline-flex flex-wrap items-center gap-2">
-            {typeof profile.roleVersion === "number" ? profile.roleVersion : "Không rõ"}<CheckBadge state={c?.roleVersion} />
+            {typeof profile.roleVersion === "number" ? profile.roleVersion : "Không rõ"}<CheckBadge state={c?.roleVersion} loading={check.isLoading} />
           </span>
         </Row>
         {approvalCid && (
