@@ -125,6 +125,9 @@ func TestNewTapKeyValidationNoLeak(t *testing.T) {
 // Chu ky cua Drip phai verify duoc bang khoa cong khai da gui, tren thong diep dung chuan.
 // ---------- Fullnode gia co trang thai ----------
 
+// gas that cua giao dich dau tien cua vi voi (kem tao tai khoan nguoi nhan) tren Aptos testnet.
+const tapRealFirstGas = 10335
+
 type tapNode struct {
 	srv *httptest.Server
 	t   *testing.T
@@ -228,6 +231,12 @@ func (n *tapNode) accept(w http.ResponseWriter, body map[string]any, seq uint64)
 	if err != nil || !ed25519.Verify(pub, TapSigningMessage(raw), sg) {
 		w.WriteHeader(400)
 		_, _ = w.Write([]byte(`{"message":"bad signature","error_code":"vm_error","vm_error_code":"INVALID_SIGNATURE"}`))
+		return
+	}
+	// Aptos testnet that (mo phong 24/12/2026): max_gas 5000 bi tu choi truoc khi chay, vi moi can toi 10.335 don vi.
+	if mg < tapRealFirstGas {
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"message":"Invalid transaction: Type: Validation Code: MAX_GAS_UNITS_BELOW_MIN_TRANSACTION_GAS_UNITS","error_code":"vm_error","vm_error_code":14}`))
 		return
 	}
 	n.mu.Lock()
