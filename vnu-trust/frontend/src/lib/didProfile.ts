@@ -477,6 +477,13 @@ export function didUpdateGuards(
   return null;
 }
 
+/**
+ * Bao lâu nữa thì đối chiếu lại hồ sơ (ms), hoặc false. `checkProfileAgainstChain` trả "unknown" chứ không ném lỗi, mà nút công khai hay
+ * trả 429 ngay sau một giao dịch: hỏi lại tối đa 4 lần, cách 5 s, để nhãn "Chưa kiểm được" không nằm đó tới khi tải lại trang.
+ */
+export const profileRecheckMs = (c: ProfileCheck | undefined, asked: number): number | false =>
+  c?.grantedBy === "unknown" && asked < 5 ? 5000 : false;
+
 /** Đối chiếu từng trường quyền của hồ sơ với chuỗi. Chuỗi lỗi ⇒ unknown, không bao giờ match. */
 export async function checkProfileAgainstChain(
   profile: Partial<DidProfile>,

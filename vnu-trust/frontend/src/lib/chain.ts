@@ -404,7 +404,7 @@ export async function requestGas(address: string): Promise<bigint> {
 }
 
 /** Bảo đảm đủ gas trước khi ký; thiếu thì tự xin. Trả về số dư cuối cùng. */
-export async function ensureGas(address: string, min = 20_000_000n): Promise<bigint> {
+export async function ensureGas(address: string, min = GAS_BUDGET_OCTAS): Promise<bigint> {
   const bal = await getBalance(address);
   if (bal >= min) return bal;
   return requestGas(address);
@@ -433,22 +433,19 @@ export interface TxOutcome {
   gasUsed: string;
 }
 
+/** Số dư bảo đảm trước khi ký (0,2 APT), cũng là mức phí tối đa một giao dịch được phép tiêu. */
+const GAS_BUDGET_OCTAS = 20_000_000n;
 /**
- * Trần gas (đơn vị gas, giá 100 octas/đơn vị): MỘT mức cao cho mọi hàm, khoảng 10 lần giao dịch nặng nhất đo trên testnet
- * (`tests/fixtures/gas-testnet.json`). Không đặt trần riêng từng hàm: mức dùng dao động mạnh vì phí lưu trữ (SmartTable tách ngăn, tạo tài
- * khoản mới), và trần 20000 dựng từ số đo localnet từng làm ví mới đăng ký DID chết "Out of gas" trên production (24/12/2026).
- * Phí thật trừ theo mức dùng; trần chỉ là số dư phải có khi ký: 200000 x 100 = 0,2 APT, đúng mức `ensureGas` và vòi phí bảo đảm.
+ * Trần gas (đơn vị gas) cho mọi hàm: 200000, khoảng 10 lần giao dịch nặng nhất đo trên testnet (`tests/fixtures/gas-testnet.json`).
+ * Không đặt trần riêng từng hàm: mức dùng dao động mạnh vì phí lưu trữ (SmartTable tách ngăn, tạo tài khoản mới), và trần 20000 dựng
+ * từ số đo localnet từng làm ví mới đăng ký DID chết "Out of gas" trên production (24/12/2026).
+ * Nút đòi số dư ≥ trần × giá dù phí thật nhỏ, nên giá gas tăng thì trần hạ theo để không vượt số dư mà `ensureGas` bảo đảm.
  */
-const DEFAULT_MAX_GAS = "200000";
-/** Trần gas của một hàm entry (tên đầy đủ `0x…::module::fn`). */
-export const maxGasFor = (_fn: string): string => DEFAULT_MAX_GAS;
-/** Phần bao ngoài của giao dịch thực thi qua đa chữ ký (kiểm chữ ký, đọc payload, sự kiện). */
-const MULTISIG_WRAP_GAS = 2000;
-/** Trần gas khi thực thi `fn` qua đa chữ ký; nâng cấp gói (object_code_deployment::upgrade) giữ mặc định vì còn tuỳ kích cỡ gói. */
-export const maxGasViaFor = (fn: string): string =>
-  fn.split("::").slice(1).join("::") === "object_code_deployment::upgrade"
-    ? DEFAULT_MAX_GAS
-    : String(Number(maxGasFor(fn)) + MULTISIG_WRAP_GAS);
+export const maxGasAt = (price: string): string => {
+  const p = BigInt(price) > 0n ? BigInt(price) : 1n;
+  const afford = GAS_BUDGET_OCTAS / p;
+  return String(afford < 200_000n ? afford : 200_000n);
+};
 export const EXPIRY_SECONDS = 120;
 
 let cachedGasPrice: string | null = null;
@@ -518,8 +515,7 @@ export async function submitEntry(
   const tx = {
     sender: wallet.address,
     sequence_number: sequence,
-    // Qua đa chữ ký: trần của hàm bên trong + phần bao ngoài (maxGasViaFor).
-    max_gas_amount: opts.via ? maxGasViaFor(fn) : maxGasFor(fn),
+    max_gas_amount: maxGasAt(price),
     gas_unit_price: price,
     expiration_timestamp_secs: String(opts.expiresAt ?? Math.floor(Date.now() / 1000) + EXPIRY_SECONDS),
     payload,

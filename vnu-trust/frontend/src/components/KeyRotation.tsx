@@ -43,7 +43,8 @@ export default function KeyRotationCard() {
   const supported = useQuery({
     queryKey: ["key-rotation", "supported", wallet?.publicKeyHex],
     queryFn: () => rotationSupported(wallet!.publicKeyHex),
-    enabled: Boolean(wallet) && live, retry: false, staleTime: Infinity,
+    // Nút công khai hay trả 429 ngay sau một giao dịch: tự hỏi lại rồi mới báo "Chưa hỏi được chuỗi".
+    enabled: Boolean(wallet) && live, retry: 3, retryDelay: 3000, staleTime: Infinity,
   });
   if (!wallet || !live || supported.data === false) return null;
   if (supported.data === undefined) {

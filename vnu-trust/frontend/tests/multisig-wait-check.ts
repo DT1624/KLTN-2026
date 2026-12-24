@@ -1,4 +1,4 @@
-// Kiểm waitForTx / maxGasFor của src/lib/chain.ts cho giao dịch đa chữ ký (P3b).
+// Kiểm waitForTx / maxGasAt của src/lib/chain.ts cho giao dịch đa chữ ký (P3b).
 //   ../tests/node_modules/.bin/tsx tests/multisig-wait-check.ts
 //
 // Vì sao: thực thi qua multisig_account luôn cho `success: true` ở lớp bao ngoài, kể cả khi hàm bên trong abort (khi đó
@@ -183,53 +183,16 @@ console.log("\n=== waitForTx: địa chỉ rút gọn, giao dịch thường, ch
   check("pending rồi xong ⇒ ok sau ≥ 1 lượt hỏi (2 lần gọi fullnode)", rw.ok && (hits.get(h) ?? 0) === 2 && performance.now() - t0 < 2500, `hits=${hits.get(h)}`);
 }
 
-console.log("\n=== maxGasFor: trần gas theo hàm ===");
+console.log("\n=== maxGasAt: một trần cao cho mọi hàm, không vượt số dư mà ensureGas bảo đảm ===");
 {
-  const P = "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01";
-  const want: [string, string][] = [
-    // 24/12/2026: đổi kỳ vọng, một trần cao cho mọi hàm (trần cũ 20000 dựng từ localnet làm đăng ký DID hết gas trên production).
-    [`${P}::did_registry::register_did`, "200000"],
-    [`${P}::status_list::revoke_many`, "200000"],
-    [`${P}::status_list::revoke_one`, "200000"],
-    [`${P}::vc_anchor::anchor_batch`, "200000"],
-    [`${P}::authority::suspend_admin`, "200000"],
-    [`${P}::status_list::reinstate_many`, "200000"],
-    [`${P}::did_registry::update_did_document`, "200000"],
-    ["0x1::multisig_account::create_transaction", "200000"],
-    ["0x1::multisig_account::create_transaction_with_hash", "200000"],
-    ["0x1::multisig_account::approve_transaction", "200000"],
-    ["0x1::multisig_account::reject_transaction", "200000"],
-    ["0x1::multisig_account::execute_rejected_transaction", "200000"],
-    ["hàm_không_có_trong_bảng", "200000"],
-  ];
-  for (const [fn, g] of want) check(`maxGasFor(${fn.replace(P, "0xP")}) = ${g}`, chain.maxGasFor(fn) === g, chain.maxGasFor(fn));
-  // Rào: mọi trần phải cách xa mức lớn nhất ĐO TRÊN TESTNET ít nhất 7 lần (mức dùng nhảy khi SmartTable tách ngăn), và số dư
-  // cần có (trần x 100 octas) không vượt 0,2 APT mà ensureGas bảo đảm.
+  const at = chain.maxGasAt;
+  check("giá 100 (testnet) ⇒ 200000", at("100") === "200000", at("100"));
+  check("giá tăng ⇒ trần hạ, trần x giá không quá 0,2 APT", ["100", "150", "200", "999"].every((p) => Number(at(p)) * Number(p) <= 20_000_000), at("150"));
+  check("giá thấp ⇒ vẫn chặn ở 200000 (mức nút chấp nhận)", at("1") === "200000" && at("0") === "200000");
+  // Rào: trần phải cách xa mức lớn nhất ĐO TRÊN TESTNET ít nhất 7 lần (mức dùng nhảy khi SmartTable tách ngăn).
   const real = JSON.parse(readFileSync(resolve(here, "../../tests/fixtures/gas-testnet.json"), "utf8")).max_gas_used as Record<string, number>;
   check("có số đo testnet để so", Object.keys(real).length >= 15);
-  for (const [fn, used] of Object.entries(real)) {
-    const cap = Number(chain.maxGasFor(`0x1::${fn}`));
-    check(`trần ${fn} >= 7 x ${used}`, cap >= 7 * used, String(cap));
-    check(`trần ${fn} không đòi quá 0,2 APT`, cap <= 200000, String(cap));
-  }
-  // Cùng tên hàm ở module khác gói vẫn khớp theo "module::hàm" (không theo địa chỉ): ghi lại để khỏi bất ngờ.
-  check("trần luôn là chuỗi số nguyên dương (fullnode nhận u64 dạng chuỗi)", want.every(([fn]) => /^[1-9]\d*$/.test(chain.maxGasFor(fn))));
-}
-
-console.log("\n=== maxGasViaFor: thực thi qua đa chữ ký = trần hàm bên trong + 2000; nâng cấp gói 200000 ===");
-{
-  const P = "0x4d18a7c4f21d63d8815c01b9a9173d46eae8c9a44ff96f0cfd65d4eec82cfc01";
-  const via = (chain as unknown as { maxGasViaFor: (f: string) => string }).maxGasViaFor;
-  const want: [string, string][] = [
-    [`${P}::did_registry::register_did`, "202000"],
-    [`${P}::authority::approve_issuer`, "202000"],
-    [`${P}::vc_anchor::revoke_root`, "202000"],
-    [`${P}::status_list::revoke_many`, "202000"],
-    [`${P}::did_registry::update_did_document`, "202000"], // chưa đo: 200000 + 2000
-    ["0x1::object_code_deployment::upgrade", "200000"],
-  ];
-  check("maxGasViaFor có xuất", typeof via === "function");
-  if (typeof via === "function") for (const [fn, g] of want) check(`maxGasViaFor(${fn.replace(P, "0xP")}) = ${g}`, via(fn) === g, via(fn));
+  for (const [fn, used] of Object.entries(real)) check(`trần >= 7 x ${fn} (${used})`, Number(at("100")) >= 7 * used, at("100"));
 }
 
 server.close();
