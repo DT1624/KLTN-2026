@@ -13,7 +13,7 @@ Repo gồm hai phần: **báo cáo khoá luận** và **hệ thống VNU-Trust**
 
 ## VNU-Trust trong một đoạn
 
-Trường ký và cấp văn bằng số, neo **gốc Merkle của cả lô** lên blockchain Movement; sinh viên nhận văn bằng về **ví của
+Trường ký và cấp văn bằng số, neo **gốc Merkle của cả lô** lên blockchain Aptos (testnet); sinh viên nhận văn bằng về **ví của
 mình** trong trình duyệt và chia sẻ bằng liên kết hoặc mã QR có hạn; nhà tuyển dụng mở liên kết là **tự kiểm** được văn bằng
 thật hay giả, còn hiệu lực hay đã thu hồi — không cần tài khoản và không phải tin máy chủ. Chuỗi và máy chủ không biết văn
 bằng nào của ai.

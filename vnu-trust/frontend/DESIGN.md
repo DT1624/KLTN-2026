@@ -90,7 +90,7 @@ UET cho hành động và lựa chọn. Không dùng màu Tailwind mặc định
 │ (băng "Chế độ thử" nếu có)                                                            │
 │  nội dung, khung max-w-6xl, nền paper                                                 │
 ├───────────────────────────────────────────────────────────────────────────────────────┤
-│ footer trắng: VNU-Trust, văn bằng số của ĐHQGHN trên Movement testnet.   Máy chủ [▾]  │
+│ footer trắng: VNU-Trust, danh tính và văn bằng số của ĐHQGHN trên Aptos testnet.      │
 └───────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -172,7 +172,7 @@ không thanh màu bên trái; bad có `role="alert"`.
   giây", đoạn mô tả, ô dán + nút "Kiểm tra" (giữ logic nhận liên kết chia sẻ); phải: `Rosette` hợp đồng 240 px + chú thích. Dưới: thẻ
   "Ai làm gì trong hệ thống" — 5 bước có số theo thứ bậc thật: Quản trị gốc → Quản trị viên → Đơn vị cấp bằng → Người học → Nhà tuyển
   dụng (lưới 5 cột từ lg, 1 cột trên điện thoại), mỗi bước một câu (như trang mẫu). Rồi hàng thẻ số liệu (danh tính, văn bằng, đơn vị cấp,
-  quản trị viên) + dòng chân "Sổ đăng ký <mã> trên Movement testnet, chain id 250, phiên bản sổ cái N." Kết quả tra cứu là thẻ.
+  quản trị viên) + dòng chân "Sổ đăng ký <mã> trên Aptos testnet, chain id 2, phiên bản sổ cái N." Kết quả tra cứu là thẻ.
 - **Xác minh**: thẻ biên bản `shadow-raised p-6 sm:p-8` lưới `[1fr_220px]`: kết luận = vòng tròn 44 px `success-soft` chứa ✓ `success`
   + "Văn bằng thật" (`text-3xl font-bold`); không hợp lệ = vòng `son-tint` chứa ✕ + "Không xác minh được" (chữ `son`) và nêu bước hỏng.
   Bảy bước trong danh sách viền `rule` bo 10 px, mỗi hàng: số `muted`, nhãn, chip ("Đạt" success; "Không đạt" son; "Tham khảo" tint/muted;
@@ -183,6 +183,22 @@ không thanh màu bên trái; bad có `role="alert"`.
 - **Ví, Tài khoản, Người học, Cấp văn bằng, Quản trị, Quản trị gốc, Lịch sử xác minh**: nội dung đã có giữ nguyên; trình bày bằng thẻ;
   thay lớp bản 1 (`wd-*`, `text-[40px]… wd-125`, `border-ink`/`bg-ink` cho trạng thái chọn/nút) bằng lớp bản 2 (`primary`); h1 theo bảng
   vai trò; thẻ văn bằng của người học: hoa văn 72 px bên phải, thẻ đang chọn `border-primary ring-1 ring-primary`.
+
+### Quản trị, tab "Giám sát"
+
+Mục đích: nhìn một màn hình là biết hệ thống có ổn không.
+
+- **Bố cục** (từ trên xuống): nhóm nút chọn khoảng (15 phút · 1 giờ · 24 giờ · 7 ngày · 30 ngày, ghi vào `?range=`) kèm "Cập nhật
+  lúc …" và "Có số đo từ …" khi dữ liệu bắt đầu muộn hơn đầu khoảng; bốn ô tình trạng `grid-cols-2 lg:grid-cols-4` (Nút chuỗi, Cơ sở
+  dữ liệu, Vòi phí, Lô lạ); bốn thẻ biểu đồ `lg:grid-cols-2` (Lưu lượng, Tỉ lệ lỗi, Thời gian phản hồi p95, Sự kiện chính theo
+  ngày). Mỗi thẻ: tiêu đề, một số tổng của cả khoảng, biểu đồ, chú thích.
+- **Màu**: ô tình trạng dùng chip cùng cặp màu ở mục 3 và luôn kèm biểu tượng + chữ (không chỉ dựa vào màu). Số lượng và thời gian
+  phản hồi `primary`; tỉ lệ lỗi `son`; đường ngưỡng nét đứt `ink-2`; lưới `rule`; cột đang rê `tint`.
+- **Một trục**: mỗi biểu đồ chỉ một đại lượng, một trục đứng bắt đầu từ 0, không trục phụ. Đại lượng khác đơn vị hoặc thang thì tách
+  biểu đồ (sự kiện theo ngày là các hàng nhỏ, mỗi loại một hàng), loại tỉ lệ lỗi thì chọn bằng nút. Ô không có số đo để trống, không
+  nối đường qua; mẫu dưới 20 vẽ vòng rỗng.
+- **Bảng số gập**: mỗi thẻ có `<details>` "Xem bảng số" (đóng sẵn) chứa đúng số đã vẽ, để đọc chính xác và cho trình đọc màn hình;
+  bảng viền đủ, cuộn trong khung khi dài.
 
 ## 6. Chữ trong giao diện
 

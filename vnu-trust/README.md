@@ -1,7 +1,7 @@
 # VNU-Trust
 
 Hệ thống **định danh số và văn bằng số** cho sinh viên ĐHQGHN, theo chuẩn W3C DID và Verifiable Credentials, chạy trên
-blockchain Movement (testnet). Đây là sản phẩm của khoá luận tốt nghiệp (thư mục `../KLTN_TranAnhDuong_22028334/`).
+blockchain Aptos (testnet). Đây là sản phẩm của khoá luận tốt nghiệp (thư mục `../KLTN_TranAnhDuong_22028334/`).
 
 **Dùng thử:** <https://vnu-trust.vercel.app>
 
@@ -22,13 +22,14 @@ Ba nguyên tắc: **chuỗi là nguồn sự thật** (máy chủ chỉ là ch�
 Trình duyệt (frontend/, React)          ví, két văn bằng, tự ký giao dịch, tự xác minh
      │  REST                 │ gọi thẳng
      ▼                       ▼
-Dịch vụ (backend-go/, Go) ──► Movement testnet (contracts-v2/, Move)
-     │                          did_registry · authority · vc_anchor · status_list
+Dịch vụ (backend-go/, Go) ──► Aptos testnet (contracts-v2/, Move)
+     │                          did_registry · authority · vc_anchor · status_list · …
      ▼
 Postgres (db/schema.sql)     chỉ mục, hộp thư mù, liên kết chia sẻ có hạn, nhật ký chuỗi băm
 ```
 
-Vai trò: **quản trị gốc → quản trị viên → đơn vị cấp bằng (uỷ quyền tối đa hai cấp) → người học → bên xác minh**.
+Vai trò: **Hội đồng gốc (đa chữ ký 3/5) → quản trị viên → đơn vị cấp bằng (uỷ quyền một cấp cho đơn vị con) → người học
+→ bên xác minh**.
 
 ## Chạy trên máy
 
@@ -73,13 +74,14 @@ cho máy nhà, đẩy sang các `.env` bằng `make sync-env`. Mọi lệnh `mak
 | api | API trên CSDL riêng: luồng nghiệp vụ, bảo mật, hộp thư, chia sẻ, hợp đồng API |
 | chain | Chế độ nghiêm ngặt với fullnode thật/giả, Pinata giả |
 
-CI (`.github/workflows/ci.yml`): push lên `main` → kiểm tĩnh + kiểm tích hợp; cả hai xanh mới tự deploy Render và Vercel.
+CI (`.github/workflows/`): `ci-dev.yml` kiểm mỗi lần push nhánh khác `main` và mỗi PR; `ci-main.yml` kiểm đầy đủ khi push `main`, xanh mới tự deploy Render và Vercel; `ci-dinh-ky.yml` chạy đầy đủ kèm đột biến hằng tuần.
 
 ## Tài liệu
 
 | Tệp | Nội dung |
 |---|---|
 | [docs/DEMO.md](docs/DEMO.md) | Kịch bản demo từng bước |
+| [docs/VI-SAO-APTOS.md](docs/VI-SAO-APTOS.md) | Vì sao chạy trên Aptos |
 | [docs/API.md](docs/API.md) | API của dịch vụ |
 | [contracts-v2/README.md](contracts-v2/README.md) | Hợp đồng: module, hàm, luồng gọi, sơ đồ |
 | [deploy/README.md](deploy/README.md) | Triển khai Vercel + Render + Neon |

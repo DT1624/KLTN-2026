@@ -1,6 +1,6 @@
 # Hướng dẫn triển khai production v3 (runbook P5)
 
-> Trạng thái: **SOẠN, CHƯA CHẠY.** Mọi lệnh dưới đây đụng chuỗi công khai, Neon, Render, Vercel hoặc khoá. Mỗi lệnh đánh dấu
+> Trạng thái: **ĐÃ TRIỂN KHAI 24/12/2026**; giữ làm hướng dẫn cho lần sau. Mọi lệnh dưới đây đụng chuỗi công khai, Neon, Render, Vercel hoặc khoá. Mỗi lệnh đánh dấu
 > **[DUYỆT TỪNG LỆNH]**: người dùng duyệt riêng từng lệnh trước khi chạy; không chạy gộp.
 > Không ghi khoá, mật khẩu, JWT vào tệp này. Chỗ `<...>` là giá trị điền lúc chạy.
 
@@ -21,13 +21,10 @@ Quyết định của người dùng (DECISION_LOG, 23/12):
 
 ---
 
-## 0. Mạng: Aptos testnet (thay Movement testnet)
+## 0. Mạng: Aptos testnet
 
-Movement testnet đã **khoá publish** từ 10/12/2026 14:02 (giao dịch quản trị của `0xa550c18…`, ledger 272993469), nên gói v3
-**không publish được ở đó**. Hệ thống chuyển sang **Aptos testnet**: fullnode `https://api.testnet.aptoslabs.com/v1`, chain id **2**,
-token **APT** (8 chữ số thập phân, 1 APT = 100.000.000 octas), explorer `https://explorer.aptoslabs.com/txn?network=testnet`.
-Gói v3 **không nâng cấp từ gói `0x9ef94ab3…` được** (gói đó ở Movement; bố cục cũng khác v2) nên **bắt buộc publish gói mới**;
-`chain.env` giữ `CONTRACT_ADDRESS=TBD` cho tới khi publish xong.
+Fullnode `https://api.testnet.aptoslabs.com/v1`, chain id **2**, token **APT** (8 chữ số thập phân, 1 APT = 100.000.000 octas),
+explorer `https://explorer.aptoslabs.com/txn/<mã giao dịch>?network=testnet`. Lý do chọn mạng này: [VI-SAO-APTOS.md](VI-SAO-APTOS.md).
 
 - CLI: `aptos` (mặc định của `deploy.sh`, `VNU_CLI` đổi được). Rào công cụ chỉ cho `api.testnet.aptoslabs.com` hoặc 127.0.0.1,
   chain id 2; chain id 1 (mainnet, token thật) bị từ chối.
@@ -197,7 +194,7 @@ Render (bảng điều khiển dịch vụ `vnu-trust-go`):
 
 | Biến | Giá trị |
 |---|---|
-| `CHAIN_FULLNODE`, `CHAIN_ID` | `https://api.testnet.aptoslabs.com/v1`, `2` (đổi từ Movement) |
+| `CHAIN_FULLNODE`, `CHAIN_ID` | `https://api.testnet.aptoslabs.com/v1`, `2` |
 | `GAS_TAP_KEY` | khoá ví vòi gas (mới; không phải deployer; thiếu thì vòi tắt) |
 | `CHAIN_API_KEY` | khoá API Aptos, tuỳ chọn (tạo ở tài khoản Geomi/Aptos Build, khoá cho testnet); nâng hạn mức gọi fullnode, tránh 429 ẩn danh 40.000 đơn vị/300 giây/IP |
 | `CONTRACT_ADDRESS` | `<GOI_V3>` (đổi) |

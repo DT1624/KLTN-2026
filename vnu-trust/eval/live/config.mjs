@@ -2,7 +2,7 @@
 // LUU Y: so do cu trong eval/results la tren Movement; do tren Aptos testnet dung thu muc ket qua moi.
 //
 // Moi gia tri co the ghi de bang bien moi truong. Gia tri mac dinh la moi truong da trien khai
-// (Render + Vercel + Neon + Pinata, hop dong object tren Movement testnet), TRU dia chi goi (PKG):
+// (Render + Vercel + Neon + Pinata, hop dong object tren Aptos testnet), TRU dia chi goi (PKG):
 // khong con mac dinh nao tro vao goi that. PKG lay tu CONTRACT_ADDRESS, neu khong co thi tu tep chuoi
 // CHAIN_ENV=<tep> (cung tep voi scripts/lib/chain-tx.mjs); khong co ca hai thi PKG rong va guardApiBase() tu choi.
 import { homedir } from "node:os";
@@ -32,7 +32,7 @@ export const CFG = {
   FRONTEND: process.env.FRONTEND_URL ?? "https://vnu-trust.vercel.app",
   NODE: (process.env.CHAIN_FULLNODE ?? CE.CHAIN_FULLNODE ?? "https://api.testnet.aptoslabs.com/v1").replace(/\/$/, ""),
   // Cung mac dinh voi frontend/src/lib/chain.ts; chain.env khong duoc doc o day (vung cam; CHAIN_ENV la tep khac).
-  FAUCET: (process.env.CHAIN_FAUCET ?? CE.CHAIN_FAUCET ?? "https://faucet.testnet.movementnetwork.xyz").replace(/\/$/, ""),
+  FAUCET: (process.env.CHAIN_FAUCET ?? CE.CHAIN_FAUCET ?? "").replace(/\/$/, ""),
   PKG: String(process.env.CONTRACT_ADDRESS ?? CE.CONTRACT_ADDRESS ?? "").toLowerCase(),
   // Goi v3: root la tai khoan hoi dong (COUNCIL_ADDRESS); khong co thi giu mac dinh cua cac bo do cu.
   ROOT: (process.env.ROOT_ADDRESS ?? CE.COUNCIL_ADDRESS ?? "0x0ede7f6b38caab7ddfe757765fddbf07221f8b776c6395562faae571250708e3").toLowerCase(),

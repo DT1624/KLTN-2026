@@ -1,20 +1,19 @@
 # Vận hành đa chữ ký cho quyền gốc và quyền nâng cấp gói
 
-> **Ghi chú v3 (23/12/2026):** ở gói v3 root là tài khoản `0x1::multisig_account` ngay từ khi dựng (publish bằng ví triển khai → `propose_root(multisig)`
-> → `accept_root` thực thi qua multisig); dịch vụ và giao diện (trang `/council`) làm việc của root bằng giao dịch thực thi multisig.
-> Thiết kế: `THIET-KE-V3.md` mục 2; địa chỉ gói và multisig v3 **sẽ cập nhật sau khi publish (P4/P5)**. Văn bản dưới đây là kế hoạch cho gói
-> production hiện hành.
+> **Hiện trạng:** gói production `0x6d9b64dc…ac14` trên Aptos testnet đã chuyển cả quyền gốc lẫn quyền nâng cấp sang Hội đồng 3/5
+> (`0x75caec3f4d20f042628bbba67f52e2b4c0b52f49f243f3fef2153b9a8a775a3b`): publish bằng ví triển khai → `propose_root` → `accept_root`
+> qua multisig → `0x1::object::transfer`. Việc của root làm ở trang `/council`. Gói chưa bị khoá (`freeze_code_object`).
+> Thiết kế: `THIET-KE-V3.md` mục 2.
 
-Tài liệu kế hoạch, chưa thực hiện. Mọi bước ghi chuỗi là giao dịch thật, không lùi được
-(trừ chỗ nêu rõ), nên mỗi bước cần người dùng duyệt. Kèm `scripts/multisig-root-plan.mjs`
-(chỉ đọc chuỗi, in kế hoạch; không ký, không gửi).
+Mọi bước ghi chuỗi là giao dịch thật, không lùi được (trừ chỗ nêu rõ), nên mỗi bước cần người dùng duyệt.
+Kèm `scripts/multisig-root-plan.mjs` (chỉ đọc chuỗi, in kế hoạch; không ký, không gửi).
 
 ## 1. Hai đặc quyền độc lập
 
 | | Quyền gốc (authority root) | Quyền nâng cấp/khoá gói |
 |---|---|---|
-| Lưu ở | `Authority.root_admin` trong module `authority` | `ObjectCore.owner` của object gói `0x9ef9...` |
-| Hiện tại | deployer `0x0ede...` | deployer `0x0ede...` |
+| Lưu ở | `Authority.root_admin` trong module `authority` | `ObjectCore.owner` của object gói `0x6d9b...` |
+| Hiện tại | Hội đồng 3/5 `0x75ca...` | Hội đồng 3/5 `0x75ca...` |
 | Chuyển | `propose_root` rồi `accept_root` (`contracts-v2/sources/authority.move:190-221`) | chuyển chủ object (không dùng ở đây) |
 | Khoá | không có | `0x1::object_code_deployment::freeze_code_object`, policy 1 sang 2, KHÔNG đảo ngược |
 
@@ -53,15 +52,15 @@ Lệnh CLI đầy đủ do script in ra, đã điền địa chỉ gói và root
 
 `POST /v1/transactions/simulate` với chữ ký toàn 0 và khoá công khai thật của deployer
 (bài học 17), cho `propose_root` và `freeze_code_object`. Không cần khoá riêng.
-Payload kiểu Multisig chưa kiểm được định dạng trên Movement (tự tin khoảng 50%): diễn tập
-trên một gói THỬ RIÊNG (không phải gói local đang dùng: chuyển root local làm hỏng luồng quản trị).
+Diễn tập thao tác mới của Hội đồng trên một gói THỬ RIÊNG (không phải gói dev đang dùng: chuyển root của nó làm hỏng
+luồng quản trị).
 
 ## 6. Hệ quả vận hành
 
-- Giao diện `/root` và đăng nhập JWT root không dùng được với địa chỉ multisig (không có khoá để ký nonce).
-  Thao tác root làm qua CLI, rồi đồng bộ chỉ mục CSDL.
-- Backend kiểm người gửi (`backend-go/internal/chain/client.go:329-336`): giao dịch thực thi
-  Multisig có sender là chủ sở hữu thực thi; cần xác nhận cách đối chiếu trước khi dựa vào.
+- Địa chỉ multisig không có khoá để ký nonce nên không đăng nhập được. Thành viên đăng nhập bằng ví của mình và làm việc
+  của root ở trang `/council`.
+- Giao dịch thực thi multisig có sender là chủ sở hữu thực thi; dịch vụ đối chiếu theo cách ở `THIET-KE-V3.md` mục 2 và 9
+  (không tin `success`, phải có sự kiện thực thi thành công).
 - `scripts/deploy.sh verify` (dòng 325-326) đòi `upgrade_policy == 1`. Sau khi khoá (policy 2) cần
   cờ chấp nhận 2; chưa sửa ở đây vì tệp đang có người sửa.
 
@@ -69,7 +68,7 @@ trên một gói THỬ RIÊNG (không phải gói local đang dùng: chuyển ro
 
 1. Khoá gói không đảo ngược: lỗi hợp đồng phát hiện sau đó không vá được.
 2. Mất ngưỡng khoá (mất quá 2/5): multisig không ký được nữa, root bị kẹt vĩnh viễn.
-3. Giao diện không điều khiển root: thao tác quản trị thủ công qua CLI, dễ sai.
+3. Thao tác ngoài trang `/council` (vd. nâng cấp gói) làm thủ công bằng công cụ dòng lệnh, dễ sai.
 4. Thứ tự ký: khoá gói trước khi chuyển/kiểm root, hoặc `accept_root` khi địa chỉ đã giữ vai trò sống (`role_conflict`).
 
 ## 8. Đảo ngược

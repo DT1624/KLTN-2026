@@ -104,6 +104,12 @@ try {
   if (!granted.executed) throw new Error("hoi dong khong cap duoc quan tri vien: " + JSON.stringify(granted));
   await H.relogin(A);
   const { page } = A;
+  // G15 can hai hang tong 0: chay ca bo thi pha truoc da cap/thu hoi that trong cung CSDL, nen dat issued/revoked = 0 o cau tra loi.
+  await page.route("**/api/admin/metrics**", async (r) => {
+    const response = await r.fetch(); const json = await response.json();
+    for (const e of json.data?.events ?? []) { e.issued = 0; e.revoked = 0; }
+    await r.fulfill({ response, json });
+  });
   const first = page.waitForResponse((r) => r.url().includes("/api/admin/metrics?range="), { timeout: 20000 }).then((r) => r.json(), () => null);
   await H.spaGo(page, "/admin?tab=giam-sat");
   const d24 = (await first)?.data;
@@ -121,6 +127,7 @@ try {
   const rowNotes = await card(page, "Sự kiện chính theo ngày").locator("svg text[text-anchor=end]").allTextContents();
   rec("G15", "hang su kien tong 0 (Cap, Thu hoi) ghi 'khong co', hang co so van ghi tong/dinh", "2 'không có', 3 'tổng ..'", rowNotes.join(" | "),
     rowNotes.filter((t) => t === "không có").length === 2 && rowNotes.filter((t) => /^tổng [1-9]/.test(t)).length === 3 && !rowNotes.some((t) => /^tổng 0,/.test(t)));
+  await page.unroute("**/api/admin/metrics**");
   const thr = await card(page, "Thời gian phản hồi (p95)").locator("svg").first().evaluate((svg) => {
     const text = [...svg.querySelectorAll("text")].find((t) => t.textContent.startsWith("Ngưỡng"));
     const paths = [...svg.querySelectorAll("path")];
