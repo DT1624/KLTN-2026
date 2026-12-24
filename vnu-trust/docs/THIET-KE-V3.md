@@ -14,7 +14,7 @@ và báo các nhóm. Số gas, số lời gọi là MỤC TIÊU, phải đo lạ
 
 ## 2. Hội đồng gốc (đa chữ ký)
 
-- Phương án A: dùng `0x1::multisig_account` của khung (có sẵn trên Movement testnet). Hợp đồng giữ `assert_root` so `signer` với
+- Phương án A: dùng `0x1::multisig_account` của khung (có sẵn trên Aptos testnet). Hợp đồng giữ `assert_root` so `signer` với
   `root_admin`; root = địa chỉ multisig. Quyền nâng cấp gói: chuyển chủ object gói sang multisig (`0x1::object::transfer`).
 - Khởi tạo: publish với ví triển khai làm root → `propose_root(multisig)` → `accept_root` thực thi qua multisig (đi đúng đường thật).
   Multisig phải là địa chỉ mới (không giữ vai trò). Tạo bằng `create_with_owners_then_remove_bootstrapper`.

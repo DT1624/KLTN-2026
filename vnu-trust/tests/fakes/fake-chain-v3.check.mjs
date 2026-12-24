@@ -309,6 +309,29 @@ const main = async () => {
   check("DO: gia tri khac (mode value) -> so sanh do", (() => { const c = structuredClone(base); c[0].vc_type_mask = "7"; const d = []; cmp(base, c, "$", { mode: "value" }, d); return d.length; })() > 0);
   const txf = jf("v3-chain", "tx-revoke_one.json"); const h2 = chain.tx(A("issuer1"), "status_list::revoke_one", [A("issuer1"), "8", 0]);
   check("DO: giao dich sai vm_status/su kien -> cmpTx do", (() => { const t = structuredClone(chain.txs.get(h2)); t.events[0].data.changed = ["999"]; return cmpTx(txf, t).length; })() > 0);
+  // ---- GET /accounts/{a}/transactions (lich su theo sequence_number, dung cho phan do lo la cua dich vu) ----
+  {
+    const who = "0x" + "5e".repeat(32), other = "0x" + "5f".repeat(32);
+    const get = async (p) => { const r = await fetch(chain.base + p); return { status: r.status, body: await r.json() }; };
+    const hs = [0, 1, 2].map((i) => chain.tx(who, "did_registry::register_did", ["0x" + Buffer.from(`did:vnu:${who}`).toString("hex"), "0x" + "62".repeat(59), "0x" + String(i).repeat(64)]));
+    chain.tx(other, "did_registry::register_did", ["0x" + Buffer.from(`did:vnu:${other}`).toString("hex"), "0x" + "62".repeat(59), "0x" + "3".repeat(64)]);
+    chain.resetCalls();
+    const all = await get(`/accounts/${who}/transactions?start=0&limit=25`);
+    check("lich su: chi giao dich cua nguoi gui nay, tang dan theo sequence_number (ca giao dich abort)", all.status === 200 && all.body.map((t) => t.hash).join() === hs.join() && all.body.map((t) => t.sequence_number).join() === "0,1,2" && all.body[1].success === false, JSON.stringify(all.body.map((t) => [t.sequence_number, t.success])));
+    const one = await get(`/transactions/by_hash/${hs[0]}`);
+    check("lich su: moi phan tu CUNG dang JSON nhu by_hash", JSON.stringify(all.body[0]) === JSON.stringify(one.body));
+    const page = await get(`/accounts/${who}/transactions?start=1&limit=1`);
+    check("lich su: start + limit cat dung trang", page.body.length === 1 && page.body[0].sequence_number === "1");
+    const end = await get(`/accounts/${who}/transactions?start=3&limit=25`), past = await get(`/accounts/${who}/transactions?start=99&limit=25`);
+    check("lich su: start >= sequence_number cua tai khoan => [] (do tren testnet that)", end.status === 200 && JSON.stringify(end.body) === "[]" && JSON.stringify(past.body) === "[]" && (await get(`/accounts/${who}`)).body.sequence_number === "3");
+    check("lich su: dem loi goi (account_transactions 4, account 1)", chain.state.calls.get("account_transactions") === 4 && chain.state.calls.get("account") === 1, JSON.stringify([...chain.state.calls]));
+    chain.setRateLimit("account_transactions", { left: 1, status: 429, retryAfter: 1 });
+    check("lich su: gioi han toc do 429 ap duoc", (await get(`/accounts/${who}/transactions?start=0`)).status === 429);
+    chain.state.failHttp.add("account_transactions");
+    check("lich su: failHttp => 500", (await get(`/accounts/${who}/transactions?start=0`)).status === 500);
+    chain.state.failHttp.delete("account_transactions"); chain.state.rl.delete("account_transactions");
+  }
+
   for (const mt of ["drop-key", "u8-as-string", "u64-as-number", "addr-long", "bits-as-array"]) {
     const c2 = await startFakeChain({ contract: W.package, root: W.root, mutant: mt });
     const r = await scenario1(c2, mt, false); await c2.close();

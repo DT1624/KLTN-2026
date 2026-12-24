@@ -8,7 +8,7 @@
  * (không có trong biểu mẫu hiện tại) vẫn hiện, nhãn là tên trường gốc, để bên xác minh không bị
  * giấu phần nào của nội dung đã được đơn vị cấp ký.
  */
-import { CLASSIFICATION_RANKS, thresholdName, thresholdOf } from "./catalog";
+import { CLASSIFICATION_RANKS, formatGpa, GPA_COMMIT, GPA_MARKS, gpaClaimName, gpaMarkOf, thresholdName, thresholdOf } from "./catalog";
 import { maskLabel } from "./constants";
 import { checkDisclosures, disclosedSubject } from "./selectiveDisclosure";
 
@@ -36,6 +36,8 @@ const LABELS: Array<[string, string]> = [
   ["vnu:classification", "Xếp loại"],
   ...CLASSIFICATION_RANKS.map((r): [string, string] => [thresholdName(r.rank), `Xếp loại từ ${r.value} trở lên`]),
   ["vnu:gpa", "Điểm trung bình (GPA)"],
+  ...GPA_MARKS.map((m): [string, string] => [gpaClaimName(m), `GPA từ ${formatGpa(m)} trở lên`]),
+  [GPA_COMMIT, "Cam kết GPA (dùng cho chứng minh)"],
   ["vnu:totalCredits", "Tổng số tín chỉ"],
   ["vnu:certificateName", "Tên chứng chỉ"],
   ["vnu:result", "Kết quả"],
@@ -58,8 +60,11 @@ const showDate = (v: string): string => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : v;
 };
 
-/** Giá trị hiển thị của một mục khẳng định xếp loại. */
+/** Giá trị hiển thị của một mục khẳng định (xếp loại, GPA). */
 export const thresholdText = (v: unknown): string => (v === true ? "Đạt" : v === false ? "Không đạt" : show(v));
+/** Giá trị hiển thị của một thuộc tính; cam kết GPA là chuỗi hex vô nghĩa với người đọc nên chỉ nói là có. */
+export const attributeText = (key: string, v: unknown): string =>
+  key === GPA_COMMIT ? "Có kèm, không cho biết điểm" : thresholdOf(key) || gpaMarkOf(key) !== null ? thresholdText(v) : show(v);
 
 export function subjectView(vc: unknown): SubjectView {
   const subj = subjectOf(vc);
@@ -69,7 +74,9 @@ export function subjectView(vc: unknown): SubjectView {
     if (v === undefined || v === null || v === "") continue;
     // Đã thấy xếp loại thật thì các mục khẳng định chỉ lặp lại.
     if (thresholdOf(key) && subj["vnu:classification"]) continue;
-    const s = thresholdOf(key) ? thresholdText(v) : show(v);
+    // Đã thấy điểm thì mục mốc và cam kết không nói thêm gì.
+    if ((gpaMarkOf(key) !== null || key === GPA_COMMIT) && subj["vnu:gpa"]) continue;
+    const s = attributeText(key, v);
     rows.push({ key, label, value: key === "vnu:dateOfBirth" || key === "vnu:birthDate" ? showDate(s) : s });
   }
   for (const [key, v] of Object.entries(subj)) {

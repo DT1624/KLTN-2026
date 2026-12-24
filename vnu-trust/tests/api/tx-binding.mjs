@@ -544,6 +544,13 @@ async function main() {
     r = await reiss("urn:uuid:" + randomUUID(), nb, tx(I, "vc_anchor::reissue", rargs(nb, j0), { dry: true }));
     check("F7 van bang cu khong ton tai -> 404 (kiem CSDL truoc khi cham chuoi)", r.status === 404, show(r));
     const good = tx(I, "vc_anchor::reissue", rargs(nb, j0));
+    // TASK 150.13: get_status loi => 502 (khong phai 409 "chua thu hoi"), KHONG ghi CSDL.
+    chain.state.failHttp.add("get_status");
+    r = await reiss(f0, nb, good);
+    chain.state.failHttp.delete("get_status");
+    check("F7b get_status loi => 502 'Khong doc duoc danh sach trang thai'", r.status === 502 && /Không đọc được danh sách trạng thái/.test(show(r)), show(r));
+    r = await call("GET", `/issuer/credentials/${encodeURIComponent(nb.vcIds[0])}`, null, issuer.token);
+    check("F7c ... khong ghi van bang moi vao CSDL", r.status === 404, show(r));
     chain.resetCalls();
     r = await reiss(f0, nb, good);
     check("F8 cap lai dung -> 201, ban ghi van bang moi", r.status === 201 && JSON.stringify(dig(r)).includes(nb.vcIds[0]), show(r));
@@ -560,6 +567,12 @@ async function main() {
     r = await reiss(f2, nb3, tx(issuer2.address, "vc_anchor::reissue", rargs(nb3, j2), { dry: true }), issuer2.token);
     check("F11 issuer khac (khong phai goc/cha) cap lai van bang cua don vi khac -> 403", r.status === 403, show(r));
     check("F11b ... chuoi khong bi cham: chi so j2 van active", !revoked(j2));
+    // TASK 150.13: goc moi DA neo (anchor_batch that) nhung chi so cu CHUA thu hoi => 409 dung cau.
+    const nbx = buildBatch(issuer, hA, await nextOf(issuer), 1);
+    const dryTx = tx(I, "vc_anchor::reissue", rargs(nbx, j2), { dry: true }); // dung truoc khi neo: neo roi thi mo phong reissue bi abort
+    tx(I, "vc_anchor::anchor_batch", [nbx.root, String(nbx.vcType), String(nbx.start), "1"]);
+    r = await reiss(f2, nbx, dryTx);
+    check("F12 chi so cu chua thu hoi => 409 'chua bi thu hoi'", r.status === 409 && /chưa bị thu hồi/.test(show(r)), show(r));
   }
 
   // ===== G. DID: quan tri (suspend_did / reactivate_did / revoke_did) va chu DID tu khoa =====
@@ -713,10 +726,15 @@ async function main() {
     const ri = dig(r)?.roster?.issuers;
     check("R7b /admin/overview roster.issuers.active = so don vi 'active' (< tong khi co don vi bi tam ngung/thu hoi)", r.status === 200 && ri?.active === nActive && ri.active < ri.total, JSON.stringify(ri));
     await ra("issuers", "?status=all&limit=100");                          // lam nong dem
-    tx(R0A, "authority::suspend_issuer", [pa.address, 1]);                  // chuoi doi ngoai dich vu
-    r = await call("PUT", "/issuer/majors", { majors: [] }, issuer.token);  // mot yeu cau GHI thanh cong => dich vu bo dem roster
-    r = await ra("issuers", "?status=all&limit=100");
-    check("R7c sau mot yeu cau ghi thanh cong, roster doc lai chuoi ngay (pa vua bi tam ngung: 'suspended')", r.status === 200 && dig(r)?.items?.find((i) => i.address === norm(pa.address))?.status === "suspended", show(r));
+    const susp = tx(adm1.address, "authority::suspend_issuer", [pa.address, 1]);      // chuoi da doi, dich vu chua duoc bao
+    // TASK 150.14b doi dac ta: chi tuyen doi quyen/DID moi xoa dem (truoc: moi yeu cau ghi, vd. PUT /issuer/majors).
+    const paStatus = async () => dig(await ra("issuers", "?status=all&limit=100"))?.items?.find((i) => i.address === norm(pa.address))?.status;
+    r = await call("PUT", "/issuer/majors", { majors: [] }, issuer.token);  // ghi KHONG doi quyen
+    let paSt = await paStatus();
+    check("R7c ghi khong lien quan quyen (majors) thanh cong: roster van tu dem (pa con 'active')", r.status === 200 && paSt === "active", `${r.status} ${paSt}`);
+    r = await call("POST", `/admin/authority/issuers/${pa.address}/status`, { status: "suspended", reasonCode: 1, txHash: susp }, adm1.token);
+    paSt = await paStatus();
+    check("R7d tuyen doi quyen thanh cong: roster doc lai chuoi ngay (pa 'suspended')", r.status === 200 && paSt === "suspended", `${show(r)} ${paSt}`);
     // R143 B5: /issuer/stats roleExpiresAt doc tu get_role (1 loi goi)
     const T = Math.floor(Date.now() / 1000) + 86400 * 20;
     const ie = await newActor(call, chain, { before: (a) => approveIssuer(a, 1, T) });

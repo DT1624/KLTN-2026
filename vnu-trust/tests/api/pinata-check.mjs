@@ -138,12 +138,13 @@ try {
   check("Khong dang nhap -> 401 va KHONG goi Pinata", noAuth.status === 401 && st.pinHits === before, errOf(noAuth));
 
   // moi loi -> 502 + thong diep. Ghi lai de so TS/Go (tham chieu: ca hai in ra cung chuoi).
+  // DOI DAC TA (TASK 150.8, F8; docs/API.md "Tran chong goi spam"): loi Pinata khong con tra nguyen van "Pinata tra <ma>: <than>" (lo than
+  // tra loi cua ben thu ba); client chi nhan mot cau chung, chi tiet (da che JWT/URL) nam trong log. Truoc: ^Pinata tra 401: {...}$ (62.13).
+  const PINFAIL = /^Không ghim được nội dung lên IPFS, thử lại sau$/;
   const errCases = [
-    // Siet (62.13): so CHINH XAC voi Go ipfs.go:139 "Pinata trả <ma>: <than>" (than = chuoi JSON may chu gia gui), khong chi tien to;
-    // truoc day chi kiem tien to nen TS tra thieu than van xanh.
-    ["401", /^Pinata trả 401: \{"error":"invalid jwt"\}$/, "Pinata 401"],
-    ["429", /^Pinata trả 429: \{"error":"rate limited"\}$/, "Pinata 429"],
-    ["500", /^Pinata trả 500: \{"error":"boom"\}$/, "Pinata 500"],
+    ["401", PINFAIL, "Pinata 401"],
+    ["429", PINFAIL, "Pinata 429"],
+    ["500", PINFAIL, "Pinata 500"],
     ["cid-abc", /^Pinata trả CID không hợp lệ$/, "CID 'abc'"],
     ["cid-empty", /^Pinata trả CID không hợp lệ$/, "CID rong"],
     ["cid-short", /^Pinata trả CID không hợp lệ$/, "CID 'b'+10 ky tu"],
@@ -172,7 +173,9 @@ try {
 
   const cidC = fakeCid(); st.gwMode = "500";
   const gC = await call("GET", `/ipfs/${cidC}`);
-  check("Gateway 500 -> 502 'Gateway IPFS trả 500 cho CID'", gC.status === 502 && msg(gC).startsWith("Gateway IPFS trả 500 cho CID ") && st.gwHits[cidC] === 1, errOf(gC));
+  // DOI DAC TA (TASK 150.8, F8): loi cong tra cau chung (khong ma trang thai cua cong, khong URL); truoc: "Gateway IPFS tra <ma> cho CID <cid>".
+  const GWFAIL = "Không đọc được nội dung từ IPFS, thử lại sau";
+  check("Gateway 500 -> 502 cau chung", gC.status === 502 && msg(gC) === GWFAIL && st.gwHits[cidC] === 1, errOf(gC));
   const cidD = fakeCid(); st.gwMode = "html";
   const gD = await call("GET", `/ipfs/${cidD}`);
   // Siet (62.13): so thong diep CHINH XAC voi Go ipfs.go:219 (khong chi 502). Da bo co PINATA_SKIP_HTML: khong con duong lam ca nay luon xanh.
@@ -180,7 +183,7 @@ try {
   st.gwMode = "ok";
   const cidE = fakeCid();
   const gE = await call("GET", `/ipfs/${cidE}`);
-  check("CID khong ton tai o ca hai -> 502 tu gateway 404", gE.status === 502 && msg(gE).startsWith("Gateway IPFS trả 404 cho CID "), errOf(gE));
+  check("CID khong ton tai o ca hai -> 502 tu gateway 404", gE.status === 502 && msg(gE) === GWFAIL && st.gwHits[cidE] === 1, errOf(gE));
   const gBad = await call("GET", `/ipfs/abc`);
   check("CID sai dang -> 400 va KHONG goi gateway", gBad.status === 400 && !("abc" in st.gwHits), errOf(gBad));
 
@@ -190,8 +193,9 @@ try {
   // Gateway gia o day tra 429 cho MOI GET va KHONG luu ban ghim (noGwStore): chi ban sao trong ipfs_objects moi doc duoc.
   console.log("\n-- Ghim roi doc khi gateway 429 (write-through)");
   st.gwMode = "429"; st.noGwStore = true; st.pinMode = "ok";
-  const wtDoc = didDocOf(await actor());
-  const wp = await call("POST", "/ipfs/pin", { json: wtDoc, name: "wt" }, me.token);
+  // DOI DAC TA (TASK 150.8, F2): chi ghim DID Document cua CHINH nguoi dang nhap, nen chu tai lieu tu ghim (truoc: `me` ghim ho).
+  const wt = await actor(); const wtDoc = didDocOf(wt);
+  const wp = await call("POST", "/ipfs/pin", { json: wtDoc, name: "wt" }, wt.token);
   const wtCid = wp.data?.data?.cid;
   check("WT ghim tai lieu -> 201", wp.status === 201 && /^b[a-z2-7]{58}$/.test(wtCid ?? ""), errOf(wp));
   const wg = await call("GET", `/ipfs/${wtCid}`);
@@ -207,7 +211,7 @@ try {
   check("WT ... gateway khong bi goi cho CID cua DID", (st.gwHits[wCid2] ?? 0) === 0, `dem=${st.gwHits[wCid2] ?? 0}`);
   const cidF = fakeCid();
   const gF = await call("GET", `/ipfs/${cidF}`);
-  check("WT giu ca cu: CID khong co trong bang -> van goi gateway (429 -> 502)", gF.status === 502 && msg(gF).startsWith("Gateway IPFS trả 429 cho CID ") && st.gwHits[cidF] === 1, errOf(gF));
+  check("WT giu ca cu: CID khong co trong bang -> van goi gateway (429 -> 502)", gF.status === 502 && msg(gF) === "Không đọc được nội dung từ IPFS, thử lại sau" && st.gwHits[cidF] === 1, errOf(gF));
   st.gwMode = "ok"; st.noGwStore = false;
 
   // --- DID ghi luc con mock van doc duoc sau khi chuyen pinata ---

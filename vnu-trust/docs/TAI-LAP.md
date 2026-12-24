@@ -9,11 +9,10 @@ Tài liệu này liệt kê phiên bản mã, môi trường, lệnh và dữ li
 | Commit | `fd9bdef` (nhánh `main`) |
 | Kho | https://github.com/DT1624/KLTN-2026 (nhánh `main`) |
 
-> **Ghi chú v3 (23/12/2026):** tài liệu này mô tả cách tái lập số đo của gói v2 và gói production hiện hành (lô tối đa 256, chỉ số chọn
-> ngẫu nhiên trong khối, `get_verify_bundle`, `get_root_indices`, root là ví đơn). Gói v3 đổi các điểm đó: lô tối đa 1024 với dải chỉ số liên tục
-> (`next_index`), root là Hội đồng đa chữ ký, lý do chỉ là mã `*_coded`/`reasonCode`, đọc gộp `get_verify_bundle_multi`, `get_batch_status`,
-> `get_identity`. Số đo v3 phải đo lại, không dùng lệnh `eval/v2` cũ nguyên văn. Địa chỉ gói v3 testnet / production **sẽ cập nhật sau khi
-> publish (P4/P5)**; quy trình: `.run/145/p5-env-va-hotfix-main.md`.
+> **Ghi chú v3:** các số đo ở đây là của gói v2 trên Movement testnet (lô tối đa 256, chỉ số chọn ngẫu nhiên trong khối,
+> `get_verify_bundle`, `get_root_indices`, root là ví đơn). Gói v3 đang chạy trên Aptos testnet đổi các điểm đó: lô tối đa 1024 với dải
+> chỉ số liên tục (`next_index`), root là Hội đồng đa chữ ký, lý do chỉ là mã (`reason_code`/`reasonCode`), đọc gộp
+> `get_verify_bundle_multi`, `get_batch_status`, `get_identity`. Số đo v3 phải đo lại, không dùng lệnh `eval/v2`, `eval/live` cũ nguyên văn.
 
 ## 2. Mạng và gói hợp đồng
 
@@ -21,11 +20,12 @@ Tài liệu này liệt kê phiên bản mã, môi trường, lệnh và dữ li
 |---|---|---|
 | Mạng | Aptos testnet, chain id 2 (số đo cũ ở Movement testnet, chain id 250) | `chain.env` |
 | Fullnode | `https://api.testnet.aptoslabs.com/v1` | `chain.env` |
-| Gói production | `0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630` | `chain.env` |
-| Gói local | `0x4dea68fe63040bd4b38fcf0aa894e0ce025ac8a7b96c25a13afc0a0366406231` | `chain.local.env` |
-| Gói v2 thử (số đo Chương 4, `data/eval-v2`) | `0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c` | `../CLAUDE.md` (không có trong `.env`) |
+| Gói production (v3) | `0x6d9b64dc728b78814222f1fa295f98317f720fdc4caaf1f15f4a2143b476ac14` | `chain.env` |
+| Gói dev (nhánh `dev`) | `0x4dea68fe63040bd4b38fcf0aa894e0ce025ac8a7b96c25a13afc0a0366406231` | `chain.dev.env` |
+| Gói production cũ (số đo `eval/results`, Movement testnet) | `0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630` | |
+| Gói v2 thử (số đo Chương 4, `data/eval-v2`, Movement testnet) | `0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c` | `../CLAUDE.md` (không có trong `.env`) |
 
-Lưu ý: `eval/live/config.mjs` có giá trị mặc định `CONTRACT_ADDRESS` là một gói cũ; khi chạy bộ đo `eval/live` luôn đặt `CONTRACT_ADDRESS` tường minh (gói production ở trên). Biến `EVAL_DATE` cũng phải đặt (mặc định của script là một thư mục khác), vì nó chọn thư mục `eval/results/<EVAL_DATE>/`.
+Lưu ý: `eval/live/config.mjs` có giá trị mặc định `CONTRACT_ADDRESS` là một gói cũ; khi chạy bộ đo `eval/live` luôn đặt `CONTRACT_ADDRESS` tường minh (gói của đợt đo). Biến `EVAL_DATE` cũng phải đặt (mặc định của script là một thư mục khác), vì nó chọn thư mục `eval/results/<EVAL_DATE>/`.
 
 ## 3. Môi trường
 
@@ -70,6 +70,8 @@ Các lệnh chạy tuần tự, không song song (cổng và CSDL cố định).
 
 ### 4.3 Số đo hệ thống thật (production, có giao dịch thật)
 
+Bộ lệnh ở mục 4.3 và 4.4 viết cho gói v2 trên Movement testnet (gói production cũ ở mục 2); chưa chuyển sang v3.
+
 Cần ví đo ở `$LIVE_HOME` (ngoài repo, quyền 700/600; khoá không được in) và đặt `EVAL_DATE`, `CONTRACT_ADDRESS`. Mặc định API là dịch vụ Render, giao diện là Vercel, fullnode là testnet. Giao dịch thật là công khai và không lùi được: mỗi lần chạy cần được người dùng duyệt. Chạy từ `frontend/` bằng `../tests/node_modules/.bin/tsx ../eval/live/<tệp>` (trừ khi ghi khác).
 
 | Bước | Tệp | Gửi giao dịch? | Việc làm / đầu ra |
@@ -95,7 +97,7 @@ Cần ví đo ở `$LIVE_HOME` (ngoài repo, quyền 700/600; khoá không đư�
 | Xem kế hoạch | `cd frontend && CONTRACT_ADDRESS=0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630 ../tests/node_modules/.bin/tsx ../eval/live/demo-share.mjs` | chỉ in kế hoạch, không gửi gì |
 | Chạy thật | cùng lệnh, thêm `--go` | Giao dịch thật trên gói production (cấp gas, `register_did`, `approve_issuer`, 3 `anchor_batch`, một lần thu hồi). Tạo 4 liên kết: L1 hợp lệ; L2 sửa điểm; L3 bị thu hồi; L4 đơn vị giả. Liên kết và QR ghi vào `.run/demo-<ngày>/` trong repo |
 
-Script từ chối chạy nếu `CONTRACT_ADDRESS` không phải gói production. Phải đặt `CONTRACT_ADDRESS` đúng như trên.
+Script từ chối chạy nếu `CONTRACT_ADDRESS` không phải gói production cũ ghi trong lệnh, nên chưa dùng được với gói đang chạy.
 
 ### 4.5 Dựng khoá luận
 

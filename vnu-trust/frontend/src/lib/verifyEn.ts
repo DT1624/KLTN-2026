@@ -4,7 +4,7 @@
  * Câu giải thích dựng từ mã phép kiểm + kết quả, không dịch từng câu tiếng Việt: hai ngôn ngữ đọc cùng một `ClientCheck` nên
  * kết luận không thể khác nhau. Chỗ thiếu bản dịch (nhãn lạ) hiện nguyên văn tiếng Việt, không bỏ trống.
  */
-import { CLASSIFICATION_RANKS, thresholdOf } from "./catalog";
+import { CLASSIFICATION_RANKS, GPA_COMMIT, GPA_MARKS, gpaClaimName, gpaMarkOf, thresholdOf } from "./catalog";
 import type { CheckId } from "./checks";
 import type { ClientCheck, VcState } from "./verify";
 
@@ -56,6 +56,9 @@ export const CHECKS_EN: Record<CheckId, CheckText> = {
     codes: { expired: "The credential has expired, or its expiry date is invalid.", "not-yet-valid": "The credential is not valid yet, or its start date is invalid." } },
   "vc-subject": { name: "Credential issued to the presenter", pass: "The subject of the credential is the presenter, and is not the issuer.",
     fail: "The subject of the credential is not the presenter, or is the issuer itself.", unknown: "This could not be checked." },
+  "chain-sources": { name: "Cross-check of two blockchain sources", pass: "Two sources confirm the same blockchain data.",
+    fail: "The two blockchain sources disagree.", unknown: "The two blockchain sources disagree, so their data was not used. Please try again later.",
+    codes: { "single-source": "Only one source: one of the two blockchain nodes did not answer." } },
 };
 
 export const checkNameEn = (c: ClientCheck): string => CHECKS_EN[c.id].name;
@@ -118,6 +121,8 @@ const FIELDS_EN: Record<string, string> = {
   "vnu:degree": "Degree", "vnu:degreeName": "Degree name", "vnu:majorCode": "Major code", "vnu:major": "Major", "vnu:faculty": "Faculty or school",
   "vnu:graduationYear": "Graduation year", "vnu:classification": "Classification", "vnu:gpa": "Grade point average (GPA)",
   "vnu:totalCredits": "Total credits", "vnu:certificateName": "Certificate name", "vnu:result": "Result", "vnu:courses": "Courses",
+  ...Object.fromEntries(GPA_MARKS.map((m) => [gpaClaimName(m), `GPA ${(m / 100).toFixed(2)} or above`])),
+  [GPA_COMMIT]: "GPA commitment (used for proofs)",
 };
 const RANKS_EN: Record<string, string> = { "Xuất sắc": "Excellent", "Giỏi": "Very good", "Khá": "Good", "Trung bình": "Average" };
 /** Nhãn thuộc tính; giá trị xếp loại trong nhãn khẳng định giữ cả chữ gốc vì đó là chữ của đơn vị cấp. */
@@ -126,7 +131,8 @@ export function fieldLabelEn(key: string, label: string): string {
   return r ? `Classification "${r.value}" (${RANKS_EN[r.value]}) or above` : FIELDS_EN[key] ?? label;
 }
 export const fieldValueEn = (key: string, value: string): string =>
-  thresholdOf(key) ? (value === "Đạt" ? "Met" : value === "Không đạt" ? "Not met" : value) : value;
+  key === GPA_COMMIT ? "Included, does not reveal the grade"
+    : thresholdOf(key) || gpaMarkOf(key) !== null ? (value === "Đạt" ? "Met" : value === "Không đạt" ? "Not met" : value) : value;
 
 /** "2 of 3 credentials valid · 1 revoked". */
 export function summarizeStatesEn(status: Record<string, { state: VcState; label: string }>): string {

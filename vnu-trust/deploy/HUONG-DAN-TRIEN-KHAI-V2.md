@@ -1,4 +1,4 @@
-> LỖI THỜI: mạng Movement, xem `docs/HUONG-DAN-TRIEN-KHAI-V3.md`.
+> LỖI THỜI: mạng Movement, xem `docs/HUONG-DAN-TRIEN-KHAI-V3.md`. Lý do đổi mạng: [VI-SAO-APTOS.md](../docs/VI-SAO-APTOS.md).
 
 # Hướng dẫn triển khai VNU-Trust (gói hợp đồng v2, chỉ backend Go)
 

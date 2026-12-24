@@ -24,9 +24,60 @@ Mọi phản hồi đều dùng chung một phong bì:
 | `404` | Không tìm thấy |
 | `409` | Trùng dữ liệu, hoặc chuyển trạng thái không hợp lệ |
 | `410` | Liên kết chia sẻ đã hết hạn hoặc bị thu hồi; yêu cầu xác minh đã hết hạn |
-| `413` | Thân yêu cầu quá 2 MB, hoặc nội dung ghim IPFS quá 256 KB |
-| `429` | Vượt giới hạn tần suất |
+| `413` | Thân yêu cầu quá 2 MB, hoặc nội dung ghim IPFS quá 32 KiB (`PIN_MAX_BYTES`) |
+| `429` | Người dùng vượt hạn mức (tần suất hoặc số lượng). Có tiêu đề `Retry-After` |
 | `502` | Fullnode hoặc IPFS gateway lỗi. Phép kiểm quyền/vai trò trên chuỗi không đọc được ⇒ 502 "Không đọc được quyền trên chuỗi, thử lại sau" (không bao giờ thành 403 hay được coi là có quyền) |
+| `503` | Hệ thống bận hoặc đầy (`code` = `BUSY`, có `Retry-After`); không bao giờ thay bằng "không tồn tại" |
+
+## Trần chống gọi spam
+
+Mọi trần là biến môi trường (`backend-go/.env.example`). `Retry-After` (giây, ≥ 1) kèm mọi 429/503 do hạn mức; CORS khai
+`Access-Control-Expose-Headers: Retry-After`. Địa chỉ IPv6 được gộp theo /64.
+
+**Lớp nền** (mọi tuyến). Cả trường có thể chung một IP nên lưới IP đặt rộng, chặn từng người bằng ví:
+
+- Lưới IP: `RATE_LIMIT_PER_MIN` 6000/phút, bùng phát `RATE_LIMIT_BURST` (0 = một phần năm, tức 1200).
+- Yêu cầu mang token hợp lệ (chỉ kiểm HMAC và hạn, không chạm CSDL) thêm xô theo ví `WALLET_RATE_PER_MIN` 120/phút,
+  bùng phát `WALLET_BURST` 40; ví vượt mức bị chặn trước, không tiêu lượt của lưới IP. Token sai hoặc không có token:
+  chỉ lưới IP.
+
+**Xô theo tuyến** (cộng thêm vào lớp nền, kiểm trước xác thực; `<TÊN>_RATE_PER_MIN` = 0 thì tắt; bùng phát không vượt
+số lượt mỗi phút). Trả 429 "Quá nhiều yêu cầu, thử lại sau".
+
+| Tuyến | Khoá | Mỗi phút (bùng phát) | Biến |
+|---|---|---|---|
+| `auth/challenge` + `auth/verify` (chung) | IP | 2000 (600) | `AUTH_RATE_LIMIT_PER_MIN`, `AUTH_RATE_BURST` |
+| `auth/challenge` | IP + địa chỉ ví trong thân | 10 (6) | `AUTH_ADDR_*` |
+| `GET ipfs/{cid}` + `approvals/{cid}` | IP | 600 (150) | `IPFS_READ_*` |
+| `vp-requests/{id}/read`, `pairings/{id}/read` | IP + mã hộp | 30 (10) | `BOX_READ_*` |
+| `POST vp-requests` + `issuer/pairings` | ví | 10 (5) | `BOX_CREATE_*` |
+| `vp-requests/{id}/answer` + `pairings/{id}/answer` | IP | 1200 (300) | `ANSWER_*` |
+| `POST ipfs/pin` | ví | 10 (5) | `PIN_*` |
+| `POST holder/presentations` | ví | 10 (5) | `PRESENTATION_*` |
+| `POST verify/share/{token}` + `…/record` | IP | 60 (20) | `SHARE_VERIFY_*` |
+| `POST verify/share/{token}/record` | ví | 20 (10) | `VERIFY_RECORD_*` |
+| `did/save`, `did/update`, `did/self-status`, `POST issuer/batches`, `…/reissue` | ví | 30 (20) | `WRITE_*` |
+| `issuer/batches/{root}/items` | ví | 60 (30) | `ITEMS_*` |
+| `POST gas/drip` | ví / IP | 3 (2) / 120 (40) | `GAS_DRIP_*`, `GAS_DRIP_IP_*` |
+
+Các tuyến đọc rẻ (`health`, `stats`, `catalog`, `majors`, `GET verify/share`, `entities/by-address`, `inbox/*`) chỉ chịu
+lớp nền.
+
+**Trần khác**
+
+| Tuyến | Trần | Trả về |
+|---|---|---|
+| `GET /api/status/…`, `/api/did/resolve`, `/api/did/by-address/…`, `/api/lookup` | `PUBLIC_CHAIN_*`: 900/phút/IP (bùng phát 200); tổng 1800/phút (bùng phát 400); 3 yêu cầu xử lý đồng thời, 200 chờ | 429 "Quá nhiều yêu cầu, thử lại sau"; 503 "Hệ thống đang bận, thử lại sau" |
+| `POST /api/entities/register` | 300/phút/IP (bùng phát 100, `REGISTER_BURST`); tổng 600/phút; 5000 lượt thành công/ngày (`REGISTER_DAILY_TOTAL`) | 429 "Quá nhiều yêu cầu, thử lại sau"; 503 "Hệ thống đang nhận quá nhiều đăng ký, thử lại sau" |
+| `POST /api/ipfs/pin` | chỉ DID Document có `id` = DID người đăng nhập, hoặc chứng thư uỷ quyền do chính người đăng nhập ký | 403 "Chỉ ghim được DID Document của chính tài khoản đang đăng nhập" / "Chỉ ghim được chứng thư uỷ quyền do chính bạn ký" |
+| `POST /api/ipfs/pin` | 60 lần/ngày/ví, 3000/ngày toàn hệ thống; ghim lại đúng nội dung đã có không tính | 429 "Bạn đã ghim quá nhiều nội dung hôm nay (tối đa 60), hãy thử lại vào ngày mai"; 503 "Hệ thống đã đạt giới hạn ghim trong ngày, thử lại sau" |
+| `POST /api/ipfs/pin`, `GET /api/ipfs/…`, `/api/approvals/…` | lỗi Pinata/cổng chỉ trả câu chung; nội dung cổng tối đa 256 KiB; 4 lượt tải cổng đồng thời | 502 "Không ghim được nội dung lên IPFS, thử lại sau" / "Không đọc được nội dung từ IPFS, thử lại sau" / "Nội dung CID … vượt quá … byte"; 503 "Hệ thống đang bận đọc nội dung IPFS, thử lại sau" |
+| `POST /api/holder/presentations` | `proofValue`, `verifierDid`, `challenge` ≤ 256 ký tự | 400 "<trường>: tối đa 256 ký tự" |
+| `POST /api/holder/presentations` | 50 liên kết còn hạn/ví; 200 MiB bản mã toàn hệ thống | 429 "Bạn đang có quá nhiều liên kết chia sẻ còn hạn (tối đa 50), hãy thu hồi bớt hoặc chờ hết hạn"; 503 "Kho chia sẻ đang đầy, thử lại sau" |
+| `POST /api/verify/share/{token}` và `…/record` | `id` mỗi văn bằng ≤ 256 ký tự | 400 "id văn bằng: tối đa 256 ký tự" |
+| `POST /api/verify/share/{token}/record` | 200 báo cáo/24 giờ/ví | 429 "Bạn đã lưu quá nhiều kết quả xác minh hôm nay (tối đa 200), thử lại sau" |
+| `POST /api/vp-requests` | 2000 hộp toàn hệ thống | 503 "Hệ thống đang có quá nhiều yêu cầu xác minh đang mở, thử lại sau" |
+| `POST /api/vp-requests/{id}/answer` | 100 MiB bản mã toàn hệ thống | 503 "Kho trả lời đang đầy, thử lại sau" |
 
 ## Bảng tuyến
 
@@ -39,12 +90,12 @@ Mọi phản hồi đều dùng chung một phong bì:
 | `GET` | `/api/status/{issuer}/{purpose}` | Danh sách trạng thái W3C Bitstring Status List của một issuer — xem mục "Cấp lô và danh sách trạng thái" bên dưới. `purpose` = `revocation` \| `suspension`, khác → 400. Trả **thẳng** tài liệu, không bọc phong bì |
 | `GET` | `/api/lookup?q=` | Tra cứu hợp nhất: DID, địa chỉ ví, CID, mã VC, mã giao dịch. CID chỉ trả `content` khi là DID Document đã ghi nhận; nội dung văn bằng trả `content: null, private: true` (dữ liệu cá nhân). Tra theo mã VC trả `merkleRoot`, `anchorTxHash`, `txHash` (không còn `ipfsCid`) |
 | `GET` | `/api/did/resolve?did=` | Resolve DID (chuỗi là nguồn sự thật) |
-| `GET` | `/api/did/by-address/{address}` | Resolve DID theo địa chỉ chủ sở hữu |
+| `GET` | `/api/did/by-address/{address}` | Resolve DID theo địa chỉ chủ sở hữu. Fullnode không đọc được (429, 5xx, mất mạng) không bị hiểu là "chưa có DID": trả bản chỉ mục (`source: "cache"`) nếu có, không thì 502 "Không đọc được DID trên chuỗi, thử lại sau" (áp cho cả `/did/resolve`, `lookup` và phép hỏi lại chuỗi của các tuyến ghi DID) |
 | `POST` | `/api/entities/register` | Ghi danh tài khoản mới (một kiểu đăng ký duy nhất). Thân `.strict()` `{address, publicKeyHex, did, label, email?}`, **không có `role`** (gửi → 400 trường lạ); vai trò chèn vào CSDL luôn `holder`, vai trò thật do chuỗi quyết định lúc đăng nhập. Địa chỉ phải suy ra từ khoá công khai; ví đã đổi khoá thì khoá phải là khoá hiện hành của địa chỉ theo chuỗi (không đọc được chuỗi → 502). DID phải đúng `did:vnu:<địa chỉ ví chuẩn hoá>` (400 "DID phải đúng dạng did:vnu:<địa chỉ ví>"); `label` cắt khoảng trắng hai đầu rồi dài 2..120 **ký tự** (400 "label: tên hiển thị phải dài 2..120 ký tự"); `email` nếu có phải đúng định dạng (400 "email: email không hợp lệ"). Thứ tự: địa chỉ → khoá công khai → DID định dạng → label → email → địa chỉ khớp khoá → DID đúng `did:vnu:<địa chỉ>` → địa chỉ đã có (409) → DID đã có (409) → khoá phải bằng `auth_key` hiện hành trên chuỗi khi địa chỉ có DID hoạt động (lệch → 400 "Khoá công khai không phải khoá hiện hành của địa chỉ này trên chuỗi …"; không đọc được chuỗi → 502) → ghi |
 | `GET` | `/api/entities/by-address/{address}` | Hồ sơ công khai (`email` và `label` luôn `null`) — dùng khi khôi phục ví trên máy khác |
 | `POST` | `/api/entities/by-address` | Tra gộp hồ sơ công khai, **không đăng nhập** như tuyến đơn (một yêu cầu = một lần tính hạn mức, không theo số địa chỉ). Thân `.strict()` `{addresses: [...]}`, 1..128 địa chỉ (400 "addresses: cần 1..128 địa chỉ"; địa chỉ sai dạng → 400 "addresses[i]: địa chỉ ví không hợp lệ"). Địa chỉ được chuẩn hoá, trùng bị bỏ (giữ thứ tự xuất hiện đầu). MỘT truy vấn CSDL. 200 `{items: [{id, address, public_key_hex, did, role, label, email, created_at, updated_at}]}` — cùng khoá và giá trị như tuyến đơn (`label`, `email` luôn `null`); địa chỉ chưa ghi danh vẫn có mục `{address, còn lại null}` (không 404 cả lô) |
-| `POST` | `/api/auth/challenge` | Xin nonce để ký — *giới hạn 20/phút* |
-| `POST` | `/api/auth/verify` | Nộp chữ ký, nhận JWT — *giới hạn 20/phút*. Thân: `address`, `nonce`, `signature`, `publicKeyHex` (không bắt buộc; khoá ví đang dùng, cần khi ví vừa đổi khoá). Chuỗi trả lời thì chỉ khoá hiện hành được vào (401 "Khoá này đã được thay: …"), khoá mới được ghi vào chỉ mục và mọi phiên của khoá cũ hết hiệu lực; khoá hiện hành lấy từ MỘT lời gọi `get_identity` đọc **tươi** (bỏ đệm, không tăng theo số lần thử; kết quả ghi lại vào đệm 5 s cho bước tính vai trò và `/auth/me` dùng lại); không đọc được chuỗi (429/5xx, chuỗi im lặng, `auth_key` rỗng, gói thiếu hàm) ⇒ 502 "Không đọc được …", **kể cả khi khoá khớp chỉ mục** (chưa xác nhận được khoá thì không mở phiên). Vai trò trong JWT và `entity` là **vai trò hiệu lực theo chuỗi** (ưu tiên `root` > `admin` > `issuer` > `holder`), khác CSDL thì ghi đệm vào CSDL; chuỗi lỗi thì đăng nhập với vai trò CSDL (không nâng, không ghi); `VERIFY_ONCHAIN=false` giữ vai trò CSDL |
+| `POST` | `/api/auth/challenge` | Xin nonce để ký — *giới hạn: xem "Trần chống gọi spam"* |
+| `POST` | `/api/auth/verify` | Nộp chữ ký, nhận JWT — *giới hạn: xem "Trần chống gọi spam"*. Thân: `address`, `nonce`, `signature`, `publicKeyHex` (không bắt buộc; khoá ví đang dùng, cần khi ví vừa đổi khoá). Chuỗi trả lời thì chỉ khoá hiện hành được vào (401 "Khoá này đã được thay: …"), khoá mới được ghi vào chỉ mục và mọi phiên của khoá cũ hết hiệu lực; khoá hiện hành lấy từ MỘT lời gọi `get_identity` đọc **tươi** (bỏ đệm, không tăng theo số lần thử; kết quả ghi lại vào đệm 5 s cho bước tính vai trò và `/auth/me` dùng lại); không đọc được chuỗi (429/5xx, chuỗi im lặng, `auth_key` rỗng, gói thiếu hàm) ⇒ 502 "Không đọc được …", **kể cả khi khoá khớp chỉ mục** (chưa xác nhận được khoá thì không mở phiên). Vai trò trong JWT và `entity` là **vai trò hiệu lực theo chuỗi** (ưu tiên `root` > `admin` > `issuer` > `holder`), khác CSDL thì ghi đệm vào CSDL; chuỗi lỗi thì đăng nhập với vai trò CSDL (không nâng, không ghi); `VERIFY_ONCHAIN=false` giữ vai trò CSDL |
 | `GET` | `/api/verify/share/{token}` | Xem nhanh liên kết chia sẻ — trả `{vpId, holderDid, blob, expiresAt, viewCount}` (GD4: **bỏ `vcIds`** — máy chủ không còn lưu danh sách VC của VP; C4: `blob` = bản trình bày đã mã hoá `{v, alg, iv, ct}` từ `share_blobs`, **không còn `ipfsCid`**). Không có token → 404; thu hồi / hết hạn → 410 **và xoá blob**; blob không còn (chia sẻ kiểu cũ, đã dọn) → 410 |
 | `POST` | `/api/verify/share/{token}` | Chạy đủ 7 bước xác minh — thân `{vp}` bắt buộc (P3). GD4: danh sách VC lấy từ `vp.verifiableCredential[].id` (VC không có `id` chuỗi ⇒ bước 5 và 5b đỏ); bước 5b so `credentialSubject.id` với `holder_did` của VP và từ chối khi trùng DID issuer. Sau bước 5 có bước **"Văn bằng trong thời hạn hiệu lực"** (không advisory): trên chính bản `vp`, `validFrom` phải đọc được và ≤ bây giờ, nếu có `validUntil` thì phải đọc được và > bây giờ (giống `verify.ts`); trạng thái `expired` theo CSDL cũng làm bước đỏ. `detail` = `"N/M trong thời hạn"` kèm `" — hết hạn: <vcId>"` / `" — chưa tới ngày hiệu lực: <vcId>"` cho từng văn bằng lỗi |
 | `GET` | `/api/inbox/marks` | **Hộp thư mù, không đăng nhập, không nhận tham số** (tham số lạ → 400 "Tham số không được nhận: …"). 200 `{marks: [{month: "YYYY-MM", seq}]}` theo tháng UTC tăng dần: `seq` = số thứ tự nhỏ nhất của phong bì (có `inbox_tag`) tạo trong tháng đó **trừ 1**, tức giá trị `after` để `GET /api/inbox/scan` bắt đầu từ đầu tháng đó (holder khôi phục ví quét từ tháng mình quan tâm thay vì từ 0). Kết quả giống nhau cho mọi người gọi và đệm 5 phút; cố ý không nhận tham số riêng của ví (địa chỉ, thẻ…) để máy chủ vẫn "mù" |
@@ -90,12 +141,15 @@ Tuyến **ghi** (`POST`/`PUT`/`PATCH`/`DELETE`) còn so khoá của phiên với
 | `POST` | `/api/issuer/pairings` | đơn vị cấp còn hiệu lực (kiểm trên chuỗi) — mở một đợt ghép mã sinh viên. Thân `.strict()` `{id, readHash, days (1..30), ids (1..1024 mã hộp, không trùng)}` → 201 `{id, count, expiresAt}`; mã đã có → 409; đang có 20 đợt còn hạn → 429 (đếm trong bộ nhớ tiến trình, không ghi ai tạo vào CSDL) |
 | `POST` | `/api/gas/drip` | mọi tài khoản đã đăng nhập — xin phí giao dịch (APT) cho CHÍNH ví đang đăng nhập; xem mục "Vòi phí giao dịch" |
 | `GET` | `/api/admin/gas-tap` | `staff` — tình trạng ví vòi: xem mục "Vòi phí giao dịch" |
+| `GET` | `/api/admin/metrics?range=15m\|1h\|24h\|7d\|30d` | `staff` — số đo vận hành: xem mục "Giám sát" |
 | `POST` | `/api/verify/share/{token}/record` | mọi tài khoản đã đăng nhập |
 | `GET` | `/api/verify/history?limit=&offset=` | mọi tài khoản đã đăng nhập — chỉ lịch sử của chính mình; phân trang như mục "Phân trang danh sách (S2)" ở mục "Cấp lô và danh sách trạng thái" (ORDER BY `created_at` giảm dần, rồi `id`) |
 | `GET` | `/api/admin/overview` · `/analytics` · `/issuers` · `/admins` · `/check/{address}` · `/audit` | `staff` (`/admins`: `council`) — `overview.onChain` = `{admins, issuers (tổng ba trạng thái), activeAdmins, activeIssuers, rootAdmin, rosterVersion}` từ MỘT lời gọi `get_overview`; `analytics` là số liệu biểu đồ: `credentials` (như `issuer/stats`, theo trạng thái đếm có `expired`), `topIssuers` (5 mục `{did, label, count, revoked, suspended}`, đếm theo cùng trạng thái đếm), `verifications`. `overview.roster.issuers` có thêm `expiringSoon` = số đơn vị `active` có `0 < expiresAt <= now + 30 ngày`, tính trên ảnh chụp sẵn có (không thêm lời gọi chuỗi) |
 | `GET` | `/api/admin/roster/{kind}?status=&limit=&offset=` | `staff`; `kind=admins` **chỉ hội đồng** (403 "Chỉ quản trị gốc xem được danh sách quản trị viên"; thêm `root` vào thân trả về) — danh sách đọc từ chuỗi (`get_roles_paginated`, `get_dids_paginated`), đệm theo `roster_version` của `get_overview` (quá 5 s chỉ tốn một lời gọi nhỏ để so version và bộ đếm DID; khớp thì dựng lại phân loại, lệch mới đọc lại danh sách); `expired`/`parent_lost` tính lại theo giờ hiện tại và bản ghi cha trong CÙNG ảnh chụp (không gọi `is_active_issuer` từng đơn vị); admin có thêm `suspended`; mỗi mục theo bản ghi hiện hành kèm `status` = `active` · `suspended` · `revoked` · `expired` · `parent_lost` (đơn vị uỷ quyền đã mất quyền) · `did_inactive` (DID: `active` · `suspended` · `revoked`), lý do, người cấp; tên lấy từ chỉ mục (`registered`). Trả `{items, total, counts}`. Thứ tự kiểm: `kind` (404 "Không có danh sách này") → quyền xem → `status` (400) → `limit` 1..100 → `offset`. Chuỗi không trả lời ⇒ 502 (không trả danh sách thiếu). Đệm 5 s, xoá ngay sau mọi yêu cầu ghi thành công. `/admin/overview` có thêm `roster.{admins,issuers,dids} = {active,total,byStatus}`; `/admin/admins` (bản cũ, từ chỉ mục) chỉ còn cho root |
 | `GET` | `/api/admin/audit/verify` | admin, root **+ quyền thật trên chuỗi** (GĐ5 E3) — duyệt chuỗi băm `audit_log` theo `id` tăng (`prev_hash`, `row_hash` = SHA3-256 tuần tự hoá tất định của `{prev, actor, action, target, detail, at}`, `at` = `created_at` ISO mili giây UTC); 200 `{ok, checked, legacy, brokenAt}` — `legacy` = số hàng cũ chưa có băm, `brokenAt` = `id` hàng lệch đầu tiên hoặc `null` |
 | `GET` | `/api/admin/reconcile` | admin, root **+ quyền thật trên chuỗi** (GĐ5 E2) — đối soát chỉ mục ↔ chuỗi, chỉ đọc: 200 `{checked, drift: [{vcId, db, chain}], unreadable: [vcId]}` (`chain` = trạng thái hiệu lực đọc từ chuỗi; `unreadable` = không đọc được chuỗi). `VERIFY_ONCHAIN=false` ⇒ 409 "Đối soát cần chế độ on-chain". Thứ tự: xác thực → vai trò → quyền trên chuỗi → kiểm chế độ |
+| `GET` | `/api/admin/chain-alerts` | `staff` — lô lạ (có trên chuỗi, không có trong chỉ mục), xem mục "Phát hiện lô lạ" |
+| `GET` | `/api/issuer/chain-alerts` | issuer — như trên nhưng chỉ của chính mình, thêm `indexedRoots`, xem mục "Phát hiện lô lạ" |
 | `GET` | `/api/admin/credentials/{vcId}` | admin, root **+ quyền thật trên chuỗi** — kèm `batch: {root, start, count, revoked, revokedAt} \| null`: `root` = `merkle_root`; `start`/`count` = dải chỉ số đã đăng ký của lô (bảng `vc_batches`); `revoked`/`revokedAt` đọc `get_root` (offline: `false`/`null`; không đọc được hoặc gốc không có trên chuỗi: `null`/`null` — KHÔNG phải "chưa thu hồi"; chưa thu hồi: `false`/`null`); VC không có `merkle_root` ⇒ `batch: null` |
 | `POST` | `/api/admin/batches/{root}/revoke` | **chỉ hội đồng** (thành viên owners của root; giao dịch thực thi multisig) — `vc_anchor::revoke_root(root, code)`. Thân `{reasonCode, txHash}` (strict); `root` = `0x`+64 hex (sai ⇒ 400). Thứ tự: hình dạng → người gọi thuộc hội đồng (403 "Chỉ thành viên hội đồng (root) mới thực hiện được thao tác này", TRƯỚC 404 và xác minh giao dịch) → lô có trong `vc_batches` (404 "Không tìm thấy lô văn bằng") → giao dịch thực thi multisig `[root, code]` (400) → (online) `RootRevokedEvent` + `StatusRangeRevokedEvent` khớp gốc, đơn vị, mã lý do và `start`/`count` của `get_root` (400 "Sự kiện thu hồi trên chuỗi không khớp …") → `get_root(root).revoked` phải `true` (409 "Trên chuỗi gốc này chưa bị thu hồi — giao dịch đã cũ"; không đọc được ⇒ 502) → `UPDATE credentials SET status='revoked'` mọi hàng ĐÃ TẢI có `merkle_root` đó → audit `vc.revoke_root` (target = root, detail `{reason: "RCnn", txHash, count}`). 200 `{root, revoked: true, count}` (`count` = số văn bằng đã đăng ký của lô). |
 | `POST` | `/api/admin/credentials/{vcId}/revoke` · `/suspend` · `/reinstate` | `staff` — `status_list::*_one` theo ma trận quyền (mục "Đổi trạng thái văn bằng"): quản trị viên chỉ `suspend`/`reinstate`; `revoke` của VC đơn vị khác chỉ hội đồng (quản trị viên ⇒ 403 "Quản trị viên không thu hồi được văn bằng của đơn vị khác — hãy trình Hội đồng") |
@@ -161,6 +215,7 @@ Người không thuộc hội đồng ⇒ 403 trước khi xác minh giao dịch
 pendingRoot, callerIsRoot, callerIsPendingRoot, source}`: `root`/`rootAdmin` = địa chỉ root (`null` nếu chưa có),
 `owners` = mảng địa chỉ 64 hex và `threshold` = `num_signatures_required` (cả hai `null` khi không đọc được, vd. root
 còn là ví đơn; offline cũng `null` vì không có chuỗi để đọc), `isOwner` = người gọi thuộc hội đồng, `callerIsRoot` = người gọi chính là địa chỉ root.
+Phần đọc chuỗi được đệm `AUTHORITY_ROOT_CACHE_SEC` (30) giây, xoá sau thao tác ghi về quyền/DID; chỉ để hiển thị, phép kiểm quyền không dùng đệm này.
 `GET /api/admin/roster/admins` (chỉ hội đồng) thêm `root` (root không có bản ghi vai trò nên không nằm trong `items`).
 
 **Ảnh hưởng tới vai trò trong CSDL** (chỉ mục, không phải nguồn sự thật):
@@ -205,7 +260,7 @@ VC đổi ghi một dòng `vc.suspend`/`vc.revoke` với `batch: true`.
 **Cấp lại (C3).** VC cũ phải đang `active` (kể cả đã hết hạn), chưa bị thay, cùng
 loại; người gọi là issuer gốc hoặc issuer cha. GD4: bỏ kiểm "DID holder cũ không còn
 ACTIVE" (máy chủ không biết holder; việc này chuyển sang trình duyệt issuer). Giao dịch `reissue(new_root, vc_type, start, old_issuer, old_index)` có đúng 5 tham số (lý do thu hồi chỉ số cũ cố định mã 5); `start` = `item.statusIndex`. Backend đối chiếu `VCBatchAnchoredEvent` (start = chỉ số mới, count 1), `VCReissuedEvent`, `get_root(root)`
-và `get_status(old)` (đã thu hồi) trên chuỗi, rồi ghi lô một văn bằng (`vc_batches`), VC mới (`replaces_vc_id`) và thu hồi VC
+và `get_status(old)` (đã thu hồi) trên chuỗi (fullnode lỗi mạng/429/5xx → 502 "Không đọc được danh sách trạng thái trên chuỗi, thử lại sau", không ghi gì và không bị hiểu là giao dịch vô hiệu), rồi ghi lô một văn bằng (`vc_batches`), VC mới (`replaces_vc_id`) và thu hồi VC
 cũ (`status_reason = "replaced"`, `replaced_by_vc_id`) trong **một** giao dịch CSDL.
 Chuỗi không lưu liên kết cũ → mới nên báo cáo xác minh `credentials[].replacedBy` chỉ báo
 khi chuỗi xác nhận VC cũ đã thu hồi.
@@ -345,6 +400,11 @@ Việc so dải bit nằm trong cùng mục đệm với lần đọc chuỗi, n
 thu hồi mới hiện ra sau tối đa 5 giây, bằng cách rơi về bản không ký cho tới khi đơn vị ký lại.
 Dải bit không gồm tạm giữ cả lô (`root_hold`) và cửa sổ bất tín nhiệm (`trust_window`).
 
+Fullnode lỗi khi đọc `get_list_meta`: phục vụ lại bản đệm đã đọc từ chuỗi chưa quá 5 phút (và chưa bị bỏ do đơn vị
+vừa nộp bản ký), không thì 502 "Không đọc được danh sách trạng thái trên chuỗi, thử lại sau"; không trả `version: 0`
+thay cho số thật. `GET /api/admin/authority/role/{address}` cũng vậy với `liveCredentials.issued`: dùng số đọc được
+trong 5 phút gần nhất, không thì 502.
+
 **Bản ký của đơn vị cấp** (`/api/issuer/status-list/signed`, vai trò issuer). Dịch vụ không giữ khoá nên không
 tự ký; trình duyệt đơn vị cấp đọc dải bit từ chuỗi, ký Data Integrity `eddsa-jcs-2022` rồi gửi lên.
 
@@ -462,19 +522,48 @@ Aptos testnet không có faucet gọi bằng máy nên giao dịch đầu tiên 
 | 1 | JWT | 401 | như mọi tuyến đăng nhập |
 | 2 | Thân | 400 | "Thân yêu cầu không đọc được: …" |
 | 3 | Vòi tắt | 503 (`GAS_TAP_DISABLED`) | "Dịch vụ chưa bật cấp phí giao dịch; hãy xin token ở trang faucet của Aptos testnet rồi thử lại" |
-| 4 | Hạn mức tức thời theo IP (bộ nhớ, 6/phút, bùng phát 3) | 429 | "Quá nhiều yêu cầu, thử lại sau" |
+| 4 | Hạn mức tức thời trong bộ nhớ: theo IP (120/phút, bùng phát 40) rồi theo ví (3/phút, bùng phát 2) | 429 | "Quá nhiều yêu cầu, thử lại sau" |
 | 5 | Số dư của ví ≥ `GAS_TAP_MIN_BALANCE_OCTAS` (đọc từ chuỗi; ví chưa tồn tại = 0; không đọc được ⇒ 502) | 409 (`GAS_TAP_NOT_NEEDED`) | "Ví đã đủ phí giao dịch" |
 | 6 | Hạn mức mỗi ngày UTC (giữ chỗ nguyên tử trong CSDL, chỉ đếm lần cấp `pending` + `sent`): ví đang có một lần cấp chưa xong, ví quá `GAS_TAP_PER_ADDR_DAY`, mạng quá `GAS_TAP_PER_IP_DAY`, tổng quá `GAS_TAP_DAILY_MAX` | 429 (`GAS_TAP_LIMIT`) | "Ví này đang được cấp phí giao dịch, thử lại sau 10 giây" · "Ví này đã nhận đủ số lần cấp phí giao dịch trong ngày, thử lại sau N giây" · "Địa chỉ mạng này đã nhận đủ số lần cấp phí giao dịch trong ngày, thử lại sau N giây" · "Vòi cấp phí giao dịch đã hết lượt trong ngày, thử lại sau N giây". Kèm tiêu đề `Retry-After: N` (giây tới 00:00 UTC kế tiếp; riêng "đang được cấp" là 10) |
 | 7 | Số dư ví vòi < `GAS_TAP_FLOOR_OCTAS` + lượng cấp (lần giữ chỗ bị đánh dấu `failed`, không trừ hạn mức; ghi log cảnh báo) | 503 (`GAS_TAP_EMPTY`) | "Vòi cấp phí giao dịch tạm hết; hãy xin token ở trang faucet của Aptos testnet rồi thử lại" |
-| 8 | Gửi và chờ giao dịch lên chuỗi lỗi (`failed`; riêng kết quả không rõ thì để `pending` tới khi quá 5 phút) | 502 (`GAS_TAP_SEND_FAILED`) | "Không cấp được phí giao dịch, thử lại sau" |
+| 8 | Quá `GAS_TAP_MAX_INFLIGHT` (20) giao dịch đang bay và hàng đợi `GAS_TAP_QUEUE` (100) đã đầy, hoặc chờ lượt quá 10 s: chưa gửi gì (`failed`), `Retry-After: 5` | 503 | "Vòi cấp phí giao dịch đang bận, thử lại sau" |
+| 9 | Gửi và chờ giao dịch lên chuỗi lỗi (`failed`; riêng kết quả không rõ thì để `pending` tới khi quá 5 phút) | 502 (`GAS_TAP_SEND_FAILED`) | "Không cấp được phí giao dịch, thử lại sau" |
 
 Mã trong ngoặc là `Code` nội bộ của lỗi; phong bì JSON chỉ mang thông điệp, nên giao diện phân biệt bằng mã HTTP và thông điệp. Thành công: 200 `{txHash, amountOctas, balanceBefore}` (`balanceBefore` = số dư octas trước khi cấp) và nhật ký kiểm toán `gas.drip` (người thực hiện = ví nhận, target = `txHash`, detail `{amountOctas, ipHash}`).
 
-Cấu hình (đọc cùng chỗ với `JWT_SECRET`): `GAS_TAP_KEY` (seed Ed25519 32 byte hex; không bao giờ log), `GAS_TAP_AMOUNT_OCTAS` (30000000), `GAS_TAP_MIN_BALANCE_OCTAS` (20000000, phải ≥ 20000000 vì giao diện coi ví đủ gas từ mức này), `GAS_TAP_PER_ADDR_DAY` (3), `GAS_TAP_PER_IP_DAY` (10), `GAS_TAP_DAILY_MAX` (150), `GAS_TAP_FLOOR_OCTAS` (500000000, số vòi giữ lại cho gas của chính nó). Có `GAS_TAP_KEY` mà `VERIFY_ONCHAIN=false`, số ≤ 0, `GAS_TAP_MIN_BALANCE_OCTAS` < 20000000, `CHAIN_ID` hoặc chain id thật của fullnode không thuộc {2, 4} (cấm 1 = mainnet), hoặc ví vòi trùng root hiện hành ⇒ dịch vụ từ chối khởi động.
+Cấu hình (đọc cùng chỗ với `JWT_SECRET`): `GAS_TAP_KEY` (seed Ed25519 32 byte hex; không bao giờ log), `GAS_TAP_AMOUNT_OCTAS` (30000000), `GAS_TAP_MIN_BALANCE_OCTAS` (20000000, phải ≥ 20000000 vì giao diện coi ví đủ gas từ mức này), `GAS_TAP_PER_ADDR_DAY` (3), `GAS_TAP_PER_IP_DAY` (600), `GAS_TAP_DAILY_MAX` (1000), `GAS_TAP_MAX_INFLIGHT` (20), `GAS_TAP_QUEUE` (100), `GAS_TAP_FLOOR_OCTAS` (500000000, số vòi giữ lại cho gas của chính nó). Có `GAS_TAP_KEY` mà `VERIFY_ONCHAIN=false`, số ≤ 0, `GAS_TAP_MIN_BALANCE_OCTAS` < 20000000, `CHAIN_ID` hoặc chain id thật của fullnode không thuộc {2, 4} (cấm 1 = mainnet), hoặc ví vòi trùng root hiện hành ⇒ dịch vụ từ chối khởi động.
 
 `ip_hash` = HMAC-SHA256(khoá suy từ `JWT_SECRET` + ngày UTC, IP) cắt 16 byte hex; không lưu IP gốc; sổ `gas_drips` quá 7 ngày bị dọn.
 
 `GET /api/admin/gas-tap` (`staff`): vòi tắt → 200 `{enabled: false}`; bật → 200 `{enabled: true, address, balanceOctas (null nếu không đọc được), dripsToday, dailyMax, amountOctas, minBalanceOctas, floorOctas}`.
+
+### Giám sát
+
+`GET /api/admin/metrics?range=15m|1h|24h|7d|30d` (`staff`, `Cache-Control: no-store`; thiếu `range` = `24h`; giá trị khác
+hay tham số lạ → 400). Chỉ có con số gộp: không IP, ví, đường dẫn hay token. Cả câu trả lời đệm 10 s. Trả 200
+
+`{status, generatedAt, from, to, since, bucketMinutes, points, totals, events, now}`
+
+- Ô: `15m`, `1h` = 1 phút (chỉ trong bộ nhớ tiến trình, mất khi khởi động lại); `24h` = 15 phút; `7d` = 120 phút;
+  `30d` = 1440 phút theo ngày Việt Nam. Ô dài đọc bảng `metrics_15m` cộng phần chưa ghi (ghi mỗi 5 phút và khi tắt,
+  chỉ khi có yêu cầu mới; giữ 30 ngày).
+- `from`, `to`: biên khoảng. `since`: mốc sớm nhất có số đo trong khoảng (`null` nếu chưa có); với `15m`, `1h` là
+  `from` hoặc lúc tiến trình khởi động nếu muộn hơn.
+- `points: [{at, requests, clientErrors, limited, serverErrors, p50Ms, p95Ms, activeWallets, chainCalls, chainErrors}]`:
+  chỉ ô có số đo, tăng dần. `clientErrors` = 4xx trừ 429; `limited` = 429. Không tính `/health`, `OPTIONS` và chính
+  tuyến này. `p50Ms`, `p95Ms` nội suy từ histogram (`null` khi ô không có yêu cầu; trên 10000 ms báo 10000).
+  `activeWallets` = số ví khác nhau trong ô lưu (15 phút, hoặc 1 phút với khoảng ngắn); ô gộp lấy lớn nhất. Khởi động
+  lại giữa ô thì lấy lớn nhất của hai phần, không cộng.
+- `totals: {requests, clientErrors, limited, serverErrors, p50Ms, p95Ms, peakWallets, chainCalls, chainErrors}` tính
+  trên cả khoảng; phân vị tính từ histogram gộp.
+- `events: [{day, registered, issued, revoked, verified, gasDrips}]` theo ngày Việt Nam, đủ 7 ngày (30 với `30d`), đệm
+  60 s. `gasDrips` = lần cấp phí thành công (đếm từ `audit_log`, hành động `gas.drip`). `verified` = lần xác minh có lưu.
+- `now: {uptimeSec, chain: {ok, calls, errors, lastOkAt}, db: {ok, sizeBytes}, gasTap: {enabled, balanceOctas,
+  dripsLeft, dripsToday, dailyMax}, openAlerts}`. `chain` tính trên 15 phút gần nhất (lỗi = mạng, 429, 5xx; `ok` khi
+  chưa tới một nửa bị lỗi). `balanceOctas` là chuỗi hoặc `null`, đệm 60 s; `dripsLeft` = số lần cấp số dư còn đủ trả
+  sau khi chừa phần sàn (`null` khi không biết số dư). `openAlerts` là `null` khi CSDL thiếu bảng cảnh báo.
+- `status`: `ok` · `unavailable` (CSDL chưa áp `db/migrations/2026-12-24-metrics.sql`; `points` chỉ còn phần trong bộ
+  nhớ, `now` và `events` vẫn có). Khoảng `15m`, `1h` không đọc bảng nên luôn `ok`.
 
 ### Danh mục ngành và xếp loại (v3)
 
@@ -489,6 +578,26 @@ Danh mục chỉ để tra cứu và gợi ý khi lập văn bằng; không nằ
 `PUT` thay TOÀN BỘ danh mục của người gọi trong một giao dịch CSDL. Thứ tự kiểm: hình dạng (`majors` bắt buộc, mảng, 0..200 mục) → từng mục
 (`code` đúng 7 chữ số; `name` sau khi cắt khoảng trắng đầu/cuối dài 2..200 ký tự, đếm theo rune) → trùng `code`; đều trả 400. Chưa đăng nhập 401;
 không phải đơn vị cấp hoạt động 403. Nhật ký kiểm toán `issuer.majors.update` chỉ ghi `{count}`, không ghi tên ngành.
+
+### Phát hiện lô lạ
+
+Dịch vụ quét nền (ngay khi khởi động, rồi mỗi `CHAIN_WATCH_INTERVAL_SEC` giây, mặc định 600, `0` = tắt; tắt cả khi
+`VERIFY_ONCHAIN=false`): dải chỉ số trong `[0, next_index)` của một đơn vị mà không lô nào trong `vc_batches` phủ là lô
+lạ. `batch_count` không đổi và không còn cảnh báo mở thì lượt quét chỉ tốn một lời gọi. Lời gọi chuỗi nào lỗi thì cả
+lượt thất bại, cảnh báo cũ giữ nguyên. Đây là phát hiện, không ngăn chặn.
+
+`GET /api/admin/chain-alerts` (`staff`) và `GET /api/issuer/chain-alerts` (issuer, chỉ hàng của địa chỉ trong phiên):
+không nhận tham số (400 "Tham số không được nhận: …"), chỉ đọc CSDL, trả 200
+
+`{status, scannedAt, items: [{issuerAddress, issuerLabel?, start, count, root, txHash, anchoredAt, firstSeen}]}`
+
+- `status`: `ok` · `never_scanned` · `stale` (lượt cuối quá 3 chu kỳ) · `failed` (lượt cuối lỗi) · `offline` (tắt quét,
+  `items` rỗng) · `unavailable` (CSDL chưa áp `db/migrations/2026-12-24-chain-alerts.sql`). Chỉ `ok` mới cho phép hiểu
+  `items` rỗng là không thấy lô lạ.
+- `scannedAt`: giờ lượt quét gần nhất (cả lượt lỗi), `null` nếu chưa có.
+- `items`: chỉ hàng còn mở và đã quá `CHAIN_WATCH_GRACE_SEC` (mặc định 900) kể từ lần đầu thấy; tối đa 500. `root`,
+  `txHash`, `anchoredAt` là `null` khi chưa tìm được giao dịch neo. `issuerLabel` chỉ ở tuyến quản trị.
+- Tuyến issuer thêm `indexedRoots: [{root, anchoredAt}]` (500 lô mới nhất của mình), trả ở mọi `status`.
 
 ## Ba bất biến phải giữ giữa backend và giao diện
 

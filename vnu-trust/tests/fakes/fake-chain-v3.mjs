@@ -893,6 +893,14 @@ export async function startFakeChain(opts = {}) {
     return r.hash;
   }
 
+  // Lich su giao dich cua mot tai khoan (GET /v1/accounts/{a}/transactions?start&limit): CUNG doi tuong JSON nhu by_hash, tang dan theo
+  // sequence_number; start >= so giao dich da gui => [] (do tren testnet that). Khong co start => `limit` giao dich moi nhat.
+  function accountTxs(address, start, limit = 25) {
+    const a = norm(address), n = Math.min(Number(limit), 100);
+    const mine = [...txs.values()].filter((t) => norm(t.sender) === a).sort((x, y) => Number(x.sequence_number) - Number(y.sequence_number));
+    return start === undefined ? mine.slice(-n) : mine.filter((t) => Number(t.sequence_number) >= Number(start)).slice(0, n);
+  }
+
   // ----- HTTP -----
   const mutate = (out_) => {
     if (!mutant) return out_;
@@ -924,7 +932,17 @@ export async function startFakeChain(opts = {}) {
       };
       if (url === "/v1/" || url === "/v1") return send(200, { chain_id: 2, epoch: "1", ledger_version: String(ledger), oldest_ledger_version: "0", ledger_timestamp: String(W().now * 1_000_000), node_role: "full_node", oldest_block_height: "0", block_height: String(ledger), git_hash: "fake" });
       const acc = url.match(/^\/v1\/accounts\/(0x[0-9a-f]+)$/i);
+      if (acc && countHit("account")) return;
+      if (acc && state.failHttp.has("account")) return send(500, { message: "fullnode gia: loi he thong" });
       if (acc) { const a = norm(acc[1]); return send(200, { sequence_number: String(W().seq.get(a) ?? 0), authentication_key: authKeyOf(a) }); }
+      const hist = url.match(/^\/v1\/accounts\/(0x[0-9a-f]+)\/transactions(?:\?(.*))?$/i);
+      if (hist && req.method === "GET") {
+        if (countHit("account_transactions")) return;
+        if (state.failHttp.has("account_transactions")) return send(500, { message: "fullnode gia: loi he thong" });
+        const q = new URLSearchParams(hist[2] ?? "");
+        for (const k of ["start", "limit"]) if (q.has(k) && !/^\d+$/.test(q.get(k))) return send(400, { message: `fake-chain-v3: ${k} phai la so khong am`, error_code: "invalid_input", vm_error_code: null });
+        return send(200, accountTxs(hist[1], q.has("start") ? Number(q.get("start")) : undefined, q.has("limit") ? Number(q.get("limit")) : 25));
+      }
       const m = url.match(/^\/v1\/transactions\/(?:wait_)?by_hash\/(0x[0-9a-f]+)$/i);
       if (m && countHit("by_hash")) return;
       if (m) return txs.has(m[1].toLowerCase()) ? send(200, txs.get(m[1].toLowerCase())) : send(404, { message: "Transaction not found by Transaction hash", error_code: "transaction_not_found", vm_error_code: null });
@@ -967,7 +985,7 @@ export async function startFakeChain(opts = {}) {
     get world() { return eng.w; },
     // Gieo mot de xuat co payload tuy y (vd ham la khong co trong ABI): bo qua kiem payload cua create_transaction. Chi cho bo thu e2e.
     seedProposal: (multisig, creator, payloadHex) => { const m = W().ms.get(norm(multisig)); const seq = m.next++; m.txs.set(seq, { creator: norm(creator), payload: payloadHex, creation_time: W().now, votes: new Map([[norm(creator), true]]) }); return seq; },
-    record,
+    record, accountTxs,
     tx, submit, bcsEntry: (fn, args) => bcsEntry(contract, fn, args),
     createMultisig({ owners, threshold, address }) {
       const addr = address ? norm(address) : msAddrFor(norm(owners[0]), W().msNonce.get(norm(owners[0])) ?? 0);

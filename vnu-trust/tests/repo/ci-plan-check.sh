@@ -123,6 +123,11 @@ n2=$(CHANGED_FILES=docs/API.md bash "$TEST" --changed 2>&1); rc=$?
 n2b=$(CHANGED_FILES=frontend/src/lib/vcid.ts bash "$TEST" --changed --list 2>&1)
 grep -q "so với: " <<<"$n2b" && ok "N2: --changed --list in mốc so sánh" || bad "N2: --changed không in mốc so sánh"
 
+# --- B3. 151.2b: tệp A1 và gpaProof kéo đúng bộ (impact_resolve, không chỉ "có luật nào đó") ---
+{ has_t backend-go/internal/handlers/chainwatch.go api:chain-watch && has_t backend-go/internal/handlers/chainwatch.go api:contract; } \
+	&& ok "A1: handlers/chainwatch.go -> api:chain-watch + api:contract" || bad "A1: chainwatch.go thiếu đích: $(impact_resolve backend-go/internal/handlers/chainwatch.go | tr '\n' ' ')"
+has_t frontend/src/lib/gpaProof.ts ts:verify-check && ok "gpaProof.ts -> ts:verify-check" || bad "gpaProof.ts thiếu ts:verify-check: $(impact_resolve frontend/src/lib/gpaProof.ts | tr '\n' ' ')"
+
 # --- C. mọi đích trong impact.map có thật ---
 all=$(bash "$TEST" --list --porcelain --all 2>/dev/null)
 has() { cut -f1,2 <<<"$all" | grep -qx "$1	$2"; }

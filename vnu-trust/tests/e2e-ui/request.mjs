@@ -208,6 +208,42 @@ try {
       ok && /Thiếu loại văn bằng: Bảng điểm\./.test(r) && /Người học không đưa: Xếp loại\./.test(r) && !/Đáp ứng đủ yêu cầu/.test(r));
   });
 
+  // ---------- B1 / C2 buoc 1 (24/12/2026): dieu kien GPA. Bang diem cua H ghi GPA 3.42 (fillRecipientRow). ----------
+  const gpaRound = async (mark) => {
+    const v = A.V.page, p = A.H.page;
+    await spaGo(v, "/verifier");
+    await v.getByRole("button", { name: "Thêm điều kiện" }).click();
+    await v.locator("#vpr-c-f0").selectOption("gpa"); await v.locator("#vpr-c-a0").fill(mark);
+    await v.getByLabel("Bảng điểm", { exact: true }).check();
+    await v.getByRole("button", { name: "Tạo yêu cầu" }).click();
+    await openReq(A.H, await linkOf(v));
+    await p.locator("li", { hasText: "Bảng điểm" }).getByRole("checkbox").check({ timeout: 40000 }); // check() tu cho o bat
+    const preview = p.getByRole("group", { name: /^Bên nhận sẽ thấy/ }); await preview.waitFor({ timeout: 20000 });
+    await visible(p.getByText(/Chỉ chứng minh GPA từ/), 10000);
+    const holder = (await body(p)).replace(/\s+/g, " "), pv = (await preview.innerText()).replace(/\s+/g, " ");
+    await p.getByLabel(/Tôi đã đối chiếu DID/).check(); await sendBtn(p).click();
+    const sent = await visible(p.getByText("Đã gửi trả lời"), 30000);
+    const ok = await visible(v.locator("h2").filter({ hasText: /^Văn bằng thật$/ }), 60000);
+    await openPassed(v);
+    return { holder, pv, sent, ok, asker: (await body(v)).replace(/\s+/g, " ") };
+  };
+  const noScore = (t) => !/3\.42|3,42/.test(t);
+  await seg("Y23-gpa-bang-chung", async () => {
+    const r = await gpaRound("3,07");
+    rec("Y23a", "nguoi hoc: hoi 'GPA tu 3,07' thi vi chi chung minh, khong chon diem", "'Chỉ chứng minh GPA từ 3,07, không gửi điểm.' + nhan 'Thử nghiệm'; xem truoc khong co 3.42", r.pv.slice(0, 200),
+      /Chỉ chứng minh GPA từ 3,07, không gửi điểm\./.test(r.holder) && /Thử nghiệm/.test(r.holder) && noScore(r.pv));
+    rec("Y23", "ben hoi: dap ung du, bang chung da kiem, KHONG thay diem", "'Đáp ứng đủ yêu cầu'; 'bằng chứng GPA từ 3,07 mà không gửi điểm'; khong 3.42", `gui=${r.sent} that=${r.ok}; ${r.asker.match(/Đối chiếu với yêu cầu.{0,200}/)?.[0]}`,
+      r.sent && r.ok && /Đáp ứng đủ yêu cầu/.test(r.asker) && /bằng chứng GPA từ 3,07 mà không gửi điểm/.test(r.asker) && noScore(r.asker));
+    await H.inspect(A.V, "gpa-bang-chung");
+  });
+  await seg("Y24-gpa-moc-ky-san", async () => {
+    const r = await gpaRound("3,2");
+    rec("Y24", "moc ky san 3,20: dap bang muc khang dinh, khong bang chung, khong diem", "'Đáp ứng đủ yêu cầu'; 'GPA từ 3,20 trở lên'; khong 3.42; khong cau bang chung", `gui=${r.sent} that=${r.ok}; ${r.asker.match(/Đối chiếu với yêu cầu.{0,200}/)?.[0]}`,
+      /Chỉ chứng minh GPA từ 3,20, không gửi điểm\./.test(r.holder) && !/Thử nghiệm/.test(r.holder) && noScore(r.pv) && r.sent && r.ok
+      && /Đáp ứng đủ yêu cầu/.test(r.asker) && /GPA từ 3,20 trở lên/.test(r.asker) && !/bằng chứng GPA/.test(r.asker) && noScore(r.asker));
+    await H.inspect(A.V, "gpa-moc-ky-san");
+  });
+
   // ---------- Vong sua 12/12: dong ho lech, tab an, vi tu khoa, huy giua chung, F5, tra loi rac ----------
   /** Dong ho may lech (chi Date.now cua trang). */
   const skew = (a, ms) => a.page.evaluate((x) => { window.__realNow ??= Date.now.bind(Date); Date.now = () => window.__realNow() + x; }, ms);

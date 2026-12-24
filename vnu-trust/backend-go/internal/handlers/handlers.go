@@ -46,13 +46,36 @@ type API struct {
 	// Ví vòi phí giao dịch (gas.go); nil = vòi tắt. main.go gán sau khi qua các rào khởi động.
 	Tap *chain.Tap
 
-	// Hạn mức IP trong bộ nhớ của POST /gas/drip, dựng lười.
-	gasOnce    sync.Once
-	gasLimiter *middleware.RateLimiter
+	// Hạn mức IP và ví trong bộ nhớ của POST /gas/drip, dựng lười.
+	gasOnce          sync.Once
+	gasLimiter       *middleware.RateLimiter
+	gasWalletLimiter *middleware.RateLimiter
+
+	// Hạn ngạch ghim IPFS trong ngày và tổng byte bản mã chia sẻ (limits.go).
+	pinQuota   dayQuota
+	shareBytes byteTally
+
+	// Hạn ngạch ghi danh trong ngày và xô theo địa chỉ ví của /auth/challenge (Routes gán).
+	registerQuota  dayQuota
+	challengeLimit *middleware.RateLimiter
+
+	// Đệm hiển thị GET authority/root (authority.go).
+	rootView rootCache
+
+	// Bộ gom số đo vận hành (main.go bọc bộ định tuyến) và đệm của GET /admin/metrics (metrics.go).
+	Metrics      *middleware.Metrics
+	adminMetrics adminMetricsCache
 }
 
 func New(cfg *config.Config, st *services.Store, cc *chain.Client, ip *services.IPFS) *API {
-	return &API{Cfg: cfg, Store: st, Chain: cc, IPFS: ip}
+	if ip != nil {
+		// Chỉ nội dung hai tuyến công khai chịu phát lại mới được giữ trong đệm.
+		ip.Cacheable = func(v any) bool {
+			m, ok := v.(map[string]any)
+			return ok && (isPublicPinned(m) || isDelegationCredential(m))
+		}
+	}
+	return &API{Cfg: cfg, Store: st, Chain: cc, IPFS: ip, Metrics: middleware.NewMetrics()}
 }
 
 // queryInt đọc tham số số nguyên. Giá trị sai hoặc ngoài khoảng trả 400 — giống
@@ -179,8 +202,9 @@ func (a *API) computeStats(ctx context.Context) (map[string]any, error) {
 	}, nil
 }
 
-// maxPinBytes — giới hạn một lần ghim, khớp MAX_PIN_BYTES bên TypeScript.
-const maxPinBytes = 256 << 10
+// maxPinBytes — giới hạn một lần ghim khi cấu hình không đặt PIN_MAX_BYTES. DID Document và chứng thư
+// uỷ quyền thật chỉ vài KB.
+const maxPinBytes = 32 << 10
 
 // PinIPFS ghim JSON lên IPFS. Cần đăng nhập để không bị lạm dụng làm kho lưu trữ.
 // GetIPFS: đọc nội dung đã ghim theo CID — như một gateway IPFS. Từ P3, thứ nằm ở
@@ -258,16 +282,47 @@ func (a *API) PinIPFS(w http.ResponseWriter, r *http.Request) error {
 	// Văn bằng/DID Document thật chỉ vài KB. Không giới hạn thì bất kỳ ai tự đăng
 	// ký được tài khoản holder đều ghim được ~2 MB mỗi yêu cầu vào bảng
 	// ipfs_objects (hoặc tiêu hạn mức Pinata) — S-07.
-	if n := len(auth.CanonicalJSON(body.JSON)); n > maxPinBytes {
-		return httpx.TooLarge("Nội dung ghim %d byte, vượt giới hạn %d byte", n, maxPinBytes)
+	limit := a.Cfg.Limits.PinMaxBytes
+	if limit <= 0 {
+		limit = maxPinBytes
+	}
+	if n := len(auth.CanonicalJSON(body.JSON)); n > limit {
+		return httpx.TooLarge("Nội dung ghim %d byte, vượt giới hạn %d byte", n, limit)
 	}
 	// Chỉ DID Document hoặc chứng thư uỷ quyền: không biến kho ghim thành chỗ chứa JSON tuỳ ý
 	// (văn bằng dạng rõ, dữ liệu cá nhân). Kiểm sau các kiểm hình dạng và kích thước (rẻ trước).
 	if !isPublicPinned(body.JSON) && !isDelegationCredential(body.JSON) {
 		return httpx.BadRequest("Chỉ ghim DID Document hoặc chứng thư uỷ quyền")
 	}
+	// Chỉ ghim thứ của chính người đăng nhập, không làm kho hộ người khác.
+	e, err := a.Store.RequireEntity(r.Context(), middleware.ClaimsFrom(r.Context()).Address)
+	if err != nil {
+		return err
+	}
+	if isPublicPinned(body.JSON) {
+		if id, _ := body.JSON["id"].(string); id != e.DID {
+			return httpx.Forbidden("Chỉ ghim được DID Document của chính tài khoản đang đăng nhập")
+		}
+	}
+	if isDelegationCredential(body.JSON) && !signedByKey(body.JSON, e.PublicKeyHex) {
+		return httpx.Forbidden("Chỉ ghim được chứng thư uỷ quyền do chính bạn ký")
+	}
+	// Ghim lại đúng nội dung đã có: không tính hạn ngạch, không gọi Pinata.
+	if res := a.IPFS.Pinned(r.Context(), body.JSON); res != nil {
+		httpx.OK(w, http.StatusCreated, res)
+		return nil
+	}
+	now := time.Now()
+	lim := a.Cfg.Limits
+	switch overKey, overTotal := a.pinQuota.reserve(e.Address, lim.PinDailyPerWallet, lim.PinDailyTotal, now); {
+	case overKey:
+		return httpx.TooMany(secondsToNextDay(now), "Bạn đã ghim quá nhiều nội dung hôm nay (tối đa %d), hãy thử lại vào ngày mai", lim.PinDailyPerWallet)
+	case overTotal:
+		return httpx.Busy(secondsToNextDay(now), "Hệ thống đã đạt giới hạn ghim trong ngày, thử lại sau")
+	}
 	res, err := a.IPFS.PinJSON(r.Context(), body.JSON, body.Name)
 	if err != nil {
+		a.pinQuota.release(e.Address)
 		return err
 	}
 	httpx.OK(w, http.StatusCreated, res)

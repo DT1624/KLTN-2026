@@ -57,6 +57,10 @@ type Config struct {
 	// 0 = tắt. Không đụng phong bì đã nhận/giữ hộ.
 	InboxUnclaimedTTLDays int
 
+	// Dò lô lạ: chu kỳ quét (giây, 0 = tắt) và ân hạn trước khi hiện cảnh báo (lô vừa neo có thể đang tải chỉ mục).
+	ChainWatchIntervalSec int
+	ChainWatchGraceSec    int
+
 	// Vòi phí giao dịch (Aptos testnet không có faucet gọi bằng máy): dịch vụ giữ khoá MỘT ví vòi riêng
 	// chỉ để trả gas, cấp cho chính ví đang đăng nhập. Thiếu GasTapKey thì vòi tắt, dịch vụ vẫn chạy.
 	GasTapKey             GasTapSecret
@@ -70,6 +74,9 @@ type Config struct {
 	// ChainAPIKey: khoá API fullnode (Aptos/Geomi), gửi ở header Authorization: Bearer. Tuỳ chọn;
 	// thiếu thì gọi ẩn danh như cũ (hạn mức theo IP thấp hơn).
 	ChainAPIKey ChainAPIKeySecret
+
+	// Limits: các trần chống gọi spam và cạn tài nguyên (limits.go).
+	Limits Limits
 }
 
 // GasTapSecret là seed Ed25519 của ví vòi. Kiểu riêng để in cả struct cấu hình (%v, %+v, slog, JSON)
@@ -162,11 +169,12 @@ func Load() (*Config, error) {
 	if err != nil {
 		add("%v", err)
 	}
-	rateLimit, err := envInt("RATE_LIMIT_PER_MIN", 300)
+	// Rộng vì cả trường có thể chung một IP; chặn từng người bằng xô theo ví và theo tuyến (limits.go).
+	rateLimit, err := envInt("RATE_LIMIT_PER_MIN", 6000)
 	if err != nil {
 		add("%v", err)
 	}
-	authRateLimit, err := envInt("AUTH_RATE_LIMIT_PER_MIN", 20)
+	authRateLimit, err := envInt("AUTH_RATE_LIMIT_PER_MIN", 2000)
 	if err != nil {
 		add("%v", err)
 	}
@@ -185,6 +193,14 @@ func Load() (*Config, error) {
 	unclaimedDays, err := envInt("INBOX_UNCLAIMED_TTL_DAYS", 90)
 	if err != nil || unclaimedDays < 0 {
 		add("INBOX_UNCLAIMED_TTL_DAYS phải là số nguyên không âm (0 = tắt)")
+	}
+	watchSec, err := envInt("CHAIN_WATCH_INTERVAL_SEC", 600)
+	if err != nil || watchSec < 0 {
+		add("CHAIN_WATCH_INTERVAL_SEC phải là số nguyên không âm (0 = tắt)")
+	}
+	watchGrace, err := envInt("CHAIN_WATCH_GRACE_SEC", 900)
+	if err != nil || watchGrace < 0 {
+		add("CHAIN_WATCH_GRACE_SEC phải là số nguyên không âm")
 	}
 	sslMode := env("DB_SSLMODE", "disable")
 	switch sslMode {
@@ -250,11 +266,11 @@ func Load() (*Config, error) {
 	if err != nil {
 		add("%v", err)
 	}
-	tapPerIP, err := envInt("GAS_TAP_PER_IP_DAY", 10)
+	tapPerIP, err := envInt("GAS_TAP_PER_IP_DAY", 600)
 	if err != nil {
 		add("%v", err)
 	}
-	tapDaily, err := envInt("GAS_TAP_DAILY_MAX", 150)
+	tapDaily, err := envInt("GAS_TAP_DAILY_MAX", 1000)
 	if err != nil {
 		add("%v", err)
 	}
@@ -280,6 +296,8 @@ func Load() (*Config, error) {
 			add("GAS_TAP_MIN_BALANCE_OCTAS phải ≥ %d (ngưỡng đủ gas của giao diện), nhận %d", GasTapMinBalanceFloor, tapMin)
 		}
 	}
+
+	limits := loadLimits(add)
 
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("cấu hình môi trường không hợp lệ:\n%s", strings.Join(errs, "\n"))
@@ -317,9 +335,12 @@ func Load() (*Config, error) {
 		DIDMethod:       env("DID_METHOD", "did:vnu"),
 	}
 
+	c.Limits = limits
 	c.InboxRetentionDays = inboxDays
 	c.PurgeIntervalSec = purgeSec
 	c.InboxUnclaimedTTLDays = unclaimedDays
+	c.ChainWatchIntervalSec = watchSec
+	c.ChainWatchGraceSec = watchGrace
 
 	c.GasTapKey = GasTapSecret(tapKey)
 	c.ChainAPIKey = ChainAPIKeySecret(strings.TrimSpace(env("CHAIN_API_KEY", "")))

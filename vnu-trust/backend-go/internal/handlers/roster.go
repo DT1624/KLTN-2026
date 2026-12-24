@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -275,15 +276,22 @@ func (a *API) snapshot(ctx context.Context, maxAge time.Duration) (*chain.Roster
 	return a.rosters().get(ctx, a.Chain, maxAge)
 }
 
-// InvalidateRostersOnWrite bọc toàn bộ API: mọi yêu cầu GHI thành công (không phải GET/HEAD/
-// OPTIONS, mã < 400) đều có thể đổi quyền hoặc DID trên chuỗi (cấp/thu hồi/tạm ngưng vai trò,
-// đăng ký/khoá DID…), nên xoá bản đệm danh sách để lần xem kế tiếp đọc lại chuỗi. Không xoá
-// thì người vừa bấm "thu hồi" vẫn thấy trạng thái cũ thêm vài giây. Trừ hộp trả lời yêu cầu xác minh: không đổi
-// gì trên chuỗi, mà bên xác minh thăm dò mỗi vài giây sẽ khiến bản đệm mất tác dụng (429 ở nút công khai).
+// rosterWritePrefixes: các tuyến ghi thực sự đổi vai trò, DID hoặc root trên chuỗi.
+var rosterWritePrefixes = []string{"/api/did/", "/api/admin/authority/", "/api/admin/dids/",
+	"/api/admin/identity-migrations", "/api/issuer/sub-issuers", "/api/authority/"}
+
+func changesRoster(path string) bool {
+	return slices.ContainsFunc(rosterWritePrefixes, func(p string) bool { return strings.HasPrefix(path, p) })
+}
+
+// InvalidateRostersOnWrite bọc toàn bộ API: yêu cầu GHI thành công (không phải GET/HEAD/OPTIONS, mã < 400) ở
+// tuyến đổi quyền hoặc DID thì xoá bản đệm danh sách và root, không thì người vừa bấm "thu hồi" vẫn thấy trạng
+// thái cũ. Tuyến khác (đăng nhập, hộp thư, yêu cầu xác minh…) không xoá: gọi dồn sẽ làm đệm mất tác dụng và
+// chạm 429 ở nút công khai.
 func (a *API) InvalidateRostersOnWrite(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions ||
-			strings.HasPrefix(r.URL.Path, vpRequestsPath) {
+			!changesRoster(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -291,6 +299,7 @@ func (a *API) InvalidateRostersOnWrite(next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r)
 		if rec.status < 400 {
 			a.rosters().invalidate()
+			a.rootView.invalidate()
 		}
 	})
 }

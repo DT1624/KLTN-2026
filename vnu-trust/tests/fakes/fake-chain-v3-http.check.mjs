@@ -194,6 +194,10 @@ async function suite(mutant, quiet) {
     check("D2 viewCalls dem theo mod::name", (await get(f.base, "/__txs")).json.viewCalls["verifier_view::get_batch_status"] === 1);
     const hold = await post(f.base, "/__hold", { root, code: 4 });
     check("D3 __hold: lo bi tam giu hien held=true", hold.status === 200 && (await view(f, "root_hold::is_root_suspended", [root]))[0] === true);
+    const who = addrOf(cand3); // da gui dung MOT giao dich (register_did) o tren
+    const hist = await get(f.base, `/accounts/${who}/transactions?start=0&limit=25`), none = await get(f.base, `/accounts/${who}/transactions?start=1&limit=25`);
+    check("D7 lich su giao dich cua tai khoan: cung JSON nhu by_hash; start >= seq => []", hist.status === 200 && hist.json.length === 1 && hist.json[0].sequence_number === "0" && JSON.stringify(hist.json[0]) === JSON.stringify(await byHash(f, hist.json[0].hash)) && JSON.stringify(none.json) === "[]", JSON.stringify(hist.json).slice(0, 140));
+    check("D8 lich su giao dich duoc dem", (await get(f.base, "/__txs")).json.engineCalls.account_transactions === 2);
     // CORS cho trinh duyet
     check("D4 CORS: OPTIONS 204 + allow-origin *", (await fetch(f.base + "/transactions", { method: "OPTIONS" })).status === 204 && (await fetch(f.base + "/view", { method: "POST", body: JSON.stringify({ function: `${C}::did_registry::total_dids`, arguments: [] }) })).headers.get("access-control-allow-origin") === "*");
   } finally { await f.close(); }

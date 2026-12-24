@@ -191,7 +191,7 @@ def overview(inv):
          "    %%%% Tong quan goi %s: %d module, %d ham. Canh lay tu inventory.json." % (
              inv["meta"]["package"], len(inv["modules"]), n_fn),
          ""]
-    L.append('    subgraph PKG["goi vnu - Movement testnet"]')
+    L.append('    subgraph PKG["goi vnu - Aptos testnet"]')
     L.append('        subgraph NGHIEPVU["Module nghiep vu - co resource"]')
     for name in BUSINESS:
         L.append('            %s["%s"]' % (name, node(mods[name])))

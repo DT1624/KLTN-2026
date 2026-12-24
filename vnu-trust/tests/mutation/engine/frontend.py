@@ -336,7 +336,7 @@ M = [
  ("vpr_w_locked_mid_create", "vpRequest.ts", "vp-request-check", [("if (requestProblem(signed, 0, addressFromPublicKeyHex(wallet.publicKeyHex))) throw", "if (false) throw")]),
  ("vpr_x_rotated_key_unseen", "vpRequest.ts", "vp-request-check", [("=== req.epk ? k : null;", "=== req.epk ? k : k;")]),
  # 12/12/2026 (do khoang thoi gian): tro ve gio may. clk_a: han cho giao dich; clk_b: phan loai loi nhanh / nut treo cua cau dao.
- ("clk_a_wait_wall_clock", "chain.ts", "chain-timeout-check", [("const deadline = performance.now() + timeoutMs;", "const deadline = Date.now() + timeoutMs;"), ("if (performance.now() > deadline)", "if (Date.now() > deadline)")]),
+ ("clk_a_wait_wall_clock", "chain.ts", "chain-timeout-check", [("let deadline = performance.now() + timeoutMs;", "let deadline = Date.now() + timeoutMs;"), ("if (performance.now() > deadline)", "if (Date.now() > deadline)")]),
  ("clk_b_breaker_wall_clock", "verify.ts", "verify-audit85-check", [("const t0 = performance.now(); // đồng hồ", "const t0 = Date.now(); // đồng hồ"), ("const slow = performance.now() - t0 > FAST_FAIL_MS;", "const slow = Date.now() - t0 > FAST_FAIL_MS;")]),
  # 12/12/2026 (don vi ke nhiem tren the van bang): a: lay nham buoc 2; b: ten khong theo dia chi ke nhiem; c: an khi van bang khong xac thuc; d: bo DID; e: bo cau "chi la thong tin".
  ("kn_a_second_hop", "verifyView.ts", "verify-view-check", [('.find((f) => f.label === "Đơn vị kế nhiệm")?.value;', '.find((f) => f.label === "Kế nhiệm tiếp theo")?.value;')]),

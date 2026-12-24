@@ -14,6 +14,8 @@ import { jcs, stripProof } from "./dataIntegrity";
 
 export const SD_KEY = "vnu:sd";
 export const DISCLOSURES_KEY = "vnu:disclosures";
+/** Giá trị mở cam kết (bí mật của người học): cấp cao nhất của bản rõ, ngoài phần băm và ký, KHÔNG BAO GIỜ gửi đi. */
+export const OPENINGS_KEY = "vnu:openings";
 export const SD_ALG = "sha3-256";
 const SD_LABEL = "vnu-trust/sd/v1";
 /** Số thuộc tính tối đa của một văn bằng. */
@@ -30,9 +32,16 @@ const DIGEST_RE = /^0x[0-9a-f]{64}$/;
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const subjectOf = (vc: Record<string, unknown>): Record<string, unknown> => (isObj(vc.credentialSubject) ? vc.credentialSubject : {});
 
-/** Văn bằng không kèm các mục thuộc tính, GIỮ `proof`: đúng tài liệu mà đơn vị cấp đã ký. */
+/** Bỏ giá trị mở cam kết; văn bằng không có thì trả đúng đối tượng cũ. */
+export function stripOpenings(vc: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.hasOwn(vc, OPENINGS_KEY)) return vc;
+  const { [OPENINGS_KEY]: _o, ...rest } = vc;
+  return rest;
+}
+
+/** Văn bằng không kèm các mục thuộc tính và giá trị mở, GIỮ `proof`: đúng tài liệu mà đơn vị cấp đã ký. */
 export function stripDisclosures(vc: Record<string, unknown>): Record<string, unknown> {
-  const { [DISCLOSURES_KEY]: _d, ...rest } = vc;
+  const { [DISCLOSURES_KEY]: _d, [OPENINGS_KEY]: _o, ...rest } = vc;
   return rest;
 }
 
@@ -142,6 +151,6 @@ export const attributeNames = (vc: Record<string, unknown>): string[] => usable(
 
 /** Bản để chia sẻ: chỉ giữ mục có tên trong `names`. Văn bằng cũ trả nguyên vì không bỏ được thuộc tính nào. */
 export function selectDisclosures(vc: Record<string, unknown>, names: readonly string[]): Record<string, unknown> {
-  if (!isSelective(vc)) return vc;
+  if (!isSelective(vc)) return stripOpenings(vc);
   return { ...stripDisclosures(vc), [DISCLOSURES_KEY]: usable(vc).filter((d) => names.includes(d[1])) };
 }

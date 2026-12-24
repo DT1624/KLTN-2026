@@ -39,7 +39,7 @@ func ChallengeMessage(address, nonce string) string {
 	}, "\n")
 }
 
-// DeriveAddress — địa chỉ Aptos/Movement của khoá Ed25519 một chữ ký:
+// DeriveAddress — địa chỉ Aptos của khoá Ed25519 một chữ ký:
 // SHA3-256(khoá công khai ‖ 0x00), dạng 0x + 64 hex. Trả "" nếu khoá không hợp lệ.
 func DeriveAddress(publicKeyHex string) string {
 	pub, err := decodeHex(publicKeyHex)

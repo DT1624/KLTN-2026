@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { RecipientForm, VcKind } from "../lib/vcBuild";
-import { FALLBACK_CLASSIFICATIONS, MAJOR_CODE_RE } from "../lib/catalog";
+import { FALLBACK_CLASSIFICATIONS, gpaTo100, MAJOR_CODE_RE } from "../lib/catalog";
 import { useClassifications, useIssuerMajors } from "../hooks/useCatalog";
 import { useWallet } from "../hooks/useWallet";
 import { Field } from "./ui";
@@ -97,7 +97,10 @@ export default function RecipientFields({ kind, row, onChange, hintAddress, post
       {kind === "transcript" && (
         <>
           {f("studentId", "Mã sinh viên", { placeholder: "21020123" })}
-          {f("gpa", "Điểm trung bình (GPA)", { placeholder: "3.42" })}
+          {f("gpa", "Điểm trung bình (GPA)", {
+            placeholder: "3.42",
+            hint: row.gpa.trim() !== "" && gpaTo100(row.gpa) === null ? "Không đọc được điểm theo thang 4, văn bằng sẽ không chứng minh được ngưỡng GPA." : undefined,
+          })}
           {f("totalCredits", "Tổng số tín chỉ", { placeholder: "136" })}
           <div className="md:col-span-2">
             <label className="label" htmlFor={coursesId}>

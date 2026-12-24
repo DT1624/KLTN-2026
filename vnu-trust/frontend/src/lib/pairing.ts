@@ -19,7 +19,7 @@ import { bytesToHex, randomBytes } from "@noble/hashes/utils";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, verifySignature, type UnlockedWallet } from "./wallet";
 import { fromB64url, gcm, hexToBytes, openingKeys, toB64url } from "./vcCrypto";
 import { addressOfAud, openSealed, sealTo, type VpAnswerBlob } from "./vpRequest";
-import { parseCsv, headerKey } from "./csvImport";
+import { csvCell, parseCsv, headerKey } from "./csvImport";
 import type { VaultRow, VaultStore, VaultWallet } from "./vault";
 
 const LINK_LABEL = "vnu-trust/pair-link/v1";
@@ -184,7 +184,7 @@ export function linksCsv(b: PairBatch, origin: string): string {
   const { epk } = batchKeys(b.seed);
   const until = new Date(b.exp * 1000).toLocaleString("vi-VN");
   const lines = b.rows.flatMap((r, i) => (r.state !== "wait" ? [] : [
-    `${r.student},${buildPairUrl(origin, encodePairLink({ link: linkOf(b, r, epk), pk: b.signer.pk, sig: b.signer.sigs[i]! }))},"${until}"`]));
+    `${csvCell(r.student)},${csvCell(buildPairUrl(origin, encodePairLink({ link: linkOf(b, r, epk), pk: b.signer.pk, sig: b.signer.sigs[i]! })))},"${until}"`]));
   return "\ufeff" + ["Mã sinh viên,Liên kết,Hạn", ...lines].join("\r\n") + "\r\n";
 }
 
@@ -277,7 +277,7 @@ export function pairTable(batches: PairBatch[]): PairTable {
   };
 }
 export const pairsCsv = (t: PairTable): string => "\ufeff" + ["Mã sinh viên,Địa chỉ ví người nhận,DID người nhận",
-  ...t.entries.filter((e) => !t.conflicts.has(e.code)).map((e) => `${e.student},${e.address},${e.did}`)].join("\r\n") + "\r\n";
+  ...t.entries.filter((e) => !t.conflicts.has(e.code)).map((e) => [e.student, e.address, e.did].map((c) => csvCell(c)).join(","))].join("\r\n") + "\r\n";
 
 // ---------- Kho mã hoá trên thiết bị ----------
 

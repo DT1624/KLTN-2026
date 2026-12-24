@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { IconCheck, IconCross, IconPause, IconAlert, IconInfo, IconCopy } from "./icons";
 import { useT } from "../hooks/useLang";
+import { retryWait } from "../lib/api";
 
 const CHIP = "inline-flex items-center gap-1";
 
@@ -193,15 +194,23 @@ export function Alert({ tone = "info", title, children }: {
 }
 
 export function Spinner({ label = "Đang tải…" }: { label?: string }) {
+  const busyText = useBusyRetry();
   return (
     <div role="status" aria-live="polite" className="flex items-center gap-3 py-10 text-muted text-sm">
       <span
         aria-hidden
         className="w-4 h-4 rounded-full border-2 border-rule border-t-primary animate-spin motion-reduce:hidden"
       />
-      {label}
+      {busyText ?? label}
     </div>
   );
+}
+
+/** Câu thay cho nhãn tải khi api.ts đang chờ thử lại vì máy chủ bận; null = không chờ. */
+export function useBusyRetry(): string | null {
+  const { t } = useT();
+  const on = useSyncExternalStore(retryWait.subscribe, retryWait.active, retryWait.active);
+  return on ? t("Hệ thống đang đông, đang thử lại…", "The system is busy, retrying…") : null;
 }
 
 /** Hiển thị chuỗi dài (địa chỉ, CID, hash) có nút sao chép. */

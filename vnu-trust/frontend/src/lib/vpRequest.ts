@@ -20,22 +20,25 @@ import { bytesToHex, randomBytes } from "@noble/hashes/utils";
 import { addressFromPublicKeyHex, canonicalize, sha3_256Hex, signMessage, verifySignature, type UnlockedWallet } from "./wallet";
 import { b64, concat, fromB64url, gcm, hexToBytes, toB64url, unb64, VC_ALG, type ShareBlob } from "./vcCrypto";
 import { ISSUABLE_VC_TYPES } from "./constants";
+import { formatGpa } from "./catalog";
 
 /** Nhãn phân tách miền: chữ ký yêu cầu không dùng lại được cho đăng nhập, văn bằng hay bản trình bày. */
 export const REQUEST_LABEL = "vnu-trust/vp-request/v2";
 const ANSWER_LABEL = "vnu-trust/vp-answer/v1";
 
 /** Trường được đặt điều kiện, và phép so cố định theo trường (không cho chọn tuỳ ý để bên nhận không phải đoán nghĩa). */
-export type ConditionField = "issuer" | "majorCode" | "classification" | "graduationYear";
+export type ConditionField = "issuer" | "majorCode" | "classification" | "graduationYear" | "gpa";
 export type ConditionOp = "in" | "gte" | "between";
 export type Condition =
   | { field: "issuer"; op: "in"; value: string[] }
   | { field: "majorCode"; op: "in"; value: string[] }
   | { field: "classification"; op: "gte"; value: string }
-  | { field: "graduationYear"; op: "between"; value: [number, number] };
+  | { field: "graduationYear"; op: "between"; value: [number, number] }
+  /** GPA thang 4 nhân 100, số nguyên 0..400. */
+  | { field: "gpa"; op: "gte"; value: number };
 
-export const CONDITION_FIELDS: readonly ConditionField[] = ["issuer", "majorCode", "classification", "graduationYear"];
-export const CONDITION_OP: Record<ConditionField, ConditionOp> = { issuer: "in", majorCode: "in", classification: "gte", graduationYear: "between" };
+export const CONDITION_FIELDS: readonly ConditionField[] = ["issuer", "majorCode", "classification", "graduationYear", "gpa"];
+export const CONDITION_OP: Record<ConditionField, ConditionOp> = { issuer: "in", majorCode: "in", classification: "gte", graduationYear: "between", gpa: "gte" };
 /** Giới hạn để mã QR gọn: mỗi điều kiện `in` có tối đa chừng này giá trị, và cả yêu cầu có tối đa chừng này điều kiện. */
 export const MAX_CONDITIONS = 6;
 export const MAX_ISSUERS = 5;
@@ -44,7 +47,7 @@ const MAX_CLASSIFICATION_LEN = 40;
 export const MIN_GRAD_YEAR = 1950;
 /** Thuộc tính người học phải tiết lộ để bên hỏi kiểm điều kiện; đơn vị cấp lấy từ văn bằng đã ký nên không cần. */
 const CONDITION_NEEDS: Record<ConditionField, string | null> = {
-  issuer: null, majorCode: "vnu:majorCode", classification: "vnu:classification", graduationYear: "vnu:graduationYear",
+  issuer: null, majorCode: "vnu:majorCode", classification: "vnu:classification", graduationYear: "vnu:graduationYear", gpa: "vnu:gpa",
 };
 
 export interface VpRequest {
@@ -134,6 +137,7 @@ export function conditionOk(c: unknown): c is Condition {
       const max = new Date().getFullYear() + 1;
       return Array.isArray(v) && v.length === 2 && v.every((y) => Number.isInteger(y) && y >= MIN_GRAD_YEAR && y <= max) && (v[0] as number) <= (v[1] as number);
     }
+    case "gpa": return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 400;
   }
 }
 
@@ -148,6 +152,7 @@ export function describeCondition(c: Condition, didName: (did: string) => string
     case "majorCode": return `Mã ngành là một trong: ${c.value.join(", ")}`;
     case "classification": return `Xếp loại từ ${c.value} trở lên`;
     case "graduationYear": return c.value[0] === c.value[1] ? `Tốt nghiệp năm ${c.value[0]}` : `Tốt nghiệp từ năm ${c.value[0]} đến năm ${c.value[1]}`;
+    case "gpa": return `GPA từ ${formatGpa(c.value)} trở lên`;
   }
 }
 
@@ -178,7 +183,7 @@ export function signRequest(wallet: UnlockedWallet, req: VpRequest): SignedReque
  * là base64url của JSON {t: mặt nạ loại, f: thuộc tính bỏ tiền tố vnu:, c: điều kiện [[mã trường, giá trị]…], n: lời nhắn}.
  * Phép so không ghi trong `c`: nó cố định theo trường (CONDITION_OP) nên bỏ đi cho gọn và không có chỗ để bên gửi đổi.
  */
-const COND_CODE: Record<ConditionField, string> = { issuer: "i", majorCode: "m", classification: "c", graduationYear: "y" };
+const COND_CODE: Record<ConditionField, string> = { issuer: "i", majorCode: "m", classification: "c", graduationYear: "y", gpa: "g" };
 export function encodeRequest({ req, pk, sig }: SignedRequest): string {
   const extra = {
     ...(req.types ? { t: req.types.reduce((m, b) => m | b, 0) } : {}),
@@ -326,8 +331,12 @@ export async function createRequest(
 /** Giờ máy chủ (ms) theo độ lệch đo lúc tạo yêu cầu. */
 export const serverNow = (p: PendingRequest, now: number = Date.now()): number => now + p.skew;
 
-/** Giãn cách thăm dò trả lời: 3 giây trong 2 phút đầu, sau đó 10 giây; tab ẩn thì 30 giây. */
-export const pollDelay = (elapsedMs: number, hidden = false): number => (hidden ? 30_000 : elapsedMs < 120_000 ? 3_000 : 10_000);
+/**
+ * Giãn cách thăm dò trả lời: 3 giây trong 30 giây đầu, 5 giây tới phút thứ 2, sau đó 15 giây. Tab ẩn vẫn dò thưa (60 giây):
+ * bên hỏi thường chuyển sang ứng dụng nhắn tin để gửi liên kết, ngừng hẳn thì trả lời có thể hết hạn mà chưa ai lấy.
+ */
+export const pollDelay = (elapsedMs: number, hidden = false): number =>
+  (hidden ? 60_000 : elapsedMs < 30_000 ? 3_000 : elapsedMs < 120_000 ? 5_000 : 15_000);
 
 // Giữ trên thiết bị: sessionStorage nên sống qua F5 và lúc ví tự khoá, mất khi đóng tab; mỗi ví một yêu cầu đang chờ.
 const PENDING_PREFIX = "vnu-vp-request:";
@@ -398,7 +407,7 @@ export const openAnswer = (blob: VpAnswerBlob, req: VpRequest, epkPriv: string):
 // ---------- Bộ xác minh ----------
 
 /** Yêu cầu mà bản trình bày phải đáp ứng; chỉ truyền khi đang mở trả lời cho yêu cầu của chính mình. */
-export type AnswerContext = Pick<VpRequest, "aud" | "nonce" | "exp"> & {
+export type AnswerContext = Pick<VpRequest, "aud" | "nonce" | "exp"> & Partial<Pick<VpRequest, "conditions">> & {
   /** Lúc nhận trả lời (ms): hạn tính theo mốc này, để kiểm lại với chuỗi sau đó không biến thành "hết hạn". Vắng = lúc kiểm. */
   receivedAt?: number;
   /** Máy chủ xác nhận đã nộp trong hạn: chấp nhận nhận muộn, nhưng không quá ân hạn (không tin máy chủ vô hạn). */

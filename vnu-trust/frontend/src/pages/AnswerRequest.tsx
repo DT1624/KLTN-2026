@@ -9,15 +9,16 @@ import { openVault } from "../lib/vault";
 import { openRecord } from "../lib/vcStore";
 import { chainViews, type IssuerKeys } from "../lib/verify";
 import { selectDisclosures } from "../lib/selectiveDisclosure";
-import { answerGaps, askedNames, exactFields } from "../lib/requestMatch";
-import { buildAnswer, lookupAsker, requestedNames, type AskerInfo } from "../lib/vpAnswer";
+import { answerGaps, askedNames, exactFields, gpaWay, localGpaClaims, sendsFlatGpa } from "../lib/requestMatch";
+import { askedGpaMarks, buildAnswer, lookupAsker, rememberGpaMarks, requestedNames, type AskerInfo } from "../lib/vpAnswer";
+import { formatGpa } from "../lib/catalog";
 import { decodeRequest, describeCondition, parseRequestLink, REQUEST_PATH, requestProblem, sealAnswer, type SignedRequest } from "../lib/vpRequest";
 import { maskLabel } from "../lib/constants";
 import { fieldLabel, vaultTitle } from "../lib/vcDisplay";
 import type { UnlockedWallet } from "../lib/wallet";
 import { PAGE_SIZE } from "../lib/pageSize";
 import { issuerKeysOf, MAX_SHARE_VCS, statusesOfRecords } from "./Holder";
-import { Alert, Empty, Mono, Row, Section, Spinner, StatusBadge } from "../components/ui";
+import { Alert, Badge, Empty, Mono, Row, Section, Spinner, StatusBadge } from "../components/ui";
 import Pager from "../components/Pager";
 import DisclosurePicker from "../components/DisclosurePicker";
 import QrScanner from "../components/QrScanner";
@@ -124,7 +125,7 @@ function RequestView({ signed, returnTo }: { signed: SignedRequest; returnTo: st
             <Row label="Điều kiện">
               <ul className="list-disc pl-5">{req.conditions.map((c) => <li key={c.field + JSON.stringify(c.value)}>{describeCondition(c)}</li>)}</ul>
               <span className="block text-sm text-muted">
-                Mọi điều kiện phải đạt trên cùng một văn bằng. Với xếp loại, ví chỉ đưa mục đạt hay không đạt mức được hỏi; mã ngành và năm tốt nghiệp thì phải đưa giá trị thật bên hỏi mới kiểm được;
+                Mọi điều kiện phải đạt trên cùng một văn bằng. Với xếp loại, ví chỉ đưa mục đạt hay không đạt mức được hỏi; với GPA, ví chứng minh đạt mốc mà không gửi điểm nếu văn bằng cho phép; mã ngành và năm tốt nghiệp thì phải đưa giá trị thật bên hỏi mới kiểm được;
                 giấu đi hoặc không đạt thì họ thấy "chưa đáp ứng". Bạn vẫn gửi được.
               </span>
             </Row>
@@ -217,8 +218,21 @@ function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
   });
   const gaps = answerGaps(req, recs.flatMap((r) => {
     const vc = pickedPlains.plains?.get(r.vcId);
-    return vc ? [{ vcType: r.meta.vcType, vc: selectDisclosures(vc, namesOf(r.vcId, vc)) }] : [];
+    return vc ? [{ vcType: r.meta.vcType, vc: selectDisclosures(vc, namesOf(r.vcId, vc)), claims: localGpaClaims(vc, namesOf(r.vcId, vc), req.conditions) }] : [];
   }));
+  // Mốc GPA của yêu cầu này, mốc bên này đã hỏi trước đó (nhớ trên thiết bị), và cách từng văn bằng đã chọn sẽ đáp.
+  const gpaMarks = (req.conditions ?? []).flatMap((c) => (c.field === "gpa" ? [c.value] : []));
+  const [askedBefore] = useState(() => askedGpaMarks(localStorage, wallet.address, req.aud));
+  const otherMarks = gpaMarks.length > 0 ? askedBefore.filter((t) => !gpaMarks.includes(t)) : [];
+  const gpaWays = recs.flatMap((r) => {
+    const vc = pickedPlains.plains?.get(r.vcId);
+    return vc ? gpaMarks.map((t) => ({ key: `${r.vcId}|${t}`, t, way: gpaWay(vc, namesOf(r.vcId, vc), t) })) : [];
+  });
+  const exposesGpa = !exactFields(req).includes("vnu:gpa") && gpaWays.some((x) => x.way === "value");
+  const exposesFlatGpa = gpaMarks.length > 0 && !exactFields(req).includes("vnu:gpa") && recs.some((r) => {
+    const vc = pickedPlains.plains?.get(r.vcId);
+    return vc !== undefined && sendsFlatGpa(vc);
+  });
 
   const send = useMutation({
     mutationFn: async () => {
@@ -231,6 +245,7 @@ function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
       const payload = buildAnswer(wallet, items, issuerKeys, signed,
         { select: (it) => selectDisclosures(it.plain, namesOf(it.vcId, it.plain)), askerKey });
       await api.postAnonymous(`/vp-requests/${req.id}/answer`, { blob: await sealAnswer(payload, req) });
+      rememberGpaMarks(localStorage, wallet.address, req.aud, gpaMarks);
       return recs.length;
     },
   });
@@ -295,6 +310,29 @@ function AnswerForm({ wallet, signed, ready, askerKey, confirm }: {
         {exposesRank && (
           <Alert tone="warn" title="Trả lời này lộ xếp loại thật">
             Bên hỏi chỉ cần biết bạn đạt mức nào, nhưng văn bằng này được cấp trước khi có mục khẳng định riêng cho từng mức. Bỏ chọn Xếp loại nếu bạn không muốn đưa.
+          </Alert>
+        )}
+        {gpaWays.filter((x) => x.way === "claim" || x.way === "proof" || x.way === "below").map((x) => (
+          <p key={x.key} className="text-sm">
+            {x.way === "below"
+              ? `GPA của bạn dưới ${formatGpa(x.t)} nên không chứng minh được mốc này; điểm không được gửi đi.`
+              : `Chỉ chứng minh GPA từ ${formatGpa(x.t)}, không gửi điểm.`}
+            {x.way === "proof" && <span className="ml-2"><Badge tone="info">Thử nghiệm</Badge></span>}
+          </p>
+        ))}
+        {exposesGpa && (
+          <Alert tone="warn" title="Trả lời này lộ điểm thật">
+            Bên hỏi chỉ cần biết bạn đạt mốc nào, nhưng văn bằng này không chứng minh được mốc đó nếu giấu điểm. Bỏ chọn Điểm trung bình nếu bạn không muốn đưa.
+          </Alert>
+        )}
+        {exposesFlatGpa && (
+          <Alert tone="warn" title="Trả lời này lộ điểm thật">
+            Bên hỏi chỉ cần biết bạn đạt mốc nào, nhưng bảng điểm dạng cũ chỉ gửi được nguyên vẹn, gồm cả điểm. Bỏ chọn văn bằng này nếu bạn không muốn đưa.
+          </Alert>
+        )}
+        {otherMarks.length > 0 && (
+          <Alert tone="warn" title="Bên này đã hỏi bạn mốc GPA khác">
+            Trước đó bạn đã trả lời mốc {otherMarks.map(formatGpa).join("; ")}. Trả lời nhiều mốc khác nhau thì họ có thể đoán ra điểm.
           </Alert>
         )}
         {pickedPlains.error && <Alert tone="bad">{pickedPlains.error}</Alert>}

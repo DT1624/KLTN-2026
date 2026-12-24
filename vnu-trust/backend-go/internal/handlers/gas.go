@@ -30,13 +30,14 @@ const (
 	codeGasSendFailed = "GAS_TAP_SEND_FAILED"
 )
 
-// gasIPPerMin / gasIPBurst: hạn mức tức thời theo IP trong bộ nhớ, chặn bắn dồn trước khi chạm CSDL;
-// hạn mức theo ngày nằm ở gas_drips.
+// Hạn mức tức thời theo IP và ví (Limits.GasDripIP / GasDrip) chặn bắn dồn trước khi chạm CSDL; hạn mức theo
+// ngày nằm ở gas_drips.
 const (
-	gasIPPerMin = 6
-	gasIPBurst  = 3
-	// gasSendTimeout: trần cho cả chuỗi đọc seq → ký → gửi → chờ lên chuỗi (kể cả chờ mutex của vòi).
-	gasSendTimeout = 120 * time.Second
+	// gasSendTimeout: trần cho cả chuỗi chờ lượt → đọc seq → ký → gửi → chờ lên chuỗi; cộng gasRecordTimeout
+	// vẫn phải dưới WriteTimeout 60 s của máy chủ.
+	gasSendTimeout = 50 * time.Second
+	// gasRecordTimeout: chốt sổ dùng ngữ cảnh riêng để còn ghi được khi gasSendTimeout đã hết.
+	gasRecordTimeout = 5 * time.Second
 )
 
 func gasErr(status int, code, format string, a ...any) *httpx.Error {
@@ -80,15 +81,18 @@ func (a *API) GasDrip(w http.ResponseWriter, r *http.Request) error {
 			"Dịch vụ chưa bật cấp phí giao dịch; hãy xin token ở trang faucet của Aptos testnet rồi thử lại")
 	}
 	a.gasOnce.Do(func() {
-		a.gasLimiter = middleware.NewRateLimiter(gasIPPerMin, gasIPBurst)
-		a.gasLimiter.TrustProxyHops = a.Cfg.TrustProxyHops
+		a.gasLimiter = a.newLimiter(a.Cfg.Limits.GasDripIP)
+		a.gasWalletLimiter = a.newLimiter(a.Cfg.Limits.GasDrip)
 	})
-	if !a.gasLimiter.Allow(r) {
-		return &httpx.Error{Status: http.StatusTooManyRequests, Message: "Quá nhiều yêu cầu, thử lại sau", Code: "RATE_LIMITED"}
+	if rl := a.gasLimiter; rl != nil && !rl.Allow(r) {
+		return httpx.TooMany(rl.RetryAfter(), "Quá nhiều yêu cầu, thử lại sau")
 	}
 	to, err := chain.NormalizeAddress(claims.Address)
 	if err != nil {
 		return err
+	}
+	if rl := a.gasWalletLimiter; rl != nil && !rl.AllowKey(to) {
+		return httpx.TooMany(rl.RetryAfter(), "Quá nhiều yêu cầu, thử lại sau")
 	}
 
 	// Việc gửi giao dịch không được bỏ dở khi người dùng ngắt kết nối: hàng đã giữ chỗ phải được chốt sent/failed.
@@ -118,17 +122,25 @@ func (a *API) GasDrip(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	// Từ đây hàng pending đã tồn tại: mọi lối thoát phải chốt nó (sent / failed), trừ khi kết quả gửi không rõ.
+	record := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.WithoutCancel(r.Context()), gasRecordTimeout)
+	}
 	fail := func() {
-		if err := a.Store.MarkGasDripFailed(ctx, id); err != nil {
+		rctx, done := record()
+		defer done()
+		if err := a.Store.MarkGasDripFailed(rctx, id); err != nil {
 			slog.Error("vòi: không đánh dấu failed được lần cấp", "id", id, "err", err)
 		}
 	}
-	tapBal, err := a.Chain.Balance(ctx, a.Tap.Address())
+	amount := uint64(cfg.GasTapAmountOctas)
+	// tapBal đã trừ phần các yêu cầu đang chạy giữ, nên song song cũng không xuyên qua sàn.
+	tapBal, release, err := a.Tap.Hold(ctx, amount, uint64(cfg.GasTapFloorOctas))
 	if err != nil {
 		fail()
 		return err
 	}
-	amount := uint64(cfg.GasTapAmountOctas)
+	sent := false
+	defer func() { release(sent) }()
 	if tapBal < uint64(cfg.GasTapFloorOctas)+amount {
 		fail()
 		slog.Warn("vòi phí giao dịch sắp cạn: cần nạp thêm APT cho ví vòi", "balanceOctas", tapBal,
@@ -145,12 +157,18 @@ func (a *API) GasDrip(w http.ResponseWriter, r *http.Request) error {
 			fail()
 		}
 		slog.Warn("vòi: gửi phí giao dịch không thành công", "id", id, "err", err)
+		if errors.Is(err, chain.ErrTapBusy) {
+			return httpx.Busy(5, "Vòi cấp phí giao dịch đang bận, thử lại sau")
+		}
 		return gasErr(http.StatusBadGateway, codeGasSendFailed, "Không cấp được phí giao dịch, thử lại sau")
 	}
-	if err := a.Store.MarkGasDripSent(ctx, id, txHash); err != nil {
+	sent = true
+	rctx, done := record()
+	defer done()
+	if err := a.Store.MarkGasDripSent(rctx, id, txHash); err != nil {
 		slog.Error("vòi: không đánh dấu sent được lần cấp", "id", id, "txHash", txHash, "err", err)
 	}
-	a.Store.Audit(ctx, to, services.AuditGasDrip, &txHash, map[string]any{
+	a.Store.Audit(rctx, to, services.AuditGasDrip, &txHash, map[string]any{
 		"amountOctas": cfg.GasTapAmountOctas,
 		"ipHash":      ipHash,
 	})

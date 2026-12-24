@@ -283,7 +283,10 @@ func (a *API) AdminDIDStatus(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Chống phát lại: DID trên chuỗi hiện tại phải đúng trạng thái sắp ghi.
 	if !a.Chain.Offline() {
-		onChain := a.Chain.ResolveDIDByOwner(ctx, address)
+		onChain, err := a.Chain.ResolveDIDByOwnerStrict(ctx, address)
+		if err != nil {
+			return err
+		}
 		if onChain == nil || onChain.Status != body.Status {
 			got := "không có"
 			if onChain != nil {

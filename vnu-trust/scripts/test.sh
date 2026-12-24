@@ -389,8 +389,10 @@ setup_db() {
 # Dịch vụ Go cho từng profile: tên, cổng, biến môi trường dịch vụ, URL thăm dò, biến cho bộ kiểm thử.
 # Hạn mức nâng cao: không bộ nào khẳng định hành vi 429, để mặc định thì dính 429 ngẫu nhiên.
 profile_conf() { # profile_conf <profile> -> đặt PF_SVC PF_PORT PF_ENV PF_HEALTH PF_RUNENV PF_TITLE
-  local base="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB LOG_LEVEL=warn"
-  local lim="RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000"
+  # CHAIN_WATCH_INTERVAL_SEC=0: dịch vụ chung không quét lô lạ nền (làm lệch các ca đếm lời gọi chuỗi); tests/api/chain-watch.mjs tự bật dịch vụ riêng.
+  local base="CONTRACT_ADDRESS=$TEST_CONTRACT JWT_SECRET=$TEST_JWT DB_NAME=$TEST_DB LOG_LEVEL=warn CHAIN_WATCH_INTERVAL_SEC=0"
+  # Trần chống spam theo IP (docs/API.md): mọi yêu cầu của bộ kiểm thử chung một IP nên nâng ở đây; hành vi ở giá trị MẶC ĐỊNH do tests/api/spam-limits.mjs kiểm.
+  local lim="RATE_LIMIT_PER_MIN=100000 AUTH_RATE_LIMIT_PER_MIN=5000 REGISTER_RATE_PER_MIN=100000 REGISTER_TOTAL_PER_MIN=1000000 PUBLIC_CHAIN_RATE_PER_MIN=100000 PUBLIC_CHAIN_BURST=100000 PUBLIC_CHAIN_TOTAL_PER_MIN=1000000 WALLET_RATE_PER_MIN=0 AUTH_ADDR_RATE_PER_MIN=0 IPFS_READ_RATE_PER_MIN=0 BOX_READ_RATE_PER_MIN=0 BOX_CREATE_RATE_PER_MIN=0 ANSWER_RATE_PER_MIN=0 PIN_RATE_PER_MIN=0 PRESENTATION_RATE_PER_MIN=0 SHARE_VERIFY_RATE_PER_MIN=0 VERIFY_RECORD_RATE_PER_MIN=0 WRITE_RATE_PER_MIN=0 ITEMS_RATE_PER_MIN=0 REGISTER_DAILY_TOTAL=0"
   case "$1" in
     offline)      PF_SVC=t-go;        PF_PORT=4011; PF_TITLE="Go offline (:4011)"
                   PF_ENV="$base $lim VERIFY_ONCHAIN=false IPFS_PROVIDER=mock PINATA_JWT=" ;;

@@ -65,6 +65,7 @@ func run() error {
 	store := services.NewStore(database)
 	ipfs := services.NewIPFS(cfg, database.Pool)
 	api := handlers.New(cfg, store, chainClient, ipfs)
+	chainClient.ObserveRPC(api.Metrics.Chain) // đếm lời gọi fullnode cho trang giám sát
 
 	// Vòi phí giao dịch: chỉ bật khi có GAS_TAP_KEY và qua các rào khởi động (config.Load đã chặn VERIFY_ONCHAIN=false,
 	// chain id cấu hình ngoài {2, 4}, ngưỡng sai). Ở đây kiểm thêm chain id THẬT của fullnode: sai thì từ chối khởi động
@@ -94,17 +95,32 @@ func run() error {
 			"minBalanceOctas", cfg.GasTapMinBalanceOctas, "dailyMax", cfg.GasTapDailyMax)
 	}
 
-	// Giữ đúng tỉ lệ bùng phát 5:1 như trước khi hạn mức được đưa ra cấu hình,
-	// để đổi RATE_LIMIT_PER_MIN không vô tình nới luôn mức bùng phát.
+	// Lưới IP. Không đặt RATE_LIMIT_BURST thì giữ tỉ lệ bùng phát 5:1, để đổi
+	// RATE_LIMIT_PER_MIN không vô tình nới luôn mức bùng phát.
 	burst := cfg.RateLimitPerMin / 5
+	if b := cfg.Limits.RateLimitBurst; b > 0 {
+		burst = b
+	}
 	if burst < 1 {
 		burst = 1
 	}
 	limiter := middleware.NewRateLimiter(cfg.RateLimitPerMin, burst)
 	limiter.TrustProxyHops = cfg.TrustProxyHops
+	limiter.MaxVisitors = cfg.Limits.RateLimitMaxVisitors
+	middleware.ClientIPHeader = cfg.Limits.ClientIPHeader
+	if cfg.TrustProxyHops > 0 {
+		limiter.DiagMax = cfg.Limits.ProxyDiagMaxLines
+	}
+	var walletLimiter *middleware.RateLimiter
+	if w := cfg.Limits.Wallet; w.PerMin > 0 {
+		walletLimiter = middleware.NewRateLimiter(w.PerMin, max(min(w.Burst, w.PerMin), 1))
+		walletLimiter.MaxVisitors = cfg.Limits.RateLimitMaxVisitors
+	}
+	// Bộ đếm số đo đứng ngoài hai bộ hạn mức để tính cả yêu cầu bị chặn.
 	handler := middleware.SecurityHeaders(
 		middleware.CORS(cfg.FrontendOrigin,
-			middleware.Logger(limiter.Wrap(api.InvalidateRostersOnWrite(api.Routes())))))
+			api.Metrics.Wrap(cfg.JWTSecret, middleware.Logger(middleware.WalletLimit(walletLimiter, cfg.JWTSecret,
+				limiter.Wrap(api.InvalidateRostersOnWrite(api.Routes())))))))
 
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
@@ -153,6 +169,12 @@ func run() error {
 				} else if n > 0 {
 					slog.Info("đã dọn sổ vòi phí giao dịch quá hạn", "số", n)
 				}
+				// Số đo vận hành giữ 30 ngày; chưa áp migration thì không có gì để dọn.
+				if n, err := store.PurgeOldMetrics(ctx, 30); err != nil && !services.IsUndefinedTable(err) {
+					slog.Warn("dọn số đo vận hành lỗi", "err", err)
+				} else if n > 0 {
+					slog.Info("đã dọn số đo vận hành quá hạn", "số", n)
+				}
 				// Phong bì chưa ai nhận quá INBOX_UNCLAIMED_TTL_DAYS ngày (0 = tắt).
 				if cfg.InboxUnclaimedTTLDays > 0 {
 					if n, err := store.PurgeUnclaimedEnvelopes(ctx, cfg.InboxUnclaimedTTLDays); err != nil {
@@ -183,6 +205,12 @@ func run() error {
 		}
 	}()
 
+	// Dò lô lạ trên chuỗi: tự tắt khi VERIFY_ONCHAIN=false hoặc CHAIN_WATCH_INTERVAL_SEC=0.
+	go api.RunChainWatch(ctx)
+
+	// Ghi số đo vận hành xuống CSDL mỗi 5 phút; lần cuối ghi sau khi máy chủ đã ngừng nhận yêu cầu.
+	go api.RunMetrics(ctx)
+
 	errCh := make(chan error, 1)
 	go func() {
 		slog.Info("VNU-Trust backend (Go) đang chạy", "url", fmt.Sprintf("http://localhost:%d", cfg.Port))
@@ -198,6 +226,8 @@ func run() error {
 		slog.Info("nhận tín hiệu dừng, đang tắt...")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return srv.Shutdown(shutdownCtx)
+		err := srv.Shutdown(shutdownCtx)
+		api.FlushMetrics()
+		return err
 	}
 }

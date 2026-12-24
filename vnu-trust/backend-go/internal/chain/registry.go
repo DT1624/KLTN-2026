@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -175,22 +176,54 @@ func parseDID(raw []json.RawMessage) *OnChainDID {
 		DocumentHash: d.DocumentHash, Status: st, Version: v}
 }
 
+// ResolveDID như ResolveDIDStrict nhưng bỏ lỗi: chỉ cho chỗ không cần phân biệt.
 func (c *Client) ResolveDID(ctx context.Context, did string) *OnChainDID {
-	if c.offline != nil {
-		return c.offline.resolveDID(ctx, did)
-	}
-	return parseDID(c.ViewOrNil(ctx, c.Module("did_registry")+"::get_did", UTF8ToHex(did)))
+	d, _ := c.ResolveDIDStrict(ctx, did)
+	return d
 }
 
+// ResolveDIDByOwner như ResolveDIDByOwnerStrict nhưng bỏ lỗi.
 func (c *Client) ResolveDIDByOwner(ctx context.Context, address string) *OnChainDID {
+	d, _ := c.ResolveDIDByOwnerStrict(ctx, address)
+	return d
+}
+
+// ResolveDIDStrict phân biệt "không có DID" (nil, nil) với "không đọc được" (nil, lỗi 502).
+func (c *Client) ResolveDIDStrict(ctx context.Context, did string) (*OnChainDID, error) {
 	if c.offline != nil {
-		return c.offline.resolveDIDByOwner(ctx, address)
+		return c.offline.resolveDID(ctx, did), nil
+	}
+	return c.didView(ctx, c.Module("did_registry")+"::get_did", UTF8ToHex(did))
+}
+
+// ResolveDIDByOwnerStrict: như ResolveDIDStrict, tra theo địa chỉ chủ sở hữu.
+func (c *Client) ResolveDIDByOwnerStrict(ctx context.Context, address string) (*OnChainDID, error) {
+	if c.offline != nil {
+		return c.offline.resolveDIDByOwner(ctx, address), nil
 	}
 	addr, err := NormalizeAddress(address)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return parseDID(c.ViewOrNil(ctx, c.Module("did_registry")+"::get_did_by_owner", addr))
+	return c.didView(ctx, c.Module("did_registry")+"::get_did_by_owner", addr)
+}
+
+const msgDIDUnreadable = "Không đọc được DID trên chuỗi, thử lại sau"
+
+// didView: fullnode trả 400 (abort của contract) hoặc 404 nghĩa là không có bản ghi; 429, 5xx, lỗi mạng, khoá
+// API bị từ chối hay phản hồi hỏng là không đọc được, không bao giờ được hiểu là "không tồn tại".
+func (c *Client) didView(ctx context.Context, fn, arg string) (*OnChainDID, error) {
+	raw, status, err := c.rpcStatus(ctx, http.MethodPost, "/view",
+		viewReq{Function: fn, TypeArguments: []string{}, Arguments: []any{arg}})
+	if err != nil && (status == http.StatusBadRequest || status == http.StatusNotFound) {
+		return nil, nil
+	}
+	var out []json.RawMessage
+	if err != nil || json.Unmarshal(raw, &out) != nil {
+		slog.Warn(msgDIDUnreadable, "fn", fn, "status", status, "err", err)
+		return nil, httpx.Upstream("%s", msgDIDUnreadable)
+	}
+	return parseDID(out), nil
 }
 
 // Thông điệp 502 khi view kiểm quyền/gốc lỗi — khớp backend/src/chain/client.ts viewStrict.
@@ -368,21 +401,24 @@ func (c *Client) RootCount(ctx context.Context) (int, error) {
 // OnChainStatus là (đã cấp, thu hồi, tạm ngưng) của một chỉ số.
 type OnChainStatus struct{ Used, Revoked, Suspended bool }
 
-// GetStatus trả trạng thái một chỉ số; nil khi không đọc được. Chỉ dùng để hỏi lại chuỗi sau khi
-// xác minh giao dịch (chống phát lại); trạng thái hàng loạt đọc bằng GetBatchStatuses.
-func (c *Client) GetStatus(ctx context.Context, issuer string, index int) *OnChainStatus {
+// GetStatus trả trạng thái một chỉ số. Chỉ dùng để hỏi lại chuỗi sau khi xác minh giao dịch (chống phát
+// lại); trạng thái hàng loạt đọc bằng GetBatchStatuses. Không đọc được → 502: khác với "chuỗi nói chưa đổi".
+func (c *Client) GetStatus(ctx context.Context, issuer string, index int) (*OnChainStatus, error) {
 	if c.offline != nil {
-		return c.offline.status(ctx, issuer, index)
+		return c.offline.status(ctx, issuer, index), nil
 	}
 	addr, err := NormalizeAddress(issuer)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	raw := c.ViewOrNil(ctx, c.Module("status_list")+"::get_status", addr, strconv.Itoa(index))
+	raw, err := c.viewStrict(ctx, msgListUnreadable, c.Module("status_list")+"::get_status", addr, strconv.Itoa(index))
+	if err != nil {
+		return nil, err
+	}
 	if len(raw) < 3 {
-		return nil
+		return nil, httpx.Upstream("%s", msgListUnreadable)
 	}
-	return &OnChainStatus{Used: jsonBool(raw[0]), Revoked: jsonBool(raw[1]), Suspended: jsonBool(raw[2])}
+	return &OnChainStatus{Used: jsonBool(raw[0]), Revoked: jsonBool(raw[1]), Suspended: jsonBool(raw[2])}, nil
 }
 
 // GetStatusList trả bitstring thu hồi (PurposeRevoke) hoặc tạm ngưng (PurposeSuspend) của một
@@ -607,15 +643,27 @@ func (c *Client) RoleInfo(ctx context.Context, address string) *OnChainRole {
 // chỉ mục. GĐ4: số VC `held` của holder không còn (máy chủ không biết ai giữ văn bằng).
 // Khớp backend TypeScript registry.ts liveCounts.
 func (c *Client) LiveIssued(ctx context.Context, issuer string) int {
+	n, _ := c.LiveIssuedStrict(ctx, issuer)
+	return n
+}
+
+// LiveIssuedStrict như LiveIssued nhưng không coi "không đọc được" là 0: dùng lại số đọc được gần nhất
+// (không quá StaleListMax), không có thì 502.
+func (c *Client) LiveIssuedStrict(ctx context.Context, issuer string) (int, error) {
 	if c.offline != nil {
-		return c.offline.liveIssued(ctx, issuer)
+		return c.offline.liveIssued(ctx, issuer), nil
 	}
 	meta := c.GetListMeta(ctx, issuer)
-	if meta == nil || !meta.Exists {
-		return 0
+	if meta == nil {
+		if n, ok := c.lastLive.get(issuer); ok {
+			return n, nil
+		}
+		return 0, httpx.Upstream("%s", msgListUnreadable)
 	}
-	if n := meta.NextIndex - meta.Revoked; n > 0 {
-		return int(n)
+	if !meta.Exists {
+		return 0, nil
 	}
-	return 0
+	n := int(max(meta.NextIndex-meta.Revoked, 0))
+	c.lastLive.put(issuer, n)
+	return n, nil
 }

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -79,7 +80,9 @@ func (a *API) Lookup(w http.ResponseWriter, r *http.Request) error {
 			httpx.OK(w, http.StatusOK, map[string]any{"kind": "address", "result": res})
 			return nil
 		}
-		if !reLookupFull.MatchString(q) {
+		// Không đọc được chuỗi (502) thì chưa biết địa chỉ có DID không, đừng tra tiếp như mã giao dịch.
+		var he *httpx.Error
+		if !reLookupFull.MatchString(q) || (errors.As(err, &he) && he.Status == http.StatusBadGateway) {
 			return err
 		}
 		tx, txErr := a.Chain.GetTransaction(r.Context(), strings.ToLower(q))

@@ -1,4 +1,4 @@
-// Package chain đọc dữ liệu từ fullnode Movement/Aptos và xác minh giao dịch.
+// Package chain đọc dữ liệu từ fullnode Aptos và xác minh giao dịch.
 package chain
 
 import (
@@ -60,14 +60,18 @@ type Client struct {
 	// identities / roles: đệm ngắn theo địa chỉ cho get_identity và get_roles (xem cache.go).
 	identities ttlCache
 	roles      ttlCache
+	// lastLive: số đọc được gần nhất của LiveIssuedStrict, chỉ để đỡ khi fullnode lỗi.
+	lastLive lastCounts
 }
 
 func New(cfg *config.Config) *Client {
-	return &Client{
+	c := &Client{
 		cfg:  cfg,
 		http: &http.Client{Timeout: 20 * time.Second},
 		sem:  make(chan struct{}, maxConcurrentRPC),
 	}
+	c.identities.max, c.roles.max = cfg.Limits.ChainCacheMaxEntries, cfg.Limits.ChainCacheMaxEntries
+	return c
 }
 
 func (c *Client) Module(name string) string { return c.cfg.ContractAddress + "::" + name }

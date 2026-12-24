@@ -25,7 +25,9 @@ type ResolvedDID struct {
 // resolve lấy chuỗi làm nguồn sự thật, chỉ lùi về CSDL khi chuỗi không có dữ liệu.
 func (a *API) resolve(r *http.Request, did string) (*ResolvedDID, error) {
 	ctx := r.Context()
-	if oc := a.Chain.ResolveDID(ctx, did); oc != nil {
+	// Không đọc được chuỗi thì vẫn trả bản đệm (ghi rõ source "cache"), nhưng không được kết luận "không có".
+	oc, chainErr := a.Chain.ResolveDIDStrict(ctx, did)
+	if oc != nil {
 		// Không được nói dối là "chain" khi VERIFY_ONCHAIN=false và dữ liệu
 		// thực ra đọc từ chỉ mục CSDL. Phải khớp backend TypeScript.
 		src := "chain"
@@ -49,6 +51,9 @@ func (a *API) resolve(r *http.Request, did string) (*ResolvedDID, error) {
 		return nil, err
 	}
 	if cached == nil {
+		if chainErr != nil {
+			return nil, chainErr
+		}
 		return nil, httpx.NotFound("Không tìm thấy DID %s", did)
 	}
 	ok := auth.SHA3256Hex(cached.DocJSON) == cached.DocumentHash
@@ -73,7 +78,8 @@ func (a *API) ResolveDIDHandler(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (a *API) resolveByAddress(r *http.Request, address string) (*ResolvedDID, error) {
-	if oc := a.Chain.ResolveDIDByOwner(r.Context(), address); oc != nil {
+	oc, chainErr := a.Chain.ResolveDIDByOwnerStrict(r.Context(), address)
+	if oc != nil {
 		return a.resolve(r, oc.DID)
 	}
 	row, err := a.Store.DIDByAddress(r.Context(), address)
@@ -81,6 +87,9 @@ func (a *API) resolveByAddress(r *http.Request, address string) (*ResolvedDID, e
 		return nil, err
 	}
 	if row == nil {
+		if chainErr != nil {
+			return nil, chainErr
+		}
 		return nil, httpx.NotFound("Địa chỉ %s chưa có DID", address)
 	}
 	return a.resolve(r, row.DID)
@@ -170,7 +179,10 @@ func (a *API) SaveDID(w http.ResponseWriter, r *http.Request) error {
 	// (4) Đối chiếu với bản ghi trên chuỗi. Ở chế độ nghiêm ngặt, KHÔNG đọc được
 	//     bản ghi thì dừng — trước đây bước này bị bỏ qua lặng lẽ (P-10). Chế độ
 	//     offline đọc từ chỉ mục, DID mới thì chưa có, nên vẫn cho qua như cũ.
-	oc := a.Chain.ResolveDID(r.Context(), did)
+	oc, err := a.Chain.ResolveDIDStrict(r.Context(), did)
+	if err != nil {
+		return err
+	}
 	if oc == nil && !a.Chain.Offline() {
 		return httpx.BadRequest("Không đọc được DID này trên chuỗi — giao dịch register_did chưa ghi đúng DID của tài khoản")
 	}

@@ -18,7 +18,7 @@
     "subdir": "aptos-move/framework/aptos-framework"
    }
   ],
-  "chain": "Movement testnet, chain id 250 (muc tieu; goi v2 publish o dia chi rieng)",
+  "chain": "Aptos testnet, chain id 2 (muc tieu; goi v2 publish o dia chi rieng)",
   "upgrade_policy": "compatible",
   "test_only": {
    "authority": 17,

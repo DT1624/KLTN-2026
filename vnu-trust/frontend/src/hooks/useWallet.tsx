@@ -178,7 +178,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       qc.fetchQuery({
         queryKey: ["me", address, getBackend().id],
         queryFn: () => api.get<{ entity: { role: Role; did: string } }>("/auth/me"),
-        staleTime: 10_000,
+        // Chuyển qua lại cửa sổ không hỏi dồn; đổi ví (qc.clear) hay làm mới ["me"] vẫn hỏi ngay.
+        staleTime: 60_000,
       })
         .then((me) => { if (!cancelled && me?.entity?.role) syncMeta(me.entity.role, me.entity.did); })
         .catch(() => undefined);

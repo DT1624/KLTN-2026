@@ -70,8 +70,9 @@ func TestGasTapAcceptsBoundaries(t *testing.T) {
 		if err != nil {
 			t.Fatalf("chain %s: %v", id, err)
 		}
+		// Dac ta doi (TASK 150.14b, 300-1000 nguoi co the chung mot IP): mac dinh per-IP 10 -> 600, tong ngay 150 -> 1000.
 		if c.GasTapKey.Reveal() != key || c.GasTapMinBalanceOctas != 20_000_000 || c.GasTapAmountOctas != 30_000_000 ||
-			c.GasTapPerAddrDay != 3 || c.GasTapPerIPDay != 10 || c.GasTapDailyMax != 150 || c.GasTapFloorOctas != 500_000_000 {
+			c.GasTapPerAddrDay != 3 || c.GasTapPerIPDay != 600 || c.GasTapDailyMax != 1000 || c.GasTapFloorOctas != 500_000_000 {
 			t.Fatalf("mac dinh sai: %+v", c)
 		}
 	}

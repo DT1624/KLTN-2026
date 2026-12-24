@@ -14,7 +14,7 @@ import { presentationPayload, verifyPayload, type ChainViews, type PresentItem, 
 import { attributeNames, credentialContent, disclosedSubject, selectDisclosures } from "../src/lib/selectiveDisclosure";
 import { buildAnswer, requestedNames } from "../src/lib/vpAnswer";
 import { createRequest, decodeRequest, openAnswer, REQUESTABLE_FIELDS, requestKeys, sealAnswer, type RequestOptions } from "../src/lib/vpRequest";
-import { CLASSIFICATION_RANKS, thresholdName, thresholdOf } from "../src/lib/catalog";
+import { CLASSIFICATION_RANKS, GPA_COMMIT, gpaMarkOf, thresholdName, thresholdOf } from "../src/lib/catalog";
 import { answerGaps, askedNames, exactFields, conditionHolds, evalConditions, fieldsOfType, matchRequest, requiredFields, type RequestMatch } from "../src/lib/requestMatch";
 import { CONDITION_OP, requestProblem } from "../src/lib/vpRequest";
 import RequestMatchBlock from "../src/components/RequestMatch";
@@ -38,7 +38,8 @@ const form = { ...emptyRecipient(), holderAddress: H.address, holderDid: H.did, 
 
 console.log("== Danh sách thuộc tính khớp văn bằng cấp thật");
 // Mục khẳng định xếp loại (24/12/2026) do ví tự chọn theo điều kiện, không phải trường bên hỏi chọn, nên không nằm trong fieldsOfType.
-const namesOfKind = (t: number) => attributeNames(buildCredential(issuer, t, form, 1, "", null).vc).filter((n) => !thresholdOf(n));
+// 24/12/2026 (B1, C2 bước 1): bảng điểm thêm 4 mục mốc GPA và 1 cam kết; cũng do ví tự chọn theo điều kiện GPA nên không nằm trong fieldsOfType.
+const namesOfKind = (t: number) => attributeNames(buildCredential(issuer, t, form, 1, "", null).vc).filter((n) => !thresholdOf(n) && gpaMarkOf(n) === null && n !== GPA_COMMIT);
 for (const t of [1, 2, 4, 8, 16]) check(`loại ${t}: fieldsOfType đúng bằng các mục văn bằng cấp ra`, JSON.stringify([...fieldsOfType(t)].sort()) === JSON.stringify([...namesOfKind(t)].sort()), [fieldsOfType(t), namesOfKind(t)]);
 check("REQUESTABLE_FIELDS đúng bằng hợp của mọi loại, không trùng",
   JSON.stringify([...REQUESTABLE_FIELDS].sort()) === JSON.stringify([...new Set([1, 2, 4, 8, 16].flatMap(namesOfKind))].sort()));
@@ -78,7 +79,8 @@ function issue(type: number, o: { expiresAt?: string; legacy?: boolean; classifi
   const b = buildCredential(by, type, { ...form, classification: o.classification ?? form.classification, courses: o.courses ?? form.courses, year: o.year ?? form.year, majorCode: o.majorCode ?? form.majorCode }, i, o.expiresAt ?? "", null);
   let vc = b.vc, hash = b.contentHash;
   if (o.legacy) {
-    const raw = { ...credentialContent(b.vc), credentialSubject: disclosedSubject(b.vc) };
+    // 24/12/2026: văn bằng cũ không có mục mốc GPA và cam kết.
+    const raw = { ...credentialContent(b.vc), credentialSubject: Object.fromEntries(Object.entries(disclosedSubject(b.vc)).filter(([k]) => gpaMarkOf(k) === null && k !== GPA_COMMIT)) };
     vc = createProof(raw, { wallet: issuer, purpose: "assertionMethod", created: b.issuedAt }); hash = sha3_256Hex(raw);
   }
   const { root, proofs } = buildTree([leafOf(hash)]);
@@ -179,7 +181,9 @@ console.log("== Bảng điểm không ghi học phần");
     && bare.m.problems.join() === "Phần đã nhận không có: Danh sách học phần. Không rõ do người học không đưa hay văn bằng không ghi.", bare.m);
   const html = renderToStaticMarkup(createElement(RequestMatchBlock, { match: bare.m }));
   check("… nhãn trung tính trên màn hình", html.includes("Không thấy trong phần đã nhận") && !html.includes("Người học không đưa"));
-  const all = await judge(r, await answer(r, [issue(8, { courses: "" })], ["vnu:fullName", "vnu:studentId", "vnu:gpa", "vnu:totalCredits"]));
+  // 24/12/2026 (B1): "đưa hết mọi mục" của bảng điểm mới gồm cả mục mốc GPA và cam kết.
+  const everything = issue(8, { courses: "" });
+  const all = await judge(r, await answer(r, [everything], attributeNames(everything.plain)));
   check("… đưa hết mọi mục: chắc chắn văn bằng không có học phần", fieldOf(all.m) === "gpa:given,courses:absent", all.m);
   const full = await judge(r, await answer(r, [issue(8)], ["vnu:gpa"]));
   check("đối chứng: bảng điểm có học phần mà bị giấu: đủ chắc là người học không đưa", fieldOf(full.m) === "gpa:given,courses:withheld" && full.m.problems.join() === "Người học không đưa: Danh sách học phần.", full.m);

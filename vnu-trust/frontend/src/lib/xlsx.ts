@@ -176,7 +176,12 @@ function sheetRecords(xml: string, strings: string[], dates: Set<number>, date19
       const n = Number(val);
       if (!Number.isFinite(n)) s = val;
       else if (dates.has(style)) s = serialToIso(n, date1904) ?? String(n);
-      else { s = String(n); rec.numeric.push(col); }
+      else {
+        // Excel lưu số thực nhị phân (3.4200000000000004): chỉ bỏ sai số, giá trị thật có 3 chữ số thập phân giữ nguyên.
+        const r = Math.round(n * 100) / 100;
+        s = String(Math.abs(n - r) < 1e-6 ? r : n);
+        rec.numeric.push(col);
+      }
     }
     while (rec.cells.length < col) rec.cells.push("");
     rec.cells[col] = s;

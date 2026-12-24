@@ -3,11 +3,13 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/vnu-trust/backend-go/internal/chain"
@@ -166,6 +168,61 @@ func (a *API) actor(r *http.Request) (*db.Entity, error) {
 
 // --- Ảnh chụp trạng thái ---
 
+// rootSnapshot là phần HIỂN THỊ của GET authority/root. Phép kiểm quyền (IsCouncil, VerifyMultisigTx) không đọc đệm này.
+type rootSnapshot struct {
+	root, pendingRoot string
+	owners            []string // nil = không đọc được hoặc root là ví đơn
+	threshold         any      // int, hoặc nil khi không đọc được
+}
+
+// rootCache giữ khoá trong lúc đọc để các yêu cầu song song gộp chung một lần đọc chuỗi.
+type rootCache struct {
+	mu  sync.Mutex
+	at  time.Time
+	val *rootSnapshot
+}
+
+func (c *rootCache) get(ctx context.Context, cc *chain.Client, ttl time.Duration) (*rootSnapshot, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.val != nil && time.Since(c.at) < ttl {
+		return c.val, nil
+	}
+	ov, err := cc.GetOverview(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v := &rootSnapshot{root: ov.Root, pendingRoot: ov.PendingRoot}
+	keep := ttl > 0 && !cc.Offline()
+	if ov.Root != "" && !cc.Offline() {
+		owners, err := cc.GetMultisigOwners(ctx, ov.Root)
+		switch {
+		case errors.Is(err, chain.ErrNotMultisig):
+			// Root ví đơn là câu trả lời ổn định: đệm được.
+		case err != nil:
+			slog.Debug("không đọc được chủ sở hữu hội đồng", "err", err)
+			keep = false
+		default:
+			v.owners = owners
+			if th, err := cc.GetMultisigThreshold(ctx, ov.Root); err == nil {
+				v.threshold = th
+			} else {
+				keep = false
+			}
+		}
+	}
+	if keep {
+		c.val, c.at = v, time.Now()
+	}
+	return v, nil
+}
+
+func (c *rootCache) invalidate() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.val = nil
+}
+
 // AuthorityRoot trả root hiện tại (địa chỉ multisig của hội đồng), chủ sở hữu, ngưỡng và đề cử đang chờ ký nhận.
 // owners/threshold là null khi không đọc được (root còn là ví đơn không có hội đồng, hoặc fullnode lỗi): người xem
 // phải thấy "không đọc được", không phải "hội đồng rỗng".
@@ -181,29 +238,26 @@ func (a *API) AuthorityRoot(w http.ResponseWriter, r *http.Request) error {
 	// TypeScript — đây là loại lệch mà bộ parity từng bắt được.
 	var rootOut, pendingOut, ownersOut, thresholdOut any
 	callerIsRoot, callerIsPending, isOwner := false, false, false
-	ov, err := a.Chain.GetOverview(ctx)
+	ttl := time.Duration(a.Cfg.Limits.AuthorityRootCacheSec) * time.Second
+	v, err := a.rootView.get(ctx, a.Chain, ttl)
 	if err != nil {
 		return err
 	}
-	if ov.Root != "" {
-		rootOut = ov.Root
-		callerIsRoot = ov.Root == caller
+	if v.root != "" {
+		rootOut = v.root
+		callerIsRoot = v.root == caller
 		isOwner = callerIsRoot // root còn là ví đơn: chính nó hành động như hội đồng
 		if a.Chain.Offline() {
 			// Offline: không đọc được hội đồng ⇒ owners/threshold để null (không phải [] / 0).
-		} else if owners, err := a.Chain.GetMultisigOwners(ctx, ov.Root); err != nil {
-			slog.Debug("không đọc được chủ sở hữu hội đồng", "err", err)
-		} else {
-			ownersOut = owners
-			isOwner = isOwner || slices.Contains(owners, caller)
-			if th, err := a.Chain.GetMultisigThreshold(ctx, ov.Root); err == nil {
-				thresholdOut = th
-			}
+		} else if v.owners != nil {
+			ownersOut = v.owners
+			isOwner = isOwner || slices.Contains(v.owners, caller)
+			thresholdOut = v.threshold
 		}
 	}
-	if ov.PendingRoot != "" {
-		pendingOut = ov.PendingRoot
-		callerIsPending = ov.PendingRoot == caller
+	if v.pendingRoot != "" {
+		pendingOut = v.pendingRoot
+		callerIsPending = v.pendingRoot == caller
 	}
 
 	httpx.OK(w, http.StatusOK, map[string]any{
@@ -248,7 +302,10 @@ func (a *API) AuthorityRole(w http.ResponseWriter, r *http.Request) error {
 
 	// Cùng một địa chỉ ở cả hai vế: "đã cấp bao nhiêu" và "đang giữ bao nhiêu" trong một lượt gọi.
 	// issued từ get_list_meta (offline: chỉ mục). Máy chủ không biết ai giữ văn bằng nên held luôn 0.
-	issued := a.Chain.LiveIssued(ctx, address)
+	issued, err := a.Chain.LiveIssuedStrict(ctx, address)
+	if err != nil {
+		return err
+	}
 
 	// Một lời gọi get_identity thay ba view lẻ (is_active_admin, is_active_issuer, can_delegate).
 	id, err := a.Chain.GetIdentity(ctx, address)

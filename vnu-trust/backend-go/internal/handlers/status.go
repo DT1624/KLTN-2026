@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vnu-trust/backend-go/internal/chain"
 	"github.com/vnu-trust/backend-go/internal/httpx"
 	"github.com/vnu-trust/backend-go/internal/middleware"
 )
@@ -42,6 +43,8 @@ type keyedCache struct {
 	ttl     time.Duration
 	entries map[string]*keyedEntry
 	compute func(ctx context.Context, key string) (map[string]any, error)
+	// max: trần số mục, 0 = 10000.
+	max int
 }
 
 type keyedEntry struct {
@@ -57,7 +60,11 @@ func newKeyedCache(ttl time.Duration, compute func(ctx context.Context, key stri
 
 func (k *keyedCache) Get(ctx context.Context, key string) (map[string]any, error) {
 	k.mu.Lock()
-	if len(k.entries) > 10000 { // chặn phình bộ nhớ, đơn giản và đủ
+	limit := k.max
+	if limit <= 0 {
+		limit = 10000
+	}
+	if len(k.entries) >= limit && k.entries[key] == nil { // chặn phình bộ nhớ, đơn giản và đủ
 		k.entries = map[string]*keyedEntry{}
 	}
 	e := k.entries[key]
@@ -93,6 +100,14 @@ func (k *keyedCache) previous(key string) map[string]any {
 	return e.value
 }
 
+// stillValid: giá trị previous chưa bị Invalidate. Cũng chỉ gọi bên trong compute của chính khoá đó.
+func (k *keyedCache) stillValid(key string) bool {
+	k.mu.Lock()
+	e := k.entries[key]
+	k.mu.Unlock()
+	return e != nil && e.valid
+}
+
 // Invalidate bỏ giá trị đệm của một khoá; lượt tính đang chạy được chờ xong rồi mới bỏ.
 func (k *keyedCache) Invalidate(key string) {
 	k.mu.Lock()
@@ -122,6 +137,16 @@ func (a *API) loadStatusData(ctx context.Context, key string) (map[string]any, e
 	parts := strings.Split(key, "|")
 	addr, purposeName := parts[0], parts[1]
 	meta := a.Chain.GetListMeta(ctx, addr)
+	// Fullnode lỗi: dùng lại bản đệm còn mới và chưa bị Invalidate, không dựng version 0 như số thật.
+	if meta == nil && !a.Chain.Offline() {
+		k := a.statusCache()
+		if prev := k.previous(key); prev != nil && k.stillValid(key) {
+			if at, _ := prev["readAt"].(time.Time); time.Since(at) < chain.StaleListMax {
+				return prev, nil
+			}
+		}
+		return nil, httpx.Upstream("Không đọc được danh sách trạng thái trên chuỗi, thử lại sau")
+	}
 	ent, _ := a.Store.EntityByAddress(ctx, addr)
 	issuer := a.Cfg.DIDMethod + ":" + addr
 	if ent != nil {
@@ -167,6 +192,7 @@ func (a *API) loadStatusData(ctx context.Context, key string) (map[string]any, e
 		"issuerDid":   issuer,
 		"version":     version,
 		"updatedAt":   updatedAt,
+		"readAt":      time.Now(), // lúc chuỗi xác nhận lần cuối, để giới hạn việc dùng đỡ khi lỗi
 		// Bản ký khớp ĐÚNG dải bit vừa đọc, đệm cùng một mục: bản ký không bao giờ cũ hơn bản không ký.
 		"signed": a.servableSignedStatus(ctx, ent, purposeName, bits),
 	}, nil
@@ -176,6 +202,9 @@ func (a *API) loadStatusData(ctx context.Context, key string) (map[string]any, e
 func (a *API) statusCache() *keyedCache {
 	a.statusOnce.Do(func() {
 		a.statusDocs = newKeyedCache(5*time.Second, a.loadStatusData)
+		if a.Cfg != nil { // mỗi mục giữ cả dải bit 16 KB
+			a.statusDocs.max = a.Cfg.Limits.StatusCacheMaxEntries
+		}
 	})
 	return a.statusDocs
 }

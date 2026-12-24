@@ -1,6 +1,7 @@
 # vnu-trust/contracts-v2
 
-Hợp đồng Move của **VNU-Trust** (gói v2, đang dùng). Văn bằng được neo **theo lô**: chuỗi chỉ giữ gốc Merkle
+Hợp đồng Move của **VNU-Trust**. Gói đang dùng là v3; phần mô tả chi tiết dưới đây viết cho v2, điểm v3 đổi xem
+[../docs/THIET-KE-V3.md](../docs/THIET-KE-V3.md). Văn bằng được neo **theo lô**: chuỗi chỉ giữ gốc Merkle
 của mỗi lô và một dải bit trạng thái kiểu W3C Bitstring Status List cho mỗi đơn vị cấp. Chuỗi không lưu người
 nhận, nội dung hay băm của từng văn bằng.
 
@@ -8,10 +9,10 @@ Gói v1 cũ ở `../archive/contracts-v1/` (chỉ tham chiếu).
 
 | Mục | Giá trị |
 |---|---|
-| Mạng | Aptos testnet, chain id 2, fullnode `https://api.testnet.aptoslabs.com/v1` (Movement testnet đã khoá publish; các gói địa chỉ dưới đây là của Movement, đã bỏ). Framework ghim `aptos-framework` commit `be243488` |
-| Gói đang dùng | `0x9ef94ab376feef233ee9cec61cfe2edbf6d338e0f7459021e45d5f57a93bb630` (object, xuất bản 04/12/2026, tx `0x15cd5657…4b77`); gói trước `0x162ce175…4541e` (30/11/2026) |
-| Gói thử cũ (số đo khoá luận) | `0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c` (25/11/2026), không còn dùng |
-| Gốc | ví deployer `0x0ede7f6b…08e3` (`root_admin` bắt buộc khác `0x0`; cũng là chủ object = quyền nâng cấp) |
+| Mạng | Aptos testnet, chain id 2, fullnode `https://api.testnet.aptoslabs.com/v1`. Framework ghim `aptos-framework` commit `be243488` |
+| Gói đang dùng | `0x6d9b64dc728b78814222f1fa295f98317f720fdc4caaf1f15f4a2143b476ac14` (object, xuất bản 24/12/2026, tx `0x90227f82…6883`) |
+| Gói thử cũ (số đo khoá luận, Movement testnet) | `0x1fce8a069d49911a3421d882eff46da74be5c83d08072dc14b96b61cddd4779c` (25/11/2026), không còn dùng |
+| Gốc | Hội đồng 3/5 (`0x1::multisig_account`) `0x75caec3f4d20f042628bbba67f52e2b4c0b52f49f243f3fef2153b9a8a775a3b`; cũng là chủ object = quyền nâng cấp |
 | Nguồn sự thật cho địa chỉ ứng dụng dùng | `../chain.env` |
 
 ## Cấu trúc
@@ -141,7 +142,7 @@ node ../tests/repo/abi-check.mjs
 
 ## Xuất bản
 
-Xem bước 2 của [../deploy/HUONG-DAN-TRIEN-KHAI-V2.md](../deploy/HUONG-DAN-TRIEN-KHAI-V2.md). Tóm tắt:
+Xem [../docs/HUONG-DAN-TRIEN-KHAI-V3.md](../docs/HUONG-DAN-TRIEN-KHAI-V3.md). Tóm tắt:
 
 ```bash
 cd ~/KLTN/vnu-trust
@@ -181,7 +182,7 @@ cd ~/KLTN/vnu-trust
 
 ## Gas
 
-Số đo giao dịch thật trên gói hiện dùng `0x162ce175…4541e`, p50 của 6 lượt độc lập (24 mẫu với `register_did`),
+Số đo giao dịch thật trên gói v2 `0x162ce175…4541e` (Movement testnet), p50 của 6 lượt độc lập (24 mẫu với `register_did`),
 đo ngày 30/11/2026. Nguồn: `../eval/results/2026-11-30/summary.json` (`tx.<hàm>.gas.p50`). Giá gas 100 octa
 (tiền phí = gas × 100 octa).
 
@@ -209,7 +210,7 @@ trang faucet web. Vòi chỉ cấp cho **ví của chính người xin**, để 
 
 ## Đánh đổi kích thước lô
 
-Gas đo bằng mô phỏng trên testnet (khoá luận, Hình 4.4): lô 256 khoảng 25.600 gas với chỉ số ngẫu nhiên, 5.400 với chỉ số liền nhau. Số đo giao dịch thật (25/11/2026), đơn vị gas:
+Gas đo bằng mô phỏng trên Movement testnet với gói v2 (khoá luận, Hình 4.4): lô 256 khoảng 25.600 gas với chỉ số ngẫu nhiên, 5.400 với chỉ số liền nhau. Số đo giao dịch thật (25/11/2026), đơn vị gas:
 
 | N | `anchor_batch` | thu hồi |
 |---|---|---|

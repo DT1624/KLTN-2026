@@ -59,7 +59,8 @@ console.log("== Ô");
 {
   const ss = '<sst><si><t>Nguyễn</t></si><si><r><t>Văn </t></r><r><t>B</t></r><rPh><t>PHIEN AM</t></rPh></si><si/></sst>';
   const r = await cells('<row r="3"><c r="A3" t="s"><v>0</v></c><c r="C3" t="s"><v>1</v></c><c r="D3" t="str"><f>A1&amp;B1</f><v>kết quả</v></c><c r="E3" t="b"><v>1</v></c><c r="F3" t="e"><v>#N/A</v></c><c r="G3"><v>3.4000000000000004</v></c><c r="H3" t="inlineStr"><is><t>x_x000D_y &#x1EAF; &lt;b&gt;</t></is></c></row><row r="4"><c r="A4"/></row><x:row r="9"><x:c r="A9"><x:v>7</x:v></x:c></x:row>', { "xl/sharedStrings.xml": ss });
-  check("chuỗi dùng chung, chữ nhiều định dạng, bỏ phiên âm, giá trị công thức, đúng/sai, ô trống xen giữa, thực thể", JSON.stringify(r[0]!.cells) === JSON.stringify(["Nguyễn", "", "Văn B", "kết quả", "TRUE", "#N/A", "3.4000000000000004", "x\ny ắ <b>"]), r[0]);
+  // 24/12/2026 (B1): ô số của Excel được bỏ sai số nhị phân (3.4000000000000004 thành 3.4) để GPA đọc được theo thang 4; ca riêng ở gpa-import-check.
+  check("chuỗi dùng chung, chữ nhiều định dạng, bỏ phiên âm, giá trị công thức, đúng/sai, ô trống xen giữa, thực thể", JSON.stringify(r[0]!.cells) === JSON.stringify(["Nguyễn", "", "Văn B", "kết quả", "TRUE", "#N/A", "3.4", "x\ny ắ <b>"]), r[0]);
   check("dòng trống bỏ qua, số dòng là số dòng trong Excel, chịu tiền tố không gian tên", r.length === 2 && r[0]!.line === 3 && r[1]!.line === 9 && r[1]!.cells[0] === "7", r);
   check("ô lỗi được ghi nhận", JSON.stringify(r[0]!.errors) === '[{"col":5,"text":"#N/A"}]');
   const p = parseRecipientRecords([{ line: 1, cells: csvHeader() }, { ...r[0]!, errors: [{ col: 2, text: "#N/A" }] }], { vcType: 1 });

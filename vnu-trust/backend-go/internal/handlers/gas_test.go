@@ -671,7 +671,8 @@ func TestGasIPHash(t *testing.T) {
 
 // Hạn mức tức thời theo IP (bộ nhớ, bùng phát 3) nằm TRƯỚC mọi lời gọi chuỗi / CSDL.
 func TestGasDripIPBurstBeforeChain(t *testing.T) {
-	e := newGasEnv(t, true, nil)
+	// TASK 150.14b: mức tức thời theo IP nay là Limits.GasDripIP (cấu hình), không còn hằng số 3 trong mã.
+	e := newGasEnv(t, true, func(c *config.Config) { c.Limits.GasDripIP = config.Rate{PerMin: 6, Burst: 3} })
 	for i := 0; i < 3; i++ {
 		e.node.setBal(gasAddr(70+i), 20_000_000)
 		wantGas(t, e.drip(gasAddr(70+i), `{}`), 409, gasMsgNo)

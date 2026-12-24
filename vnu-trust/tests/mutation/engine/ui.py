@@ -73,8 +73,8 @@ MUT = {
                why="bo dong 'Neo luc'"),
     # n4: bao cao may chu tra lai chip xam 'Tham khao' cho phep tham khao => P9.7 do (pha 3, doan P9g).
     "n4": dict(file=FE + "Verify.tsx", segs="P9g", expect=r"HONG P9\.7",
-               old='                    {c.passed ? (\n                      <Badge tone="ok">Đạt</Badge>\n                    ) : c.advisory ? (',
-               new='                    {c.advisory ? <Badge tone="muted">Tham khảo</Badge> /* MUTATION n4 */ : c.passed ? (\n                      <Badge tone="ok">Đạt</Badge>\n                    ) : c.advisory ? (',
+               old='                    {c.passed ? (\n                      <Badge tone="ok">{t("Đạt", "Passed")}</Badge>\n                    ) : c.advisory ? (',
+               new='                    {c.advisory ? <Badge tone="muted">Tham khảo</Badge> /* MUTATION n4 */ : c.passed ? (\n                      <Badge tone="ok">{t("Đạt", "Passed")}</Badge>\n                    ) : c.advisory ? (',
                why="bao cao may chu: phep tham khao dat tra lai chip xam 'Tham khao'"),
     # 113 (05/12/2026). v1: cap lo chi danh dau dong loi DAU TIEN (S2.7 phai do); v2: cong "chi hien noi dung khi xac thuc"
     # de lot truong hop chua kiem xong (ho ten lo ra trang khi chuoi hong: S5.1c phai do). (Ban v2 cu "dung san noi dung
@@ -112,7 +112,7 @@ MUT = {
                why="loi lay khoa don vi cap => khoa rac (authentic=false) thay vi null (chua kiem duoc)"),
     # 136.2: S4.3 phai co POST ghi lich su 2xx + dong 'Hop le' o /verifier. h1: giao dien khong con goi /record (POST thuong, khong ghi lich su) => S4.3 do.
     "h1": dict(file="frontend/src/pages/Verify.tsx", phase="2", segs="S4-verifier-co-vi", expect=r"HONG S4\.3 ",
-               old='server = canRecord\n            ? await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}/record`, { vp })', new='server = canRecord && false /* MUTATION h1 */\n            ? await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(t)}/record`, { vp })',
+               old='server = canRecord\n            ? await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(id)}/record`, { vp })', new='server = canRecord && false /* MUTATION h1 */\n            ? await api.post<VerificationReport>(`/verify/share/${encodeURIComponent(id)}/record`, { vp })',
                why="giao dien khong ghi lich su xac minh (khong goi /record)"),
     # 123 (T2/A12): the van bang tinh o verifyView.cardOf. z1: coi 'chua kiem xong' (null) la da xac thuc => the hien 'Don vi cap:' thay 'Don vi cap khai: (chua xac thuc)' (S5.1c2);
     # z2: mo ta khong cong theo xac thuc => chuoi hong van hien '... Nguoi hoc chon tung thuoc tinh ...' (S5.1c2); z3: bo mo ta khoi the => S4.21b do.
@@ -329,6 +329,28 @@ MUT = {
     "dk3": dict(file="frontend/src/hooks/useWallet.tsx", phase="dk", segs="", expect=r"HONG (K5|SEG-K5)",
                 old="const w = await openWallet(address, passphrase);", new="const { unlockWallet } = await import(\"../lib/wallet\"); const w = await unlockWallet(address, passphrase); void openWallet;",
                 why="mo vi khong hoi chuoi khi con khoa moi do: mo bang khoa da bi thay, khong vao duoc"),
+    # 25/12/2026 (151.2b): cap lai cat ket TRUOC khi ghi chi muc; dot bien = dao thu tu (ban cu).
+    "rv1": dict(file=FE + "Issuer.tsx", phase="2", segs="S6-cap-lai-ghi-chi-muc-hong", expect=r"HONG S6\.6[ab] ",
+                old='''          setVaultWarn(await vaultIssued(wallet, old.vc_type, sent.root, out.hash, [sent.item],
+            [{ holderDid: snap.holderDid.trim(), holderAddress: snap.holderAddress.trim() }]));
+          return await postIndexWithPending<Credential>({
+            owner: wallet.address,
+            path: `/issuer/credentials/${encodeURIComponent(old.vc_id)}/reissue`,
+            body: { txHash: out.hash, root: sent.root, vcType: old.vc_type, item: sent.item },
+            label: `Cấp lại văn bằng ${old.vc_id}`,
+          });
+''',
+                new='''          const r = await postIndexWithPending<Credential>({
+            owner: wallet.address,
+            path: `/issuer/credentials/${encodeURIComponent(old.vc_id)}/reissue`,
+            body: { txHash: out.hash, root: sent.root, vcType: old.vc_type, item: sent.item },
+            label: `Cấp lại văn bằng ${old.vc_id}`,
+          });
+          setVaultWarn(await vaultIssued(wallet, old.vc_type, sent.root, out.hash, [sent.item],
+            [{ holderDid: snap.holderDid.trim(), holderAddress: snap.holderAddress.trim() }]));
+          return r; /* MUTATION rv1 */
+''',
+                why="cap lai ghi chi muc hong roi ghi lai: ket thieu van bang, trang bao nham lo cua chinh minh"),
     # P3 (giao dien v3; v3a/v3b chay o pha v3 = tests/e2e-ui/v3.mjs, v3c o pha 1 ca 3.1c): b3b lo da neo ma ngat o phan 2 thi form phai trong NGAY (onAnchored);
     # c1b admin khong thu hoi duoc van bang don vi khac nen phai thay CouncilNote; a-roster: roster/admins chi goi khi la thanh vien hoi dong/root.
     "v3a": dict(file="frontend/src/components/IssueBatch.tsx", phase="v3", segs="", expect=r"HONG b3b ",

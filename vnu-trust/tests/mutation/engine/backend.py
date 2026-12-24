@@ -514,7 +514,7 @@ MUTATIONS = [
      'regexp.MustCompile(`^[0-9]{7}$`)',
      'regexp.MustCompile(`^[0-9]+$`)'),
     ('M17-reissue-bo-CA-HAI-kiem-chuoi', 'unit-Go+mock-Go', 'backend-go/internal/handlers/review.go',
-     '\tanchoredAt, err := a.assertRootOnChain(ctx, in.root, issuer.Address, in.vcType, item.statusIndex, 1)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif !a.Chain.Offline() {\n\t\tif st := a.Chain.GetStatus(ctx, old.IssuerAddress, *old.StatusIndex); st == nil || !st.Revoked {\n\t\t\treturn httpx.Conflict("Trên chuỗi chỉ số của văn bằng cũ chưa bị thu hồi — giao dịch cấp lại không có hiệu lực")\n\t\t}\n\t}\n\n',
+     '\tanchoredAt, err := a.assertRootOnChain(ctx, in.root, issuer.Address, in.vcType, item.statusIndex, 1)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif !a.Chain.Offline() {\n\t\tst, err := a.Chain.GetStatus(ctx, old.IssuerAddress, *old.StatusIndex)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif st == nil || !st.Revoked {\n\t\t\treturn httpx.Conflict("Trên chuỗi chỉ số của văn bằng cũ chưa bị thu hồi — giao dịch cấp lại không có hiệu lực")\n\t\t}\n\t}\n\n',
      '\tanchoredAt, _ := a.assertRootOnChain(ctx, in.root, issuer.Address, in.vcType, item.statusIndex, 1)\n\n'),
     # --- Da GO khoi danh sach (TASK 145.39, tinh gon): tuong duong hoac trung y, khong dang ky ---
     #   V3-council-offline: IsCouncil offline: GetMultisigOwners offline tra [] nen ket qua nhu nhau (tuong duong)
@@ -666,6 +666,8 @@ def db_password():
 def start(port, strict_mock, extra=None):
     env = dict(os.environ, DB_NAME=DB, PORT=str(port), LOG_LEVEL="warn",
                RATE_LIMIT_PER_MIN="100000", AUTH_RATE_LIMIT_PER_MIN="5000",
+               REGISTER_RATE_PER_MIN="100000", REGISTER_TOTAL_PER_MIN="1000000", PUBLIC_CHAIN_RATE_PER_MIN="100000", PUBLIC_CHAIN_BURST="100000", PUBLIC_CHAIN_TOTAL_PER_MIN="1000000",
+               **{f"{n}_RATE_PER_MIN": "0" for n in "WALLET AUTH_ADDR IPFS_READ BOX_READ BOX_CREATE ANSWER PIN PRESENTATION SHARE_VERIFY VERIFY_RECORD WRITE ITEMS".split()}, REGISTER_DAILY_TOTAL="0",
                VERIFY_ONCHAIN="true" if strict_mock else "false")
     # Vong 110 (tai cai o 116): dich vu doc backend-go/.env (goi local) con fullnode gia theo chain.env;
     # phai truyen CONTRACT_ADDRESS tu chain.env nhu scripts/test.sh, neu khong luot moc mock do 2/14.
@@ -710,7 +712,7 @@ SCRIPTS = {"flow": "full-flow.mjs", "sec": "security-regression.mjs", "tamper": 
 TESTS = os.path.join(ROOT, "tests")
 
 
-KIND_ORDER = ["unit", "contract", "pagination", "signed", "rotate", "mock", "flow", "sec", "tamper", "ttl", "vpr", "pair", "inbox", "gd5", "pin"]
+KIND_ORDER = ["unit", "contract", "pagination", "signed", "rotate", "mock", "flow", "sec", "tamper", "ttl", "vpr", "pair", "watch", "spam", "inbox", "gd5", "pin"]
 
 
 def run_tests(kind):
@@ -740,6 +742,14 @@ def _run_one(kind):
         if group == "unit":  # go test cua chinh backend Go (vd. TestCanApply), khong can dich vu
             r = subprocess.run(["go", "test", "-count=1", "./..."], cwd=os.path.join(ROOT, "backend-go"),
                                env=dict(os.environ, GOFLAGS="-mod=mod"), capture_output=True, text=True)
+        elif group == "watch":  # chain-watch.mjs tu bat dich vu (ban build tu cay dang bi dot bien) tren CSDL rieng <DB>_cw
+            pw = db_password()
+            r = subprocess.run(["node", "api/chain-watch.mjs"], cwd=TESTS, env=dict(os.environ, DB_NAME=DB, MUT_PORT_OFFSET=str(PO), **({"DB_PASSWORD": pw} if pw else {})),
+                               capture_output=True, text=True)
+        elif group == "spam":  # spam-limits.mjs tu bat dich vu tren CSDL rieng <DB>_sp (bo pha E: cho luot don moi phut)
+            pw = db_password()
+            r = subprocess.run(["node", "api/spam-limits.mjs", "A", "B", "C", "D", "F", "G"], cwd=TESTS, env=dict(os.environ, DB_NAME=DB, MUT_PORT_OFFSET=str(PO), **({"DB_PASSWORD": pw} if pw else {})),
+                               capture_output=True, text=True)
         elif group == "pin":
             fake = f"http://127.0.0.1:{4192 + PO}"
             p = start(4013 + PO, False, {"IPFS_PROVIDER": "pinata", "PINATA_JWT": "fake-jwt-test",

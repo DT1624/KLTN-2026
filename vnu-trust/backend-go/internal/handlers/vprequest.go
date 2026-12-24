@@ -112,8 +112,18 @@ func (a *API) CreateVPRequest(w http.ResponseWriter, r *http.Request) error {
 		return httpx.BadRequest("ttlSeconds: thời hạn phải trong khoảng %d..%d giây", minVPRequestTTL, maxVPRequestTTL)
 	}
 	ttl, now := time.Duration(body.TTLSeconds)*time.Second, time.Now()
+	// Trần toàn hệ thống: trần theo tài khoản không chặn được người lập nhiều tài khoản.
+	if max := a.Cfg.Limits.VPRequestMaxOpenTotal; max > 0 {
+		boxes, _, err := a.Store.VPRequestUsage(r.Context())
+		if err != nil {
+			return err
+		}
+		if boxes >= max {
+			return httpx.Busy(60, "Hệ thống đang có quá nhiều yêu cầu xác minh đang mở, thử lại sau")
+		}
+	}
 	if !a.vpOpen.reserve(middleware.ClaimsFrom(r.Context()).Address, id, now, now.Add(ttl)) {
-		return &httpx.Error{Status: http.StatusTooManyRequests, Code: "TOO_MANY",
+		return &httpx.Error{Status: http.StatusTooManyRequests, Code: "TOO_MANY", RetryAfter: 60,
 			Message: fmt.Sprintf("Bạn đang mở quá nhiều yêu cầu (tối đa %d), hãy chờ yêu cầu cũ hết hạn", maxOpenVPRequests)}
 	}
 	expiresAt, err := a.Store.CreateVPRequest(r.Context(), id, readHash, ttl)
@@ -146,6 +156,15 @@ func (a *API) AnswerVPRequest(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err := assertVPAnswer(body.Blob); err != nil {
 		return err
+	}
+	if max := a.Cfg.Limits.VPRequestMaxTotalBytes; max > 0 {
+		_, used, err := a.Store.VPRequestUsage(r.Context())
+		if err != nil {
+			return err
+		}
+		if ct, _ := body.Blob["ct"].(string); used+int64(len(ct)) > int64(max) {
+			return httpx.Busy(60, "Kho trả lời đang đầy, thử lại sau")
+		}
 	}
 	if err := a.Store.AnswerVPRequest(r.Context(), id, body.Blob); err != nil {
 		return err

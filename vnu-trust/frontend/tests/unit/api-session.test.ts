@@ -128,7 +128,8 @@ export function publicRoutes(routerSrc: string): { method: string; re: RegExp; p
     if (!m) continue;
     const rest = m[1];
     if (/\b(authed|role|onchain|staff|council)\(/.test(rest)) continue;
-    if (!/httpx\.Handler\(|\blimited\(/.test(rest)) continue;
+    // 24/12/2026: router.go bọc tuyến công khai thêm public( (trần đồng thời chuỗi) và <tên>Gate.wrap( (tuyến đăng ký ví).
+    if (!/httpx\.Handler\(|\blimited\(|\bpublic\(|\w+Gate\.wrap\(/.test(rest)) continue;
     // Chuoi dau: "METHOD /api/..." hoac "METHOD "+hang+"/suffix"
     const head = rest.match(/^"(GET|POST|PUT|DELETE) ([^"]*)"(?:\s*\+\s*(\w+)(?:\s*\+\s*"([^"]*)")?)?/);
     if (!head) continue;

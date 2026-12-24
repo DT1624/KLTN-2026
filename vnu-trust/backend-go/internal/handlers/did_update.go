@@ -400,7 +400,10 @@ func (a *API) UpdateDID(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	// (4) Hỏi lại chuỗi: chống phát lại giao dịch cũ. Nghiêm ngặt mà không đọc được thì dừng.
-	oc := a.Chain.ResolveDID(r.Context(), did)
+	oc, err := a.Chain.ResolveDIDStrict(r.Context(), did)
+	if err != nil {
+		return err
+	}
 	if oc == nil {
 		return httpx.BadRequest("Không đọc được DID này trên chuỗi — không thể đối chiếu bản cập nhật")
 	}

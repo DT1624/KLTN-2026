@@ -378,7 +378,7 @@ try {
     await makeLink2(A.H, [/Bằng cử nhân/, /Chứng chỉ ngắn hạn|An toàn thông tin/], "DM");
     rec("S4.19", "117: H tao lien ket 2 van bang (bang cu nhan + chung chi ngan han)", "lien ket moi, khac D/M/T", links.DM?.replace(UI, "").slice(0, 30), !!links.DM && ![links.D, links.M, links.T].includes(links.DM) && /\/verify\/./.test(links.DM));
   });
-  // Tiet lo chon loc: bang diem chi lo GPA. Ky vong tinh tu du lieu nhap o fillRecipient (GPA 3.42, MSV 21020123, 136 tin chi, 5 thuoc tinh - khong co hoc phan => 4).
+  // Tiet lo chon loc: bang diem chi lo GPA. Ky vong tinh tu du lieu nhap o fillRecipient (GPA 3.42, MSV 21020123, 136 tin chi, 5 thuoc tinh - khong co hoc phan => 4; tu 24/12/2026 them 4 moc GPA + 1 cam ket => 9).
   await seg("S4-chon-thuoc-tinh", async () => {
     const p = A.H.page;
     await spaGo(p, "/holder"); await sleep(1500);
@@ -387,8 +387,9 @@ try {
     const preview = p.getByRole("group", { name: /^Bên nhận sẽ thấy/ });
     await visible(preview, 20000);
     const mac = (await preview.innerText()).replace(/\s+/g, " ");
-    rec("S4.40", "mac dinh khong lo thuoc tinh nao: xem truoc khong co ho ten, ma SV, GPA; noi ro 4 thuoc tinh khong duoc tiet lo", "'4 thuộc tính không được tiết lộ'; khong 'Nguyen Van H', '21020123', '3.42'", mac.slice(0, 220),
-      /4 thuộc tính không được tiết lộ/.test(mac) && !/Nguyen Van H|21020123|3\.42/.test(mac));
+    // 24/12/2026 (B1, C2): bảng điểm thêm 4 mục mốc GPA + 1 cam kết, nên 4 mục thành 9 (chọn riêng GPA thì giấu 8, trước là 3).
+    rec("S4.40", "mac dinh khong lo thuoc tinh nao: xem truoc khong co ho ten, ma SV, GPA; noi ro 9 thuoc tinh khong duoc tiet lo", "'9 thuộc tính không được tiết lộ'; khong 'Nguyen Van H', '21020123', '3.42'", mac.slice(0, 220),
+      /9 thuộc tính không được tiết lộ/.test(mac) && !/Nguyen Van H|21020123|3\.42/.test(mac));
     const NONE = p.getByText(/chưa chọn thuộc tính nào: người nhận chỉ thấy loại văn bằng, đơn vị cấp và hiệu lực, không thấy họ tên/);
     const warned = await visible(NONE, 3000);
     await discloseAll(p, ["Điểm trung bình"]);
@@ -401,9 +402,9 @@ try {
     links.TP = await l.inputValue();
     const v = await verifyLink(browser, links.TP);
     rec("S4.41", "chi chon GPA: ben xac minh thay GPA, KHONG thay ho ten / ma SV / tin chi; phep 'Thuoc tinh duoc tiet lo khop van bang' dat; ket luan van 'that'",
-      "'3.42'; '3 thuộc tính không được tiết lộ'; khong 'Nguyen Van H', '21020123', '136'; 3 nhom Dat",
-      `xemTruoc=${/3\.42/.test(sau) && !/Nguyen Van H/.test(sau)}; ${v.verdict} | ${gs(v)}; gpa=${/3\.42/.test(v.text)}; an3=${/3 thuộc tính không được tiết lộ/.test(v.text)}; hoTen=${/Nguyen Van H/.test(v.text)}; msv=${/21020123/.test(v.text)}`,
-      /3\.42/.test(sau) && !/Nguyen Van H|21020123/.test(sau) && isThat(v) && allDat(v) && /3\.42/.test(v.text) && /3 thuộc tính không được tiết lộ/.test(v.text)
+      "'3.42'; '8 thuộc tính không được tiết lộ'; khong 'Nguyen Van H', '21020123', '136'; 3 nhom Dat",
+      `xemTruoc=${/3\.42/.test(sau) && !/Nguyen Van H/.test(sau)}; ${v.verdict} | ${gs(v)}; gpa=${/3\.42/.test(v.text)}; an8=${/8 thuộc tính không được tiết lộ/.test(v.text)}; hoTen=${/Nguyen Van H/.test(v.text)}; msv=${/21020123/.test(v.text)}`,
+      /3\.42/.test(sau) && !/Nguyen Van H|21020123/.test(sau) && isThat(v) && allDat(v) && /3\.42/.test(v.text) && /8 thuộc tính không được tiết lộ/.test(v.text)
         && /Thuộc tính được tiết lộ khớp văn bằng/.test(v.text) && !/Nguyen Van H|21020123|Tổng số tín chỉ/.test(v.text));
   });
   await seg("S4-the-van-bang-hop-le", async () => {
@@ -746,6 +747,100 @@ try {
     rec("S6.5", "B cap lai bang diem cua H3 (reissue: neo goc moi + thu hoi chi so cu, 1 giao dich)", "UI 'Da cap lai'; fullnode co reissue thanh cong", `nutTat=${dis}; ui=${ok}; reissue=${await txOk("vc_anchor::reissue", ADDR.B)}${dis ? "; " + (hint.match(/(Điền|Còn|Thiếu)[^\n]*/) ?? [""])[0] : ""}`, ok && (await txOk("vc_anchor::reissue", ADDR.B)) === 1);
     await inspect(A.B, "sau-cap-lai");
   });
+
+  // 25/12/2026 (151.2b): cap lai ma GHI CHI MUC HONG. Giao dich da len chuoi, nut "Ghi lai chi muc" chi gui lai than da ky va KHONG ghi
+  // ket, nen ket phai duoc ghi TRUOC khi ghi chi muc. Ban cu ghi sau: ket thieu van bang moi => trang bao nham lo cua chinh minh.
+  {
+    const REISSUE_URL = /\/issuer\/credentials\/[^/]+\/reissue$/;
+    const FOREIGN = /lô không cấp từ thiết bị này/;
+    const idbKeys = (db, store) => A.B.page.evaluate(([db, store]) => new Promise((res, rej) => {
+      const rq = indexedDB.open(db);
+      rq.onerror = () => rej(rq.error);
+      rq.onsuccess = () => {
+        const g = rq.result.transaction(store, "readonly").objectStore(store).getAllKeys();
+        g.onsuccess = () => { res(g.result.map(String)); rq.result.close(); };
+        g.onerror = () => { rej(g.error); rq.result.close(); };
+      };
+    }), [db, store]);
+    const inVault = async (vcId) => (await idbKeys("vnu-trust-vault", "records")).some((k) => k.endsWith(`:issuer:${vcId}`));
+    const isPending = async (txHash) => (await idbKeys("vnu-trust-pending", "pending")).includes(txHash);
+    const liveRow = () => A.B.page.locator("tbody tr").filter({ hasText: /Bảng điểm/ }).filter({ hasNotText: /Đã thu hồi/ })
+      .filter({ has: A.B.page.locator(`span.hex[title$="${ADDR.H3}"]`) });
+    const retryBtn = () => A.B.page.getByRole("button", { name: "Ghi lại chỉ mục", exact: true });
+    // Dang nhap lai (trang dung lai tu dau) va doi DUNG cau tra loi /issuer/chain-alerts cua lan mo do.
+    const openFresh = async () => {
+      // Chi nghe SAU khi trang moi nap (refetch cua trang cu khong tinh) va doc than ngay khi den.
+      let body_ = null;
+      A.B.page.once("load", () => { body_ = A.B.page.waitForResponse((r) => /\/issuer\/chain-alerts$/.test(r.url()) && r.status() === 200, { timeout: 40000 }).then((r) => r.json()); body_.catch(() => {}); });
+      await H.relogin(A.B);
+      const res = await body_;
+      await spaGo(A.B.page, "/issuer");
+      return (res.data.indexedRoots ?? []).map((x) => x.root.toLowerCase());
+    };
+    // Cap lai van bang dang hieu luc cua H3 voi POST .../reissue tra 500. Tra than yeu cau da chan.
+    const reissueIndexDown = async () => {
+      let sent = null;
+      await A.B.page.route(REISSUE_URL, (r) => { sent = r.request().postDataJSON(); return r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "loi gia khi ghi chi muc" }) }); });
+      H.allow.push({ re: /^http500 \[B\] POST .*\/reissue$/, why: "S6.6/S6.7: 500 co chu y (page.route)" });
+      await spaGo(A.B.page, "/issuer"); await tab(A.B.page, "Văn bằng đã cấp");
+      const close = A.B.page.getByRole("button", { name: "Đóng" }); if (await close.count()) await close.first().click(); // khung cap lai cu con mo
+      await liveRow().first().getByRole("button", { name: "Cấp lại" }).click();
+      await A.B.page.getByRole("button", { name: "Ký và cấp lại" }).click({ timeout: 30000 });
+      const errShown = await visible(A.B.page.getByText(/chưa ghi được chỉ mục \(loi gia khi ghi chi muc\)/), 60000);
+      await A.B.page.unroute(REISSUE_URL); H.allow.pop();
+      return { sent, errShown };
+    };
+
+    await seg("S6-cap-lai-ghi-chi-muc-hong", async () => {
+      const { sent, errShown } = await reissueIndexDown();
+      const vcId = sent?.item?.vcId, root = String(sent?.root).toLowerCase();
+      const vaulted = await inVault(vcId), kept = await isPending(sent?.txHash);
+      const warn = await A.B.page.getByText("Két trên thiết bị").count();
+      rec("S6.6a", "cap lai: giao dich thanh cong, POST .../reissue 500 => van bang moi DA nam trong ket, than cho con, bao loi chi muc, khong canh bao ket",
+        "errShown; ket co vcId moi; cho con txHash; 0 canh bao ket", `err=${errShown}; vcId=${String(vcId).slice(-12)}; ket=${vaulted}; cho=${kept}; canhBaoKet=${warn}`,
+        errShown && !!vcId && vaulted && kept && warn === 0);
+      await retryBtn().click();
+      await retryBtn().waitFor({ state: "detached", timeout: 30000 });
+      const indexed = await openFresh();
+      const foreign = await visible(A.B.page.getByText(FOREIGN), 6000);
+      await tab(A.B.page, "Văn bằng đã cấp");
+      const row = await visible(liveRow(), 30000);
+      let shownId = null;
+      if (row) { await liveRow().first().getByRole("button", { name: "Đổi trạng thái" }).click(); shownId = await capVcId(A.B); await A.B.page.getByRole("button", { name: "Đóng" }).click(); }
+      const still = await inVault(vcId), left = await isPending(sent?.txHash);
+      rec("S6.6b", "bam 'Ghi lai chi muc': chi muc co goc moi, ket van co ban ghi dung nguoi nhan (H3), KHONG hien canh bao 'lo khong cap tu thiet bi nay'",
+        "indexedRoots co goc; 0 canh bao; dong H3 dung vcId moi; cho da xoa", `indexed=${indexed.includes(root)}; canhBaoLo=${foreign}; dongH3=${row}; vcId=${String(shownId).slice(-12)}; ket=${still}; cho=${left}`,
+        indexed.includes(root) && !foreign && row && shownId === vcId && still && !left);
+    });
+
+    await seg("S6-cap-lai-ket-va-chi-muc-hong", async () => {
+      // chi kho ket hong (IndexedDB "vnu-trust-vault"); kho cho ghi chi muc van ghi duoc
+      await A.B.page.evaluate(() => {
+        const real = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...a) {
+          if (this.transaction.db.name === "vnu-trust-vault") throw new DOMException("het cho (gia)", "QuotaExceededError");
+          return real.apply(this, a);
+        };
+        window.__restorePut = () => { IDBObjectStore.prototype.put = real; };
+      });
+      const { sent, errShown } = await reissueIndexDown();
+      const vcId = sent?.item?.vcId, root = String(sent?.root).toLowerCase();
+      const warn = await visible(A.B.page.getByText(/Chưa cất được 1\/1 văn bằng vào két/), 10000);
+      const vaulted = await inVault(vcId), kept = await isPending(sent?.txHash), btn = await visible(retryBtn(), 10000);
+      rec("S6.7", "cap lai: ca ket lan chi muc hong => hien CA HAI thong bao, than cho con de gui lai",
+        "loi chi muc + canh bao ket; ket khong co vcId; cho con txHash; nut 'Ghi lai chi muc'", `err=${errShown}; canhBaoKet=${warn}; ket=${vaulted}; cho=${kept}; nut=${btn}`,
+        errShown && warn && !vaulted && kept && btn);
+      await A.B.page.evaluate(() => window.__restorePut());
+      // Doi chung cho S6.6b: ket THAT SU thieu van bang thi bo phat hien phai keu (neu khong, "khong hien canh bao" la xanh vo nghia).
+      await retryBtn().click();
+      await retryBtn().waitFor({ state: "detached", timeout: 30000 });
+      const indexed = await openFresh();
+      const foreign = await visible(A.B.page.getByText("Có 1 lô không cấp từ thiết bị này"), 15000);
+      rec("S6.8", "doi chung: ket thieu van bang thi ghi lai chi muc xong trang CO canh bao dung 1 lo", "indexedRoots co goc; 'Co 1 lo khong cap tu thiet bi nay'",
+        `indexed=${indexed.includes(root)}; canhBaoLo=${foreign}`, indexed.includes(root) && foreign);
+      if (foreign) await A.B.page.getByRole("button", { name: "Đúng là tôi" }).click();
+    });
+  }
 
   // ======================= S7 admin =======================
   await seg("S7-admin-tam-ngung-issuer", async () => {

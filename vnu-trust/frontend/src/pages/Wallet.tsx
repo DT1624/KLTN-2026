@@ -18,7 +18,7 @@ import { accountToRestore, type KeyAccount } from "../lib/accountKey";
 import { openWallet } from "../lib/keyRotation";
 import { takeWalletNotice } from "../components/KeyRotation";
 import { registerEntity, lookupEntity, ensureRegistered, NotRegisteredError } from "../lib/auth";
-import { Card, Alert, Mono, Spinner, Empty, Req, roleLabel } from "../components/ui";
+import { Card, Alert, Mono, Spinner, Empty, Req, roleLabel, useBusyRetry } from "../components/ui";
 
 /** Trang làm việc theo vai trò đã đồng bộ từ máy chủ. */
 const homeFor = (role: Role) =>
@@ -115,6 +115,7 @@ function UnlockPanel({ keystores, onUnlock, onAdopt, onDeleted, onEmpty }: {
   const [err, setErr] = useState("");
   const [notReg, setNotReg] = useState(false);
   const [busy, setBusy] = useState(false);
+  const retrying = useBusyRetry();
   const [pageRaw, setPage] = useState(0);
   const nav = useNavigate();
   const back = requestReturnPath(useLocation().state);
@@ -179,13 +180,13 @@ function UnlockPanel({ keystores, onUnlock, onAdopt, onDeleted, onEmpty }: {
                 setErr((e2 as Error).message);
               } finally { setBusy(false); }
             }}>
-            {busy ? "Đang đăng ký…" : "Đăng ký tài khoản trên máy chủ này"}
+            {busy ? retrying ?? "Đang đăng ký…" : "Đăng ký tài khoản trên máy chủ này"}
           </button>
         </Alert>
       )}
       <div className="flex flex-wrap items-center gap-3">
         <button className="btn-primary" disabled={busy || !pass}>
-          {busy ? "Đang mở…" : "Mở ví"}
+          {busy ? retrying ?? "Đang mở…" : "Mở ví"}
         </button>
         <button type="button" className="btn-quiet !text-son"
           onClick={async () => {
@@ -217,6 +218,7 @@ function CreatePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
   const [pass2, setPass2] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const retrying = useBusyRetry();
   const [created, setCreated] = useState<UnlockedWallet | null>(null);
   const [doneErr, setDoneErr] = useState("");
   const uid = useId();
@@ -305,7 +307,7 @@ function CreatePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
 
       {err && <Alert tone="bad">{err}</Alert>}
       <button className="btn-primary" disabled={busy || !strength?.ok}>
-        {busy ? "Đang tạo…" : "Tạo ví"}
+        {busy ? retrying ?? "Đang tạo…" : "Tạo ví"}
       </button>
     </form>
   );
@@ -321,6 +323,7 @@ function ImportPanel({ onDone, onRestored }: {
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
+  const retrying = useBusyRetry();
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const uid = useId();
@@ -428,7 +431,7 @@ function ImportPanel({ onDone, onRestored }: {
               onChange={(e) => setPass(e.target.value)} required />
           </div>
           {err && <Alert tone="bad">{err}</Alert>}
-          <button className="btn-primary" disabled={busy}>{busy ? "Đang khôi phục…" : "Khôi phục ví"}</button>
+          <button className="btn-primary" disabled={busy}>{busy ? retrying ?? "Đang khôi phục…" : "Khôi phục ví"}</button>
         </form>
       )}
     </div>
@@ -453,6 +456,7 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
   // Tài khoản mà chuỗi trả lời cho khoá này; ví đã đổi khoá thì địa chỉ không suy ra từ 12 từ.
   const [account, setAccount] = useState<KeyAccount>();
   const [busy, setBusy] = useState(false);
+  const retrying = useBusyRetry();
   const [err, setErr] = useState("");
   const uid = useId();
 
@@ -571,7 +575,7 @@ function PhrasePanel({ onDone }: { onDone: (w: UnlockedWallet) => Promise<void> 
                 Nhập lại cụm từ
               </button>
               <button className="btn-primary" disabled={busy || !strength?.ok}>
-                {busy ? "Đang khôi phục…" : "Khôi phục và đăng nhập"}
+                {busy ? retrying ?? "Đang khôi phục…" : "Khôi phục và đăng nhập"}
               </button>
             </div>
           </form>

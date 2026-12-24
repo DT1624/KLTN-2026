@@ -203,7 +203,7 @@ def main():
                 "rev": toml["dep"].get("rev", "?"),
                 "subdir": toml["dep"].get("subdir", "?"),
             }],
-            "chain": "Movement testnet, chain id 250 (muc tieu; goi v2 publish o dia chi rieng)",
+            "chain": "Aptos testnet, chain id 2 (muc tieu; goi v2 publish o dia chi rieng)",
             "upgrade_policy": "compatible",
             "test_only": dict(TEST_ONLY),
             "nguon": "sources/*.move - KHONG lay tu tests/ hay tu ham #[test_only]",

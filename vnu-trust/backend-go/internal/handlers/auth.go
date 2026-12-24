@@ -32,6 +32,12 @@ func (a *API) AuthChallenge(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
+	// Xô theo (IP, địa chỉ ví): kiểm trong bộ nhớ, trước khi chạm CSDL. Kèm IP vì địa chỉ ví công khai,
+	// khoá chỉ theo địa chỉ thì người ngoài chặn được đăng nhập của ví khác.
+	if rl := a.challengeLimit; rl != nil && !rl.AllowKey(a.ipKey(r)+"|"+address) {
+		return httpx.TooMany(rl.RetryAfter(), "Quá nhiều yêu cầu, thử lại sau")
+	}
+
 	// Chỉ phát challenge cho địa chỉ đã đăng ký, tránh để kẻ lạ dò địa chỉ.
 	e, err := a.Store.EntityByAddress(r.Context(), address)
 	if err != nil {

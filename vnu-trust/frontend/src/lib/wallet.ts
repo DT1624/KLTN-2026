@@ -38,7 +38,7 @@ const unhex = (h: string) => {
   return out;
 };
 
-/** Địa chỉ Aptos/Movement cho sơ đồ một chữ ký Ed25519 = sha3_256(pubkey ‖ 0x00). */
+/** Địa chỉ Aptos cho sơ đồ một chữ ký Ed25519 = sha3_256(pubkey ‖ 0x00). */
 function deriveAddress(publicKey: Uint8Array): string {
   return hex(sha3_256(new Uint8Array([...publicKey, 0x00])));
 }
