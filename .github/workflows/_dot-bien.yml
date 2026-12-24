@@ -161,8 +161,11 @@ jobs:
             vnu-trust/tests/package-lock.json
             vnu-trust/frontend/package-lock.json
 
-      - name: Cài gói npm (tests/)
-        run: (cd tests && npm ci --no-audit --no-fund)
+      # frontend/: tests/lib/delegation-proof.mjs và spam-limits.mjs ký bằng chính mã của giao diện (cần @noble trong frontend/node_modules).
+      - name: Cài gói npm (tests/, frontend/)
+        run: |
+          (cd tests && npm ci --no-audit --no-fund)
+          (cd frontend && npm ci --no-audit --no-fund)
 
       - name: PostgreSQL cho go test
         run: |
