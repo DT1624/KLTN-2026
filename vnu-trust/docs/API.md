@@ -397,6 +397,10 @@ Bên xác minh phát yêu cầu có mã một lần, người học ký bản tr
    `classification` `gte` mức xếp loại, `graduationYear` `between` [từ, đến]; mọi điều kiện phải thoả đồng thời trên cùng một văn bằng, mỗi điều kiện
    tự thêm thuộc tính cần tiết lộ tương ứng. **Dịch vụ không đọc và không lưu `conditions`** (cũng như cả yêu cầu): chỉ giữ hộp trả lời mù bên dưới;
    điều kiện do ví người học và bộ xác minh trong trình duyệt kiểm.
+   **Khẳng định ký sẵn:** văn bằng có xếp loại mang thêm đủ bốn mục tiết lộ `vnu:classificationGte1..4` (từ Trung bình, Khá, Giỏi, Xuất sắc trở lên),
+   giá trị `true`/`false`; luôn đủ bốn mục để số băm không lộ xếp loại. Điều kiện xếp loại chỉ cần mục đúng bậc (`true` = đạt), không cần lộ
+   `vnu:classification`; văn bằng cấp trước khi có mục này thì phải lộ xếp loại thật và ví báo rõ. Giới hạn: hỏi nhiều lần với nhiều mức vẫn
+   khoanh được xếp loại; văn bằng đã cấp không thêm được mục mới (phải cấp lại).
    Người học không đọc được chuỗi thì yêu cầu là "chưa kiểm được": chưa gửi trả lời được, bấm Kiểm lại để thử lại.
 2. **Trả lời** = bản trình bày Data Integrity với `domain = aud`, `challenge = nonce`, mã hoá cho `epk`: X25519 → HKDF-SHA256 (salt = khoá tạm người
    gửi ‖ `epk`) → AES-256-GCM; `info` và `aad` = `"vnu-trust/vp-answer/v1|"` + SHA3-256 của yêu cầu, nên bản mã gắn với toàn bộ nội dung yêu cầu.

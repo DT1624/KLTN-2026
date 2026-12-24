@@ -204,8 +204,8 @@ function RequestForm({ wallet, onCreated }: { wallet: UnlockedWallet; onCreated:
         <fieldset>
           <legend className="label">Điều kiện về giá trị (tuỳ chọn)</legend>
           <p className="text-sm text-muted mb-3">
-            Ví dụ "xếp loại từ Giỏi trở lên". Mọi điều kiện phải đạt trên cùng một văn bằng. Người học phải tiết lộ giá trị thật của thuộc tính liên quan
-            (đơn vị cấp thì không cần).
+            Ví dụ "xếp loại từ Giỏi trở lên". Mọi điều kiện phải đạt trên cùng một văn bằng. Với xếp loại, bạn chỉ biết đạt hay không đạt mức
+            đã đặt; với mã ngành và năm tốt nghiệp, người học phải cho xem giá trị thật.
           </p>
           <ul className="space-y-3">
             {drafts.map((d, i) => (

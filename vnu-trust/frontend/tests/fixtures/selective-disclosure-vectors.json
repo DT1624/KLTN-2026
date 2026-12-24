@@ -84,6 +84,24 @@
     }
    ],
    "digest": "0xbf52fc81227ef08289582e02671b640b57a9726a3bdb3767126fae0bdea6794b"
+  },
+  {
+   "name": "khang dinh ky san: dat",
+   "disclosure": [
+    "BwcHBwcHBwcHBwcHBwcHBw",
+    "vnu:classificationGte3",
+    true
+   ],
+   "digest": "0xa8d1e7c8262ef32919d39f33343872c0ba8243b3710769429231741a1c88f9d8"
+  },
+  {
+   "name": "khang dinh ky san: khong dat",
+   "disclosure": [
+    "CAgICAgICAgICAgICAgICA",
+    "vnu:classificationGte3",
+    false
+   ],
+   "digest": "0x61368988dd30793e3148ffc94f26d197443b12fd9688ef30af6906632b1fe92a"
   }
  ],
  "contentHash": "0x8e17cfce1a2b7b1bff4e2e3825cc21c3394496ea8106b976c5368020a76a6103",

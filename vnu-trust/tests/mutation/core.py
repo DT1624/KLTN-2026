@@ -103,6 +103,12 @@ NEW = [
     ("GAS-ui-ensure-gt", "A", "ts", ("chain.ts", "unit/gas.test", [("  if (bal >= min) return bal;\n  return requestGas(address);", "  if (bal > min) return bal;\n  return requestGas(address);")])),
     ("GAS-ui-wrap-429-502", "A", "ts", ("chain.ts", "unit/gas.test", [("    if (e.status === 503) throw new ChainError(`${e.message}. Trang faucet: ${FAUCET_PAGE}`);\n    throw e;", "    if (e.status === 503) throw new ChainError(`${e.message}. Trang faucet: ${FAUCET_PAGE}`);\n    throw new ChainError(e.message);")])),
     ("GAS-ui-no-balance-poll", "A", "ts", ("chain.ts", "unit/gas.test", [("  for (let i = 0; i < 20; i++) {\n    const now = await getBalance(address);\n    if (now > before) return now;\n    await sleep(700);\n  }\n  return before;", "  return before;")])),
+    # 24/12/2026: khang dinh ky san (xep loai tu muc X tro len, khong lo xep loai that). Ca bat: request-match-check "có .., hỏi từ ..".
+    ("SDC-drop-false-claims", "A", "ts", ("catalog.ts", "request-match-check", [("CLASSIFICATION_RANKS.map((r) => [thresholdName(r.rank), have.rank >= r.rank])", "CLASSIFICATION_RANKS.filter((r) => have.rank >= r.rank).map((r) => [thresholdName(r.rank), true])")])),
+    ("SDC-gte-strict", "A", "ts", ("catalog.ts", "request-match-check", [("have.rank >= r.rank]", "have.rank > r.rank]")])),
+    ("SDC-false-is-met", "A", "ts", ("requestMatch.ts", "request-match-check", [("if (claim === true) return", "if (claim !== undefined) return")])),
+    ("SDC-ask-real-rank", "A", "ts", ("requestMatch.ts", "request-match-check", [('? thresholdName(need.rank) : "vnu:classification"]', '? "vnu:classification" : "vnu:classification"]')])),
+    ("SDC-no-legacy-fallback", "A", "ts", ("requestMatch.ts", "request-match-check", [('? thresholdName(need.rank) : "vnu:classification"]', '? thresholdName(need.rank) : thresholdName(need!.rank)]')])),
     ("GAS-chain-api-key-header", "A", "go",
      ("unit-Go", "backend-go/internal/chain/client.go", "\t\treq.Header.Set(\"Authorization\", \"Bearer \"+k)\n", "\t\t_ = k\n", _GAS_T)),   # TestChainAPIKeyHeader
 ]

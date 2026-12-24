@@ -29,8 +29,8 @@ const tok = vf.data.data.token;
 
 const doc = didDoc(did, pub);
 const pin = await call("POST","/ipfs/pin",{json:doc,name:"d"},tok);
-const fakeTx = "0x"+createHash("sha256").update(randomUUID()).digest("hex");
-const save = await call("POST","/did/save",{did,documentCid:pin.data.data.cid,documentHash:sha3(doc),docJson:doc,txHash:fakeTx},tok);
+const fakeTx = () => "0x"+createHash("sha256").update(randomUUID()).digest("hex");
+const save = await call("POST","/did/save",{did,documentCid:pin.data.data.cid,documentHash:sha3(doc),docJson:doc,txHash:fakeTx()},tok);
 const ok1 = save.status === 400 && /giao dịch/i.test(save.data?.error ?? "");
 t.check(`VERIFY_ONCHAIN=true: /did/save với txHash bịa bị từ chối`, ok1, `HTTP ${save.status} "${save.data?.error}"`);
 
@@ -86,7 +86,7 @@ const tok2 = await account("Chi muc lech issuer", "issuer");
 // doc than), khong phai tu loi zod 400.
 // Đặc tả đổi ở GĐ4 (DESIGN_HOLDER_CUSTODY D2): item bỏ holderDid/holderAddress, thêm inboxTag + ackHash.
 const leaf = sha3("y");
-const v2Body = { txHash: fakeTx, root: leaf, vcType: 1, items: [{ vcId: `urn:uuid:${randomUUID()}`, statusIndex: 5,
+const v2Body = { txHash: fakeTx(), root: leaf, vcType: 1, items: [{ vcId: `urn:uuid:${randomUUID()}`, statusIndex: 5,
   contentHash: leaf, proofValue: "z".repeat(32), merkleProof: [], envelope: {}, inboxTag: "0x" + "1".repeat(32), ackHash: leaf, issuedAt: new Date().toISOString(), expiresAt: null }] };
 // v3: cap lo 2 buoc -- quyen issuer tren chuoi chan CA hai tuyen (buoc 1 neo lo, buoc 2 tai phong bi) truoc khi doc than.
 const anchorV3 = { txHash: fakeTx(), root: leaf, vcType: 1, start: 5, count: 1 };
@@ -97,7 +97,7 @@ const upItems = await call("POST",`/issuer/batches/${leaf}/items`,{ items: v2Bod
 const ok2a = upItems.status === 403 && /issuer/i.test(upItems.data?.error ?? "");
 t.check(`VERIFY_ONCHAIN=true: chỉ mục ghi issuer nhưng chuỗi không công nhận → 403 (cấp lô v3, bước 2 tải phong bì)`, ok2a, `HTTP ${upItems.status} "${upItems.data?.error}"`);
 // Cung than do, nhung la tuyen cap lai: cung rao quyen issuer.
-const reissue = await call("POST","/issuer/credentials/urn:uuid:bat-ky-0000/reissue",{ txHash: fakeTx, root: leaf, vcType: 1, item: v2Body.items[0] },tok2);
+const reissue = await call("POST","/issuer/credentials/urn:uuid:bat-ky-0000/reissue",{ txHash: fakeTx(), root: leaf, vcType: 1, item: v2Body.items[0] },tok2);
 const ok2b = reissue.status === 403 && /issuer/i.test(reissue.data?.error ?? "");
 t.check(`VERIFY_ONCHAIN=true: chỉ mục ghi issuer nhưng chuỗi không công nhận → 403 (cấp lại v2)`, ok2b, `HTTP ${reissue.status} "${reissue.data?.error}"`);
 // Rao "giao dich bia bi tu choi o buoc verifyTransaction" cua tuyen cap lo chi do duoc voi mot issuer THAT
@@ -121,24 +121,24 @@ const ok7 = [audit7, vc7].every((r) => r.status === 403 && /chuỗi/i.test(r.dat
 t.check(`V1: admin chỉ có trong chỉ mục KHÔNG đọc được nhật ký / toàn văn văn bằng`, ok7, `audit ${audit7.status}, văn bằng ${vc7.status}`);
 await db.end();
 
-const grant = await call("POST","/admin/authority/admins",{address,txHash:fakeTx},tok3);
+const grant = await call("POST","/admin/authority/admins",{address,txHash:fakeTx()},tok3);
 // Phải bị chặn vì chuỗi không công nhận — đọc cả thông điệp để chắc chắn dừng
-// đúng chỗ. Từ V1 (13/11/2026) rào đầu tiên là "admin đang hoạt động trên chuỗi"
-// áp cho MỌI tuyến admin, nên yêu cầu dừng ở đó, trước cả rào "chỉ root".
-const ok3 = grant.status === 403 && /admin đang hoạt động trên chuỗi/i.test(grant.data?.error ?? "");
+// đúng chỗ. Đặc tả v3 (root = hội đồng đa chữ ký): tuyến cấp quản trị viên chỉ dành cho thành viên hội đồng, nên dừng ở
+// rào đó (cùng câu với contract.mjs và tx-binding.mjs), không còn ở rào "admin đang hoạt động trên chuỗi".
+const ok3 = grant.status === 403 && /^Chỉ thành viên hội đồng \(root\)/.test(grant.data?.error ?? "");
 t.check(`VERIFY_ONCHAIN=true: admin trong chỉ mục KHÔNG cấp được quyền admin`, ok3, `HTTP ${grant.status} "${grant.data?.error}"`);
 
-const approve = await call("POST","/admin/authority/issuers",{address,vcTypeMask:1,expiresAt:0,txHash:fakeTx},tok3);
+const approve = await call("POST","/admin/authority/issuers",{address,vcTypeMask:1,expiresAt:0,txHash:fakeTx()},tok3);
 const ok4 = approve.status === 403 && /chuỗi/i.test(approve.data?.error ?? "");
 t.check(`VERIFY_ONCHAIN=true: tự khai admin KHÔNG phê duyệt được issuer`, ok4, `HTTP ${approve.status} "${approve.data?.error}"`);
 
-const propose = await call("POST","/admin/authority/root/propose",{address,txHash:fakeTx},tok3);
+const propose = await call("POST","/admin/authority/root/propose",{address,txHash:fakeTx()},tok3);
 const ok5 = propose.status === 403;
 t.check(`VERIFY_ONCHAIN=true: tự khai admin KHÔNG đề cử được root`, ok5, `HTTP ${propose.status}`);
 
 // Nhận quyền root là tuyến KHÔNG chặn theo vai trò (người được đề cử lúc đó
 // chưa phải root). Rào duy nhất là xác minh giao dịch — nên nó phải chặn ở đây.
-const accept = await call("POST","/authority/root/accept",{txHash:fakeTx},tok3);
+const accept = await call("POST","/authority/root/accept",{txHash:fakeTx()},tok3);
 const ok6 = accept.status === 400 && /giao dịch/i.test(accept.data?.error ?? "");
 t.check(`VERIFY_ONCHAIN=true: nhận quyền root bằng txHash bịa bị từ chối`, ok6, `HTTP ${accept.status} "${accept.data?.error}"`);
 

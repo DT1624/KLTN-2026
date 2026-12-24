@@ -8,6 +8,7 @@
  * (không có trong biểu mẫu hiện tại) vẫn hiện, nhãn là tên trường gốc, để bên xác minh không bị
  * giấu phần nào của nội dung đã được đơn vị cấp ký.
  */
+import { CLASSIFICATION_RANKS, thresholdName, thresholdOf } from "./catalog";
 import { maskLabel } from "./constants";
 import { checkDisclosures, disclosedSubject } from "./selectiveDisclosure";
 
@@ -33,6 +34,7 @@ const LABELS: Array<[string, string]> = [
   ["vnu:faculty", "Khoa hoặc trường"],
   ["vnu:graduationYear", "Năm tốt nghiệp"],
   ["vnu:classification", "Xếp loại"],
+  ...CLASSIFICATION_RANKS.map((r): [string, string] => [thresholdName(r.rank), `Xếp loại từ ${r.value} trở lên`]),
   ["vnu:gpa", "Điểm trung bình (GPA)"],
   ["vnu:totalCredits", "Tổng số tín chỉ"],
   ["vnu:certificateName", "Tên chứng chỉ"],
@@ -56,13 +58,18 @@ const showDate = (v: string): string => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : v;
 };
 
+/** Giá trị hiển thị của một mục khẳng định xếp loại. */
+export const thresholdText = (v: unknown): string => (v === true ? "Đạt" : v === false ? "Không đạt" : show(v));
+
 export function subjectView(vc: unknown): SubjectView {
   const subj = subjectOf(vc);
   const rows: SubjectRow[] = [];
   for (const [key, label] of LABELS) {
     const v = subj[key];
     if (v === undefined || v === null || v === "") continue;
-    const s = show(v);
+    // Đã thấy xếp loại thật thì các mục khẳng định chỉ lặp lại.
+    if (thresholdOf(key) && subj["vnu:classification"]) continue;
+    const s = thresholdOf(key) ? thresholdText(v) : show(v);
     rows.push({ key, label, value: key === "vnu:dateOfBirth" || key === "vnu:birthDate" ? showDate(s) : s });
   }
   for (const [key, v] of Object.entries(subj)) {

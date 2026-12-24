@@ -8,13 +8,14 @@ import { addressFromPublicKeyHex, sha3_256Hex, type UnlockedWallet } from "../sr
 import { createProof } from "../src/lib/dataIntegrity";
 import { buildTree, leafOf } from "../src/lib/merkle";
 import { buildCredential, emptyRecipient, recipientProblem, vcKindOf, type RecipientForm } from "../src/lib/vcBuild";
-import { fieldLabel } from "../src/lib/vcDisplay";
+import { fieldLabel, subjectView } from "../src/lib/vcDisplay";
 import { fakeViews, newBatch, newIssuer, newWorld, rootKeyOf } from "./support/fake-views-v3";
 import { presentationPayload, verifyPayload, type ChainViews, type PresentItem, type SharePayload } from "../src/lib/verify";
 import { attributeNames, credentialContent, disclosedSubject, selectDisclosures } from "../src/lib/selectiveDisclosure";
 import { buildAnswer, requestedNames } from "../src/lib/vpAnswer";
 import { createRequest, decodeRequest, openAnswer, REQUESTABLE_FIELDS, requestKeys, sealAnswer, type RequestOptions } from "../src/lib/vpRequest";
-import { answerGaps, conditionHolds, evalConditions, fieldsOfType, matchRequest, requiredFields, type RequestMatch } from "../src/lib/requestMatch";
+import { CLASSIFICATION_RANKS, thresholdName, thresholdOf } from "../src/lib/catalog";
+import { answerGaps, askedNames, exactFields, conditionHolds, evalConditions, fieldsOfType, matchRequest, requiredFields, type RequestMatch } from "../src/lib/requestMatch";
 import { CONDITION_OP, requestProblem } from "../src/lib/vpRequest";
 import RequestMatchBlock from "../src/components/RequestMatch";
 
@@ -36,7 +37,8 @@ const form = { ...emptyRecipient(), holderAddress: H.address, holderDid: H.did, 
   courses: "Giải tích 1; 3; 8.5", certificateName: "An toàn thông tin", result: "Đạt loại giỏi" };
 
 console.log("== Danh sách thuộc tính khớp văn bằng cấp thật");
-const namesOfKind = (t: number) => attributeNames(buildCredential(issuer, t, form, 1, "", null).vc);
+// Mục khẳng định xếp loại (24/12/2026) do ví tự chọn theo điều kiện, không phải trường bên hỏi chọn, nên không nằm trong fieldsOfType.
+const namesOfKind = (t: number) => attributeNames(buildCredential(issuer, t, form, 1, "", null).vc).filter((n) => !thresholdOf(n));
 for (const t of [1, 2, 4, 8, 16]) check(`loại ${t}: fieldsOfType đúng bằng các mục văn bằng cấp ra`, JSON.stringify([...fieldsOfType(t)].sort()) === JSON.stringify([...namesOfKind(t)].sort()), [fieldsOfType(t), namesOfKind(t)]);
 check("REQUESTABLE_FIELDS đúng bằng hợp của mọi loại, không trùng",
   JSON.stringify([...REQUESTABLE_FIELDS].sort()) === JSON.stringify([...new Set([1, 2, 4, 8, 16].flatMap(namesOfKind))].sort()));
@@ -91,7 +93,7 @@ const make = async (o: Partial<RequestOptions>) => {
 type Req = Awaited<ReturnType<typeof make>>;
 /** Người học dùng lựa chọn mặc định (đúng phần được hỏi) hoặc `names`; trả lời đi qua mã hoá rồi mở lại như thật. */
 async function answer(r: Req, items: PresentItem[], names?: string[]): Promise<SharePayload> {
-  const payload = buildAnswer(H, items, keys, r.signed, { select: (it, fields) => selectDisclosures(it.plain, names ?? requestedNames(it.plain, fields)) });
+  const payload = buildAnswer(H, items, keys, r.signed, { select: (it) => selectDisclosures(it.plain, names ?? requestedNames(it.plain, askedNames(it.plain, r.req))) });
   return await openAnswer(await sealAnswer(payload, r.req), r.req, requestKeys(V, r.p.seed).epkPriv) as unknown as SharePayload;
 }
 const judge = async (r: Req, p: SharePayload, now = Date.now() + 1000) => {
@@ -324,7 +326,43 @@ console.log("== Điều kiện giá trị (vp-request/v2)");
   const notIn = await judge(reqI, await answer(reqI, [issue(1)], []));
   check("đơn vị cấp thứ hai (có trong danh sách) đạt; đơn vị ngoài danh sách ⇒ không đạt 'đơn vị cấp văn bằng không nằm trong danh sách'", wrongIssuer.m.state === true && notIn.m.state === false && notIn.m.problems.some((x) => /đơn vị cấp văn bằng không nằm trong danh sách/.test(x)), [wrongIssuer.m, notIn.m]);
   const hide = await judge(reqC, await answer(reqC, [issue(1)], ["vnu:fullName"]));
-  check("người học KHÔNG lộ thuộc tính cần kiểm ⇒ các điều kiện về giá trị trượt (không lộ ⇒ trượt) và các thuộc tính ghi 'người học không đưa'", hide.m.state === false && hide.m.conditions.filter((c) => c.state === "unmet").length === 3 && fieldOf(hide.m) === "majorCode:withheld,classification:withheld,graduationYear:withheld", hide.m);
+  check("người học KHÔNG lộ thuộc tính cần kiểm ⇒ các điều kiện về giá trị trượt (không lộ ⇒ trượt) và các thuộc tính ghi 'người học không đưa'", hide.m.state === false && hide.m.conditions.filter((c) => c.state === "unmet").length === 3 && fieldOf(hide.m) === "majorCode:withheld,graduationYear:withheld", hide.m);
+  // Khẳng định ký sẵn (24/12/2026): đạt điều kiện xếp loại mà không lộ xếp loại thật.
+  const RANKS = CLASSIFICATION_RANKS.map((r) => r.value), GTE = CLASSIFICATION_RANKS.map((r) => thresholdName(r.rank));
+  const askC = (value: string, extra: object = {}) => make({ types: [1], conditions: [{ field: "classification", op: "gte", value }], ...extra });
+  const digestCount = (vc: any) => vc.credentialSubject["vnu:sd"].digests.length;
+  check("mọi xếp loại cho cùng số băm, đủ 4 mục khẳng định đúng/sai: đếm băm không suy ra được xếp loại", RANKS.length === 4 && RANKS.every((c) => {
+    const vc = issue(1, { classification: c }).plain as any, subj = disclosedSubject(vc);
+    return digestCount(vc) === 12 && GTE.every((g, i) => subj[g] === (RANKS.indexOf(c) <= i));
+  }));
+  for (const have of RANKS) for (const need of RANKS) {
+    const r = await askC(need), p = await answer(r, [issue(1, { classification: have })]), j = await judge(r, p);
+    const sent = attributeNames((p.vp.verifiableCredential as any[])[0]);
+    const ok = RANKS.indexOf(have) <= RANKS.indexOf(need);
+    check(`có ${have}, hỏi từ ${need}: ${ok ? "đạt" : "không đạt"}; chỉ gửi đúng một mục khẳng định, bản gửi không chứa mục xếp loại`,
+      j.m.state === ok && j.report.overallValid === true && sent.join() === GTE[RANKS.indexOf(need)] && !JSON.stringify(p).includes('"vnu:classification"')
+      && j.m.conditions[0]!.state === (ok ? "met" : "unmet") && (ok || j.m.conditions[0]!.why === `xếp loại dưới ${need}`), [sent, j.m]);
+  }
+  {
+    const r = await askC("Giỏi"), blind = await judge(r, await answer(r, [issue(1)], []));
+    check("người học bỏ chọn mục khẳng định: không đạt, lý do 'Xếp loại không được tiết lộ'", blind.m.state === false && blind.m.conditions[0]!.why === "Xếp loại không được tiết lộ", blind.m);
+    const other = await judge(r, await answer(r, [issue(1)], [thresholdName(4)]));
+    check("đưa mục của bậc khác bậc được hỏi: không tự suy, không đạt", other.m.state === false, other.m);
+    const both = await askC("Giỏi", { fields: ["vnu:classification"] });
+    const p = await answer(both, [issue(1)]);
+    check("bên hỏi đòi thẳng xếp loại: gửi xếp loại thật, không gửi thêm mục khẳng định", attributeNames((p.vp.verifiableCredential as any[])[0]).join() === "vnu:classification" && (await judge(both, p)).m.state === true);
+    check("askedNames: văn bằng cũ không có mục khẳng định thì rơi về xếp loại thật; exactFields không coi đó là trường bên hỏi đòi",
+      askedNames(selectDisclosures(issue(1).plain, ["vnu:classification"]), r.req).join() === "vnu:classification" && exactFields(r.req).length === 0 && exactFields(both.req).join() === "vnu:classification");
+    const old = selectDisclosures(issue(1).plain, ["vnu:classification"]);
+    check("văn bằng cũ lộ xếp loại thật vẫn đạt điều kiện; answerGaps của mục khẳng định rỗng", conditionHolds(r.req.conditions![0]!, old).ok
+      && (() => { const g = answerGaps(r.req, [{ vcType: 1, vc: selectDisclosures(issue(1).plain, [thresholdName(3)]) }]); return g.fields.length + g.conditions.length + g.types.length === 0; })());
+    const odd = { credentialSubject: { id: H.did, [thresholdName(3)]: "true" } };
+    check('mục khẳng định là chuỗi "true" chứ không phải boolean: không đạt', !conditionHolds(r.req.conditions![0]!, odd).ok);
+    check("sau đại học bỏ trống xếp loại: không có mục khẳng định nào", !attributeNames(issue(2, { classification: "" }).plain).some((n) => thresholdOf(n)));
+    const shown = subjectView(selectDisclosures(issue(1, { classification: "Khá" }).plain, [thresholdName(3)]));
+    check("hiển thị: 'Xếp loại từ Giỏi trở lên: Không đạt'; bản đầy đủ không lặp mục khẳng định bên cạnh xếp loại",
+      shown.rows.length === 1 && shown.rows[0]!.label === "Xếp loại từ Giỏi trở lên" && shown.rows[0]!.value === "Không đạt" && !subjectView(issue(1).plain).rows.some((x) => thresholdOf(x.key)), shown);
+  }
   // cùng một văn bằng, qua bộ đối chiếu đầy đủ
   const split = await judge(reqC, await answer(reqC, [issue(1, { classification: "Khá" }), issue(1, { year: "2018" })], need));
   check("hai văn bằng, mỗi cái trượt một điều kiện khác nhau ⇒ không đạt (điều kiện phải thoả đồng thời trên CÙNG một văn bằng)", split.m.state === false && split.m.problems.some((x) => /Không có văn bằng nào đáp ứng đồng thời mọi điều kiện|Không đáp ứng điều kiện/.test(x)), split.m);

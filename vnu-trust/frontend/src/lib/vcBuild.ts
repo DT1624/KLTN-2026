@@ -14,7 +14,7 @@ import { createProof } from "./dataIntegrity";
 import { getBackend } from "./backend";
 import { credentialNaming } from "./vcDisplay";
 import { concealSubject, DISCLOSURES_KEY } from "./selectiveDisclosure";
-import { MAJOR_CODE_RE, type CatalogView } from "./catalog";
+import { classificationThresholds, MAJOR_CODE_RE, type CatalogView } from "./catalog";
 
 export type VcKind = "degree" | "transcript" | "micro";
 
@@ -112,7 +112,7 @@ function buildAttributes(kind: VcKind, r: RecipientForm): Record<string, unknown
       "vnu:faculty": t(r.faculty),
       "vnu:graduationYear": t(r.year),
       // Sau đại học được bỏ trống: không ghi trường rỗng (bộ yêu cầu xác minh coi "không có" là không có).
-      ...(t(r.classification) !== "" ? { "vnu:classification": t(r.classification) } : {}),
+      ...(t(r.classification) !== "" ? { "vnu:classification": t(r.classification), ...classificationThresholds(t(r.classification)) } : {}),
     };
   }
   if (kind === "transcript") {

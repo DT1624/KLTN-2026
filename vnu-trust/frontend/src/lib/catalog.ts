@@ -27,6 +27,19 @@ export const CLASSIFICATION_RANKS: Classification[] = [
 /** Tên cũ của hằng trên (còn dùng làm danh sách hiển thị khi không đọc được `/catalog/classifications`). */
 export const FALLBACK_CLASSIFICATIONS: Classification[] = CLASSIFICATION_RANKS;
 
+/** Tên mục khẳng định ký sẵn "xếp loại từ bậc `rank` trở lên": người học mở mục này thay cho xếp loại thật. */
+export const thresholdName = (rank: number): string => `vnu:classificationGte${rank}`;
+/** Bậc của một mục khẳng định, `null` nếu tên không phải mục khẳng định. */
+export const thresholdOf = (name: string): Classification | null => CLASSIFICATION_RANKS.find((r) => thresholdName(r.rank) === name) ?? null;
+/**
+ * Các mục khẳng định ghi vào văn bằng có xếp loại này. Luôn đủ MỌI bậc, kể cả bậc không đạt (`false`): văn bằng công khai số lượng băm,
+ * bỏ mục `false` thì đếm số băm là biết xếp loại. Xếp loại ngoài thứ bậc ⇒ không có mục nào (không so được).
+ */
+export function classificationThresholds(value: string): Record<string, boolean> {
+  const have = CLASSIFICATION_RANKS.find((r) => r.value === value);
+  return have ? Object.fromEntries(CLASSIFICATION_RANKS.map((r) => [thresholdName(r.rank), have.rank >= r.rank])) : {};
+}
+
 /** Ảnh chụp danh mục dùng để kiểm một dòng người nhận; `null` = không đọc được (chỉ kiểm dạng). */
 export interface CatalogView {
   classifications: string[] | null;
