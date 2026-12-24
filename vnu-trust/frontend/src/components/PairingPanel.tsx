@@ -15,8 +15,8 @@ import Pager from "./Pager";
 import { Alert, Empty, Mono, Section, Spinner } from "./ui";
 
 const pairApi: PairApi = {
-  read: (id, body) => api.post(`/pairings/${id}/read`, body),
-  close: (id, body) => api.post(`/pairings/${id}/close`, body),
+  read: (id, body) => api.postAnonymous(`/pairings/${id}/read`, body),
+  close: (id, body) => api.postAnonymous(`/pairings/${id}/close`, body),
 };
 const checkWallets = (live: boolean): WalletCheck => async (rs) => (await checkRecipients(rs, live)).map((c) => (
   c.problem === NO_CHAIN_CHECK ? { problem: c.problem, unread: true } : c.problem !== null ? c : { problem: null, authKey: c.authKey }));

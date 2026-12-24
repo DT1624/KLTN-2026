@@ -123,6 +123,7 @@ NEW = [
     ("PAIR-link-sig-ignored", "A", "ts", ("pairing.ts", "pairing-check", [("if (!verifySignature(pk, signedLink(link), sig)) return", "if (false) return")])),
     ("PAIR-link-owner-ignored", "A", "ts", ("pairing.ts", "pairing-check", [("if (addressFromPublicKeyHex(pk) !== authKey.toLowerCase()) return", "if (false) return")])),
     ("PAIR-conflict-auto-pick", "A", "ts", ("pairing.ts", "pairing-check", [("entries.filter((e) => !clash(e)).map", "entries.map")])),
+    ("PAIR-answer-with-session", "A", "ts", ("../pages/PairWallet.tsx", "unit/api-session.test", [("api.postAnonymous(`/pairings/", "api.post(`/pairings/")])),
     ("PAIR-csv-wallet-mismatch-ok", "A", "ts", ("csvImport.ts", "pairing-check", [("normAddr(form.holderAddress) !== pair.address)", "false)")])),
     # 24/12/2026: trang xac minh song ngu; ket luan khong phu thuoc chu hien thi. Ca bat: verify-lang-check.
     ("LANG-fail-shown-as-pass", "A", "ts", ("verifyEn.ts", "verify-lang-check", [("c.passed === false ? t.fail : t.unknown);", "c.passed === false ? t.fail : \"Chưa rõ\");")])),

@@ -44,7 +44,7 @@ function PairView({ signed, returnTo }: { signed: SignedPairLink; returnTo: stri
   });
   const problem = pairLinkProblem(signed, asker.data?.authKey, openedAt);
   const send = useMutation({
-    mutationFn: async () => api.post(`/pairings/${boxIdOf(link.code)}/answer`, { blob: await buildPairAnswer(wallet!, signed, asker.data?.authKey) }),
+    mutationFn: async () => api.postAnonymous(`/pairings/${boxIdOf(link.code)}/answer`, { blob: await buildPairAnswer(wallet!, signed, asker.data?.authKey) }),
   });
   if (problem?.code === "signature" || problem?.code === "owner") return <Alert tone="bad" title="Không dùng được liên kết này">{problem.text}</Alert>;
   if (send.isSuccess) {
