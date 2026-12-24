@@ -13,6 +13,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { sha3_256 } from "@noble/hashes/sha3";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { seedRole, sqlTest } from "../lib/seed.mjs";
 import { fakeShareBlob } from "../lib/envelope.mjs";
 import { issueBatch, buildBatch, nextIndex, anchorBody, itemsBody, nextRange, plainVp, fakeTx, rnd, canonical, sha3 } from "../lib/batch-builder.mjs";
@@ -885,8 +886,15 @@ console.log("\n=== v3. GET /api/authority/root, /api/stats, danh sách quản tr
   const d = st.data?.data ?? {};
   const KEYS = ["activeAdmins", "activeDids", "activeIssuers", "admins", "batches", "batchesSource", "chainId", "contract", "credentials", "credentialsSource", "dids", "issuers", "ledgerVersion", "rootAdmin", "rosterVersion"];
   check("GET /stats → 200 không cần đăng nhập, đúng 15 khoá (admins/issuers/dids tổng, active*, rootAdmin, rosterVersion, credentials, batches)", st.status === 200 && JSON.stringify(Object.keys(d).sort()) === JSON.stringify(KEYS), `HTTP ${st.status} ${Object.keys(d).join()}`);
-  check("credentials = số VC trong chỉ mục (nguồn db-index), batches = số lô đã đăng ký (db-index khi offline), chainId 250",
-    d.credentialsSource === "db-index" && d.batchesSource === "db-index" && d.chainId === 250 && String(d.credentials) === dbq3("SELECT count(*) FROM credentials") && String(d.batches) === dbq3("SELECT count(*) FROM vc_batches"), JSON.stringify({ c: d.credentials, b: d.batches, cs: d.credentialsSource, bs: d.batchesSource }));
+  // chainId offline = CHAIN_ID cấu hình của chính backend đang kiểm (môi trường thắng .env; mặc định config.go = 2, Aptos testnet).
+  // Trước 24/12 ghi cứng 250: ở máy .env cũ có 250 nên xanh, CI tạo .env từ .env.example (CHAIN_ID=2) nên đỏ.
+  const cfgChainId = (() => {
+    if (process.env.CHAIN_ID) return Number(process.env.CHAIN_ID);
+    try { const m = readFileSync(new URL("../../backend-go/.env", import.meta.url), "utf8").match(/^CHAIN_ID=(\d+)/m); if (m) return Number(m[1]); } catch { /* không có .env */ }
+    return 2;
+  })();
+  check(`credentials = số VC trong chỉ mục (nguồn db-index), batches = số lô đã đăng ký (db-index khi offline), chainId = CHAIN_ID cấu hình (${cfgChainId})`,
+    d.credentialsSource === "db-index" && d.batchesSource === "db-index" && d.chainId === cfgChainId && String(d.credentials) === dbq3("SELECT count(*) FROM credentials") && String(d.batches) === dbq3("SELECT count(*) FROM vc_batches"), JSON.stringify({ c: d.credentials, b: d.batches, cs: d.credentialsSource, bs: d.batchesSource }));
   check("admins/issuers là số nguyên ≥ active*, rosterVersion số nguyên", [d.admins, d.issuers, d.dids, d.activeAdmins, d.activeIssuers, d.activeDids, d.rosterVersion].every(Number.isInteger) && d.admins >= d.activeAdmins && d.issuers >= d.activeIssuers && d.dids >= d.activeDids, JSON.stringify(d));
   check("offline: issuers = số thực thể vai trò issuer trong chỉ mục", String(d.issuers) === dbq3("SELECT count(*) FROM entities WHERE role = 'issuer'"), `${d.issuers} vs ${dbq3("SELECT count(*) FROM entities WHERE role = 'issuer'")}`);
 

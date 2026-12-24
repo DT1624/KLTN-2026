@@ -84,9 +84,8 @@ async function openHolderFresh(browser, who, words, opts = {}) {
   return a;
 }
 // 05/12/2026: van bang moi nam o muc cho nhan; nhan het roi moi dem so van bang trong ket.
-const waitVault = async (page, n, ms = 90000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if ((await vaultCount(page)) === n) return true; await acceptPending(page, 3000); await sleep(500); } return false; };
-// Ket co the co them van bang ngoai N (vd 3 van bang Q gieo o R143a cho vi H): cho IT NHAT n.
-const waitVaultAtLeast = async (page, n, ms = 90000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if ((await vaultCount(page)) >= n) return true; await acceptPending(page, 3000); await sleep(500); } return false; };
+// atLeast: ket co the co them van bang ngoai n (vd 3 van bang Q gieo o R143a cho vi H) => cho IT NHAT n.
+const waitVault = async (page, n, ms = 90000, atLeast = false) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const c = await vaultCount(page); if (atLeast ? c >= n : c === n) return true; await acceptPending(page, 3000); await sleep(500); } return false; };
 const titles = (page) => page.locator("article h3").allInnerTexts();
 const certOf = (t) => (t.match(/P3-[A-Z]-\d{3}/) ?? [])[0];
 async function waitTitles(page, n, ms = 60000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { const t = (await titles(page)).filter((x) => certOf(x)); if (t.length >= n) return t; await sleep(400); } return (await titles(page)).filter((x) => certOf(x)); }
@@ -1090,7 +1089,7 @@ try {
     };
     // Lien ket chia se 3 van bang cung don vi B, dung lai cho hai luot (goi co / khong co module).
     const h = await openHolderFresh(browser, "H-kn", WORDS.H);
-    if (!(await waitVaultAtLeast(h.page, N))) throw new Error(`KN: ket H chua du ${N} van bang sau 90 s (co ${await vaultCount(h.page)})`);
+    if (!(await waitVault(h.page, N, 90000, true))) throw new Error(`KN: ket H chua du ${N} van bang sau 90 s (co ${await vaultCount(h.page)})`);
     await waitTitles(h.page, 12);
     // Chi chon the van bang loai A (P3-A-...): ket H con 3 van bang Q gieo o R143a, trong do co van bang bi tam ngung CO CHU DICH
     // (R143.5c: tam ngung 5, mo lai 2). Thu tu the theo UUID ngau nhien nen lay "3 the dau" luc dinh the Q tam ngung => checkbox

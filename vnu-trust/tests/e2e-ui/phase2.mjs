@@ -597,6 +597,16 @@ try {
   // ======================= S5 loi chuoi khong tra loi =======================
   await seg("S5-chuoi-khong-tra-loi", async () => {
     // Loi do CHINH kich ban gay ra (chuoi 500 / ngat ket noi): khong tinh la loi bat ngo.
+    // Dem loi goi view dang bay cua trang R (hang doi Hoi dong tu lam moi): het treo thi cho cac loi goi do ket thuc that
+    // (xong hoac bi giao dien huy o 8 s) roi moi go mien tru. Cho theo trang thai, khong theo thoi gian co dinh.
+    const VIEW = /4189\/v1\/view/, fly = { n: 0, w: [] };
+    const onReq = (q) => { if (VIEW.test(q.url())) fly.n++; };
+    const onEnd = (q) => { if (VIEW.test(q.url()) && fly.n > 0 && --fly.n === 0) fly.w.splice(0).forEach((f) => f()); };
+    A.R.page.on("request", onReq); A.R.page.on("requestfinished", onEnd); A.R.page.on("requestfailed", onEnd);
+    const waitInflightViewsDrained = async () => {
+      if (fly.n > 0) await new Promise((res, rej) => { fly.w.push(res); const t = setTimeout(() => rej(new Error(`S5: ${fly.n} loi goi view cua R chua ket thuc sau 30 s`)), 30000); fly.w.push(() => clearTimeout(t)); });
+      A.R.page.off("request", onReq); A.R.page.off("requestfinished", onEnd); A.R.page.off("requestfailed", onEnd);
+    };
     const a5 = [{ re: /^http500 \[ANON\] POST http:\/\/127\.0\.0\.1:4189\/v1\/view/, why: "S5 failViews" }, { re: /^requestfailed \[ANON\].*4189\/v1\/view/, why: "S5 hangViews" }, { re: /^console\.error \[ANON\].*ERR_EMPTY_RESPONSE/, why: "S5 hangViews" },
       // v3: trang Hoi dong cua R (mo san) tu lam moi hang doi moi 20 s nen cung bi treo/loi khi fullnode gia treo
       { re: /^(requestfailed|http500) \[R\].*4189\/v1\/view/, why: "S5 hangViews/failViews: hang doi Hoi dong tu lam moi" }, { re: /^console\.error \[R\].*(ERR_EMPTY_RESPONSE|500)/, why: "S5" }];
@@ -629,6 +639,10 @@ try {
     // hangMs=6000: moi lan goi view treo 6 giay roi bi ngat; trang goi tuan tu nhieu view nen ket luan den cham nhung phai den.
     await ctl({ hangViews: true, hangMs: 6000 });
     const t0 = Date.now(); const v2 = await verifyLink(browser, links.M); await ctl({ hangViews: false });
+    // Loi gọi view phat ra luc fullnode gia con treo (vd hang doi Hoi dong cua R tu lam moi) chi bi giao dien huy sau
+    // FULLNODE_TIMEOUT_MS.read = 8 s: go danh sach mien tru ngay thi loi do roi vao S6 (CI 24/12, X2.2 do). Cho het han doc
+    // roi moi go (khong phai sleep tuy tien: bang dung han huy cua giao dien + 1 s).
+    await waitInflightViewsDrained();
     H.allow = H.allow.filter((x) => !a5.includes(x));
     rec("S5.2", "chuoi treo (moi view 6s roi dut ket noi): van KHONG 'that', trang co ket luan sau <=70s (khong quay mai)", "verdict != that, co ket luan", `${v2.verdict} | sau ${Math.round((Date.now() - t0) / 1000)}s | ${gs(v2)}`, !isThat(v2) && v2.verdict !== "(khong co ket luan)");
   });

@@ -158,7 +158,7 @@ func Load() (*Config, error) {
 	if err != nil {
 		add("%v", err)
 	}
-	chainID, err := envInt("CHAIN_ID", 250)
+	chainID, err := envInt("CHAIN_ID", 2) // Aptos testnet (đổi từ 250 = Movement, 24/12/2026)
 	if err != nil {
 		add("%v", err)
 	}
