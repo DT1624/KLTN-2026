@@ -16,7 +16,7 @@ M = [
  ("c_verify_no_issuer_sig", "verify.ts", "verify-check", [("return verifySignature(publicKeyHex, canonicalize(credentialContent(vc)), proofValue) ? null : \"\";", "return null;")]),
  ("d_verify_null_is_ok", "verify.ts", "verify-check", [("core.some((c) => c.passed === null)", "false")]),
  ("e_verify_no_subject_eq", "verify.ts", "verify-check", [("subj === holderDid && ", "")]),
- ("f_verify_no_revoked_bit", "verify.ts", "verify-check", [('add("validity", "Văn bằng chưa bị thu hồi", !st.revoked,', 'add("validity", "Văn bằng chưa bị thu hồi", true,')]),
+ ("f_verify_no_revoked_bit", "verify.ts", "verify-check", [('add("validity", "vc-not-revoked", !st.revoked,', 'add("validity", "vc-not-revoked", true,')]),
  # GD4 (hop thu mu). g: muc holder dung dia chi lam kid; h: bo so tag cuc bo; i1/i2: ack khong sau put thanh cong; j: keep co dinh true.
  ("g_seal_holder_kid_is_address", "vcCrypto.ts", "inbox-check", [("      kid = k.tag;", "      kid = normAddr(r.address);")]),
  ("h_inbox_no_local_tag_match", "inbox.ts", "inbox-check", [("keys.find((k) => inboxTagFromEpk(it.epk, k) === tag) : undefined;", "keys[0] : undefined;")]),
@@ -36,7 +36,7 @@ M = [
  # 92.8 (spec F3): phep "Chi so thuoc dung lo da neo" (nhom validity, KHONG advisory, doc get_root_indices MOT lan moi goc, KHONG gui chi so cho nut).
  # n1: go phep (luon dat); n2: thanh advisory (khong anh huong overallValid); n3: gui chi so van bang cho nut (goi get_status_list voi
  # purpose = chi so: moi doi so /view bi quet trong W1); n4: khong dem theo goc (moi van bang goi lai).
- ("n2_verify_indices_advisory", "verify.ts", "verify-batch-index-check", [('add("validity", "Chỉ số trạng thái hợp lệ", idxCheck.passed, idxCheck.detail,\n      { ...ex, facts: [', 'add("validity", "Chỉ số trạng thái hợp lệ", idxCheck.passed, idxCheck.detail,\n      { ...ex, advisory: true, facts: [')]),
+ ("n2_verify_indices_advisory", "verify.ts", "verify-batch-index-check", [('add("validity", "status-index", idxCheck.passed, idxCheck.detail,\n      { ...ex, facts: [', 'add("validity", "status-index", idxCheck.passed, idxCheck.detail,\n      { ...ex, advisory: true, facts: [')]),
  # 96.4 (cau dao chainDown trong chainViews). o1: bo thoat sau sleep; o2: khong bat cau dao khi het luot thu (chi khi nut treo);
  # o3: bat cau dao ngay o loi dau tien (ca doi chung 429 phai do); o4: khong tat cau dao khi co loi goi thanh cong.
  ("o2_chaindown_not_on_exhausted_retries", "verify.ts", "verify-chaindown-check", [("if (slow || (retry && attempt >= RETRY_WAIT_MS.length)) {", "if (slow) {")]),
@@ -80,7 +80,7 @@ M = [
  ("u7b_name_no_doc_cache", "verify.ts", "verify-check", [("let v = docCache.get(cid);", "let v: Promise<any> | undefined;")]),
  ("u8_name_no_empty_cid_check", "verify.ts", "verify-check", [('if (info.cid === "" || info.hash === "") return bad(', 'if (false) return bad(')]),
  # 117 (trang xac minh the theo van bang). Bat o verify-view-check (statusOf/scope/mergeChecks/summarizeStates dung du lieu verifyPayload).
- ("v117_s1_revoked_before_wrong_holder", "verify.ts", "verify-view-check", [('  c = pick(named("Văn bằng cấp cho đúng người giữ", false));\n  if (c) return res("wrong-holder", "Không cấp cho người trình bày", c);\n', ""), ('  c = pick((x) => x.passed === false && (x.name === "Văn bằng chưa bị thu hồi" || x.name === "Gốc Merkle chưa bị thu hồi"));\n  if (c) return res("revoked", "Đã bị thu hồi", c);\n', '  c = pick((x) => x.passed === false && (x.name === "Văn bằng chưa bị thu hồi" || x.name === "Gốc Merkle chưa bị thu hồi"));\n  if (c) return res("revoked", "Đã bị thu hồi", c);\n  c = pick(named("Văn bằng cấp cho đúng người giữ", false));\n  if (c) return res("wrong-holder", "Không cấp cho người trình bày", c);\n')]),
+ ("v117_s1_revoked_before_wrong_holder", "verify.ts", "verify-view-check", [('  c = pick(named("vc-subject", false));\n  if (c) return res("wrong-holder", "Không cấp cho người trình bày", c);\n', ""), ('  c = pick((x) => x.passed === false && (x.id === "vc-not-revoked" || x.id === "root-not-revoked"));\n  if (c) return res("revoked", "Đã bị thu hồi", c);\n', '  c = pick((x) => x.passed === false && (x.id === "vc-not-revoked" || x.id === "root-not-revoked"));\n  if (c) return res("revoked", "Đã bị thu hồi", c);\n  c = pick(named("vc-subject", false));\n  if (c) return res("wrong-holder", "Không cấp cho người trình bày", c);\n')]),
  ("v117_s2_tampered_own_only", "verify.ts", "verify-view-check", [('let c = pick((x) => x.group === "integrity" && x.passed === false);', 'let c = ownC.find((x) => x.group === "integrity" && x.passed === false);')]),
  ("v117_s3a_unauthorized_includes_vp", "verify.ts", "verify-view-check", [('c = ownC.find((x) => x.group === "issuer" && x.passed === false);', 'c = pick((x) => x.group === "issuer" && x.passed === false);')]),
  ("v117_s3b_no_unknown_branch", "verify.ts", "verify-view-check", [('c = pick((x) => (x.group === "integrity" || x.group === "issuer") && x.passed === null);', 'c = undefined;')]),
@@ -271,7 +271,7 @@ M = [
  # aa6a (chi issuerActive: null -> true) BO KHOI DANH SACH: TUONG DUONG. didActive va active cung suy ra tu MOT snapshot nen cung null; mergeParts cho null thang true,
  # nen 'Don vi cap con duoc tin cay' van null. Chi bat duoc khi ca hai doi cung luc (aa6).
  # P4 ra soat cuoi: aa12/aa16 tung SONG vi nham bo test (ca bat nam o verify-view-check "goi gon null" / verify-v3-check D1), khong phai thieu ca.
- ("aa12_held_null_is_ok", "verify.ts", "verify-view-check", [('add("validity", "Gốc Merkle không bị tạm ngưng", null, "Không đọc được chuỗi để kiểm tạm ngưng gốc Merkle.", exB);', 'add("validity", "Gốc Merkle không bị tạm ngưng", true, "Không đọc được chuỗi để kiểm tạm ngưng gốc Merkle.", exB);')]),
+ ("aa12_held_null_is_ok", "verify.ts", "verify-view-check", [('add("validity", "root-not-held", null, "Không đọc được chuỗi để kiểm tạm ngưng gốc Merkle.", exB);', 'add("validity", "root-not-held", true, "Không đọc được chuỗi để kiểm tạm ngưng gốc Merkle.", exB);')]),
  ("aa15_status_no_root_held_branch", "verify.ts", "verify-v3-check", [('  c = pick((x) => x.passed === false && x.code === "root-held");\n  if (c) return res("suspended", "Lô đang tạm ngưng", c);\n', "")]),
  ("aa16_status_no_window_label", "verify.ts", "verify-v3-check", [('c.code === "issuer-untrusted-window" ? "Đơn vị cấp không được tin cậy khi cấp" : "Không do đơn vị có quyền cấp"', '"Không do đơn vị có quyền cấp"')]),
  # aa17_succ_no_step_limit BO KHOI DANH SACH (P4 ra soat cuoi): TUONG DUONG. Doi tran vong lap 5 -> 50 khong doi hanh vi: trong vong da co `if (i === 4 || !views.getSuccessor) break;`
@@ -289,7 +289,7 @@ M = [
  ("bb16_params_add_window_missing_arg", "bcs.ts", "bcs-check", [('"trust_window::add_window": ["address", "u64", "u64", "u8"],', '"trust_window::add_window": ["address", "u64", "u8"],')]),
  ("bb17_params_suspend_root_dropped", "bcs.ts", "bcs-check", [('  "root_hold::suspend_root": ["bytes", "u8"],\n', "")]),
  # ee7 (bo rao exists/anchoredAt luc nap dem validAt) da go: dot bien TUONG DUONG, cho doc (phep cua so) tu kiem cung dieu kien (vong 139).
- ("ee8_statusof_held_before_revoked", "verify.ts", "verify-v3-check", [("  c = pick((x) => x.passed === false && (x.name === \"Văn bằng chưa bị thu hồi\" || x.name === \"Gốc Merkle chưa bị thu hồi\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n", ""), ("  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n", "  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n  c = pick((x) => x.passed === false && (x.name === \"Văn bằng chưa bị thu hồi\" || x.name === \"Gốc Merkle chưa bị thu hồi\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n")]),
+ ("ee8_statusof_held_before_revoked", "verify.ts", "verify-v3-check", [("  c = pick((x) => x.passed === false && (x.id === \"vc-not-revoked\" || x.id === \"root-not-revoked\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n", ""), ("  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n", "  c = pick((x) => x.passed === false && x.code === \"root-held\");\n  if (c) return res(\"suspended\", \"Lô đang tạm ngưng\", c);\n  c = pick((x) => x.passed === false && (x.id === \"vc-not-revoked\" || x.id === \"root-not-revoked\"));\n  if (c) return res(\"revoked\", \"Đã bị thu hồi\", c);\n")]),
  # 143.7 (F7 recoverIssued): a: 404 (phong bi da het han giu) bi tinh la loi thay vi "missing"; b: bo qua kiem "da co trong ket" (goi API cho ca van bang da co).
  ("v143_a_recover_404_is_failed", "recoverIssued.ts", "recover-issued", [("if (e instanceof ApiError && e.status === 404) out.missing.push(c.vc_id);", "if (false as boolean) out.missing.push(c.vc_id);")]),
  ("v143_b_recover_no_skip_held", "recoverIssued.ts", "recover-issued", [('if (await vault.get("issuer", c.vc_id)) continue;', "")]),
@@ -479,7 +479,7 @@ M = [
  ("p3_bits_not_msb", "verify.ts", "verify-v3-check", [("(x[j >> 3]! & (0x80 >> (j & 7))) !== 0", "(x[j >> 3]! & (1 << (j & 7))) !== 0")]),
  ("p3_bits_slice_len_unchecked", "verify.ts", "verify-v3-check", [("return b !== null && b.length === Math.ceil(count / 8) ? b : null;", "return b;"), ("if (!rev || !sus || rev.length !== n || sus.length !== n) return null;", "if (!rev || !sus) return null;")]),
  ("p3_batch_chunk_65", "verify.ts", "verify-v3-check", [("export const BATCH_CHUNK = 64;", "export const BATCH_CHUNK = 65;")]),
- ("p3_held_ignored", "verify.ts", "verify-v3-check", [('add("validity", "Gốc Merkle không bị tạm ngưng", !root.held,', 'add("validity", "Gốc Merkle không bị tạm ngưng", true,')]),
+ ("p3_held_ignored", "verify.ts", "verify-v3-check", [('add("validity", "root-not-held", !root.held,', 'add("validity", "root-not-held", true,')]),
  ("p3_key_status0_accepted", "verify.ts", "verify-v3-check", [("keyOk = rb.issuerKeyStatus !== 0 && keyHex(rb.issuerKey)", "keyOk = keyHex(rb.issuerKey)")]),
  ("p3_key_at_anchor_not_compared", "verify.ts", "verify-v3-check", [('keyHex(rb.issuerKey) !== "" && keyHex(rb.issuerKey) === keyHex(e.issuerPublicKeyHex);', 'keyHex(rb.issuerKey) !== "";')]),
  ("p3_key_status2_no_warning", "verify.ts", "verify-v3-check", [("keyHex(e.issuerPublicKeyHex);\n      keyUncertain = keyOk && rb.issuerKeyStatus === 2;", "keyHex(e.issuerPublicKeyHex);\n      keyUncertain = false;")]),

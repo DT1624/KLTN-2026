@@ -58,18 +58,18 @@ MUT = {
     # 101.9: dot bien cho yeu cau bo sung (phep tham khao, dong Neo luc, bao cao may chu). Ky vong do lay tu mau chip that o trinh duyet.
     # n1: phep tham khao DAT lai xam => S4.14b do (pha 2, khong co loc doan nen chay ca pha 2).
     "n1": dict(file=FE + "Verify.tsx", phase="2", segs="S4-tham-khao-dat", expect=r"HONG S4\.14b",
-               old='      {c.passed === true ? <Badge tone="ok">Đạt</Badge>\n        : c.passed === null',
+               old='      {c.passed === true ? <Badge tone="ok">{t("Đạt", "Passed")}</Badge>\n        : c.passed === null',
                new='      {c.passed === true ? <Badge tone={c.advisory ? "muted" : "ok"}>Đạt</Badge> /* MUTATION n1 */\n        : c.passed === null',
                why="phep tham khao dat lai chip xam"),
     # n2: phep tham khao 'Khong kiem duoc' lai vang => S5.14 do.
     "n2": dict(file=FE + "Verify.tsx", phase="2", segs="S5-chuoi", expect=r"HONG S5\.14",
-               old='<Badge tone={c.advisory ? "muted" : "warn"}>Không kiểm được</Badge>',
-               new='<Badge tone="warn">Không kiểm được</Badge> /* MUTATION n2 */',
+               old='<Badge tone={c.advisory ? "muted" : "warn"}>{t("Không kiểm được", "Not checked")}</Badge>',
+               new='<Badge tone="warn">{t("Không kiểm được", "Not checked")}</Badge> /* MUTATION n2 */',
                why="phep tham khao khong kiem duoc lai chip vang"),
     # n3: bo dong 'Neo luc' => S4.15 do.
     "n3": dict(file=FE + "Verify.tsx", phase="2", segs="S4-tham-khao-dat", expect=r"HONG S4\.15",
-               old='{c.name === "Gốc Merkle do đơn vị cấp neo trên chuỗi" && c.passed === true && c.vcId\n',
-               new='{false && c.name === "Gốc Merkle do đơn vị cấp neo trên chuỗi" && c.passed === true && c.vcId /* MUTATION n3 */\n',
+               old='{c.id === "root-anchored" && c.passed === true && c.vcId\n',
+               new='{false && c.id === "root-anchored" && c.passed === true && c.vcId /* MUTATION n3 */\n',
                why="bo dong 'Neo luc'"),
     # n4: bao cao may chu tra lai chip xam 'Tham khao' cho phep tham khao => P9.7 do (pha 3, doan P9g).
     "n4": dict(file=FE + "Verify.tsx", segs="P9g", expect=r"HONG P9\.7",
@@ -96,8 +96,8 @@ MUT = {
     # nen x1 chi bat duoc khi co ca "Don vi cap khai: ... (chua xac thuc)" => KHONG khai bao o day (xem handoff).
     # x1: chu thich hien ten don vi khi xac thuc, doi lai: bo hang "Luu van bang vao ket" xac nhan => khai bao o nhom PendingCredentials ben duoi.
     "x2": dict(file=FE + "Verify.tsx", phase="2", segs="S4-the-van-bang", expect=r"HONG S(4\.20|6\.2a)",
-               old='{st && <Badge tone={st.state === "valid" ? "ok" : st.state === "unknown" ? "muted" : "bad"}>{st.label}</Badge>}',
-               new='{false && st && <Badge tone={st.state === "valid" ? "ok" : st.state === "unknown" ? "muted" : "bad"}>{st.label}</Badge>} {/* MUTATION x2: bo badge trang thai */}',
+               old='{st && <Badge tone={st.state === "valid" ? "ok" : st.state === "unknown" ? "muted" : "bad"}>{t(st.label, STATUS_EN[st.label] ?? st.label)}</Badge>}',
+               new='{false && st && <Badge tone={st.state === "valid" ? "ok" : st.state === "unknown" ? "muted" : "bad"}>{t(st.label, STATUS_EN[st.label] ?? st.label)}</Badge>} {/* MUTATION x2: bo badge trang thai */}',
                why="the van bang khong con badge trang thai"),
     # 120 (muc cho nhan). y1: "Nhan vao ket" luu thang (khong qua khung xac nhan) => S3.0d do; y2: "Nhan tat ca" luu thang => S3.0e do;
     # y3: loi lay khoa don vi cap bi coi la khoa rac (=> authentic false thay vi null "Chua kiem duoc") => S3.0b do.

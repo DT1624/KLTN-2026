@@ -705,12 +705,12 @@ def stop(p):
             os.killpg(p.pid, signal.SIGKILL)
 
 
-SCRIPTS = {"flow": "full-flow.mjs", "sec": "security-regression.mjs", "tamper": "tamper-check.mjs", "ttl": "share-ttl.mjs", "vpr": "vp-request.mjs",
+SCRIPTS = {"flow": "full-flow.mjs", "sec": "security-regression.mjs", "tamper": "tamper-check.mjs", "ttl": "share-ttl.mjs", "vpr": "vp-request.mjs", "pair": "pairing.mjs",
            "inbox": "inbox.mjs", "gd5": "batch-check-audit.mjs", "contract": "contract.mjs", "pagination": "pagination.mjs"}
 TESTS = os.path.join(ROOT, "tests")
 
 
-KIND_ORDER = ["unit", "contract", "pagination", "signed", "rotate", "mock", "flow", "sec", "tamper", "ttl", "vpr", "inbox", "gd5", "pin"]
+KIND_ORDER = ["unit", "contract", "pagination", "signed", "rotate", "mock", "flow", "sec", "tamper", "ttl", "vpr", "pair", "inbox", "gd5", "pin"]
 
 
 def run_tests(kind):

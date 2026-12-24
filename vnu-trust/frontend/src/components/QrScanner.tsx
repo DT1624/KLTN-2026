@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { parseScannedShare } from "../lib/qrShare";
+import { useT } from "../hooks/useLang";
 
 // Kiểu BarcodeDetector khai báo cục bộ tối thiểu (lib DOM chưa có).
 interface DetectedCode { rawValue: string }
@@ -66,12 +67,25 @@ const shareValue = (text: string): string => {
  * Hộp thoại quét mã QR; không điều hướng. `parse` đọc nội dung quét được (sai loại thì ném lỗi tiếng Việt), giá trị trả về đi
  * qua onResult; mặc định là liên kết chia sẻ, trả `<token>#k=<khoá>`.
  */
-export default function QrScanner({ onResult, onClose, parse = shareValue, hint = "Đưa mã QR người học gửi vào khung hình." }: {
+/** Câu tiếng Anh cho từng thông báo; lỗi do `parse` ném ra chỉ có tiếng Việt nên dùng câu chung. */
+const SCAN_EN: Record<string, string> = {
+  "Trình duyệt đã từ chối quyền dùng camera. Hãy cho phép camera hoặc chọn ảnh mã QR.": "The browser denied camera access. Allow the camera, or choose an image of the QR code.",
+  "Không tìm thấy camera trên thiết bị này. Hãy chọn ảnh mã QR hoặc dán liên kết.": "No camera was found on this device. Choose an image of the QR code, or paste the link.",
+  "Không mở được camera. Hãy chọn ảnh mã QR hoặc dán liên kết.": "The camera could not be opened. Choose an image of the QR code, or paste the link.",
+  "Cần HTTPS (hoặc localhost) để dùng camera. Hãy chọn ảnh mã QR hoặc dán liên kết.": "The camera needs HTTPS (or localhost). Choose an image of the QR code, or paste the link.",
+  "Trình duyệt này không hỗ trợ camera. Hãy chọn ảnh mã QR hoặc dán liên kết.": "This browser does not support the camera. Choose an image of the QR code, or paste the link.",
+  "Không thấy mã QR trong ảnh. Hãy chọn ảnh rõ nét, đủ cả khung mã.": "No QR code was found in the image. Choose a sharp image that shows the whole code.",
+  "Không đọc được ảnh này. Hãy chọn tệp ảnh PNG hoặc JPEG chứa mã QR.": "This image could not be read. Choose a PNG or JPEG image that contains a QR code.",
+};
+
+export default function QrScanner({ onResult, onClose, parse = shareValue, hint }: {
   onResult: (value: string) => void;
   onClose: () => void;
   parse?: (text: string) => string;
   hint?: string;
 }) {
+  const { t } = useT();
+  const say = (m: string) => t(m, SCAN_EN[m] ?? "This is not a VNU-Trust share link.");
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const decoderRef = useRef<Decoder | null>(null);
@@ -178,20 +192,20 @@ export default function QrScanner({ onResult, onClose, parse = shareValue, hint 
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="qr-scan-h" className="sheet shadow-raised p-5 w-full max-w-md space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="qr-scan-h" className="text-lg font-semibold">Quét mã QR</h2>
-          <button type="button" className="btn-secondary" autoFocus onClick={() => cbRef.current.onClose()}>Đóng</button>
+          <h2 id="qr-scan-h" className="text-lg font-semibold">{t("Quét mã QR", "Scan QR code")}</h2>
+          <button type="button" className="btn-secondary" autoFocus onClick={() => cbRef.current.onClose()}>{t("Đóng", "Close")}</button>
         </div>
         {camErr ? (
-          <p role="alert" className="rounded-sheet bg-son-tint text-son p-3 text-sm">{camErr}</p>
+          <p role="alert" className="rounded-sheet bg-son-tint text-son p-3 text-sm">{say(camErr)}</p>
         ) : (
           <video ref={videoRef} playsInline muted className="w-full rounded-sheet border border-rule bg-black aspect-square object-cover" />
         )}
-        <p className="text-sm text-muted">{hint} Mọi bước giải mã diễn ra trên máy bạn.</p>
-        {msg && <p role="alert" className="rounded-sheet bg-son-tint text-son p-3 text-sm">{msg}</p>}
+        <p className="text-sm text-muted">{hint ?? t("Đưa mã QR người học gửi vào khung hình.", "Point the camera at the QR code the holder sent you.")} {t("Mọi bước giải mã diễn ra trên máy bạn.", "All decryption happens on your device.")}</p>
+        {msg && <p role="alert" className="rounded-sheet bg-son-tint text-son p-3 text-sm">{say(msg)}</p>}
         <div>
           <input ref={fileRef} type="file" accept="image/*" className="sr-only" id="qr-scan-file"
             onChange={(e) => { void onFile(e.target.files?.[0]); }} />
-          <label htmlFor="qr-scan-file" className="btn-secondary cursor-pointer inline-flex">Chọn ảnh mã QR</label>
+          <label htmlFor="qr-scan-file" className="btn-secondary cursor-pointer inline-flex">{t("Chọn ảnh mã QR", "Choose a QR code image")}</label>
         </div>
       </div>
     </div>

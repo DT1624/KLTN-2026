@@ -19,7 +19,7 @@ export function mergeChecks(checks: ClientCheck[], scope: ClientCheck["scope"]):
   const groups = new Map<string, ClientCheck[]>();
   for (const c of checks) {
     if (c.scope !== scope) continue;
-    const k = `${c.scopeKey ?? ""}\u0000${c.name}`;
+    const k = `${c.scopeKey ?? ""}\u0000${c.id}`;
     const g = groups.get(k);
     if (g) g.push(c); else groups.set(k, [c]);
   }

@@ -333,6 +333,46 @@ try {
     await H.inspect(A.AD, "admin-tam-ngung-quan-tri-vien");
   });
 
+  await seg("b-ghep-ma", async () => {
+    // Don vi B phat lien ket cho hai ma; K mo lien ket, ky; B nhan ve roi nhap danh sach KHONG co cot vi.
+    const p = A.B.page, k = A.K.page;
+    await spaGo(p, "/issuer"); await tab(p, "Ghép mã sinh viên");
+    await p.getByLabel("Mã sinh viên, mỗi dòng một mã").fill("02200011\n02200012\n02200011");
+    const dup = await visible(p.getByText(/mã sinh viên 02200011 trùng với dòng 1/), 8000);
+    await p.getByLabel("Mã sinh viên, mỗi dòng một mã").fill("02200011\n02200012");
+    const reqs = []; const spy = (r) => { if (/pairings/.test(r.url())) reqs.push(r.url() + (r.postData() ?? "")); };
+    p.on("request", spy); k.on("request", spy);
+    await p.getByRole("button", { name: "Tạo 2 liên kết" }).click();
+    const made = await visible(p.getByText("Đã tạo 2 liên kết"), 20000);
+    const dl = p.waitForEvent("download", { timeout: 15000 }); await p.getByRole("button", { name: /^Tải danh sách liên kết \(2\)$/ }).click();
+    const lk = path.join(OUT, "pv3-lien-ket.csv"); await (await dl).saveAs(lk);
+    const url = /02200011,([^,]+)/.exec(fs.readFileSync(lk, "utf8"))[1];
+    await spaGo(k, new URL(url).pathname + new URL(url).hash);
+    const seen = await visible(k.getByText("02200011"), 15000);
+    const btn = k.getByRole("button", { name: "Ký xác nhận và gửi" });
+    const off = await btn.isDisabled();
+    await k.getByRole("checkbox").check(); await btn.click({ timeout: 30000 });
+    const done = await visible(k.getByText("Đã gửi xác nhận"), 20000);
+    await H.inspect(A.K, "ghep-ma-sinh-vien");
+    rec("p1", "phat lien ket va sinh vien ky: ma trung bi bao; nut ky tat cho toi khi xac nhan; dich vu KHONG thay ma sinh vien",
+      "trung=true; tao 2; tat=true; gui xong; khong co ma trong moi yeu cau", `trung=${dup}; tao=${made}; tat=${off}; xong=${done}; yeuCau=${reqs.length}; lo=${reqs.some((r) => /0220001[12]/.test(r))}`,
+      dup && made && seen && off && done && reqs.length >= 2 && !reqs.some((r) => /0220001[12]/.test(r)));
+    await p.getByRole("button", { name: "Nhận trả lời mới" }).click();
+    const got = await visible(p.getByText("Đã ghép thêm 1 mã sinh viên"), 20000);
+    await H.inspect(A.B, "ghep-ma-don-vi");
+    const left = Number(sql("select count(*) from pair_boxes"));
+    await tab(p, "Cấp văn bằng mới"); await p.locator("#vt").selectOption("16");
+    const file = path.join(OUT, "pv3-ghep.csv"); fs.writeFileSync(file, "\ufeffMã sinh viên;Họ và tên;Tên chứng chỉ;Kết quả\n02200011;Trần Thị K;Python;Đạt\n02200012;Lê Văn X;Python;Đạt\n");
+    await p.locator("input[type=file]").setInputFiles(file);
+    const one = await visible(p.getByText(/1 hợp lệ/), 15000), miss = await visible(p.getByText(/02200012 chưa ghép với ví nào/), 5000);
+    await p.getByRole("button", { name: "Nhập 1 người nhận vào lô" }).click();
+    const wal = await p.locator("fieldset", { hasText: /^Người nhận \d/ }).last().getByLabel(/^Địa chỉ ví người nhận(\s|$)/).first().inputValue();
+    rec("p2", "don vi nhan tra loi, hop da luu bi xoa; nhap danh sach chi co ma sinh vien: tu dien dung vi cua K, ma chua ghep bao loi dong",
+      "ghep 1; con 1 hop; 1 hop le; vi = K", `ghep=${got}; hop=${left}; hopLe=${one}; thieu=${miss}; vi=${wal === ADDR.K}`, got && left === 1 && one && miss && wal === ADDR.K);
+    await spaGo(p, "/"); await spaGo(k, "/holder"); // bo dong vua nhap, khong cap
+    p.off("request", spy); k.off("request", spy);
+  });
+
   // ======================= d xac minh =======================
   await seg("d-xac-minh", async () => {
     if (!batchX) throw new Error("khong co lo X");
@@ -346,6 +386,21 @@ try {
     rec("d2", "hoi dong thu hoi 1 van bang (revoke_one) cua lo: lien ket cua van bang do TRUOT (Hieu luc Khong dat); van bang cung lo van 'that' + 3 nhom Dat",
       "H: khong that, Hieu luc Khong dat; K: that, Dat x3", `thuHoi=${JSON.stringify(rc)}; H: ${vH2.verdict} | ${gs(vH2)}; K: ${vK2.verdict} | ${gs(vK2)}`,
       rc.ok && rc.executed && !isThat(vH2) && /^Không đạt/.test(vH2.groups["Hiệu lực văn bằng"] ?? "") && isThat(vK2) && allDat(vK2));
+    { // d5: trang xac minh song ngu, tren van bang that (K) va van bang da thu hoi (H)
+      const anon = await H.newActor(browser, "ANON"), pg = anon.page;
+      const h2 = () => pg.locator("h2").first().innerText();
+      const open = async (link, lang) => { const u = new URL(link); if (lang) u.searchParams.set("lang", lang); await pg.goto("about:blank"); await pg.goto(u.href); await pg.locator("form button.btn-primary").click(); await pg.locator("h2").first().waitFor({ timeout: 40000 }); return h2(); };
+      const en = await open(links.K, "en"), badge = await pg.getByText("Passed", { exact: true }).count();
+      await pg.getByRole("button", { name: "Tiếng Việt" }).click(); const back = await h2();
+      await pg.getByRole("button", { name: "English" }).click();
+      const saved = await open(links.H, ""), odd = await open(links.K, "fr");
+      await open(links.H, "en"); await pg.getByText("Show all checks").first().click();
+      await H.inspect(anon, "xac-minh-tieng-anh");
+      await anon.ctx.close();
+      rec("d5", "trang xac minh tieng Anh: van bang that / bi thu hoi cho cung ket luan nhu tieng Viet; nut doi ngon ngu giu ket qua; lua chon duoc nho; ngon ngu la ve tieng Viet",
+        "Genuine credential / Van bang that / Verification failed / Van bang that", `en=${en}; dat=${badge}; vi=${back}; nho=${saved}; la=${odd}`,
+        en === "Genuine credential" && badge >= 2 && back === "Văn bằng thật" && saved === "Verification failed" && odd === "Văn bằng thật");
+    }
     // d3: admin tam ngung CA LO bang suspend_root (1 giao dich)
     const before = (await txAll("root_hold::suspend_root", ADDR.AD)).length;
     await spaGo(A.AD.page, "/admin?tab=van-bang"); await sleep(800);

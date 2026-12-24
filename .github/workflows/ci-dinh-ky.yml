@@ -1,4 +1,4 @@
-# CI T3 (định kỳ 2 tuần / chạy tay): toàn bộ kiểm thử + đột biến lõi (--all) + quét phụ thuộc. KHÔNG deploy.
+# CI T3 (định kỳ 2 lần mỗi tuần / chạy tay): toàn bộ kiểm thử + đột biến lõi (--all) + quét phụ thuộc. KHÔNG deploy.
 #   plan           Cron: bỏ qua kiểm thử/đột biến nếu vnu-trust/ và .github/ không đổi từ lượt định kỳ xanh gần nhất.
 #                  Chạy tay luôn chạy. Quét phụ thuộc KHÔNG phụ thuộc plan (lỗ hổng mới công bố dù mã không đổi).
 #   kiem-thu       static + unit + api + system (E1..E4).
@@ -12,7 +12,7 @@ name: CI định kỳ
 
 on:
   schedule:
-    - cron: "17 19 1,15 * *" # 02:17 sáng giờ Việt Nam, ngày 2 và 16 hằng tháng (~2 tuần/lần; tránh phút 0: GitHub hay dồn lịch)
+    - cron: "17 19 * * 0,3" # 02:17 sáng giờ Việt Nam, thứ Hai và thứ Năm (3-4 ngày/lần; kho công khai nên không tính phút; tránh phút 0: GitHub hay dồn lịch)
   workflow_dispatch:
     inputs:
       mutation:
