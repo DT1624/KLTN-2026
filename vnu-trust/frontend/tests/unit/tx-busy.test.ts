@@ -1,4 +1,4 @@
-// UT.busy-01..05: duong ky va gui giao dich (src/lib/chain.ts submitEntry) khi nut chuoi tra 429 (gap that tren production 24/12/2026).
+// UT.busy-01..07: duong ky va gui giao dich (src/lib/chain.ts submitEntry) khi nut chuoi tra 429 (gap that tren production 24/12/2026).
 // Chay: cd frontend && node --import ../tests/node_modules/tsx/dist/esm/index.mjs --test tests/unit/tx-busy.test.ts
 // Dac ta: 429 = nut chua nhan gi => doi 1, 3, 7 giay roi gui lai, het luot thi bao ro bang loi thuong; loi khac nem ngay, khong gui lai;
 // so thu tu chi la 0 khi tai khoan chua co tren chuoi (404). Fullnode gia that (http), dem tung loi goi; thoi gian doi duoc ghi lai, khong doi that.
@@ -16,7 +16,7 @@ const store = new Map<string, string>();
 (globalThis as any).sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
 
 type Path = "account" | "encode" | "submit";
-let busy: Record<Path, number>; let fail: Partial<Record<Path, { status: number; body: unknown }>>; let calls: Record<Path, number>; let sent: any[]; let waits: number[];
+let busy: Record<Path, number>; let fail: Partial<Record<Path, { status: number; body: unknown }>>; let calls: Record<Path, number>; let sent: any[]; let waits: number[]; let polls: number; let busyPoll: number;
 const server = createServer((req, res) => {
   const url = req.url ?? ""; let raw = "";
   req.on("data", (d) => (raw += d));
@@ -24,7 +24,7 @@ const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
     const out = (status: number, body: unknown) => { res.statusCode = status; res.end(JSON.stringify(body)); };
     if (url === "/estimate_gas_price") return out(200, { gas_estimate: 100 });
-    if (url.startsWith("/transactions/by_hash/")) return out(200, { type: "user_transaction", success: true, vm_status: "Executed successfully", events: [] });
+    if (url.startsWith("/transactions/by_hash/")) { polls++; return busyPoll-- > 0 ? out(429, { error: "rate limit exceeded" }) : out(200, { type: "user_transaction", success: true, vm_status: "Executed successfully", events: [] }); }
     const at: Path | null = url.startsWith("/accounts/") ? "account" : url === "/transactions/encode_submission" ? "encode" : url === "/transactions" ? "submit" : null;
     if (!at) return out(404, { message: "khong co" });
     calls[at]++;
@@ -51,8 +51,8 @@ const send = () => chain.submitEntry(wallet, chain.ENTRY.suspendOwnDid, []);
 // Ghi lai cac khoang doi 1/3/7 giay va cho qua ngay; moi hen gio khac giu nguyen
 // (undici cung hen 1000 ms bang ham co ten; ham resolve cua Promise thi khong ten).
 const real = globalThis.setTimeout;
-(globalThis as any).setTimeout = (f: () => void, ms?: number, ...a: unknown[]) => (f.name === "" && [1000, 3000, 7000].includes(ms ?? 0) ? (waits.push(ms!), real(f, 0)) : real(f, ms, ...a));
-beforeEach(() => { busy = { account: 0, encode: 0, submit: 0 }; fail = {}; calls = { account: 0, encode: 0, submit: 0 }; sent = []; waits = []; });
+(globalThis as any).setTimeout = (f: () => void, ms?: number, ...a: unknown[]) => (f.name === "" && [1000, 3000, 5000, 7000].includes(ms ?? 0) ? (waits.push(ms!), real(f, 0)) : real(f, ms, ...a));
+beforeEach(() => { busy = { account: 0, encode: 0, submit: 0 }; fail = {}; calls = { account: 0, encode: 0, submit: 0 }; sent = []; waits = []; polls = 0; busyPoll = 0; });
 after(() => { globalThis.setTimeout = real; server.close(); server.closeAllConnections(); });
 
 test("UT.busy-01 moi buoc bi 429 mot luot: tu doi roi gui dung MOT giao dich, dung so thu tu", async () => {
@@ -78,4 +78,15 @@ test("UT.busy-04 tai khoan chua co tren chuoi (404): so thu tu 0", async () => {
 test("UT.busy-05 loi khac khi gui (400): nem ngay, khong gui lai", async () => {
   fail.submit = { status: 400, body: { message: "SEQUENCE_NUMBER_TOO_OLD" } };
   await assert.rejects(send(), /SEQUENCE_NUMBER_TOO_OLD/); assert.equal(calls.submit, 1); assert.deepEqual(waits, []);
+});
+test("UT.busy-06 cho xac nhan ma nut bi 429: hoi thua ra 5 giay mot lan, van tra ket qua thanh cong, khong gui lai", async () => {
+  busyPoll = 3;
+  assert.equal((await send()).submitted, true);
+  assert.deepEqual(waits, [5000, 5000, 5000]); assert.equal(polls, 4); assert.equal(sent.length, 1);
+});
+test("UT.busy-07 nut 429 mai khi cho xac nhan: co tran so lan hoi, bao ro giao dich DA GUI va dung ky lai", async () => {
+  busyPoll = 1e6;
+  // Han goi 0 giay: het luot gian nhip la dung ngay, khong phai doi 45 giay that.
+  await assert.rejects(chain.waitForTx("0x" + "ab".repeat(32), -60_000), (e: any) => /đã gửi nhưng nút chuỗi đang giới hạn.*đừng ký lại/.test(e.message));
+  assert.equal(waits.length, 12); assert.equal(polls, 13);
 });
